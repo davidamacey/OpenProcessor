@@ -70,7 +70,7 @@ class TargetRules:
 @dataclass(frozen=True)
 class ExistingBox:
     """A box already on the image. ``locked`` is the lock rule's verdict
-    (:func:`~src.services.curation.reprocess_locks.item_locked`)."""
+    (:data:`~src.db.queries.rerun_locks.ITEM_LOCKED`)."""
 
     bbox_norm: tuple[float, float, float, float]
     class_name: str | None

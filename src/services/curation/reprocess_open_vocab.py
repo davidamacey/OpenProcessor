@@ -1,22 +1,29 @@
 """The ``open_vocab`` reprocess scope: run the project's ACTIVE prompt set on
-stored images (:func:`~src.services.curation.open_vocab_run.run_open_vocab_image`).
+stored photos (:func:`~src.services.curation.open_vocab_run.run_open_vocab_image`).
 
-A dry run costs nothing but a count: images selected, enabled targets, the
-segmenter calls and minutes the pass will take, and the locked items it will
-leave alone. A run that finds the segmenter down stops after
-:data:`MAX_CONSECUTIVE_OUTAGES` images in a row instead of timing out on every
-remaining one; the images it did not reach are counted, never marked done.
+A dry run costs nothing but a count: photos selected, enabled targets, the
+segmenter calls and minutes the pass will take, and the items a person decided that it will
+leave alone (one count statement). A run that finds the segmenter down stops after
+:data:`MAX_CONSECUTIVE_OUTAGES` photos in a row instead of timing out on every
+remaining one; the photos it did not reach are counted, never marked done. Each photo's outcome is
+its ``open_vocab`` entry of the analysis ledger (``done``, ``skipped`` with the reason ``gate``, or
+``failed`` with the error); an outage writes nothing, so a queued (``pending``) photo stays queued.
 """
 
 from __future__ import annotations
 
 import asyncio
 import math
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.clients.occ_locks import lock_includes
-from src.config import get_curation_config
+from sqlalchemy.exc import SQLAlchemyError
+
+from src.config.project_context import current_project_id
 from src.core.logging import get_logger
+from src.db.queries.rerun_locks import count_locked_on_photos
+from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
+from src.db.session import async_session_factory, project_tx
+from src.domain.open_vocab_status import OpenVocabStatus, ledger_state
 from src.services.config_store import get_config_store
 from src.services.config_store.open_vocab import active_open_vocab_set
 from src.services.curation.dataset_import.limits import open_vocab_concurrency
@@ -24,12 +31,11 @@ from src.services.curation.open_vocab_gate import active_vlm_visible, load_track
 from src.services.curation.open_vocab_run import (
     GateContext,
     SegmentImage,
+    open_vocab_origin,
     run_open_vocab_image,
-    stamp_open_vocab_status,
 )
-from src.services.curation.reprocess_locks import item_locked
 from src.services.curation.reprocess_models import ReprocessScopeResult
-from src.services.curation.reprocess_targets import ReprocessTargetsError, items_by_terms
+from src.services.curation.reprocess_targets import ReprocessTargetsError
 from src.services.detection import segmenter_latency
 from src.services.detection.segmenter_http import (
     SegmenterCallError,
@@ -39,10 +45,9 @@ from src.services.detection.segmenter_http import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Sequence
 
-    from opensearchpy import AsyncOpenSearch
-
+    from src.db.repos.rerun_reads import StoredPhoto
     from src.services.curation.ingest import CurationIngestService
     from src.services.detection.open_vocab_set import OpenVocabSet
 
@@ -73,31 +78,25 @@ async def active_set_for_run() -> tuple[OpenVocabSet, int | None]:
 
 
 async def plan_open_vocab_scope(
-    opensearch: AsyncOpenSearch, image_ids: list[str], not_found: int
+    photos: Sequence[StoredPhoto], not_found: int
 ) -> ReprocessScopeResult:
     """The dry-run result of the scope (read-only)."""
     ov, _revision = await active_set_for_run()
     targets = len(ov.enabled_targets)
     url = first_segmenter_url()
     instances = await segmenter_instances(url) if url else None
-    calls = len(image_ids) * targets
+    calls = len(photos) * targets
     # Calls in flight are capped by the pass's image concurrency (each image
     # fans out one call per target) and by what the segmenter can run at once.
     parallel = max(1, min(instances or 1, open_vocab_concurrency() * max(1, targets)))
     minutes = math.ceil(calls * segmenter_latency.seconds_per_call() / parallel / 60)
     locked = 0
-    if image_ids:
-        docs = await items_by_terms(
-            opensearch,
-            'image_id',
-            image_ids,
-            index=get_curation_config().items_index,
-            includes=lock_includes(),
-        )
-        locked = sum(1 for _, src in docs if item_locked(src))
+    if photos:
+        async with async_session_factory()() as session, project_tx(session, current_project_id()):
+            locked = await count_locked_on_photos(session, [p.photo_key for p in photos])
     return ReprocessScopeResult(
         scope='open_vocab',
-        selected=len(image_ids),
+        selected=len(photos),
         not_found=not_found,
         locked_skipped=locked,
         detail={
@@ -161,23 +160,45 @@ class OpenVocabPass:
     def skip(self) -> None:
         self._add('not_attempted_segmenter_down', 1)
 
-    async def run_image(
-        self,
-        opensearch: AsyncOpenSearch,
-        service: CurationIngestService,
-        image_id: str,
-        image_doc: dict[str, Any],
-    ) -> None:
-        """Run one image and stamp its ``open_vocab_status``: ``done`` on
-        success (``skipped_gate`` when the gate spent no call at all), ``failed`` when the image itself could not be processed. A
-        segmenter outage stamps nothing: the image stays as it was (``pending``
-        when it was queued by ingest) so a later run picks it up."""
+    async def _stamp(self, photo: StoredPhoto, status: OpenVocabStatus, error: str = '') -> None:
+        """Record the photo's state in the analysis ledger. Bookkeeping: a refused write is logged and
+        never fails a photo whose items are already written."""
+        state, reason = ledger_state(status)
+        origin = open_vocab_origin(self.ov, self.revision)
+        try:
+            async with (
+                async_session_factory()() as session,
+                project_tx(session, current_project_id()),
+            ):
+                analyser = await get_or_create_analyser(
+                    session,
+                    kind='open_vocab',
+                    name=origin.set_name,
+                    version=origin.revision,
+                    params=origin.params,
+                )
+                await record_ledger(
+                    session,
+                    current_project_id(),
+                    [LedgerEntry(photo.photo_key, 'open_vocab', analyser, state, error or reason)],
+                )
+        except SQLAlchemyError as exc:
+            logger.warning(
+                'open_vocab_status_stamp_failed',
+                image_id=photo.image_id,
+                status=status,
+                error=str(exc),
+            )
+
+    async def run_image(self, service: CurationIngestService, photo: StoredPhoto) -> None:
+        """Run one photo and record its ledger state: ``done`` on success (``skipped_gate`` when the
+        gate spent no call at all), ``failed`` when the photo itself could not be processed. A
+        segmenter outage records nothing: the photo stays as it was (``pending`` when ingest queued
+        it) so a later run picks it up."""
         try:
             out = await run_open_vocab_image(
-                opensearch,
                 service,
-                image_id,
-                image_doc,
+                photo,
                 self.ov,
                 revision=self.revision,
                 segment=self.segment,
@@ -185,20 +206,20 @@ class OpenVocabPass:
             )
         except SegmenterCallError as exc:
             self._outages += 1
-            logger.warning('open_vocab_segmenter_unavailable', image_id=image_id, error=str(exc))
+            logger.warning(
+                'open_vocab_segmenter_unavailable', image_id=photo.image_id, error=str(exc)
+            )
             self.result.failed += 1
             self._add('failed_segmenter_unavailable', 1)
             return
         except Exception as exc:
-            logger.warning('open_vocab_image_failed', image_id=image_id, error=str(exc))
+            logger.warning('open_vocab_image_failed', image_id=photo.image_id, error=str(exc))
             self.result.failed += 1
-            await stamp_open_vocab_status(opensearch, image_id, 'failed')
+            await self._stamp(photo, 'failed', str(exc)[:200])
             return
         self._outages = 0
         skipped = sum(out.skipped.values())
-        await stamp_open_vocab_status(
-            opensearch, image_id, 'skipped_gate' if skipped and not out.calls else 'done'
-        )
+        await self._stamp(photo, 'skipped_gate' if skipped and not out.calls else 'done')
         self.result.queued += 1
         self.result.locked_skipped += out.locked_untouched
         for key, value in out.as_counts().items():
@@ -207,14 +228,13 @@ class OpenVocabPass:
 
     async def run_images(
         self,
-        opensearch: AsyncOpenSearch,
         service: CurationIngestService,
-        docs: Mapping[str, dict[str, Any]],
+        photos: Sequence[StoredPhoto],
         *,
         should_cancel: Callable[[], bool] = lambda: False,
         on_image: Callable[[], None] | None = None,
     ) -> bool:
-        """:meth:`run_image` over ``docs`` with up to
+        """:meth:`run_image` over ``photos`` with up to
         :func:`~...limits.open_vocab_concurrency` images in flight, so the
         segmenter's instances are not idle while one image waits on another.
         ``on_image`` fires after each image (done, skipped or failed) for
@@ -224,7 +244,7 @@ class OpenVocabPass:
         slots = asyncio.Semaphore(open_vocab_concurrency())
         cancelled = False
 
-        async def one(image_id: str, doc: dict[str, Any]) -> None:
+        async def one(photo: StoredPhoto) -> None:
             nonlocal cancelled
             async with slots:
                 if should_cancel():
@@ -233,13 +253,13 @@ class OpenVocabPass:
                 if self.tripped:
                     self.skip()
                 else:
-                    await self.run_image(opensearch, service, image_id, doc)
+                    await self.run_image(service, photo)
             if on_image is not None:
                 on_image()
 
         async with asyncio.TaskGroup() as group:
-            for image_id, doc in docs.items():
-                group.create_task(one(image_id, doc))
+            for photo in photos:
+                group.create_task(one(photo))
         return cancelled
 
 

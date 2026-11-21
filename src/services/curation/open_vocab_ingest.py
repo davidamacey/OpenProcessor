@@ -1,11 +1,11 @@
 """The ingest-time opt-in of the full-image pass (``run_on_ingest``, off by default).
 
 Never inline in the ingest request: a segmenter call takes seconds per target. After the ingest
-response is built, newly created images of an active set with ``run_on_ingest`` are stamped
-``open_vocab_status: pending`` (the durable record) and the project's ``open_vocab_drain`` job is
-started. The job is exclusive per project: a start while one is queued or running is answered
-"already pending" and adds nothing, because the job takes every ``pending`` image of the project,
-and rescans until none is left that it has not tried. An image the drain does not reach (segmenter
+response is built, newly created photos of an active set with ``run_on_ingest`` get the ledger entry
+``open_vocab`` in state ``pending`` (the durable record) and the project's ``open_vocab_drain`` job
+is started. The job is exclusive per project: a start while one is queued or running is answered
+"already pending" and adds nothing, because the job takes every ``pending`` photo of the project,
+and rescans until none is left that it has not tried. A photo the drain does not reach (segmenter
 down) stays ``pending`` for the next drain, which the periodic sweep starts, or for a
 ``POST /reprocess`` with the image selector ``open_vocab_status: ["pending"]`` and scope
 ``open_vocab``.
@@ -13,26 +13,26 @@ down) stays ``pending`` for the next drain, which the periodic sweep starts, or 
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
-from src.db.session import async_session_factory
+from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
+from src.db.repos.photos import photo_keys_by_image_id
+from src.db.repos.rerun_reads import photos_in_ledger_states
+from src.db.session import async_session_factory, project_tx
+from src.services.curation.open_vocab_run import open_vocab_origin
 from src.services.curation.reprocess_models import ReprocessScopeResult
 from src.services.curation.reprocess_open_vocab import OpenVocabPass, current_active_set
-from src.services.curation.reprocess_targets import existing_images, scan_items
 from src.services.jobs.service import start_job
 
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from opensearchpy import AsyncOpenSearch
-
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_index import OpenVocabOrigin
     from src.services.curation.open_vocab_run import SegmentImage
 
 logger = get_logger(__name__)
@@ -58,28 +58,28 @@ async def start_drain() -> bool:
     return True
 
 
-async def _stamp_pending(opensearch: AsyncOpenSearch, image_ids: list[str]) -> None:
-    """Stamp every image ``pending`` in one bulk and wait for the stamps to become visible, so the
-    drain's search sees all of them (OpenSearch bulk API: ``refresh=wait_for`` "waits for the
-    changes to become visible before replying"). The stamp is bookkeeping: a refused one is logged
-    and the image is left for the periodic sweep, never allowed to fail the ingest."""
-    now = datetime.now(UTC).isoformat()
-    doc = {'doc': {'open_vocab_status': 'pending', 'open_vocab_status_at': now}}
-    index = get_curation_config().images_index
-    body: list[dict[str, Any]] = []
-    for image_id in image_ids:
-        body.append({'update': {'_index': index, '_id': image_id}})
-        body.append(doc)
-    response = await opensearch.bulk(body=body, refresh='wait_for')
-    if response.get('errors'):
-        refused = sum(1 for item in response['items'] if item['update'].get('error'))
-        logger.warning('open_vocab_status_stamp_failed', refused=refused, of=len(image_ids))
+async def _mark_pending(image_ids: list[str], origin: OpenVocabOrigin) -> None:
+    """Write the ``open_vocab`` ledger entry of each photo as ``pending``: the photos' keys in one
+    statement, the entries in one upsert."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        keys = await photo_keys_by_image_id(session, project, image_ids)
+        analyser = await get_or_create_analyser(
+            session,
+            kind='open_vocab',
+            name=origin.set_name,
+            version=origin.revision,
+            params=origin.params,
+        )
+        await record_ledger(
+            session,
+            project,
+            [LedgerEntry(key, 'open_vocab', analyser, 'pending') for key in keys.values()],
+        )
 
 
-async def schedule_open_vocab_after_ingest(
-    opensearch: AsyncOpenSearch, image_ids: list[str]
-) -> bool:
-    """Stamp ``image_ids`` pending and start the drain. ``False`` (nothing done) when there are
+async def schedule_open_vocab_after_ingest(image_ids: list[str]) -> bool:
+    """Mark ``image_ids`` pending and start the drain. ``False`` (nothing done) when there are
     no images, no active set, or the set does not opt in. A failure here is logged and never
     fails the ingest that just succeeded."""
     if not image_ids:
@@ -88,7 +88,7 @@ async def schedule_open_vocab_after_ingest(
         active = await current_active_set()
         if active is None or not active[0].run_on_ingest:
             return False
-        await _stamp_pending(opensearch, image_ids)
+        await _mark_pending(image_ids, open_vocab_origin(*active))
         await start_drain()
     except Exception as exc:
         logger.warning('open_vocab_ingest_schedule_failed', error=str(exc))
@@ -97,47 +97,40 @@ async def schedule_open_vocab_after_ingest(
 
 
 async def drain_pending(
-    opensearch: AsyncOpenSearch,
     service: CurationIngestService,
     segment: SegmentImage,
     *,
     should_stop: Callable[[], bool] = lambda: False,
     on_batch: Callable[[int], Awaitable[None]] | None = None,
 ) -> dict[str, int]:
-    """Run the active set over every ``pending`` image of the bound project.
+    """Run the active set over every ``pending`` photo of the bound project.
 
-    Takes ``DRAIN_BATCH`` images at a time and rescans, so images stamped while the drain ran are
-    reached; an image already tried in this drain is not taken twice, so one that fails and stays
-    ``pending`` cannot loop it. Stops when the segmenter is down (the images stay ``pending``) or
-    ``should_stop`` says so. Returns ``{'drained': n, 'segmenter_down': 0|1}``.
+    Takes ``DRAIN_BATCH`` photos at a time (the open ledger entries, ``ix_analysis_ledger_open``)
+    and rescans, so photos queued while the drain ran are reached; a photo already tried in this drain
+    is not taken twice, so one that stays ``pending`` cannot loop it. Stops when the segmenter is
+    down (the photos stay ``pending``) or ``should_stop`` says so. Returns
+    ``{'drained': n, 'segmenter_down': 0|1}``.
     """
     active = await current_active_set()
     if active is None or not active[0].run_on_ingest:
         return {'drained': 0, 'segmenter_down': 0}
     ov, revision = active
-    index = get_curation_config().images_index
+    project = current_project_id()
     tried: set[str] = set()
     tripped = False
     while not should_stop():
-        pending = await scan_items(
-            opensearch,
-            {'term': {'open_vocab_status': 'pending'}},
-            index=index,
-            includes=['open_vocab_status_at'],
-            id_field='image_id',
-            max_docs=DRAIN_BATCH + len(tried),
-        )
-        ids = [i for i, _ in pending if i not in tried][:DRAIN_BATCH]
-        if not ids:
+        async with async_session_factory()() as session, project_tx(session, project):
+            pending = await photos_in_ledger_states(
+                session, project, 'open_vocab', ['pending'], after=0, limit=DRAIN_BATCH + len(tried)
+            )
+        batch = [p for p in pending if p.image_id not in tried][:DRAIN_BATCH]
+        if not batch:
             break
-        tried.update(ids)
-        docs = await existing_images(opensearch, ids, index=index)
+        tried.update(p.image_id for p in batch)
         run = await OpenVocabPass.start(
             ov, revision, segment, ReprocessScopeResult(scope='open_vocab')
         )
-        await run.run_images(
-            opensearch, service, {i: docs[i] for i in ids if i in docs}, should_cancel=should_stop
-        )
+        await run.run_images(service, batch, should_cancel=should_stop)
         await run.finish()
         if on_batch is not None:
             await on_batch(len(tried))

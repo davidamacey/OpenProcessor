@@ -1,76 +1,102 @@
-"""The reprocess job's run never writes a locked item (4A-1)."""
+"""The reprocess job's run never overrides a person's decision (4A-1, slice S8d).
+
+On a real record (the ingest test's world): a photo with two detected cars, a person labels one, and
+the job entry point re-detects the photo. The engine and the write path's input are the only seams:
+the engine finds nothing, so the machine item goes and the labelled one stays with its class, box and
+region set, no claim is written for it, and the run counts it ``locked_skipped``. Pending the wave run.
+"""
 
 from __future__ import annotations
 
-import copy
-from typing import TYPE_CHECKING
+import asyncio
+import dataclasses
+import importlib
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
-import numpy as np
+import psycopg
 import pytest
 
-from curation.engine_fakes import Engine
 from curation.jobs_a.ctx import FakeCtx
-from curation.reprocess_fixtures import FakeTriton, docs, jpeg_bytes, make_fake, servable_root
 from src.db.session import async_session_factory
-from src.services.curation import engine_detect, reprocess_job
+from src.services.curation import reprocess_detect, reprocess_job
+from src.services.curation.ingest_index import commit_group
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parents[2] / 'db'))  # the record world of the db tests
+ingest = importlib.import_module('test_ingest_record')
+restores = importlib.import_module('test_rerun_restores_state')
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+
+world = ingest.world  # the project and its record, as the ingest tests make them
 
 
-pytestmark = pytest.mark.db
+def _claims(pg_env: Any, project: Any) -> int:
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT count(*) FROM claims WHERE project_id = %s', (project,)
+        ).fetchone()
+        assert row is not None
+        return int(row[0])
 
 
 @pytest.mark.asyncio
 async def test_the_job_entry_point_never_writes_a_locked_item_either(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg, job_env, producer, wakes, photo_front
+    world: Any, pg_env: Any, monkeypatch: pytest.MonkeyPatch, producer: Any, wakes: Any
 ) -> None:
-    from types import SimpleNamespace
+    photo = ingest._prepared('locked', world.dims)
+    [stored] = await commit_group(ingest._service(), [photo])
+    assert stored.result.status == 'success', stored.result
+    restores._registry(pg_env, world.record.id)
+    kept, machine = stored.crop_ids
+    await asyncio.to_thread(restores._label, kept)
+    before = restores._state(pg_env, world.record.id)
+    claims_before = _claims(pg_env, world.record.id)
 
-    from fixtures.job_rows import make_project, seed_default_spaces
+    async def file(_path: str) -> object:
+        return object()
 
-    from curation.reprocess_fixtures import make_service as make
+    async def nothing_found(_service: Any, _file: Any) -> Any:
+        return SimpleNamespace(items=[], width=400, height=300, decode_route='gpu')
 
-    project = make_project(pg, 'default')  # the ingest below publishes events to it
-    seed_default_spaces(pg, project)
-    root = servable_root(photo_front.root, monkeypatch)
-    path = root / 'a.jpg'
-    photo = photo_front.file('a.jpg', jpeg_bytes())
-    fake = make_fake([])
-    triton = FakeTriton([(0.05, 0.05, 0.6, 0.6, 0.9, 1)])
-    service = make(fake, triton)
-    res = await service.ingest_one(photo, str(path))
-    engine = Engine('ok', {})
-    engine.read_sizes = True
-    engine.detections = np.zeros((0, 6), np.float32)  # nothing found: a stale-removal pass
-    service.frame_engine = engine
+    async def context(_service: Any, *_a: Any, **_k: Any) -> Any:
+        return dataclasses.replace(photo.ctx, created=False)
 
-    async def ready(_service: object) -> bool:
-        return True
+    async def frame(*_a: Any, **_k: Any) -> Any:
+        return photo.ctx.gpu_frame
 
-    monkeypatch.setattr(engine_detect, 'engine_ready', ready)
-    crop_id = next(iter(docs(fake)))
-    docs(fake)[crop_id].update(
-        {'class_source': 'human', 'label_source': 'human', 'class_id': 0, 'class_name': 'gadget',
-         'class_validated': True}
-    )  # fmt: skip
-    before = copy.deepcopy(docs(fake)[crop_id])
+    async def index(service: Any, ctx: Any, items: Any, *, replaces: Any) -> Any:
+        empty = dataclasses.replace(
+            photo, ctx=ctx, items=[], cids=[], bnorms=[], box_vars=[], replaces=replaces
+        )
+        [outcome] = await commit_group(service, [empty])
+        return outcome
 
-    monkeypatch.setattr(
-        reprocess_job,
-        'get_curation_config',
-        lambda: SimpleNamespace(items_index='i', images_index='m'),
-    )
+    monkeypatch.setattr(reprocess_detect.photo_path, 'key_path', lambda key: f'/lib/{key}')
+    monkeypatch.setattr(reprocess_detect, 'photo_file_for_path', file)
+    monkeypatch.setattr(reprocess_detect, 'detect_file', nothing_found)
+    monkeypatch.setattr(reprocess_detect, 'reprocess_context', context)
+    monkeypatch.setattr(reprocess_detect, 'frame_for_items', frame)
+    monkeypatch.setattr(reprocess_detect, 'index_items', index)
     async with async_session_factory()() as session:
         job = await reprocess_job.start(
-            session, project, request={}, scopes=['detect'], image_ids=[res.image_id]
+            session,
+            world.record.id,
+            request={},
+            scopes=['detect'],
+            image_ids=[photo.ctx.image_id],
         )
+
     result, with_errors = await reprocess_job.run_reprocess(
-        FakeCtx(project, job.id, job.params), fake, service
+        FakeCtx(world.record.id, job.id, job.params), ingest._service()
     )
 
     assert with_errors is False
     assert result['results'][0]['locked_skipped'] == 1
-    after = docs(fake)[crop_id]
-    assert {k for k in after if after[k] != before.get(k)} == set()
+    after = restores._state(pg_env, world.record.id)
+    assert after[kept] == before[kept], 'a labelled item keeps its class and box'
+    assert machine not in after, 'the machine item the detector no longer finds goes'
+    assert _claims(pg_env, world.record.id) == claims_before

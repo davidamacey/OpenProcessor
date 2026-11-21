@@ -10,6 +10,7 @@ import asyncio
 import json
 import struct
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import grpc
@@ -31,7 +32,7 @@ from src.clients import frame_engine
 from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef
-from src.services.curation import ingest_gpu_decode
+from src.services.curation import ingest_gpu_decode, reprocess_images
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.services.curation.reprocess_gpu_embed import gpu_embed_route
@@ -309,9 +310,17 @@ async def test_the_reprocess_embed_scope_takes_the_gpu_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
-    fake, service, _data, _target = _world(tmp_path, monkeypatch, triton, photo_front)
+    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+
+    async def photos(ids: list[str]) -> list[Any]:
+        return [SimpleNamespace(image_id=i, photo_key=1) for i in ids]
+
+    async def targets(_photos: Any, _spec: Any) -> list[Any]:
+        return [target]
+
+    monkeypatch.setattr(reprocess_images, 'photos_for_image_ids', photos)
+    monkeypatch.setattr(reprocess_images, 'embed_targets', targets)
     [res], cancelled = await process_images(
-        fake,
         service,
         scopes=['embed'],
         image_ids=['img-1'],

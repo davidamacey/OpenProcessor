@@ -368,18 +368,6 @@ def test_the_class_source_catalog_names_the_project_model(world: Any) -> None:
     assert labels['item_proposal'] == 'Proposed by birds'
 
 
-def test_items_from_the_project_profile_get_their_ingest_class_source(world: Any) -> None:
-    from src.services.curation.empty_vlm_answer_repair import ingest_class_source
-    from src.services.curation.ingest_detector import project_ingest_profiles
-
-    client, *_ = world
-    doc = {'class_detector': 'birds', 'class_id': None}
-    client.get(f'{PROFILES}/active')  # loads the store: nothing active yet
-    assert ingest_class_source(doc, project_ingest_profiles()) is None
-    _activate(client, 'mine', 'birds')
-    assert ingest_class_source(doc, project_ingest_profiles()) == 'item_proposal'
-
-
 # --- usage -------------------------------------------------------------------
 
 

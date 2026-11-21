@@ -31,11 +31,9 @@ async def review_unmatched_terms(
     phrasing of an existing class).
 
     Once the registry (or the prompt pack's synonyms) has grown, run
-    ``scripts/curation/reclassify_after_registry_growth.py`` with
-    ``--label-prefix`` set to the prefix of the ``class_source`` /
-    raw-label pair aggregated here; it promotes every ``<prefix>_unmatched``
-    item whose raw label now resolves to ``<prefix>_reclassified`` (never
-    setting ``class_validated``).
+    ``scripts/curation/reclassify_after_registry_growth.py``; it rewrites the
+    opinion of every unmatched answer whose text now resolves to an active
+    class as ``reclassified`` (never setting ``class_validated``).
 
     Args:
         size: Maximum number of distinct raw labels to return. Capped at

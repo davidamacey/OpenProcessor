@@ -28,8 +28,7 @@ from src.services.detection.segmenter_gate import RUN, GateDecision
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
+    from src.db.repos.rerun_reads import StoredPhoto
     from src.services.curation.open_vocab_gate import VlmVisibleFn
     from src.services.curation.open_vocab_run import SegmentImage
 
@@ -91,21 +90,18 @@ async def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
     return SegmenterFrame(jpeg, engine.width, engine.height)
 
 
-async def load_stored_image(
-    image_id: str, image_doc: dict[str, Any], max_side: int
-) -> SegmenterFrame:
+async def load_stored_image(photo: StoredPhoto, max_side: int) -> SegmenterFrame:
     """The stored photo for the segmenter (the engine's whole-frame cut); ``DerivedBusyError``
     when the engine cannot write it now."""
     try:
-        return await load_stored_frame(image_id, image_doc, max_side)
+        return await load_stored_frame(photo, max_side)
     except ValueError as exc:
         raise TrialImageError(str(exc)) from exc
 
 
 async def run_open_vocab_test(
-    opensearch: AsyncOpenSearch,
     *,
-    image_id: str,
+    photo_key: int | None,
     frame: SegmenterFrame,
     target_body: dict[str, Any],
     image_max_side: int,
@@ -114,7 +110,8 @@ async def run_open_vocab_test(
     segment: SegmentImage,
     vlm_visible: VlmVisibleFn | None = None,
 ) -> TrialOutcome:
-    """Raises ``SegmenterCallError`` when the segmenter cannot answer."""
+    """``photo_key`` is the stored photo the trial runs on (its items take part in the dedup), ``None``
+    for an uploaded picture. Raises ``SegmenterCallError`` when the segmenter cannot answer."""
     ov = decode_open_vocab_set(
         'draft',
         {
@@ -126,8 +123,7 @@ async def run_open_vocab_test(
     )
     started = time.monotonic()
     plan = await plan_open_vocab_image(
-        opensearch,
-        image_id,
+        photo_key,
         frame.jpeg,
         ov,
         ov.targets,

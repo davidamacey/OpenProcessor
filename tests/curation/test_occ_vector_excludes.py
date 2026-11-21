@@ -14,7 +14,6 @@ from _embedding_registry_fake import new_space
 from src.clients.occ_upsert import occ_upsert_bulk
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import keep_stored_vector_state
-from src.services.curation.item_delete import delete_items
 
 
 NEW_ITEM_FIELD = 'vec_mobileclip2_s2_v1'
@@ -64,27 +63,6 @@ def _assert_all_vectors_excluded(client: RecordingClient) -> None:
     assert client.excludes, 'the fetch carried no excludes'
     for excludes in client.excludes:
         assert {NEW_ITEM_FIELD, NEW_BOX_PATH, 'pe_embedding'} <= set(excludes), excludes
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('flipped')
-async def test_the_guarded_delete_excludes_the_flipped_vectors() -> None:
-    client = RecordingClient()
-
-    async def _delete(*_a: Any, **_k: Any) -> dict[str, Any]:
-        return {'items': [{'delete': {'status': 200}}]}
-
-    async def _deletable(_cid: str, _source: dict[str, Any]) -> bool:
-        return True
-
-    client.bulk = _delete  # type: ignore[method-assign]
-    await delete_items(
-        client,  # type: ignore[arg-type]
-        ['c1'],
-        items_index='op_prj_default__items',
-        deletable=_deletable,
-    )
-    _assert_all_vectors_excluded(client)
 
 
 @pytest.mark.asyncio

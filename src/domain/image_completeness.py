@@ -2,8 +2,7 @@
 
 The ingest writer puts ``item_ids`` (the crop ids of the unit it writes) on the images doc it
 creates, before it writes the items. A photo is whole when every listed item exists. The list
-only ever names items that exist: whoever removes a listed item takes its id off the list first
-(``services/curation/item_delete.py``), so an image whose items were changed on purpose never
+only ever names items that exist: whoever removes a listed item takes its id off the list first, so an image whose items were changed on purpose never
 looks incomplete.
 
 A document without the field is legacy (written before the field, or copied by a combine): it

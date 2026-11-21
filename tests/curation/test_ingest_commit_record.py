@@ -22,7 +22,7 @@ from src.db.repos.photos import NewPhoto
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_state import EMBEDDED, FAILED
-from src.services.curation import ingest_index
+from src.services.curation import ingest_index, ingest_objects
 from src.services.curation.ingest_gpu_decode import answered_frame
 from src.services.curation.ingest_index import (
     ImageContext,
@@ -501,7 +501,7 @@ def test_a_detectors_settings_are_json_for_the_analysers_hash() -> None:
     )
     service = SimpleNamespace(profile=profile, later_profiles=())
 
-    settings = ingest_index._profile_settings(cast('Any', service))[A]
+    settings = ingest_objects.profile_settings(cast('Any', service))[A]
 
     assert settings['parent_classes'] == ['car', 'truck']
     assert config_sha256(settings)

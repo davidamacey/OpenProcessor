@@ -8,7 +8,7 @@ classifier label, a relabel — is silently overwritten by a decision made
 on state that no longer exists. (Live: a VLM label replaced a classifier
 label a human undo had restored 17 s earlier.)
 
-:class:`ClassWriteGuard` closes that window: the writer records a token of
+:func:`class_write_allowed` closes that window: the writer records a token of
 the class state it decided on (:func:`class_state_token`) at read time, and
 its OCC merger lets the write through only if the write-time state still
 has the same token and is not human-owned/validated
@@ -26,10 +26,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.clients.occ import is_locked_class
-from src.core.logging import get_logger
 
-
-logger = get_logger(__name__)
 
 CLASS_GUARD_SOURCE_FIELDS: tuple[str, ...] = (
     'class_id',
@@ -68,36 +65,9 @@ def class_write_locked(source: dict[str, Any]) -> bool:
     return is_locked_class(source) or bool(source.get('class_validated'))
 
 
-class ClassWriteGuard:
-    """Per-run record of the class state each item was read in."""
-
-    def __init__(self, writer_id: str) -> None:
-        self.writer_id = writer_id
-        self._tokens: dict[str, tuple[Any, ...]] = {}
-        self.stale: list[str] = []
-
-    def remember(self, doc_id: str, source: dict[str, Any]) -> None:
-        self._tokens[doc_id] = class_state_token(source)
-
-    def token(self, doc_id: str) -> tuple[Any, ...] | None:
-        return self._tokens.get(doc_id)
-
-    def allows(self, doc_id: str, current: dict[str, Any]) -> bool:
-        """Whether the write-time doc ``current`` may take this writer's
-        class write. Never true for an item this run did not read."""
-        if class_write_locked(current):
-            return False
-        read = self._tokens.get(doc_id)
-        if read is not None and class_state_token(current) == read:
-            return True
-        self.stale.append(doc_id)
-        logger.info('class_write_stale_skip', doc_id=doc_id, writer_id=self.writer_id)
-        return False
-
-
 def class_write_allowed(read_token: tuple[Any, ...] | None, current: dict[str, Any]) -> bool:
-    """Single-item form of :meth:`ClassWriteGuard.allows` for writers that
-    carry the read token on their own task objects."""
+    """Whether a write-time doc ``current`` may take a class write decided on ``read_token``,
+    for writers that carry the read token on their own task objects."""
     if class_write_locked(current) or read_token is None:
         return False
     return class_state_token(current) == read_token
@@ -105,7 +75,6 @@ def class_write_allowed(read_token: tuple[Any, ...] | None, current: dict[str, A
 
 __all__ = [
     'CLASS_GUARD_SOURCE_FIELDS',
-    'ClassWriteGuard',
     'class_state_token',
     'class_write_allowed',
     'class_write_locked',

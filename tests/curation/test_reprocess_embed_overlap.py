@@ -28,21 +28,19 @@ class _Pass:
         self.fail_chunk = fail_chunk
         self.processed: list[list[str]] = []
         monkeypatch.setattr(reprocess_images, 'CHUNK', 2)
-        monkeypatch.setattr(reprocess_images, 'existing_images', self.existing_images)
+        monkeypatch.setattr(reprocess_images, 'photos_for_image_ids', self.photos_for_image_ids)
         monkeypatch.setattr(reprocess_images, 'embed_targets', self.embed_targets)
         monkeypatch.setattr(reprocess_images, 'reembed_items', self.reembed_items)
-        monkeypatch.setattr(
-            reprocess_images, 'get_curation_config', lambda: SimpleNamespace(images_index='img')
-        )
 
-    async def existing_images(self, _os: Any, ids: list[str], *, index: str) -> dict[str, Any]:
+    async def photos_for_image_ids(self, ids: list[str]) -> list[Any]:
         self.events.append(('read', tuple(ids)))
-        return {i: {'image_id': i} for i in ids}
+        return [SimpleNamespace(image_id=i, photo_key=n) for n, i in enumerate(ids)]
 
-    async def embed_targets(self, _os: Any, docs: dict[str, Any], _spec: Any) -> list[str]:
-        if self.fail_chunk is not None and IDS[2 * self.fail_chunk] in docs:
+    async def embed_targets(self, photos: list[Any], _spec: Any) -> list[str]:
+        found = [p.image_id for p in photos]
+        if self.fail_chunk is not None and IDS[2 * self.fail_chunk] in found:
             raise RuntimeError('targets read failed')
-        return list(docs)
+        return found
 
     async def reembed_items(self, _pe: Any, targets: list[str], **_kw: Any) -> dict:
         self.events.append(('embed', tuple(targets)))
@@ -64,7 +62,6 @@ async def _run(**kw: Any) -> Any:
     # GPU decode off: every photo takes the CPU route, which these fakes stand in for.
     service = SimpleNamespace(pe_encoder=object())
     return await reprocess_images.process_images(
-        object(),  # type: ignore[arg-type]
         service,  # type: ignore[arg-type]
         scopes=['embed'],
         image_ids=IDS,
@@ -114,17 +111,13 @@ async def test_a_chunk_embed_is_not_overlapped_when_another_scope_runs_first(
     p = _Pass(monkeypatch)
     detected: list[str] = []
 
-    async def redetect(_os: Any, _svc: Any, image_id: str, _doc: Any) -> dict[str, int]:
-        detected.append(image_id)
-        return dict.fromkeys(
-            ('locked_untouched', 'merged', 'refreshed', 'replaced', 'created', 'removed'), 0
-        )
+    async def detect_chunk(_svc: Any, photos: list[Any], _res: Any, _models: Any) -> None:
+        detected.extend(p.image_id for p in photos)
 
-    monkeypatch.setattr(reprocess_images, 'redetect_image', redetect)
+    monkeypatch.setattr(reprocess_images, '_detect_chunk', detect_chunk)
     p.release.set()
     service = SimpleNamespace(pe_encoder=object())
     await reprocess_images.process_images(
-        object(),  # type: ignore[arg-type]
         service,  # type: ignore[arg-type]
         scopes=['detect', 'embed'],
         image_ids=IDS,

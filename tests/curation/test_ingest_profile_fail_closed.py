@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import dataclasses
 import time
-from typing import Any
 
 import pytest
 from config_store.memory_config import current as memory_config_now
@@ -69,17 +68,3 @@ async def test_a_failed_refresh_after_a_good_load_refuses_then_recovers() -> Non
     await store.refresh()
     assert not store.current.stale
     assert project_ingest_profiles().source == 'env'
-
-
-@pytest.mark.asyncio
-async def test_the_empty_answer_repair_scan_refuses_without_a_readable_profile() -> None:
-    from src.services.curation.empty_vlm_answer_repair import plan_repairs
-
-    memory_config_now().down = True
-
-    class _NoHits:
-        async def search(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
-            return {'hits': {'hits': []}}
-
-    with pytest.raises(IngestProfileUnresolvedError):
-        await plan_repairs(_NoHits(), index='items')

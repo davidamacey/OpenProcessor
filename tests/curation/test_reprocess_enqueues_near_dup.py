@@ -4,6 +4,7 @@ rescoring: one ``near_dup_pending`` row per level, reason ``vector_changed``."""
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -15,7 +16,6 @@ from curation.jobs_a.ctx import FakeCtx
 from curation.reprocess_fixtures import (
     FakePE,
     FakeTriton,
-    images_index,
     item,
     jpeg_bytes,
     make_fake,
@@ -25,7 +25,8 @@ from curation.reprocess_fixtures import (
 from src.config.project_context import current_project
 from src.db.session import async_session_factory
 from src.services.config_store import bound_project
-from src.services.curation import reprocess_job
+from src.services.curation import reprocess_images, reprocess_job
+from src.services.curation.reprocess_embed import EmbedTarget
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.services.embedding_spaces import resolve
 
@@ -81,9 +82,6 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
         [{'image_id': image_id, 'image_path': str(path), 'pe_embedding': [0.5, 0.5, 0.5]}],
     )
     service = make_service(fake, FakeTriton([]), FakePE())
-    cfg = reprocess_job.get_curation_config()
-    assert images_index() == cfg.images_index
-
     async with async_session_factory()() as session:
         job = await reprocess_job.start(
             session,
@@ -95,7 +93,21 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
         )
     ctx = FakeCtx(project, job.id, job.params)
 
-    await reprocess_job.run_reprocess(ctx, fake, service)
+    async def photos(ids: list[str]) -> list[Any]:
+        return [SimpleNamespace(image_id=i, photo_key=photo_key) for i in ids]
+
+    async def targets(_photos: Any, _spec: Any) -> list[EmbedTarget]:
+        return [
+            EmbedTarget(
+                image_id=image_id,
+                image_path=str(path),
+                items=[(crop_id, {'bbox_norm': [0.1, 0.1, 0.5, 0.5]})],
+            )
+        ]
+
+    monkeypatch.setattr(reprocess_images, 'photos_for_image_ids', photos)
+    monkeypatch.setattr(reprocess_images, 'embed_targets', targets)
+    await reprocess_job.run_reprocess(ctx, service)
 
     with psycopg.connect(job_env.conninfo('super')) as conn:
         rows = conn.execute(

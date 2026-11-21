@@ -26,7 +26,6 @@ RESOLVER_CONSUMERS = [
     'src/services/curation/class_sources.py',
     'src/services/curation/model_choices.py',
     'src/services/curation/region_vocabulary.py',
-    'src/services/curation/empty_vlm_answer_repair.py',
     'src/services/training/promoted_models.py',
     'src/services/config_store/open_vocab_inputs.py',
     'src/routers/curation/ingest.py',

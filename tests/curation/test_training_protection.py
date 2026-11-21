@@ -171,3 +171,86 @@ async def test_a_database_error_in_the_import_read_propagates_and_runs_no_page(
     with pytest.raises(ConnectionError):
         await undo.undo_record(str(uuid.uuid4()), dry_run=dry_run)
     assert import_read['pages'] == 0
+
+
+# -- the re-detect chunk (lane S8d) -------------------------------------------------------------
+
+
+class Redetect:
+    """The re-detect chunk's seams: the protection read, the lock count and the engine call."""
+
+    def __init__(self, protected: dict[str, str], *, error: Exception | None = None) -> None:
+        self.protected, self.error = protected, error
+        self.sent: list[str] = []
+        self.locked_for: list[int] = []
+
+    async def protected_by_models(self, _s: Any, _p: Any, ids: Any) -> dict[str, str]:
+        if self.error is not None:
+            raise self.error
+        return {i: self.protected[i] for i in ids if i in self.protected}
+
+    async def count_locked(self, _s: Any, keys: Any) -> int:
+        self.locked_for = list(keys)
+        return 4
+
+    async def redetect(self, _service: Any, photo: Any) -> dict[str, int]:
+        self.sent.append(photo.image_id)
+        return {'refreshed': 1, 'created': 1, 'removed': 0}
+
+
+def _chunk(monkeypatch: pytest.MonkeyPatch, seams: Redetect) -> Any:
+    from src.services.curation import reprocess_images as images
+
+    monkeypatch.setattr(images, 'current_project_id', lambda: PROJECT)
+    monkeypatch.setattr(images, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(images, 'project_tx', _Tx)
+    monkeypatch.setattr(images, 'protected_by_models', seams.protected_by_models)
+    monkeypatch.setattr(images, 'count_locked_on_photos', seams.count_locked)
+    monkeypatch.setattr(images, 'redetect_image', seams.redetect)
+    return images
+
+
+def _photos() -> list[Any]:
+    from src.db.repos.rerun_reads import StoredPhoto
+
+    return [
+        StoredPhoto(1, 'a' * 32, 'source/a.jpg'),
+        StoredPhoto(2, 'b' * 32, 'source/b.jpg'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_redetect_skips_the_protected_photo_sends_no_image_for_it_and_counts_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation.reprocess_models import ReprocessScopeResult
+
+    seams = Redetect({'b' * 32: 'old-model'})
+    images = _chunk(monkeypatch, seams)
+    res, models = ReprocessScopeResult(scope='detect'), set[str]()
+
+    await images._detect_chunk(object(), _photos(), res, models)
+
+    assert seams.sent == ['a' * 32]
+    assert seams.locked_for == [1]
+    assert (res.queued, res.failed, res.locked_skipped) == (1, 0, 4)
+    assert res.detail['protected_skipped'] == 1
+    assert res.detail['protected_sentence'] == svc.protection_sentence(['old-model'])
+    assert (res.detail['created'], res.detail['refreshed']) == (1, 1)
+
+
+@pytest.mark.asyncio
+async def test_a_database_error_of_the_protection_read_fails_the_chunk_not_a_photo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.curation.reprocess_models import ReprocessScopeResult
+
+    seams = Redetect({}, error=ConnectionError('database down'))
+    images = _chunk(monkeypatch, seams)
+    res = ReprocessScopeResult(scope='detect')
+
+    with pytest.raises(ConnectionError):
+        await images._detect_chunk(object(), _photos(), res, set())
+
+    assert seams.sent == []
+    assert res.failed == 0

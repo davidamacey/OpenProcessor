@@ -1,28 +1,57 @@
-"""Resolve a reprocess request's targets to documents.
+"""Resolve a reprocess request's targets on the record.
 
-Three target forms: explicit ``crop_ids``, explicit ``image_ids`` or a
-``filter``. This module validates the shape (exactly one form, a filter
-that actually selects something), turns a filter into one OpenSearch
-query and enumerates the matching items / images. It never writes.
+Three target forms: explicit ``crop_ids``, explicit ``image_ids`` or a ``filter``. This module
+validates the shape (exactly one form, a filter that actually selects something), turns a filter into
+SQL over ``item_state s`` (the item filter's own, :func:`~src.db.queries.item_filter.item_filter_sql`)
+and resolves each form to the photos (``image_ids``, ``crop_ids``) or the item keys a scope runs on,
+by set and by keyset. It never writes.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import RegionFields, get_region_fields
-from src.services.curation.item_filter import item_filter_clauses
-from src.services.curation.region_requeue import NONE_BUCKET, box_values_filter
+from src.config.project_context import current_project_id
+from src.db.queries.item_filter import (
+    FilterNotMovedError,
+    FilterSql,
+    item_filter_sql,
+    refuse_pending,
+)
+from src.db.repos.item_reads import resolve_scope
+from src.db.repos.items import item_keys_by_crop_id, item_keys_of_photos
+from src.db.repos.rerun_reads import (
+    StoredPhoto,
+    photos_by_image_ids,
+    photos_in_ledger_states,
+    photos_of_items,
+    photos_of_where,
+    photos_page,
+)
+from src.db.session import async_session_factory, project_tx
+from src.domain.open_vocab_status import ledger_states
+from src.services.curation.item_selection import MAX_SELECTION_SCAN
 from src.services.curation.reprocess_models import MAX_TARGET_IDS, ReprocessFilter, ReprocessTargets
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from opensearchpy import AsyncOpenSearch
 
-    from src.services.embedding_spaces.readers import WriteFields
-
 _PAGE = 500
-_ID_CHUNK = 1000
+PHOTO_PAGE = 5_000
+#: The selectors only the region scope reads; every other scope refuses a filter that sets one.
+REGION_ONLY = (
+    'region_status',
+    'detector',
+    'reason',
+    'profile_not',
+    'profile_revision_below',
+    'include_detected',
+    'missing_status',
+    'missing_provenance',
+)
 
 
 class ReprocessTargetsError(ValueError):
@@ -30,7 +59,7 @@ class ReprocessTargetsError(ValueError):
     ``reprocess_targets_invalid``)."""
 
 
-def validate_targets(targets: ReprocessTargets, embedding: WriteFields) -> str:
+def validate_targets(targets: ReprocessTargets) -> str:
     """The one target form in use: ``image_ids``, ``crop_ids`` or ``filter``.
 
     Raises :class:`ReprocessTargetsError` for none, several, an empty id
@@ -72,47 +101,10 @@ def validate_targets(targets: ReprocessTargets, embedding: WriteFields) -> str:
         raise ReprocessTargetsError('limit applies to item filters, not to image-level selectors')
     if targets.filter is not None:
         try:
-            item_filter_clauses(targets.filter, embedding=embedding)
-        except ValueError as exc:
+            refuse_pending(targets.filter)
+        except FilterNotMovedError as exc:
             raise ReprocessTargetsError(str(exc)) from exc
     return kind
-
-
-def selector_clauses(
-    f: ReprocessFilter, embedding: WriteFields, F: RegionFields | None = None
-) -> list[dict[str, Any]]:
-    """Clauses every scope shares: the profile stamp selectors plus the item
-    filter."""
-    F = F or get_region_fields()
-    out: list[dict[str, Any]] = []
-    if f.profile_not is not None and f.profile_revision_below is not None:
-        out.append(
-            {
-                'bool': {
-                    'should': [
-                        {'bool': {'must_not': [{'term': {F.profile: f.profile_not}}]}},
-                        {
-                            'bool': {
-                                'filter': [
-                                    {'term': {F.profile: f.profile_not}},
-                                    {
-                                        'range': {
-                                            F.profile_revision: {'lt': f.profile_revision_below}
-                                        }
-                                    },
-                                ]
-                            }
-                        },
-                    ],
-                    'minimum_should_match': 1,
-                }
-            }
-        )
-    elif f.profile_not is not None:
-        out.append({'bool': {'must_not': [{'term': {F.profile: f.profile_not}}]}})
-    elif f.profile_revision_below is not None:
-        out.append({'range': {F.profile_revision: {'lt': f.profile_revision_below}}})
-    return [*out, *item_filter_clauses(f, embedding=embedding)]
 
 
 def has_image_selector(f: ReprocessFilter) -> bool:
@@ -120,37 +112,94 @@ def has_image_selector(f: ReprocessFilter) -> bool:
     return f.all_images or bool(f.open_vocab_status)
 
 
-def image_filter_query(f: ReprocessFilter) -> dict[str, Any]:
-    """The image-level selectors as one images query."""
-    if f.open_vocab_status:
-        return {'terms': {'open_vocab_status': list(f.open_vocab_status)}}
-    return {'match_all': {}}
-
-
 def has_profile_selector(f: ReprocessFilter) -> bool:
     return f.profile_not is not None or f.profile_revision_below is not None
 
 
-def item_filter_query(
-    f: ReprocessFilter, embedding: WriteFields, F: RegionFields | None = None
-) -> dict[str, Any]:
-    """The whole filter as one items query (the non-region scopes; the
-    region scope builds a :class:`~...region_requeue.RequeueSelection`
-    per status instead)."""
-    F = F or get_region_fields()
-    filt = selector_clauses(f, embedding, F)
-    must_not: list[dict[str, Any]] = []
-    if f.region_status:
-        filt.append({'terms': {F.status: list(f.region_status)}})
-    if f.missing_status:
-        must_not.append({'exists': {'field': F.status}})
-    if (
-        box_filter := box_values_filter(F, detectors=tuple(f.detector), reasons=tuple(f.reason))
-    ) is not None:
-        filt.append(box_filter)
-    if f.missing_provenance:
-        must_not.append({'exists': {'field': F.detector_chain}})
-    return {'bool': {'filter': filt, 'must_not': must_not}}
+def region_only_fields(f: ReprocessFilter) -> list[str]:
+    """The region-scope selectors ``f`` sets (a scope that does not read them must refuse them, never
+    widen its selection by ignoring them)."""
+    empty = ReprocessFilter()
+    return [name for name in REGION_ONLY if getattr(f, name) != getattr(empty, name)]
+
+
+async def item_base_where(f: ReprocessFilter) -> FilterSql:
+    """The item filter part of ``f`` as SQL over ``item_state s`` (no browse visibility: a re-run
+    reaches hold-out and set-aside items, which the lock rule keeps from being overridden).
+
+    Raises:
+        ReprocessTargetsError: a malformed band or id, or a family the record does not answer yet.
+    """
+    project = current_project_id()
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            scope = await resolve_scope(session, project, f)
+        return item_filter_sql(f, scope)
+    except (ValueError, FilterNotMovedError) as exc:
+        raise ReprocessTargetsError(str(exc)) from exc
+
+
+async def photos_for_image_ids(image_ids: Sequence[str]) -> list[StoredPhoto]:
+    """The stored photos among ``image_ids``, in the order named, without repeats."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = await photos_by_image_ids(session, project, image_ids)
+    return [found[i] for i in dict.fromkeys(image_ids) if i in found]
+
+
+async def item_keys_for_crop_ids(crop_ids: Sequence[str]) -> dict[str, int]:
+    """``{crop id: item_key}`` of the items among ``crop_ids`` (wire ids)."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await item_keys_by_crop_id(session, project, list(crop_ids))
+
+
+async def photos_for_item_keys(item_keys: Sequence[int]) -> list[StoredPhoto]:
+    async with async_session_factory()() as session, project_tx(session, current_project_id()):
+        return await photos_of_items(session, item_keys)
+
+
+async def item_keys_on_photos(photo_keys: Sequence[int]) -> list[int]:
+    async with async_session_factory()() as session, project_tx(session, current_project_id()):
+        return await item_keys_of_photos(session, photo_keys)
+
+
+async def photos_for_filter(f: ReprocessFilter) -> list[StoredPhoto]:
+    """The photos an image-unit filter names: every photo (``all_images``), the photos whose
+    open-vocabulary ledger entry is in the named states, or the photos holding an item the item filter
+    selects. Walked by keyset; a selection above :data:`MAX_SELECTION_SCAN` photos is refused (never
+    truncated).
+
+    Raises:
+        ReprocessTargetsError: more photos than the bound.
+    """
+    project = current_project_id()
+    where = None if has_image_selector(f) else await item_base_where(f)
+    out: list[StoredPhoto] = []
+    after = 0
+    while True:
+        async with async_session_factory()() as session, project_tx(session, project):
+            if f.open_vocab_status:
+                page = await photos_in_ledger_states(
+                    session,
+                    project,
+                    'open_vocab',
+                    ledger_states(f.open_vocab_status),
+                    after=after,
+                    limit=PHOTO_PAGE,
+                )
+            elif where is None:
+                page = await photos_page(session, project, after=after, limit=PHOTO_PAGE)
+            else:
+                page = await photos_of_where(session, project, where, after=after, limit=PHOTO_PAGE)
+        out.extend(page)
+        if len(out) > MAX_SELECTION_SCAN:
+            raise ReprocessTargetsError(
+                f'the filter reaches more than {MAX_SELECTION_SCAN} photos; narrow it'
+            )
+        if len(page) < PHOTO_PAGE:
+            return out
+        after = page[-1].photo_key
 
 
 async def scan_items(
@@ -187,61 +236,19 @@ async def scan_items(
     return out[:max_docs] if max_docs else out
 
 
-async def items_by_terms(
-    opensearch: AsyncOpenSearch,
-    field: str,
-    values: list[str],
-    *,
-    index: str,
-    includes: list[str],
-) -> list[tuple[str, dict[str, Any]]]:
-    """Items whose ``field`` (``crop_id`` or ``image_id``) is one of
-    ``values``."""
-    out: list[tuple[str, dict[str, Any]]] = []
-    for start in range(0, len(values), _ID_CHUNK):
-        chunk = values[start : start + _ID_CHUNK]
-        out.extend(
-            await scan_items(
-                opensearch,
-                {'bool': {'filter': [{'terms': {field: chunk}}]}},
-                index=index,
-                includes=includes,
-            )
-        )
-    return out
-
-
-async def existing_images(
-    opensearch: AsyncOpenSearch, image_ids: list[str], *, index: str
-) -> dict[str, dict[str, Any]]:
-    """``{image_id: images-doc source}`` for the ids that exist."""
-    found: dict[str, dict[str, Any]] = {}
-    for start in range(0, len(image_ids), _ID_CHUNK):
-        chunk = image_ids[start : start + _ID_CHUNK]
-        resp = await opensearch.search(
-            index=index,
-            body={
-                'size': len(chunk),
-                '_source': ['image_id', 'image_path', 'dataset_split'],
-                'query': {'terms': {'image_id': chunk}},
-            },
-        )
-        for hit in (resp.get('hits') or {}).get('hits') or []:
-            src = hit.get('_source') or {}
-            found[src.get('image_id') or hit['_id']] = src
-    return found
-
-
 __all__ = [
-    'NONE_BUCKET',
+    'PHOTO_PAGE',
+    'REGION_ONLY',
     'ReprocessTargetsError',
-    'existing_images',
     'has_image_selector',
     'has_profile_selector',
-    'image_filter_query',
-    'item_filter_query',
-    'items_by_terms',
+    'item_base_where',
+    'item_keys_for_crop_ids',
+    'item_keys_on_photos',
+    'photos_for_filter',
+    'photos_for_image_ids',
+    'photos_for_item_keys',
+    'region_only_fields',
     'scan_items',
-    'selector_clauses',
     'validate_targets',
 ]
