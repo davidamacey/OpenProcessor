@@ -28,42 +28,45 @@ import type {
 
 const JSON_HEADERS = { 'content-type': 'application/json' };
 
-function send<T>(path: string, method: string, body?: unknown): Promise<T> {
-  return apiFetch<T>(`${scoped()}/library${path}`, {
-    method,
-    ...(body === undefined ? {} : { headers: JSON_HEADERS, body: JSON.stringify(body) }),
-  });
-}
-
-function read<T>(path: string, signal?: AbortSignal): Promise<T> {
-  return apiFetch<T>(`${scoped()}/library${path}`, {}, signal);
-}
-
 const id = encodeURIComponent;
 
 /** `GET {L}/albums`: the albums, the served Favourites album among them. */
 export function listAlbums(cursor: string | null, signal?: AbortSignal): Promise<Albums> {
-  return read<Albums>(`/albums${qs({ cursor, limit: 200 })}`, signal);
+  return apiFetch<Albums>(
+    `${scoped()}/library/albums${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
 }
 
 /** `GET {L}/albums/{album_id}` */
 export function getAlbum(albumId: string, signal?: AbortSignal): Promise<Album> {
-  return read<Album>(`/albums/${id(albumId)}`, signal);
+  return apiFetch<Album>(`${scoped()}/library/albums/${id(albumId)}`, {}, signal);
 }
 
 /** `POST {L}/albums` */
 export function createAlbum(body: AlbumCreate): Promise<Album> {
-  return send<Album>('/albums', 'POST', body);
+  return apiFetch<Album>(`${scoped()}/library/albums`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `PATCH {L}/albums/{album_id}`: 409 when `expected_revision` is behind. */
 export function patchAlbum(albumId: string, body: AlbumPatch): Promise<Album> {
-  return send<Album>(`/albums/${id(albumId)}`, 'PATCH', body);
+  return apiFetch<Album>(`${scoped()}/library/albums/${id(albumId)}`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `DELETE {L}/albums/{album_id}`: the photos stay in the library. */
 export function deleteAlbum(albumId: string): Promise<void> {
-  return send<void>(`/albums/${id(albumId)}`, 'DELETE');
+  return apiFetch<void>(`${scoped()}/library/albums/${id(albumId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /** `POST {L}/albums/{album_id}/photos/remove`: take a selection out of the album. */
@@ -71,7 +74,10 @@ export function removeFromAlbum(
   albumId: string,
   body: TrashRequest,
 ): Promise<LibraryOpResponse> {
-  return send<LibraryOpResponse>(`/albums/${id(albumId)}/photos/remove`, 'POST', body);
+  return apiFetch<LibraryOpResponse>(
+    `${scoped()}/library/albums/${id(albumId)}/photos/remove`,
+    { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
+  );
 }
 
 /** `GET {L}/smart_albums` */
@@ -79,7 +85,11 @@ export function listSmartAlbums(
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<SmartAlbums> {
-  return read<SmartAlbums>(`/smart_albums${qs({ cursor, limit: 200 })}`, signal);
+  return apiFetch<SmartAlbums>(
+    `${scoped()}/library/smart_albums${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
 }
 
 /** `GET {L}/smart_albums/{smart_album_id}` */
@@ -87,12 +97,20 @@ export function getSmartAlbum(
   smartAlbumId: string,
   signal?: AbortSignal,
 ): Promise<SmartAlbum> {
-  return read<SmartAlbum>(`/smart_albums/${id(smartAlbumId)}`, signal);
+  return apiFetch<SmartAlbum>(
+    `${scoped()}/library/smart_albums/${id(smartAlbumId)}`,
+    {},
+    signal,
+  );
 }
 
 /** `POST {L}/smart_albums`: 422 `rule_invalid` carries the path of the first fault. */
 export function createSmartAlbum(body: SmartAlbumWrite): Promise<SmartAlbum> {
-  return send<SmartAlbum>('/smart_albums', 'POST', body);
+  return apiFetch<SmartAlbum>(`${scoped()}/library/smart_albums`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `PUT {L}/smart_albums/{smart_album_id}` */
@@ -100,12 +118,18 @@ export function saveSmartAlbum(
   smartAlbumId: string,
   body: SmartAlbumWrite,
 ): Promise<SmartAlbum> {
-  return send<SmartAlbum>(`/smart_albums/${id(smartAlbumId)}`, 'PUT', body);
+  return apiFetch<SmartAlbum>(`${scoped()}/library/smart_albums/${id(smartAlbumId)}`, {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `DELETE {L}/smart_albums/{smart_album_id}`: no undo, the page asks first. */
 export function deleteSmartAlbum(smartAlbumId: string): Promise<void> {
-  return send<void>(`/smart_albums/${id(smartAlbumId)}`, 'DELETE');
+  return apiFetch<void>(`${scoped()}/library/smart_albums/${id(smartAlbumId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /** `POST {L}/smart_albums/preview`: the count and first photos of an unsaved rule. */
@@ -122,7 +146,7 @@ export function previewRule(
 
 /** `GET {L}/rules/schema`: the fields, their operators and the limits of a rule. */
 export function getRuleSchema(signal?: AbortSignal): Promise<RuleSchema> {
-  return read<RuleSchema>('/rules/schema', signal);
+  return apiFetch<RuleSchema>(`${scoped()}/library/rules/schema`, {}, signal);
 }
 
 /** `GET {L}/keywords`: every keyword with its photo count (descendants included). */
@@ -130,22 +154,36 @@ export function listKeywords(
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<KeywordTree> {
-  return read<KeywordTree>(`/keywords${qs({ cursor, limit: 500 })}`, signal);
+  return apiFetch<KeywordTree>(
+    `${scoped()}/library/keywords${qs({ cursor, limit: 500 })}`,
+    {},
+    signal,
+  );
 }
 
 /** `POST {L}/keywords` */
 export function createKeyword(body: KeywordCreate): Promise<Keyword> {
-  return send<Keyword>('/keywords', 'POST', body);
+  return apiFetch<Keyword>(`${scoped()}/library/keywords`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `PATCH {L}/keywords/{keyword_id}`: rename or move. */
 export function patchKeyword(keywordId: string, body: KeywordPatch): Promise<Keyword> {
-  return send<Keyword>(`/keywords/${id(keywordId)}`, 'PATCH', body);
+  return apiFetch<Keyword>(`${scoped()}/library/keywords/${id(keywordId)}`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `DELETE {L}/keywords/{keyword_id}`: 409 `keyword_has_children` when it has children. */
 export function deleteKeyword(keywordId: string): Promise<void> {
-  return send<void>(`/keywords/${id(keywordId)}`, 'DELETE');
+  return apiFetch<void>(`${scoped()}/library/keywords/${id(keywordId)}`, {
+    method: 'DELETE',
+  });
 }
 
 /** `GET {L}/trash`: one page of trashed photos with the days left of each. */
@@ -153,16 +191,28 @@ export function listTrash(
   cursor: string | null,
   signal?: AbortSignal,
 ): Promise<TrashPage> {
-  return read<TrashPage>(`/trash${qs({ cursor, limit: 200 })}`, signal);
+  return apiFetch<TrashPage>(
+    `${scoped()}/library/trash${qs({ cursor, limit: 200 })}`,
+    {},
+    signal,
+  );
 }
 
 /** `POST {L}/photos/restore`: put a selection back in the library. */
 export function restorePhotos(body: TrashRequest): Promise<LibraryOpResponse> {
-  return send<LibraryOpResponse>('/photos/restore', 'POST', body);
+  return apiFetch<LibraryOpResponse>(`${scoped()}/library/photos/restore`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }
 
 /** `POST {L}/trash/empty`: a dry run answers the counts to show; the real call needs the
  *  count the person saw and starts the job that erases. */
 export function emptyTrash(body: TrashEmptyRequest): Promise<TrashEmptyResponse> {
-  return send<TrashEmptyResponse>('/trash/empty', 'POST', body);
+  return apiFetch<TrashEmptyResponse>(`${scoped()}/library/trash/empty`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
 }

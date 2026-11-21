@@ -78,6 +78,7 @@ const SCANNED_FILES = [
   'lib/api_workflow.ts',
   'lib/api_presets.ts',
   'lib/api_library.ts',
+  'lib/api_libraryCollections.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -524,6 +525,26 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/photos/annotations',
   'POST /library/photos/trash',
   'POST /library/operations/*/undo',
+  'DELETE /library/albums/*',
+  'DELETE /library/keywords/*',
+  'DELETE /library/smart_albums/*',
+  'GET /library/albums',
+  'GET /library/albums/*',
+  'GET /library/keywords',
+  'GET /library/rules/schema',
+  'GET /library/smart_albums',
+  'GET /library/smart_albums/*',
+  'GET /library/trash',
+  'PATCH /library/albums/*',
+  'PATCH /library/keywords/*',
+  'POST /library/albums',
+  'POST /library/albums/*/photos/remove',
+  'POST /library/keywords',
+  'POST /library/photos/restore',
+  'POST /library/smart_albums',
+  'POST /library/smart_albums/preview',
+  'POST /library/trash/empty',
+  'PUT /library/smart_albums/*',
 ]);
 
 function describeCalls(
