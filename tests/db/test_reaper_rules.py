@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as dt
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
 
 import pytest
 from fixtures.job_rows import insert_row, make_project, sql
@@ -13,13 +12,6 @@ from fixtures.reaper_support import Broker, environment, reaper, row, status
 
 from src.clients import task_queue
 from src.config.job_kinds import KINDS
-from src.config.job_kinds.kind import JobKind
-from src.config.queue import TaskQueues
-from src.services.jobs import reaper as reaper_module
-
-
-if TYPE_CHECKING:
-    import uuid
 
 
 pytestmark = pytest.mark.db
@@ -230,89 +222,6 @@ def test_rule_d_fails_a_job_that_waited_past_its_limit(env, broker) -> None:
     assert report.queue_wait_failed == 1
     assert row(env, late)[:4:3] == ('failed', 'queue_wait_exceeded')
     assert status(env, waiting) == 'queued'
-
-
-# --- rule i ---------------------------------------------------------------------------------
-
-
-@pytest.fixture
-def sync_kinds(monkeypatch):
-    # no production kind is synced by a projection task now; the rule is exercised with a test entry
-    monkeypatch.setattr(
-        reaper_module, 'PROJECTION_JOBS', (('cluster_partition', 'i', 'cluster_projection_sync'),)
-    )
-    for name, group in (('cluster_projection_sync', 'cluster_projection'),):
-        kind = JobKind(
-            name=name,
-            task_name=f'op.test.{name}',
-            queue=TaskQueues.JOBS,
-            project_scope='project',
-            soft_limit_s=3600,
-            hard_limit_s=4500,
-            max_queue_wait_s=3600,
-            exclusive_group=group,
-        )
-        monkeypatch.setitem(KINDS, name, kind)
-
-
-def projection_task(env, project, kind='cluster_partition') -> uuid.UUID:
-    [(task,)] = sql(
-        env,
-        "INSERT INTO search_projection_tasks (project_id, kind, payload) VALUES (%s, %s, '{}') RETURNING id",
-        project,
-        kind,
-    )
-    return task
-
-
-def test_rule_i_starts_the_sync_job_of_a_projection_task_once(env, broker, sync_kinds) -> None:
-    project = make_project(env)
-    task = projection_task(env, project)
-    report = reaper(broker).tick()
-    assert report.projection_started == 1
-    [(job_id, kind, key, requested_by)] = sql(
-        env,
-        'SELECT j.id, j.kind, j.idempotency_key, j.requested_by FROM search_projection_tasks t '
-        'JOIN jobs j ON j.id = t.job_id WHERE t.id = %s',
-        task,
-    )
-    assert (kind, key, requested_by) == ('cluster_projection_sync', f'i:{task}', 'reaper')
-    assert broker.sent == [('cluster_projection_sync', job_id)]
-    reaper(broker).tick()  # a second tick finds the task linked: no second job
-    assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'cluster_projection_sync'") == [(1,)]
-
-
-def test_rule_i_waits_while_the_group_is_busy(env, broker, sync_kinds) -> None:
-    project = make_project(env)
-    insert_row(
-        env,
-        project,
-        'running',
-        kind='cluster_projection_sync',
-        exclusive_group='cluster_projection',
-    )
-    task = projection_task(env, project)
-    reaper(broker).tick()
-    assert sql(env, 'SELECT job_id FROM search_projection_tasks WHERE id = %s', task) == [(None,)]
-
-
-def test_rule_i_does_nothing_for_a_kind_nobody_registered(env, broker, monkeypatch) -> None:
-    monkeypatch.setattr(
-        reaper_module, 'PROJECTION_JOBS', (('cluster_partition', 'i', 'cluster_projection_sync'),)
-    )
-    project = make_project(env)
-    task = projection_task(env, project)
-    reaper(broker).tick()
-    assert sql(env, 'SELECT job_id FROM search_projection_tasks WHERE id = %s', task) == [(None,)]
-    assert broker.sent == []
-
-
-def test_a_class_rename_or_merge_row_is_not_started_by_the_reaper(env, broker, sync_kinds) -> None:
-    project = make_project(env)
-    task = projection_task(env, project, 'class_rename')
-    reaper(broker).tick()
-    assert sql(env, 'SELECT job_id FROM search_projection_tasks WHERE id = %s', task) == [(None,)]
-    assert broker.sent == []
 
 
 # --- rule g ---------------------------------------------------------------------------------

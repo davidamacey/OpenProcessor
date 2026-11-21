@@ -175,38 +175,6 @@ def fail_queue_wait_exceeded(session: Session, batch: int = BATCH) -> list[JobRo
     return [_to_row(r) for r in session.execute(_FAIL_QUEUE_WAIT, {'batch': batch}).mappings()]
 
 
-# --- rules e and i: projection tasks with no job ------------------------------------------------
-
-
-@dataclass(frozen=True)
-class ProjectionTask:
-    id: uuid.UUID
-    project_id: uuid.UUID
-    kind: str
-    payload: Any
-
-
-_SELECT_PROJECTION_TASKS = text(
-    'SELECT id, project_id, kind, payload FROM search_projection_tasks '
-    'WHERE done_at IS NULL AND job_id IS NULL AND kind = ANY(:kinds) '
-    'ORDER BY created_at LIMIT :batch FOR UPDATE SKIP LOCKED'
-)
-
-
-def select_projection_tasks(
-    session: Session, kinds: list[str], batch: int = BATCH
-) -> list[ProjectionTask]:
-    found = session.execute(_SELECT_PROJECTION_TASKS, {'kinds': kinds, 'batch': batch})
-    return [ProjectionTask(r.id, r.project_id, r.kind, r.payload) for r in found]
-
-
-def link_projection_task(session: Session, task_id: uuid.UUID, job_id: uuid.UUID) -> None:
-    session.execute(
-        text('UPDATE search_projection_tasks SET job_id = :job WHERE id = :id AND job_id IS NULL'),
-        {'job': job_id, 'id': task_id},
-    )
-
-
 # --- rule h: a system pause whose cause is gone ------------------------------------------------
 
 _SELECT_SYSTEM_PAUSED = text(

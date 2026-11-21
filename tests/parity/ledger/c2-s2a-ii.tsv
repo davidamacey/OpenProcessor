@@ -7,10 +7,10 @@ tests/curation/test_history.py::test_merge_class_history_records_pre_merge_valid
 tests/curation/test_history.py::test_merge_class_carries_over_validation_to_the_target	python: tests/families_b/test_class_merge_job.py::test_the_job_folds_the_source_items_in_chunks_and_none_stays
 tests/curation/test_write_guards.py::TestAutomatedClassWritersExcludeTestHoldout::test_classes_merge_query_has_holdout_must_not	python: tests/families_b/test_class_merge_job.py::test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes
 tests/live/test_job_recovery_real_handlers.py::test_an_auto_resume_job_is_requeued_and_finished_after_the_worker_dies	gone: a rename queues no projection job any more (it was the only auto-resume kind the file ran); recovery of the merge job is the sigkill test of the same file
-tests/db/test_reaper_rules.py::test_rule_e_does_nothing_for_a_kind_nobody_registered	python: tests/db/test_reaper_rules.py::test_rule_i_does_nothing_for_a_kind_nobody_registered
-tests/db/test_reaper_rules.py::test_rule_e_starts_the_sync_job_of_a_projection_task_once	python: tests/db/test_reaper_rules.py::test_rule_i_starts_the_sync_job_of_a_projection_task_once
-tests/db/test_reaper_rules.py::test_rule_e_waits_while_the_group_is_busy	python: tests/db/test_reaper_rules.py::test_rule_i_waits_while_the_group_is_busy
-tests/db/test_reaper_rules.py::test_rule_i_starts_the_cluster_projection_sync	python: tests/db/test_reaper_rules.py::test_rule_i_starts_the_sync_job_of_a_projection_task_once
+tests/db/test_reaper_rules.py::test_rule_e_does_nothing_for_a_kind_nobody_registered	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_e_starts_the_sync_job_of_a_projection_task_once	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_e_waits_while_the_group_is_busy	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_i_starts_the_cluster_projection_sync	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
 tests/classes/test_projection_sync.py::test_a_class_merge_resets_the_writer_provenance_and_keeps_validation	gone: the merge no longer writes class_source or label_source; the fold gives the class and the writer words stay the claims'
 tests/classes/test_projection_sync.py::test_a_class_merge_writes_no_cluster_field	gone: the merge no longer writes a document; it adds no claim and touches no cluster field
 tests/classes/test_projection_sync.py::test_a_merge_row_moves_the_leftover_items_but_never_the_frozen_holdout	python: tests/families_b/test_class_merge_job.py::test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes

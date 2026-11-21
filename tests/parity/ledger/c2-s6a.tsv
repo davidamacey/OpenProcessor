@@ -8,3 +8,7 @@ tests/clustering/test_projection_fenced.py::test_failed_items_keep_the_old_parti
 tests/clustering/test_projection_fenced.py::test_a_box_key_updates_inside_the_item	gone: no search document holds a box cluster field any more (lane S6a)
 tests/clustering/test_activation_occ.py::test_one_activation_writes_one_projection_task_and_one_event	python: tests/clustering/test_activation_occ.py::test_one_activation_writes_one_event_and_no_projection_task
 tests/clustering/test_cluster_run_job.py::test_a_projection_start_is_idempotent_per_partition	python: tests/clustering/test_cluster_run_job.py::test_a_fill_start_is_idempotent_per_partition
+tests/db/test_reaper_rules.py::test_rule_i_starts_the_sync_job_of_a_projection_task_once	gone: reaper rules e and i are deleted (lane S6a, ruling 6d): no job kind is started from a projection task, so there is no rule to test
+tests/db/test_reaper_rules.py::test_rule_i_waits_while_the_group_is_busy	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_rule_i_does_nothing_for_a_kind_nobody_registered	gone: reaper rules e and i are deleted (lane S6a, ruling 6d)
+tests/db/test_reaper_rules.py::test_a_class_rename_or_merge_row_is_not_started_by_the_reaper	gone: reaper rules e and i are deleted (lane S6a, ruling 6d); with no rule that reads search_projection_tasks, a class_rename row cannot be started by the reaper
