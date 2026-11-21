@@ -95,7 +95,6 @@ class _Env:
         m = monkeypatch
         m.setattr(vlm_worker, 'curation_api_prefix', lambda: '/curation')
         m.setattr(vlm_worker, 'script_project_registry', lambda *_a, **_k: object())
-        m.setattr(vlm_worker, 'make_script_opensearch', lambda *_a, **_k: self)
         m.setattr(vlm_worker, 'projects_with_active_vlm', self._projects)
         m.setattr(vlm_worker, 'fetch_pending_ids', self._fetch)
         m.setattr(vlm_worker, 'label_batch', self._label)
@@ -114,18 +113,15 @@ class _Env:
 
         m.setattr(vlm_worker.asyncio, 'sleep', _sleep)
 
-    async def close(self) -> None:
-        return None
-
     async def _has_classes(self, _record: Any) -> bool:
         return True
 
     async def _projects(self, *_a: Any) -> list[Any]:
         return [SimpleNamespace(slug='alpha')]
 
-    async def _fetch(self, _os: Any, **kw: Any) -> list[str]:
+    async def _fetch(self, **kw: Any) -> list[str]:
         self.fetch_exclude.append(list(kw['exclude_ids']))
-        # Like OpenSearch: the crops are pending until a call labels them.
+        # Like the record: the crops are pending until a call labels them.
         return [] if self.done or set(kw['exclude_ids']) else ['c1', 'c2']
 
     async def _label(self, _c: Any, *, crop_ids: Any, **_k: Any) -> dict[str, Any]:
@@ -148,7 +144,7 @@ class _Env:
 def _args() -> Any:
     return vlm_cli.parse_args(
         [
-            '--api', 'http://api.test', '--opensearch', 'http://os.test',
+            '--api', 'http://api.test',
             '--vlm-batch-size', '2', '--concurrency', '1', '--poll-interval', '0.5',
             '--idle-stop-after', '6',
         ]

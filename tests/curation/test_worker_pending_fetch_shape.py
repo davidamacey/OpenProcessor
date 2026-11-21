@@ -1,10 +1,6 @@
-"""Both the VLM worker (``must_not: {ids: ...}``) and the region/cascade worker (``crop_id = ANY``
-in its SQL poll) push in-flight exclusion server-side
-instead of over-fetching ``batch_size + len(in_flight)`` docs and
-filtering in Python, set ``track_total_hits: False``, sort with a
-``crop_id`` tiebreaker, and (VLM worker only) merge what used to be 5
-separate ``term`` clauses on ``class_source`` into one ``terms`` clause.
-"""
+"""The region/cascade worker pushes in-flight exclusion into its SQL poll (``crop_id = ANY``)
+instead of over-fetching ``batch_size + len(in_flight)`` rows and filtering in Python. (The VLM
+worker's statement is ``tests/curation/test_vlm_work_selection_text.py``.)"""
 
 from __future__ import annotations
 
@@ -15,103 +11,10 @@ from typing import Any
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from scripts.curation import vlm_pending
 from src.db.repos.region_results import pending_region_statement
 
 
 PROJECT = uuid.UUID('01a1f653-62b8-76b4-966a-c935b412020a')
-
-
-# =============================================================================
-# VLM worker — _build_pending_query / fetch_pending_ids
-# =============================================================================
-
-
-def _count_term_clauses_on_field(query: Any, field: str) -> int:
-    n = 0
-    if isinstance(query, dict):
-        if 'term' in query and field in query['term']:
-            n += 1
-        for v in query.values():
-            n += _count_term_clauses_on_field(v, field)
-    elif isinstance(query, list):
-        for v in query:
-            n += _count_term_clauses_on_field(v, field)
-    return n
-
-
-def test_vlm_worker_class_source_exclusions_are_one_terms_clause() -> None:
-    query = vlm_pending._build_pending_query(0.8, vector_field='pe_embedding')
-    must_not = query['bool']['must_not']
-    # No separate `term` clauses on class_source left.
-    assert _count_term_clauses_on_field(must_not, 'class_source') == 0
-    terms_clause = next(
-        c['terms']['class_source']
-        for c in must_not
-        if 'terms' in c and 'class_source' in c.get('terms', {})
-    )
-    assert set(terms_clause) == {
-        'vlm',
-        'classifier_vlm_agreement',
-        'cluster_majority_agreement',
-        'assist_propagated',
-        'vlm_unmatched',
-        'vlm_new_class_pending',
-    }
-
-
-def test_vlm_worker_build_pending_query_pushes_exclude_ids_server_side() -> None:
-    query = vlm_pending._build_pending_query(
-        0.8, exclude_ids=['a', 'b'], vector_field='pe_embedding'
-    )
-    must_not = query['bool']['must_not']
-    assert {'ids': {'values': ['a', 'b']}} in must_not
-
-
-def test_vlm_worker_build_pending_query_omits_ids_clause_when_no_exclusions() -> None:
-    query = vlm_pending._build_pending_query(0.8, vector_field='pe_embedding')
-    must_not = query['bool']['must_not']
-    assert not any('ids' in c for c in must_not)
-
-
-@pytest.mark.asyncio
-async def test_vlm_worker_fetch_pending_ids_query_shape() -> None:
-    captured: dict[str, Any] = {}
-
-    class _StubSearch:
-        async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-            captured['index'] = index
-            captured['body'] = body
-            return {'hits': {'hits': [{'_id': 'c1'}, {'_id': 'c2'}]}}
-
-        async def get(self, *, index: str, id: str) -> dict[str, Any]:
-            raise RuntimeError('404 not found: no settings document (default VLM policy)')
-
-    from src.services.curation.vlm_scope import ScopeCache
-
-    ids = await vlm_pending.fetch_pending_ids(
-        _StubSearch(),
-        slug='default',
-        scope_cache=ScopeCache(),
-        batch_size=64,
-        classifier_skip_conf=0.8,
-        exclude_ids=['x1', 'x2'],
-    )
-    # The bound project's own items index, never a literal.
-    from src.config.curation_accessors import items_index
-
-    assert captured['index'] == items_index()
-    assert ids == ['c1', 'c2']
-    body = captured['body']
-    # Ids come back; the source holds only what counts the item's nested documents.
-    assert body['_source'] == ['region_boxes.box_id', 'assist']
-    assert 'stored_fields' not in body
-    assert body['track_total_hits'] is False
-    assert body['sort'] == [
-        {'created_at': {'order': 'asc', 'unmapped_type': 'date'}},
-        {'crop_id': 'asc'},
-    ]
-    assert {'ids': {'values': ['x1', 'x2']}} in body['query']['bool']['must_not']
 
 
 # =============================================================================

@@ -464,7 +464,27 @@ def _http_world(
     def _http_client(*_a: Any, **kw: Any) -> httpx.AsyncClient:
         return real_async_client(transport=httpx.MockTransport(api.handler), **kw)
 
-    monkeypatch.setattr(module, 'make_script_opensearch', _client)
+    if hasattr(module, 'make_script_opensearch'):
+        monkeypatch.setattr(module, 'make_script_opensearch', _client)
+    if hasattr(module, 'fetch_pending_ids'):
+        # The VLM worker reads the record; this world's record is the in-memory store of the
+        # project the poll is bound to, so a read of another project's still fails the test.
+        async def _pending(
+            *, slug: str, batch_size: int, exclude_ids: list[str] | None = None, **_kw: Any
+        ) -> list[str]:
+            bound = try_current_project()
+            assert bound is not None, 'the worker read the record unbound'
+            assert bound.record.slug == slug
+            index = _items_index(bound.record)
+            transport.calls.append((slug, 'record_read', {index}))
+            skip = set(exclude_ids or [])
+            return [
+                cid
+                for cid, doc in transport.docs[index].items()
+                if not doc.get('vlm_done') and cid not in skip
+            ][:batch_size]
+
+        monkeypatch.setattr(module, 'fetch_pending_ids', _pending)
     monkeypatch.setattr(module, 'script_project_registry', lambda *_a, **_kw: registry)
     monkeypatch.setattr(module.httpx, 'AsyncClient', _http_client)
     return transport, api

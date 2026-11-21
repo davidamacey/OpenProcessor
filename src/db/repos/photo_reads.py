@@ -729,6 +729,27 @@ async def crops_of_photos(
     }
 
 
+async def box_bboxes(
+    session: AsyncSession, item_keys: Sequence[int]
+) -> dict[int, list[tuple[float, float, float, float]]]:
+    """The boxes of each item, whatever their state, in box order (one statement,
+    ``uq_box_state_item_box`` by its ``item_key`` prefix)."""
+    if not item_keys:
+        return {}
+    rows = await session.execute(
+        text(
+            'SELECT item_key, bbox FROM box_state WHERE item_key = ANY(:items) '
+            'ORDER BY item_key, box_key'
+        ),
+        {'items': sorted(set(item_keys))},
+    )
+    found: dict[int, list[tuple[float, float, float, float]]] = {}
+    for r in rows:
+        x1, y1, x2, y2 = r.bbox
+        found.setdefault(r.item_key, []).append((x1, y1, x2, y2))
+    return found
+
+
 async def region_bbox(
     session: AsyncSession, item_key: int, box_id: str
 ) -> tuple[float, float, float, float] | None:

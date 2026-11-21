@@ -29,11 +29,13 @@ Sample = Literal['random', 'largest']
 # The lock rule of ``src/clients/occ_locks.py`` as columns of the folded state, in two parts. The
 # class half is the columns of ``fold_locks.is_locked_class``: a person or a validated import set the
 # class, or the item is in the test holdout. A question about the class (a machine class writer's
-# selection) asks only this half: a person's box does not lock the class. ``LOCKED`` is the whole
+# selection) asks only this half: a person's box does not lock the class. An item with no class
+# source (nothing decided its class) is not locked, so each term is false rather than NULL: a
+# ``NOT CLASS_LOCKED`` over a NULL would drop the item. ``LOCKED`` is the whole
 # item lock: also a person's or an import's box (``geometry_source``) or a validated region set.
 CLASS_LOCKED = (
-    "(s.class_source LIKE '%human%' OR (s.class_source = :sel_import AND s.class_validated) "
-    'OR s.holdout)'
+    "(coalesce(s.class_source LIKE '%human%', false) "
+    'OR coalesce(s.class_source = :sel_import AND s.class_validated, false) OR s.holdout)'
 )
 LOCKED = f"({CLASS_LOCKED} OR s.geometry_source IN ('human', 'import') OR s.region_validated)"
 _FROM = 'item_state s'

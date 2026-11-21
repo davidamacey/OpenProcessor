@@ -230,6 +230,8 @@ class TestAutomatedClassWritersExcludeTestHoldout:
             where.where == f's.item_key = ANY(:sel_keys) AND NOT s.excluded AND NOT {CLASS_LOCKED}'
         )
         assert 's.holdout' in CLASS_LOCKED
+        # no source is not a lock: a NULL term would make NOT CLASS_LOCKED drop the item
+        assert CLASS_LOCKED.count('coalesce(') == 2
         assert "s.class_source LIKE '%human%'" in CLASS_LOCKED
         assert where.params == {'sel_keys': [1, 2], 'sel_import': LABEL_IMPORT_CLASS_SOURCE}
 

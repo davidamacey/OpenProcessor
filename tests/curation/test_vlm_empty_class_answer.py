@@ -324,8 +324,8 @@ def _recent_empty(now: datetime, hours_ago: float) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_selectors_skip_items_with_a_recent_empty_answer() -> None:
-    from scripts.curation.vlm_pending import _build_pending_query
+async def test_the_sweep_skips_items_with_a_recent_empty_answer() -> None:
+    """(The worker's statement is ``tests/curation/test_vlm_work_selection_text.py`` and its plan test.)"""
     from src.services.curation.autolabel.selection import vlm_selection_query
 
     now = datetime.now(UTC)
@@ -339,10 +339,6 @@ async def test_selectors_skip_items_with_a_recent_empty_answer() -> None:
         d['pe_embedding'] = [0.0]
     fake = QueryFakeOpenSearch({ITEMS: docs})
 
-    worker = await fake.search(
-        index=ITEMS,
-        body={'size': 50, 'query': _build_pending_query(0.8, vector_field='pe_embedding')},
-    )
     sweep = await fake.search(
         index=ITEMS,
         body={
@@ -356,9 +352,7 @@ async def test_selectors_skip_items_with_a_recent_empty_answer() -> None:
             ),
         },
     )
-    expected = {'stale_empty', 'answered', 'never'}
-    assert {h['_id'] for h in worker['hits']['hits']} == expected
-    assert {h['_id'] for h in sweep['hits']['hits']} == expected
+    assert {h['_id'] for h in sweep['hits']['hits']} == {'stale_empty', 'answered', 'never'}
 
 
 def test_all_review_tab_surfaces_empty_answers() -> None:

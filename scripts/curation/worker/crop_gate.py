@@ -20,7 +20,7 @@ import random
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from src.clients.occ_locks import is_locked_class
+from src.domain.fold_locks import is_locked_class
 from src.services.curation.metrics import (
     OP_REGION_SEGMENTER_CALLS_TOTAL,
     OP_REGION_SEGMENTER_SECONDS_TOTAL,
@@ -52,13 +52,9 @@ def class_label(t: _ItemTask) -> str:
 
 def _locked(t: _ItemTask) -> bool:
     """A person (or a validated import) owns the item's class, any writer validated it, or it is in
-    the frozen holdout: the lock rule (``occ_locks.is_locked_class``)."""
+    the frozen holdout: the lock rule (``fold_locks.is_locked_class``)."""
     return bool(t.class_validated) or is_locked_class(
-        {
-            'class_source': t.class_source,
-            'class_validated': t.class_validated,
-            'test_holdout': t.test_holdout,
-        }
+        class_source=t.class_source, class_validated=t.class_validated, holdout=t.test_holdout
     )
 
 

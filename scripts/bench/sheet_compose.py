@@ -259,43 +259,32 @@ def _inside_crop(box: Sequence[float], item: Sequence[float]) -> BBoxNorm:
     )
 
 
-async def load_crops(opensearch: Any, max_items: int) -> list[Crop]:
+async def load_crops(max_items: int) -> list[Crop]:
     """Up to ``max_items`` crops of the bound project: the derived files of its stored items."""
-    from src.config import get_curation_config, get_region_fields
-    from src.domain.region_boxes import read_boxes
-    from src.services.curation.derived_files import (
-        CropCut,
-        DerivedPhoto,
-        crop_store_keys,
-        derived_bytes,
-    )
-    from src.services.curation.reprocess_targets import scan_items
+    from src.config.project_context import current_project_id
+    from src.db.queries.item_filter import FilterSql
+    from src.db.repos.photo_reads import box_bboxes, crop_sources
+    from src.db.repos.selection_reads import selection_crop_ids
+    from src.db.session import async_session_factory, project_tx
+    from src.services.curation.derived_files import CropCut, crop_store_keys, derived_bytes
+    from src.services.curation.image_serving import derived_photo
 
-    fields = get_region_fields()
-    rows = await scan_items(
-        opensearch,
-        {
-            'bool': {
-                'filter': [{'exists': {'field': 'image_id'}}, {'exists': {'field': 'bbox_norm'}}]
-            }
-        },
-        index=get_curation_config().items_index,
-        includes=['image_id', 'image_path', 'bbox_norm', fields.boxes],
-        max_docs=max_items,
-    )
-    by_image: dict[str, list[tuple[str, dict[str, Any]]]] = {}
-    for crop_id, source in rows:
-        if len(source.get('bbox_norm') or []) == 4 and source.get('image_path'):
-            by_image.setdefault(str(source['image_id']), []).append((crop_id, source))
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        ids = await selection_crop_ids(session, project, FilterSql('', {}), limit=max_items)
+        sources = await crop_sources(session, project, ids)
+        boxes_of = await box_bboxes(session, [c.item_key for c in sources.values()])
+    by_image: dict[str, list[str]] = {}
+    for crop_id, source in sources.items():
+        by_image.setdefault(source.photo.image_id, []).append(crop_id)
     crops: list[Crop] = []
-    for image_id, group in by_image.items():
-        photo = DerivedPhoto(image_id, str(group[0][1]['image_path']))
-        cuts = [CropCut(tuple(source['bbox_norm'])) for _id, source in group]
+    for group in by_image.values():
+        photo = derived_photo(sources[group[0]].photo)
+        cuts = [CropCut(sources[crop_id].bbox) for crop_id in group]
         keys = await crop_store_keys(photo, cuts)
-        for (crop_id, source), cut, key in zip(group, cuts, keys, strict=True):
-            boxes = tuple(
-                _inside_crop(b.bbox_norm, source['bbox_norm']) for b in read_boxes(source, fields)
-            )
+        for crop_id, cut, key in zip(group, cuts, keys, strict=True):
+            source = sources[crop_id]
+            boxes = tuple(_inside_crop(b, source.bbox) for b in boxes_of.get(source.item_key, []))
             jpeg = await asyncio.to_thread(derived_bytes, key)
             crops.append(Crop(crop_id, cut.name, jpeg, boxes))
     return crops
@@ -323,24 +312,19 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument('--project', required=True, help='project slug (ingested from a public set)')
     run.add_argument('--count', type=int, default=200, help='sheets per kind (default 200)')
     run.add_argument('--endpoint', required=True, help='name of the VLM endpoint to send to')
-    run.add_argument('--opensearch-url', default='http://localhost:4607')
     return parser
 
 
 async def _run(args: argparse.Namespace) -> int:
-    from src.services.projects.guard import make_script_opensearch
-
-    opensearch = make_script_opensearch([args.opensearch_url], use_ssl=False, timeout=300)
     sender: EndpointSender | None = None
     try:
-        crops = await load_crops(opensearch, POOL_ITEMS)
+        crops = await load_crops(POOL_ITEMS)
         sender = await open_sender(args.endpoint)
         await bench(args.count, crops, sender)
     except SheetBenchError as exc:
         print(f'error: {exc}', file=sys.stderr)
         return 2
     finally:
-        await opensearch.close()
         if sender is not None:
             await sender.aclose()
     return 0
