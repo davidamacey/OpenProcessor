@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0017c_combine_carried'
+HEAD = '0017d_read_indexes'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -87,3 +87,38 @@ def test_a_second_upgrade_changes_nothing(pg) -> None:
     with engine.connect() as conn:
         assert conn.execute(text('SELECT count(*) FROM alembic_version')).scalar_one() == 1
     engine.dispose()
+
+
+_GROUPS_RUN_DEF = (
+    'SELECT indexdef, indisvalid FROM pg_indexes JOIN pg_class c ON c.relname = indexname '
+    "JOIN pg_index i ON i.indexrelid = c.oid WHERE indexname = 'ix_near_dup_groups_run'"
+)
+
+
+def test_the_group_page_index_gains_the_lineage_column_and_downgrade_removes_it(pg) -> None:
+    """0017d rebuilds ``ix_near_dup_groups_run`` with CONCURRENTLY under its old name (a valid index
+    at every point: the old name is only dropped once the new one is built)."""
+    from alembic import command
+
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        definition, valid = conn.execute(text(_GROUPS_RUN_DEF)).one()
+        assert definition.endswith('(run_id, purpose, member_count DESC, lineage_id)'), definition
+        assert valid
+        conn.commit()  # the runner commits before Alembic starts: an open transaction is "external"
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0017c_combine_carried')
+        conn.commit()
+        definition, valid = conn.execute(text(_GROUPS_RUN_DEF)).one()
+        assert definition.endswith('(run_id, purpose, member_count DESC)'), definition
+        assert valid
+        assert not conn.execute(
+            text("SELECT 1 FROM pg_indexes WHERE indexname = 'ix_near_dup_groups_run_next'")
+        ).all()
+    engine.dispose()
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    with pg.engine('owner').connect() as conn:
+        definition, valid = conn.execute(text(_GROUPS_RUN_DEF)).one()
+        assert definition.endswith('lineage_id)'), definition
+        assert valid

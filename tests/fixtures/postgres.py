@@ -98,7 +98,9 @@ class _ContainerHolder:
                 password=_PASSWORDS['super'],
                 dbname='postgres',
                 driver=None,
-            )
+            ).with_command(
+                ['postgres', '-c', 'random_page_cost=1.1']
+            )  # as docker-compose.yml: the plans are production's
             container.start()
         except Exception as exc:  # any start failure is reported as unavailable
             self.error = f'cannot start the test PostgreSQL container: {type(exc).__name__}: {exc}'

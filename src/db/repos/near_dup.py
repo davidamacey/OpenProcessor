@@ -198,22 +198,31 @@ async def item_groups(
     }
 
 
-async def count_without_vector(
-    session: AsyncSession, project_id: uuid.UUID, level: str, vector_table: str, *, cap: int
-) -> int:
-    """How many photos (image level) or items (item level) of the project hold no vector in
-    ``vector_table``, counted up to ``cap``: the project's rows by ``ix_photos_project_photo`` or
-    ``ix_item_state_updated``, each probed on the vector table's primary key."""
+def without_vector_sql(level: str, vector_table: str) -> str:
+    """The inner statement of :func:`count_without_vector`: the project's rows that hold no vector.
+
+    The absence is a correlated scalar subquery tested ``IS NULL``, not an anti-join predicate: the
+    planner may turn the latter into a hashed anti join that reads the whole vector table, while a
+    scalar subquery cannot be hashed, so each project row probes the vector table's primary key
+    (same pattern as the ``embedding_state`` filter, 78b997d91)."""
     source, subject = (
         ('photos s', 's.photo_key') if level == 'image' else ('item_state s', 's.item_key')
     )
     vec = checked_table(vector_table)
+    return (
+        f'SELECT 1 FROM {source} WHERE s.project_id = :project '  # nosec B608 - validated table name, bound values
+        f'AND (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject} LIMIT 1) IS NULL LIMIT :cap'
+    )
+
+
+async def count_without_vector(
+    session: AsyncSession, project_id: uuid.UUID, level: str, vector_table: str, *, cap: int
+) -> int:
+    """How many photos (image level) or items (item level) of the project hold no vector in
+    ``vector_table``, counted up to ``cap``: the project's rows by an index on ``project_id``
+    (``ix_photos_project_photo``, ``item_state``'s), each probed on the vector table's primary key."""
     row = await session.execute(
-        text(
-            f'SELECT count(*) FROM (SELECT 1 FROM {source} WHERE s.project_id = :project '  # nosec B608 - validated table name, bound values
-            f'AND NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
-            'LIMIT :cap) c'
-        ),
+        text(f'SELECT count(*) FROM ({without_vector_sql(level, vector_table)}) c'),  # nosec B608 - built from validated names
         {'project': project_id, 'cap': cap},
     )
     return int(row.scalar_one())
@@ -655,11 +664,14 @@ async def page_groups(
         stmt = stmt.where(NearDupGroup.has_holdout == has_holdout)
     if after is not None:
         size, lineage = after
+        # ``member_count <= size`` is the index bound that starts a deep page at the cursor; the OR
+        # alone is not an index condition
         stmt = stmt.where(
+            NearDupGroup.member_count <= size,
             or_(
                 NearDupGroup.member_count < size,
                 and_(NearDupGroup.member_count == size, NearDupGroup.lineage_id > lineage),
-            )
+            ),
         )
     rows = await session.scalars(
         stmt.order_by(NearDupGroup.member_count.desc(), NearDupGroup.lineage_id).limit(limit)

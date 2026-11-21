@@ -89,6 +89,7 @@ def test_postgres_volume_connections_and_tcp_healthcheck() -> None:
     assert 'openprocessor-pg:/var/lib/postgresql' in pg['volumes']
     assert re.search(r'max_connections=\$\{OP_PG_MAX_CONNECTIONS:-400\}', _command('postgres'))
     assert 'password_encryption=scram-sha-256' in _command('postgres')
+    assert 'random_page_cost=1.1' in _command('postgres')
     probe = ' '.join(pg['healthcheck']['test'])
     assert 'pg_isready' in probe
     assert '-h 127.0.0.1' in probe, 'the socket-only first-init server must not count as ready'

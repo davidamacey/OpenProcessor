@@ -140,14 +140,26 @@ async def test_the_cursor_orders_by_the_number_not_by_its_text_across_a_digit_bo
 
 @pytest.fixture(scope='module')
 def stream_world(pg) -> Any:
-    """The project's stream beside another project's and the global one, 100,000 rows each."""
+    """The project's stream beside another project's and the global one, 100,000 rows each.
+
+    A live stream's rows are old: their transaction ids lie below the cluster's oldest running
+    transaction (``pg_snapshot_xmin``), which is what the page's ``xid < xmin`` bound keeps. The
+    seed puts every row below it too, so the planner's estimate of that bound is the one of a real
+    stream (rows written at ids above a fresh server's xmin are not visible, and the planner
+    correctly expects few of them)."""
     project = _new_project(pg)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT pg_snapshot_xmin(pg_current_snapshot())::text::bigint'
+        ).fetchone()
+        assert row is not None
+        xmin = int(row[0])
+        assert xmin > 2, xmin
         for owner in (project, _new_project(pg), None):
             conn.execute(
                 'INSERT INTO events (xid, project_id, type, payload) SELECT '
-                "CAST(g AS text)::xid8, %s, 'x', '{}'::jsonb FROM generate_series(1, 100000) g",
-                (owner,),
+                "CAST(1 + g %% %s AS text)::xid8, %s, 'x', '{}'::jsonb FROM generate_series(1, 100000) g",
+                (xmin - 1, owner),
             )
         conn.execute('VACUUM ANALYZE events')
         yield conn, project
@@ -155,27 +167,7 @@ def stream_world(pg) -> Any:
 
 @pytest.mark.parametrize(
     ('stream', 'index'),
-    [
-        pytest.param(
-            'scoped',
-            'ix_events_cursor',
-            marks=pytest.mark.xfail(
-                strict=False,
-                reason='FX-IX: the page query estimates ~500 rows for the row comparison and in '
-                'about one run of three plans a Bitmap Heap Scan and a Sort, so it passes or '
-                'fails with the sampled statistics',
-            ),
-        ),
-        pytest.param(
-            'global',
-            'ix_events_cursor_global',
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason='FX-IX: the global page plans a Bitmap Heap Scan on ix_events_cursor_global '
-                'and a Sort (the row comparison is estimated at 499 rows of 100,000)',
-            ),
-        ),
-    ],
+    [('scoped', 'ix_events_cursor'), ('global', 'ix_events_cursor_global')],
 )
 def test_both_cursor_queries_use_their_index(stream_world, stream: str, index: str) -> None:
     conn, project = stream_world

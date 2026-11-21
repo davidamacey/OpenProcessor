@@ -43,11 +43,13 @@ def new_project(conn: psycopg.Connection[Any]) -> uuid.UUID:
     return project
 
 
-def seed_items(conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = ROWS) -> None:
+def seed_items(
+    conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = ROWS, *, ranks: int = 1
+) -> None:
     """``rows`` photos with one item each: five classes, half validated, a seventh without a
-    confidence, distinct update times."""
+    confidence, distinct update times; ``ranks`` distinct crop ranks (1 for all by default)."""
     seed_photos(conn, [project], rows)
-    seed_item_rows(conn, project)
+    seed_item_rows(conn, project, ranks=ranks)
 
 
 def seed_photos(conn: psycopg.Connection[Any], projects: Sequence[uuid.UUID], rows: int) -> None:
@@ -62,21 +64,25 @@ def seed_photos(conn: psycopg.Connection[Any], projects: Sequence[uuid.UUID], ro
     )
 
 
-def seed_item_rows(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
-    """One item, with its state and the summary, for each photo the project already has."""
+def seed_item_rows(conn: psycopg.Connection[Any], project: uuid.UUID, *, ranks: int = 1) -> None:
+    """One item, with its state and the summary, for each photo the project already has. The three
+    values ``items`` copies (``created_at``, ``sort_area``, ``sort_rank``) are written first and
+    ``item_state`` takes them from the item, as ``store_states`` keeps them equal (15a 2.3)."""
     conn.execute(
-        'INSERT INTO items (project_id, photo_key, crop_id) '
-        'SELECT project_id, photo_key, gen_random_uuid() FROM photos WHERE project_id = %s',
-        (project,),
+        'INSERT INTO items (project_id, photo_key, crop_id, created_at, sort_area, sort_rank) '
+        'SELECT project_id, photo_key, gen_random_uuid(), '
+        "now() - (photo_key || ' seconds')::interval, random(), 1 + photo_key %% %s "
+        'FROM photos WHERE project_id = %s',
+        (ranks, project),
     )
     conn.execute(
         'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
         'geometry_source, geometry_revision, class_id, class_validated, class_confidence, '
         'region_revision, created_at, updated_at) '
-        "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', random(), 1, "
+        "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', i.sort_area, i.sort_rank, "
         "'detector', 0, (i.item_key %% %s)::int, i.item_key %% 2 = 0, "
         'CASE WHEN i.item_key %% 7 = 0 THEN NULL ELSE random() END, 0, '
-        "now() - (i.item_key || ' seconds')::interval, now() - (i.item_key || ' seconds')::interval "
+        "i.created_at, now() - (i.item_key || ' seconds')::interval "
         'FROM items i WHERE i.project_id = %s',
         (CLASSES, project),
     )
@@ -92,10 +98,14 @@ def sorted_rows(plan: str) -> int:
     return max((int(n) for n in re.findall(r'Sort  \(cost=[\d.]+ rows=(\d+)', plan)), default=0)
 
 
-def seed_plan_world(conn: psycopg.Connection[Any]) -> uuid.UUID:
+def seed_plan_world(conn: psycopg.Connection[Any], *, detector_scored: bool = False) -> uuid.UUID:
     """A project of :data:`PLAN_ROWS` items among another project's rows of the same size, the
-    shape a plan test reads at: a project filter is selective, so an index is the right plan."""
-    seed_items(conn, new_project(conn), PLAN_ROWS)
+    shape a plan test reads at: a project filter is selective, so an index is the right plan.
+    ``detector_scored`` gives both projects' items a detector confidence, all but a hundredth (the
+    walk's missing segment): a project that runs a detector looks like this, and the column's
+    statistics then describe each project rather than one scored beside one unscored."""
+    other = new_project(conn)
+    seed_items(conn, other, PLAN_ROWS)
     project = new_project(conn)
     seed_items(conn, project, PLAN_ROWS)
     # a person labelled the validated half and a model the rest: the sources a filter names
@@ -104,6 +114,12 @@ def seed_plan_world(conn: psycopg.Connection[Any]) -> uuid.UUID:
         'WHERE project_id = %s',
         (project,),
     )
+    if detector_scored:
+        conn.execute(
+            'UPDATE item_state SET detector_confidence = random() '
+            'WHERE project_id IN (%s, %s) AND item_key %% 100 <> 0',
+            (project, other),
+        )
     fill_item_summary(conn, project)
     conn.execute('VACUUM ANALYZE item_state')
     return project
