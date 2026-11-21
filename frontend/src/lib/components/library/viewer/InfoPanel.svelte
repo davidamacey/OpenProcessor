@@ -25,7 +25,7 @@
   } from '$lib/library/metadataFormat';
   import { SLOTS } from '$lib/library/slots';
 
-  export type EditKind = 'time' | 'place' | 'keywords';
+  export type EditKind = 'time' | 'place' | 'keywords' | 'gpx';
   interface Props {
     photo: PhotoDetail;
     /** Opens the dialog of an edit; the panel's edit buttons call it. */
@@ -174,6 +174,13 @@
         icon="location"
         data-testid="edit-place"
         onclick={() => onedit('place')}>Set location</Button
+      >
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="track"
+        data-testid="edit-gpx"
+        onclick={() => onedit('gpx')}>Geotag from a GPX track</Button
       >
     </div>
   </section>

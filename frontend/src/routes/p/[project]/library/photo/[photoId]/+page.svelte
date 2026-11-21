@@ -11,6 +11,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import CaptureTimeDialog from '$components/library/viewer/CaptureTimeDialog.svelte';
+  import GpxUploadDialog from '$components/library/viewer/GpxUploadDialog.svelte';
   import InfoPanel, { type EditKind } from '$components/library/viewer/InfoPanel.svelte';
   import KeywordEditor from '$components/library/viewer/KeywordEditor.svelte';
   import LocationDialog from '$components/library/viewer/LocationDialog.svelte';
@@ -159,6 +160,12 @@
     <LocationDialog
       mediaIds={[photo.image_id]}
       from={photo.capture.location}
+      onclose={() => (dialog = null)}
+      onchanged={() => void viewer.refresh()}
+    />
+  {:else if dialog === 'gpx'}
+    <GpxUploadDialog
+      mediaIds={[photo.image_id]}
       onclose={() => (dialog = null)}
       onchanged={() => void viewer.refresh()}
     />

@@ -533,6 +533,9 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/media/text',
   'POST /library/media/keywords',
   'GET /library/keywords',
+  'GET /library/tracks',
+  'POST /library/tracks/gpx',
+  'POST /library/tracks/*/geotag',
 ]);
 
 function describeCalls(

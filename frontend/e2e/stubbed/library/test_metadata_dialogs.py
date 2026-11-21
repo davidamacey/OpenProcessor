@@ -5,6 +5,7 @@ operation and offers Undo."""
 from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
 from viewer_stub import serve_viewer
@@ -218,3 +219,104 @@ def test_at_430_a_dialog_fits_and_returns_focus(stub, page, app_url):
     page.keyboard.press('Escape')
     expect(dialog).to_have_count(0)
     expect(page.get_by_test_id('edit-keywords')).to_be_focused()
+
+
+# --- GPX --------------------------------------------------------------------
+
+
+def _gpx_dialog(page):
+    page.get_by_test_id('edit-gpx').click()
+    dialog = page.get_by_role('dialog', name='Geotag from a GPX track')
+    expect(dialog).to_be_visible()
+    return dialog
+
+
+def test_gpx_pick_a_track_dry_run_apply_undo(stub, page, app_url):
+    v, image_id = _open(stub, page, app_url)
+    dialog = _gpx_dialog(page)
+    tracks = dialog.get_by_test_id('gpx-track')
+    expect(tracks).to_have_count(1)
+    expect(dialog.get_by_test_id('gpx-tracks')).to_contain_text('lisbon_walk.gpx')
+    expect(dialog.get_by_test_id('edit-apply')).to_be_disabled()
+    tracks.first.check()
+    expect(dialog.get_by_test_id('edit-sample')).to_contain_text(
+        'Position', timeout=ACTION_TIMEOUT_MS
+    )
+    dry = _posts(stub, '/tracks/trk-1/geotag')[-1][2]
+    assert dry['dry_run'] is True
+    assert dry['selection'] == {'media_ids': [image_id], 'filter': None}
+    assert dry['camera_offset_minutes'] == 0
+    assert v.edits.get(image_id) is None
+    dialog.get_by_test_id('edit-apply').click()
+    expect(page.get_by_text('Position set from the track for 1 photo')).to_be_visible()
+    expect(
+        page.get_by_test_id('info-source').filter(has_text='Placed from a GPX track')
+    ).to_have_count(1)
+    page.get_by_role('button', name='Undo').click()
+    expect(
+        page.get_by_test_id('info-source').filter(has_text='From the GPS position in the file')
+    ).to_have_count(1)
+
+
+def test_gpx_the_camera_clock_correction_goes_with_the_dry_run(stub, page, app_url):
+    _open(stub, page, app_url)
+    dialog = _gpx_dialog(page)
+    dialog.get_by_test_id('gpx-track').first.check()
+    expect(dialog.get_by_test_id('edit-sample')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    with expect_handled(
+        page,
+        lambda r: (
+            r.method == 'POST'
+            and 'geotag' in r.url
+            and r.post_data_json['camera_offset_minutes'] == -90
+        ),
+    ):
+        dialog.get_by_test_id('gpx-clock').fill('-90')
+
+
+def test_gpx_upload_adds_the_track_and_selects_it(stub, page, app_url):
+    _open(stub, page, app_url)
+    dialog = _gpx_dialog(page)
+    dialog.get_by_test_id('gpx-file-input').set_input_files(
+        files=[{'name': 'porto_run.gpx', 'mimeType': 'application/gpx+xml', 'buffer': b'<gpx/>'}]
+    )
+    expect(page.get_by_text('1 track added')).to_be_visible()
+    expect(dialog.get_by_test_id('gpx-tracks')).to_contain_text('porto_run.gpx')
+    expect(dialog.get_by_test_id('gpx-track').nth(1)).to_be_checked()
+    expect(dialog.get_by_test_id('edit-sample')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_gpx_with_no_tracks_says_what_to_do(stub, page, app_url):
+    _open(stub, page, app_url)
+    stub.on(
+        'GET',
+        r'/library/tracks(\?|$)',
+        {
+            'next_cursor': None,
+            'total': 0,
+            'total_capped': False,
+            'total_unknown': False,
+            'tracks': [],
+        },
+    )
+    dialog = _gpx_dialog(page)
+    expect(dialog.get_by_test_id('gpx-empty')).to_contain_text('Upload a GPX file')
+    expect(dialog.get_by_test_id('edit-apply')).to_be_disabled()
+
+
+def test_gpx_tracks_that_cannot_be_read_show_the_failure_with_retry(stub, page, app_url):
+    _open(stub, page, app_url)
+    stub.on('GET', r'/library/tracks(\?|$)', (500, {'detail': 'The tracks could not be read.'}))
+    dialog = _gpx_dialog(page)
+    expect(dialog.get_by_test_id('error-state')).to_contain_text('The tracks could not be read.')
+    expect(dialog.get_by_role('button', name='Retry')).to_be_visible()
+
+
+def test_gpx_a_refused_upload_says_why(stub, page, app_url):
+    _open(stub, page, app_url)
+    stub.on('POST', r'/library/tracks/gpx$', (422, {'detail': 'That file is not a GPX track.'}))
+    dialog = _gpx_dialog(page)
+    dialog.get_by_test_id('gpx-file-input').set_input_files(
+        files=[{'name': 'notes.gpx', 'mimeType': 'application/gpx+xml', 'buffer': b'nope'}]
+    )
+    expect(page.get_by_text('That file is not a GPX track.')).to_be_visible()

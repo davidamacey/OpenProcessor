@@ -283,6 +283,13 @@ def _viewer_views() -> list[View]:
 
         return run
 
+    def refuse_read(route_re: str, sentence: str) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+            stub.on('GET', route_re, (500, {'detail': sentence}))
+
+        return run
+
     def hold(route_re: str) -> Serve:
         def run(stub: Any) -> None:
             full(stub)
@@ -304,6 +311,23 @@ def _viewer_views() -> list[View]:
     time_dialog = dialog('edit-time', '[data-testid=edit-sample]')
     place_dialog = dialog('edit-place', '[data-testid=edit-sample]')
     keyword_dialog = dialog('edit-keywords', '[data-testid=keywords-current]')
+
+    def uploaded(page: Any) -> None:
+        page.get_by_test_id('gpx-track').first.check()
+
+    def gpx_empty(stub: Any) -> None:
+        full(stub)
+        stub.on(
+            'GET',
+            r'/library/tracks(\?|$)',
+            {
+                'next_cursor': None,
+                'total': 0,
+                'total_capped': False,
+                'total_unknown': False,
+                'tracks': [],
+            },
+        )
 
     def text_form(page: Any) -> None:
         if page.viewport_size['width'] < 768:
@@ -380,6 +404,28 @@ def _viewer_views() -> list[View]:
                     dialog('edit-keywords', '[data-testid=edit-sample]', add_keyword),
                 ),
                 State('empty', full, image, keyword_dialog),
+            ),
+        ),
+        View(
+            'library-photo-gpx',
+            photo,
+            (
+                State(
+                    'full', full, image, dialog('edit-gpx', '[data-testid=edit-sample]', uploaded)
+                ),
+                State('empty', gpx_empty, image, dialog('edit-gpx', '[data-testid=gpx-empty]')),
+                State(
+                    'loading',
+                    hold(r'/library/tracks(\?|$)'),
+                    image,
+                    dialog('edit-gpx', '[data-testid=gpx-loading]'),
+                ),
+                State(
+                    'failed',
+                    refuse_read(r'/library/tracks(\?|$)', 'The tracks could not be read.'),
+                    image,
+                    dialog('edit-gpx', '[data-testid=error-state]'),
+                ),
             ),
         ),
         View('library-photo-text', photo, (State('full', full, image, text_form),)),

@@ -7,6 +7,7 @@
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   CaptureTimeRequest,
+  GeotagRequest,
   KeywordsRequest,
   KeywordTree,
   LocationRequest,
@@ -16,6 +17,7 @@ import type {
   PhotoDetail,
   PhotoNeighbours,
   TextRequest,
+  Tracks,
 } from '$contracts/ts/libraryWire';
 
 /** `GET {L}/photos/{image_id}`: one photo with its effective values and their sources. */
@@ -98,6 +100,29 @@ export function postKeywords(body: KeywordsRequest): Promise<MetadataOpResponse>
 /** `GET {L}/keywords`: the library's keywords, for suggestions while typing one. */
 export function getKeywords(signal?: AbortSignal): Promise<KeywordTree> {
   return apiFetch<KeywordTree>(`${scoped()}/library/keywords`, {}, signal);
+}
+
+/** `GET {L}/tracks`: the GPS tracks of the library (GPX files found or uploaded). */
+export function getTracks(signal?: AbortSignal): Promise<Tracks> {
+  return apiFetch<Tracks>(`${scoped()}/library/tracks`, {}, signal);
+}
+
+/** `POST {L}/tracks/gpx`: upload GPX files; the answer is the tracks they made. */
+export function uploadGpx(files: readonly File[]): Promise<Tracks> {
+  const body = new FormData();
+  for (const f of files) body.append('files', f, f.name);
+  return apiFetch<Tracks>(`${scoped()}/library/tracks/gpx`, { method: 'POST', body });
+}
+
+/** `POST {L}/tracks/{track_id}/geotag`: place photos that have no position from a track. */
+export function postGeotag(
+  trackId: string,
+  body: GeotagRequest,
+): Promise<MetadataOpResponse> {
+  return apiFetch<MetadataOpResponse>(
+    `${scoped()}/library/tracks/${encodeURIComponent(trackId)}/geotag`,
+    { method: 'POST', ...json(body) },
+  );
 }
 
 /** The 360 px thumbnail of a photo from its id (the neighbours are served as ids only). */
