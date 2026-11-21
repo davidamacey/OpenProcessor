@@ -20,6 +20,7 @@ from curation.query_fakes import QueryFakeOpenSearch
 from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
 from src.domain.region_boxes import RegionBox, boxes_write_fields
+from src.services.clustering.region_fp import Match, Matches
 from src.services.curation.region_box_embeddings import entry_for
 from src.services.curation.region_rows import as_row
 from src.services.curation.wire import serialize_item
@@ -65,28 +66,6 @@ def _item(
     return doc
 
 
-class _CountingOS(QueryFakeOpenSearch):
-    def __init__(self, *a: Any, **kw: Any) -> None:
-        super().__init__(*a, **kw)
-        self.search_calls = 0
-        self.raise_on_scroll = False
-        self.clear_scroll_calls = 0
-
-    async def search(self, **kw: Any) -> dict[str, Any]:
-        self.search_calls += 1
-        return await super().search(**kw)
-
-    async def scroll(self, **kw: Any) -> dict[str, Any]:
-        if self.raise_on_scroll:
-            msg = 'transport boom mid-scroll'
-            raise RuntimeError(msg)
-        return await super().scroll(**kw)
-
-    async def clear_scroll(self, **kw: Any) -> dict[str, Any]:
-        self.clear_scroll_calls += 1
-        return await super().clear_scroll(**kw)
-
-
 _DOCS: dict[str, dict[str, Any]] = {}
 _ASKED: list[dict[str, Any]] = []
 _PROJECT = uuid.UUID(int=77)
@@ -96,8 +75,8 @@ _PROJECT = uuid.UUID(int=77)
 def _rows_from_the_docs(monkeypatch: pytest.MonkeyPatch) -> None:
     """The cards' and the matcher's rows come from the record (``rows_for_pairs``, read by
     ``tests/curation/test_region_pairs.py`` and ``tests/db/test_region_pair_rows.py``); here the
-    candidates and the clusters still come from the OpenSearch fake (lanes S6a and S6c move
-    them), and the rows are built from the same docs."""
+    clusters still come from the OpenSearch fake (lane S6c moves them), and the rows are built from
+    the same docs. The matcher's candidates are the record's (``tests/curation/test_region_fp.py``)."""
     from src.routers.curation import regions_fp
     from src.services.curation import region_fp_clusters
 
@@ -291,103 +270,134 @@ def test_suspected_false_positives_short_circuits_when_no_centroids_built(
     assert body['centroids_built'] is False
 
 
-def test_suspected_false_positives_are_boxes_not_items(fp_store_dir: Any) -> None:
+def _crop(n: int) -> uuid.UUID:
+    return uuid.UUID(int=n)
+
+
+def _suspected(
+    monkeypatch: pytest.MonkeyPatch, hits: list[Match], docs: dict[str, dict[str, Any]]
+) -> list[float]:
+    """The matcher answers ``hits`` and the rows are built from ``docs`` (keyed by wire crop id).
+    Returns the thresholds the matcher was asked with."""
+    import contextlib
+
+    from src.routers.curation import regions_fp
+
+    asked: list[float] = []
+
+    async def matches(_session: Any, _project: Any, _store: Any, threshold: float) -> Matches:
+        asked.append(threshold)
+        return Matches(scanned=len(hits), hits=hits)
+
+    monkeypatch.setattr(regions_fp, 'match_candidates', matches)
+    monkeypatch.setattr(regions_fp, 'project_tx', lambda *_a: contextlib.nullcontext())
+    _DOCS.update(docs)
+    return asked
+
+
+def test_suspected_false_positives_are_boxes_not_items(
+    fp_store_dir: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _save_centroid(B)
     docs = {
-        # both boxes resemble the FP centroid: two rows, nearest first
-        'both': _item('both', [(_box('b1'), (0.0, 1.0, 0.2)), (_box('b2'), B)]),
-        # only the second box does: one row, for that box
-        'one': _item('one', [(_box('b1'), A), (_box('b2'), (0.0, 1.0, 0.1))]),
-        'far': _item('far', [(_box('b1'), A)]),
+        _crop(1).hex: _item(_crop(1).hex, [(_box('b1'), B), (_box('b2'), B)]),
+        _crop(2).hex: _item(_crop(2).hex, [(_box('b1'), A), (_box('b2'), B)]),
     }
-    fake = _CountingOS({ITEMS: docs})
+    hits = [
+        Match(11, _crop(1), 'b2', 0.0, 0),
+        Match(12, _crop(2), 'b2', 0.1, 0),
+        Match(10, _crop(1), 'b1', 0.2, 0),
+    ]
+    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    _suspected(monkeypatch, hits, docs)
 
-    resp = _client(fake).get(f'{PREFIX}/regions/suspected_false_positives')
+    resp = client.get(f'{PREFIX}/regions/suspected_false_positives')
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert [(r['crop_id'], r['region_box_id']) for r in body['items']] == [
-        ('both', 'b2'),
-        ('one', 'b2'),
-        ('both', 'b1'),
+        (_crop(1).hex, 'b2'),
+        (_crop(2).hex, 'b2'),
+        (_crop(1).hex, 'b1'),
     ]
     assert body['total'] == body['total_rows'] == 3
     assert all(r['nearest_fp_subid'] == 'a' for r in body['items'])
-    assert body['items'][0]['suspected_fp_distance'] == pytest.approx(0.0, abs=1e-5)
     assert body['items'][0]['suspected_fp_distance'] < body['items'][2]['suspected_fp_distance']
     assert body['centroids_built'] is True
 
 
 def test_suspected_fp_rows_are_read_from_the_record_for_the_served_page_only(
-    fp_store_dir: Any,
+    fp_store_dir: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _save_centroid(B)
-    docs = {f'r{i}': _item(f'r{i}', [(_box('b1'), B)]) for i in range(3)}
+    docs = {_crop(i).hex: _item(_crop(i).hex, [(_box('b1'), B)]) for i in range(3)}
+    hits = [Match(i, _crop(i), 'b1', 0.01 * i, 0) for i in range(3)]
+    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    asked_thresholds = _suspected(monkeypatch, hits, docs)
 
-    body = (
-        _client(_CountingOS({ITEMS: docs}))
-        .get(f'{PREFIX}/regions/suspected_false_positives?page_size=2')
-        .json()
-    )
+    body = client.get(f'{PREFIX}/regions/suspected_false_positives?page_size=2').json()
 
     (asked,) = _ASKED
     assert asked['project'] == _PROJECT
     assert len(asked['pairs']) == 2 == len(body['items'])
     assert body['total'] == 3
+    assert asked_thresholds == [0.35]
     assert all(
         set(keys) == {'suspected_fp_distance', 'nearest_fp_subid'} for *_p, keys in asked['pairs']
     )
     assert body['items'][0]['image_path'].startswith('/data/')
 
 
-def test_suspected_fp_excludes_holdout_human_and_locked_candidates(fp_store_dir: Any) -> None:
+def test_suspected_fp_second_page_within_ttl_does_not_read_the_pool_again(
+    fp_store_dir: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _save_centroid(B)
-    docs = {
-        'ok': _item('ok', [(_box('b1'), B)]),
-        'holdout': _item('holdout', [(_box('b1'), B)], test_holdout=True),
-        'human': _item('human', [(_box('b1'), B)], **{F.verifier: 'human'}),
-        'own': _item('own', [(_box('b1', source='human'), B)]),
-        'fp': _item('fp', [(_box('b1', 'false_positive'), B)]),
-    }
-
-    body = (
-        _client(QueryFakeOpenSearch({ITEMS: docs}))
-        .get(f'{PREFIX}/regions/suspected_false_positives')
-        .json()
-    )
-
-    assert [r['crop_id'] for r in body['items']] == ['ok']
-
-
-def test_suspected_fp_second_page_within_ttl_does_not_rescroll(fp_store_dir: Any) -> None:
-    """The scored-list cache means a page-2 request shortly after page-1
-    doesn't re-scroll the whole vector pool."""
-    _save_centroid(B)
-    docs = {f'r{i}': _item(f'r{i}', [(_box('b1'), B)]) for i in range(3)}
-    fake = _CountingOS({ITEMS: docs})
-    client = _client(fake)
+    docs = {_crop(i).hex: _item(_crop(i).hex, [(_box('b1'), B)]) for i in range(3)}
+    hits = [Match(i, _crop(i), 'b1', 0.01 * i, 0) for i in range(3)]
+    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    asked = _suspected(monkeypatch, hits, docs)
 
     r1 = client.get(f'{PREFIX}/regions/suspected_false_positives?page=1&page_size=2')
-    scans_after_first = fake.search_calls
     r2 = client.get(f'{PREFIX}/regions/suspected_false_positives?page=2&page_size=2')
 
     assert r1.status_code == r2.status_code == 200
     assert len(r1.json()['items']) == 2
     assert len(r2.json()['items']) == 1
-    assert fake.search_calls == scans_after_first
+    assert len(asked) == 1
 
 
-def test_suspected_fp_scan_error_still_clears_the_scroll(fp_store_dir: Any) -> None:
-    """An exception mid-scroll must still hit clear_scroll (finally), not
-    leak an open scroll context."""
+def test_a_project_with_no_box_vectors_is_refused_not_served_as_empty(
+    fp_store_dir: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import contextlib
+
+    from src.routers.curation import regions_fp
+    from src.services.clustering.run import RunRefused
+
     _save_centroid(B)
-    fake = _CountingOS({ITEMS: {'r0': _item('r0', [(_box('b1'), B)])}})
-    fake.raise_on_scroll = True
 
-    resp = _client(fake).get(f'{PREFIX}/regions/suspected_false_positives')
+    async def refuse(*_a: Any) -> Matches:
+        raise RunRefused('the project has no primary box embedding space')
 
-    assert resp.status_code == 503
-    assert fake.clear_scroll_calls == 1
+    monkeypatch.setattr(regions_fp, 'match_candidates', refuse)
+    monkeypatch.setattr(regions_fp, 'project_tx', lambda *_a: contextlib.nullcontext())
+
+    resp = _client(QueryFakeOpenSearch({ITEMS: {}})).get(
+        f'{PREFIX}/regions/suspected_false_positives'
+    )
+
+    assert resp.status_code == 409
+    assert 'no primary box embedding space' in resp.json()['detail']
+
+
+def test_the_suspected_route_takes_no_search_service_dependency() -> None:
+    import inspect
+
+    from src.routers.curation import regions_fp
+
+    params = inspect.signature(regions_fp.suspected_false_positives).parameters
+    assert 'opensearch' not in params
+    assert 'fp_candidate_rows' not in inspect.getsource(regions_fp)
 
 
 def test_building_centroids_queues_a_job(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -7,8 +7,8 @@ Each caller keeps its own query and post-processing.
 
 Per-box vectors (``region_box_embeddings``, a nested field) are not read here: the OpenSearch 3.7
 notes and the k-NN pull request that added docvalue retrieval (k-NN #3321) do not document nested
-``knn_vector`` fields, so that one shape reads ``_source`` through the same pager
-(``region_box_rows.scroll_box_rows``).
+``knn_vector`` fields; the box vectors are read from the record by
+``vector_stream.stream_box_vectors``.
 
 Peak memory is two copies of the matrix while it is placed in id order (the page arrays, then the
 sorted matrix, each freed as it is copied): 1,000,000 vectors of 1,024 dimensions are 4.1 GB each,

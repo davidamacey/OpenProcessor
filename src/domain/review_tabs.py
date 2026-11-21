@@ -217,6 +217,8 @@ def item_tallied(tab: str) -> bool:
 
 TALLIED_TABS: tuple[str, ...] = tuple(sorted(t for t in TABS if item_tallied(t)))
 """The tabs ``sum_review`` counts from an item's state row."""
+COUNTED_TABS: tuple[str, ...] = tuple(sorted(t for t in TABS if counted(t)))
+"""The tabs ``sum_cluster_review`` counts: item columns and the membership score."""
 
 
 _PYTHON: dict[str, Callable[[Any, Any], bool]] = {
@@ -259,6 +261,14 @@ def matches(tab: str, row: Mapping[str, Any]) -> bool:
     if not item_tallied(tab):
         raise TabNotCountedError(f'review tab {tab!r} is not counted from one state row')
     return _eval(TABS[tab], row)
+
+
+def cluster_matches(tab: str, row: Mapping[str, Any], score: float | None) -> bool:
+    """Whether a member with the state row ``row`` and the membership score ``score`` is in the counted
+    tab: the Python reading of ``sql_predicate(tab, member=...)``."""
+    if not counted(tab):
+        raise TabNotCountedError(f'review tab {tab!r} is not counted in a cluster')
+    return _eval(TABS[tab], {**row, MEMBER_SCORE_COLUMN: score})
 
 
 def _literal(value: Any) -> str:

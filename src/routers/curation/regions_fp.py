@@ -20,11 +20,11 @@ from __future__ import annotations
 
 from typing import Any
 
-import numpy as np
-from fastapi import Query
+from fastapi import HTTPException, Query
 
 from src.config.project_context import current_project, current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
+from src.db.session import project_tx
 from src.domain.list_totals import Total
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
@@ -32,6 +32,8 @@ from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._region_row_models import RegionFpPage
 from src.routers.curation._region_status_models import RegionClusterList
 from src.schemas.curation.region_fp import RegionFpCentroidsStarted
+from src.services.clustering.region_fp import match_candidates
+from src.services.clustering.run import RunRefused
 from src.services.curation.region_box_page import rows_for_pairs, totals_wire
 from src.services.curation.region_fp_clusters import region_cluster_cards
 from src.services.jobs.service import start_job
@@ -134,7 +136,6 @@ async def build_fp_centroids_endpoint(
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionFpPage}},
 )
 async def suspected_false_positives(
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     _profile: RegionProfileDep,
     threshold: float | None = Query(
@@ -159,7 +160,6 @@ async def suspected_false_positives(
     """
     import time
 
-    from src.services.clustering.region_fp import fp_candidate_rows
     from src.services.detection.fp_store import FalsePositiveCentroidStore
 
     if threshold is None:
@@ -191,26 +191,26 @@ async def suspected_false_positives(
     if cached is not None and (now_ts - cached[0]) < _SUSPECTED_FP_CACHE_TTL_SEC:
         scored = cached[1]
     else:
-        # Same candidate pool as the auto-pull (``fp_candidate_rows``): every
-        # accepted box except those in test-holdout / human-decided items or
-        # owned by a human or an import. VLM-validated boxes are included
-        # (their distance to the FP centroids decides) -- real regions sit far
-        # away and never surface.
+        # Same candidate pool as the auto-pull (``match_candidates``): every accepted box except
+        # those in held-out / person-verified items or owned by a person or an import.
+        # VLM-validated boxes are included (their distance to the FP centroids decides) -- real
+        # regions sit far away and never surface.
+        project_id = current_project_id()
         try:
-            rows = await fp_candidate_rows(opensearch)
-        except Exception as exc:
-            raise server_error(503, 'opensearch unavailable', exc) from exc
+            async with project_tx(session, project_id):
+                found = await match_candidates(session, project_id, store, threshold)
+        except RunRefused as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         subids = store.metadata.get('subids', [])
-        scored = []
-        if rows:
-            embs = np.asarray([r.vector for r in rows], dtype=np.float32)
-            embs /= np.linalg.norm(embs, axis=1, keepdims=True) + 1e-12
-            dist, idx = store.search(embs)
-            for row, d, ci in zip(rows, dist, idx, strict=True):
-                if float(d) <= threshold:
-                    sub = subids[int(ci)] if 0 <= int(ci) < len(subids) else None
-                    scored.append((float(d), row.crop_id, row.box_id, sub))
-        scored.sort(key=lambda t: t[0])
+        scored = [
+            (
+                m.distance,
+                m.crop_id.hex,
+                m.box_id,
+                subids[m.subid_index] if 0 <= m.subid_index < len(subids) else None,
+            )
+            for m in found.hits
+        ]
         _suspected_fp_cache[cache_key] = (now_ts, scored)
     total = len(scored)
     page_slice = scored[(page - 1) * page_size : (page - 1) * page_size + page_size]

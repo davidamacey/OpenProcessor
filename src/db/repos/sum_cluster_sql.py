@@ -22,9 +22,7 @@ CLUSTER_KINDS: Final = (
     tallies.KIND_CLUSTER_REVIEW,
     tallies.KIND_CLUSTER_DUP,
 )
-CLUSTER_TABS: Final[tuple[str, ...]] = tuple(
-    sorted(t for t in review_tabs.TABS if review_tabs.counted(t))
-)
+CLUSTER_TABS: Final[tuple[str, ...]] = review_tabs.COUNTED_TABS
 """The tabs ``sum_cluster_review`` counts; ``sum_cluster_card.review_n`` follows this order."""
 
 _PART_GROUP = 'm.partition_id, m.project_id, m.cluster_uid, m.detector_class_name'
