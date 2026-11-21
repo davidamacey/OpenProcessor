@@ -14,12 +14,14 @@ from src.domain.claim_kinds import ActorKind, ClaimKind
 from src.domain.claim_payloads import ClassSet, HoldoutFrozen
 from src.services.curation.dataset_import import chunk
 from src.services.curation.dataset_import.holdout_record import freeze_act
+from src.services.curation.dataset_import.image_plan import new_items
 from src.services.curation.dataset_import.item_labels import label_act
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.dataset_import.proposals import existing_items
 from src.services.curation.dataset_import.record_write import Freezing, ImageRecordWrite, _builder
 from src.services.curation.dataset_import.region_labels import region_write
 from src.services.curation.dataset_import.scan import LabelBox
+from src.services.curation.item_doc import DetectedItem
 from tests.domain import fold_support
 
 
@@ -299,3 +301,25 @@ def test_the_freeze_comes_after_the_label_in_one_act() -> None:
     build = _builder(ctx, 'op', 3, {'c1': CAR}, {}, ImageRecordWrite(), freezing)
     kinds = [c.kind for c in build(seen).claims]
     assert kinds == [ClaimKind.CLASS_SET, ClaimKind.HOLDOUT_FROZEN]  # the fold orders by claim id
+
+
+def _detection(name: str) -> DetectedItem:
+    return DetectedItem(
+        bbox_pixel=(1.0, 1.0, 5.0, 5.0), score=0.9, class_name=name, box_detector='yolo'
+    )
+
+
+def test_the_machine_items_of_a_propose_import_are_tagged_and_the_labelled_ones_are_not() -> None:
+    parent, proposal = _detection('car'), _detection('bus')
+    plan: Any = SimpleNamespace(
+        detect_parents=[parent],
+        created_detections=[parent, proposal],
+        plans=[],
+        attach=SimpleNamespace(standalone=[]),
+    )
+    image: Any = SimpleNamespace(width=100, height=100)
+    new = new_items(_ctx(), plan, image)
+    assert [d.extra_fields.get('proposed_by_import') for d in new.parents] == [IMPORT]
+    assert [d.extra_fields.get('proposed_by_import') for d in new.machine] == [IMPORT]
+    assert not new.labeled
+    assert not new.standalone

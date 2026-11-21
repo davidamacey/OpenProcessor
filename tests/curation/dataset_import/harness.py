@@ -299,7 +299,10 @@ class Harness:
             'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL)), '
             "v.source_stem, COALESCE(v.label_state = 'negative', false), "
             'EXISTS (SELECT 1 FROM detections d '
-            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL) '
+            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL), '
+            '(SELECT d.import_id::text FROM detections d JOIN analysers a '
+            'ON a.analyser_id = d.analyser_id WHERE d.item_key = s.item_key '
+            "AND d.import_id IS NOT NULL AND a.kind <> 'import' LIMIT 1) "
             'FROM item_state s JOIN items i ON i.item_key = s.item_key '
             'JOIN photos p ON p.photo_key = s.photo_key '
             'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
@@ -333,6 +336,7 @@ class Harness:
                 'import_source_stem': r[16],
                 'on_negative_frame': r[17],
                 'has_import_detection': r[18],
+                'proposed_by_import': r[19],
                 'proposal_chain': chains.get(r[13], []),
             }
         return docs

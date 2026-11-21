@@ -136,7 +136,7 @@ def test_the_claim_kinds_are_the_domain_catalogue(catalog) -> None:
 
 
 def test_the_existing_tables_gained_their_columns(catalog) -> None:
-    for table, column in plan.ADDED_COLUMNS.items():
+    for table, column in (plan.ADDED_COLUMNS | plan.ADDED_COLUMNS_0017).items():
         found = catalog.execute(
             'SELECT is_nullable FROM information_schema.columns WHERE table_name = %s AND column_name = %s',
             (table, column),

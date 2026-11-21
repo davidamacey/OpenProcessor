@@ -73,3 +73,11 @@ def test_the_detection_row_of_an_imported_object_carries_the_import_id() -> None
     row = _detection_row(p, 0, 77, open_vocab=False, imported=True)
     assert row['import_id'] == uuid.UUID(IMPORT_ID)
     assert _detection_row(p, 0, 5, open_vocab=False)['import_id'] is None
+
+
+def test_a_detector_object_an_import_proposed_carries_the_import_id_on_its_detector_row() -> None:
+    proposed = _item('yolo', 'v1')
+    proposed.extra_fields = {'proposed_by_import': IMPORT_ID}
+    p = _prepared([proposed], ImportOrigin(IMPORT_ID))
+    assert _origin_analyser(p, proposed, {('yolo', 'v1'): 5}, None, 77) == 5
+    assert _detection_row(p, 0, 5, open_vocab=False)['import_id'] == uuid.UUID(IMPORT_ID)

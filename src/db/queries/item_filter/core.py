@@ -51,6 +51,10 @@ FIELDS = frozenset(
 
 HUMAN_CLASS_SOURCES: tuple[str, ...] = ('human', 'human_move')
 _ON_DETECTION = 'SELECT 1 FROM detections d WHERE d.item_key = s.item_key'
+_ON_PROPOSAL_DETECTION = (
+    'SELECT 1 FROM detections d JOIN analysers a ON a.analyser_id = d.analyser_id '
+    "WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL AND a.kind <> 'import'"
+)
 _ON_OPEN_VOCAB_DETECTION = (
     'SELECT 1 FROM detections d JOIN analysers a ON a.analyser_id = d.analyser_id '
     "WHERE d.item_key = s.item_key AND a.kind = 'open_vocab'"
@@ -139,7 +143,9 @@ def _detector_clauses(f: ItemFilter, b: Binder) -> list[str]:
             f'NOT EXISTS ({_ON_DETECTION} AND d.blur_lap_ratio < {b.bind(f.min_blur_ratio)})'
         )
     if f.proposed_by_import is not None:
-        exists = f'EXISTS ({_ON_DETECTION} AND d.import_id IS NOT NULL)'
+        # The machine items a ``propose`` import added: a detector's box that names the import.
+        # An imported label's own box belongs to the ``import`` analyser and is not a proposal.
+        exists = f'EXISTS ({_ON_PROPOSAL_DETECTION})'
         out.append(exists if f.proposed_by_import else f'NOT {exists}')
     return out
 

@@ -206,6 +206,9 @@ def new_items(ctx: ImportContext, plan: ImagePlan, img: ImageContext) -> NewItem
     standalone region boxes (both of the import analyser, no class), then the detector's parents
     and proposals (their own detectors' boxes)."""
     detect_parents = plan.detect_parents
+    machine = [d for d in plan.created_detections if not any(d is p for p in detect_parents)]
+    for d in (*detect_parents, *machine):
+        d.extra_fields = {**d.extra_fields, 'proposed_by_import': ctx.import_id}
     return NewItems(
         labeled=[
             region_labels.import_detected_item(ctx, p.box.bbox_norm, img.width, img.height)
@@ -217,5 +220,5 @@ def new_items(ctx: ImportContext, plan: ImagePlan, img: ImageContext) -> NewItem
             for box in plan.attach.standalone
         ],
         parents=list(detect_parents),
-        machine=[d for d in plan.created_detections if not any(d is p for p in detect_parents)],
+        machine=machine,
     )

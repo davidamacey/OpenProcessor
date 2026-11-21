@@ -432,6 +432,11 @@ def _detection_row(
     writes one column set per call), set only for an open-vocabulary run's object."""
     item, box_var = p.items[idx], p.box_vars[idx]
     outline = item.extra_fields.get('mask_polygon') if open_vocab else None
+    # an import's own boxes, and the detector's boxes it proposed (``proposed_by_import``): an
+    # undo deletes both by this id
+    import_id = item.extra_fields.get('proposed_by_import')
+    if imported and p.import_origin:
+        import_id = p.import_origin.import_id
     return {
         'analyser_id': analyser_id,
         'bbox': list(p.bnorms[idx]),
@@ -444,7 +449,7 @@ def _detection_row(
         'blur_full_var': p.full_var,
         'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
         'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
-        'import_id': uuid.UUID(p.import_origin.import_id) if imported and p.import_origin else None,
+        'import_id': uuid.UUID(import_id) if import_id else None,
     }
 
 

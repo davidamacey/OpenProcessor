@@ -105,6 +105,9 @@ async def test_propose_merges_matches_and_creates_the_rest(tmp_path: Path, monke
     # 'far' (label elsewhere) and 'neg' (no label): each gets one machine item.
     assert len(proposals) == 2
     assert all(p['class_validated'] is False for p in proposals)
+    # ``proposed_by_import`` names the machine items of this import and not its validated labels
+    assert {p['proposed_by_import'] for p in proposals} == {store.import_id}
+    assert all(d['proposed_by_import'] is None for d in imported)
     on_neg = [p for p in proposals if p['on_negative_frame']]
     assert len(on_neg) == 1
     assert report['proposals_created'] == 2
@@ -114,6 +117,21 @@ async def test_propose_merges_matches_and_creates_the_rest(tmp_path: Path, monke
     # Imported labels are exactly what the dataset said.
     for d in imported:
         assert d['class_name'] == 'car'
+
+
+@pytest.mark.asyncio
+async def test_undo_removes_the_machine_items_a_propose_import_added(
+    tmp_path: Path, monkeypatch
+) -> None:
+    h = Harness(tmp_path, monkeypatch)
+    h.registry.add('car')
+    root = tmp_path / 'ds'
+    write_yolo(root, names=['car'], images={'far': [FAR], 'neg': []})
+    store, _ = await h.run(h.request(root, map_all(h.registry, 'car'), processing='propose'))
+    assert [d['proposed_by_import'] for d in h.items.values() if d['proposed_by_import']]
+    await h.undo(store.import_id)
+    assert not [d for d in h.items.values() if d['proposed_by_import']]
+    assert not [d for d in h.items.values() if d['import_ids']]
 
 
 @pytest.mark.asyncio

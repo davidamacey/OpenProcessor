@@ -208,20 +208,22 @@ CLAIM_KIND_COLUMNS = ('kind', 'subject_kind', 'layer', 'pins_geometry', 'asserts
 ADDED_COLUMNS = {
     'dataset_imports': 'dataset_name',
     'label_operations': 'dataset_import_id',
-    'dataset_import_images': 'photo_key',  # revision 0017 (S7a); image_id and item_ids are gone
 }
 ADDED_FOREIGN_KEYS = {
     ('label_operations', 'dataset_import_id', 'dataset_imports', 'n'),
-    ('dataset_import_images', 'photo_key', 'photos', 'n'),
 }
 ADDED_FOREIGN_KEY_INDEXES = {
     ('label_operations', 'dataset_import_id', True),
-    ('dataset_import_images', 'photo_key', True),
 }
+
+# revision 0017 (S7a): the import ledger names its photo by key; image_id and item_ids are gone
+ADDED_COLUMNS_0017 = {'dataset_import_images': 'photo_key'}
+FOREIGN_KEYS_0017 = {('dataset_import_images', 'photo_key', 'photos', 'n')}
+FK_INDEXES_0017 = {('dataset_import_images', 'photo_key', True)}
 
 # What ``test_schema_matches_plan.py`` merges: every index the migration creates, by whether it is
 # partial, and the foreign keys the catalog test reads (a composite key by its first column).
-_ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES
+_ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES | FK_INDEXES_0017
 
 
 # --- revision 0011_storage_indexes (15a section 2.6, 15b section 6.1), written by hand ---------------
@@ -366,7 +368,12 @@ ALL_PLAIN_INDEXES = (
     | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = (
-    FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT | FOREIGN_KEYS_0016B
+    FOREIGN_KEYS
+    | ADDED_FOREIGN_KEYS
+    | FOREIGN_KEYS_0011
+    | FOREIGN_KEYS_TXT
+    | FOREIGN_KEYS_0016B
+    | FOREIGN_KEYS_0017
 )
 
 # --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---
