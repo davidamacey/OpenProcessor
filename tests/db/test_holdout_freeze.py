@@ -448,6 +448,16 @@ def test_the_holdout_total_and_the_freeze_locks_use_their_keys(
     with psycopg.connect(
         cohort.pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
+        # a pending backlog between compactions (15b section 6: the M2 cell measured 10,000), spread
+        # over the deployment's projects with this one a twentieth of it; n = 0 rows change no total,
+        # so the module's other tests read the same sums
+        conn.execute(
+            'INSERT INTO sum_deltas (project_id, kind, n) '
+            'SELECT CASE WHEN g %% 20 = 0 THEN %s::uuid ELSE %s::uuid END, 1, 0 '
+            'FROM generate_series(1, 20000) g',
+            (big_project, cohort.project),
+        )
+        conn.execute('ANALYZE sum_deltas')
         total = _plan(
             conn, str(holdout_repo._HOLDOUT_TOTAL_SQL).replace(':project', f"'{big_project}'")
         )
@@ -459,6 +469,7 @@ def test_the_holdout_total_and_the_freeze_locks_use_their_keys(
             conn, f"SELECT id FROM projects WHERE id = '{cohort.project}' FOR KEY SHARE"
         )
     assert 'pk_sum_items' in total, total
+    assert 'pk_sum_deltas' in total, total
     assert 'Seq Scan' not in total, total
     assert 'pk_holdout_freezes' in freeze, freeze
     assert 'pk_projects' in project, project
