@@ -1,0 +1,382 @@
+<script lang="ts">
+  /**
+   * The photo viewer: one photo full screen over the library, its place in the served context
+   * ("12 of 412"), a filmstrip of the photos around it and the acts of the photo (favourite,
+   * pick, reject, trash, faces, zoom). The arrows and `[` `]` step through the context; Escape
+   * closes. The pictures are the served preview; the placeholder is the grey of the box until
+   * it arrives. The info panel is the caller's `info` snippet: a column beside the picture, or
+   * a panel over it at 430 px. Mount point `viewer.banner` draws above the picture.
+   */
+  import type { Snippet } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
+  import Filmstrip from '$components/Filmstrip.svelte';
+  import Modal from '$components/Modal.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import Drawer from '$components/ui/Drawer.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import { resolveApiUrl } from '$lib/api';
+  import { plural } from '$lib/format/plural';
+  import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
+  import { SLOTS } from '$lib/library/slots';
+  import { keymapStore } from '$stores/keymap.svelte';
+
+  interface Props {
+    viewer: PhotoViewerState;
+    onclose: () => void;
+    /** Opens the photo with this id (the neighbours, a filmstrip tile). */
+    onstep: (imageId: string) => void;
+    /** An act of the photo: its id is the library act's (`favourite`, `trash`, ...). */
+    onact: (id: 'favourite' | 'pick' | 'reject' | 'unflag' | 'trash') => void;
+    /** An act is running: the buttons wait. */
+    busy: string | null;
+    onretry: () => void;
+    /** The info panel; the viewer shows its button only when there is one. */
+    info?: Snippet;
+  }
+  let { viewer, onclose, onstep, onact, busy, onretry, info }: Props = $props();
+
+  const MIN = 1;
+  const MAX = 4;
+  const STEP = 0.5;
+  let zoom = $state(1);
+  let showFaces = $state(false);
+  const narrow = new MediaQuery('max-width: 767px');
+  let infoOpen = $state<boolean | null>(null);
+  const infoShown = $derived(infoOpen ?? !narrow.current);
+
+  let stageW = $state(0);
+  let stageH = $state(0);
+  let loaded = $state(false);
+
+  const detail = $derived(viewer.detail);
+  const aspect = $derived(detail ? detail.width / detail.height : 1.5);
+  // The picture fills the stage along its tighter side at zoom 1; zoom scales that box, and
+  // the stage scrolls when it grows past it.
+  const fit = $derived(Math.min(stageW, stageH * aspect));
+  const boxW = $derived(Math.max(0, fit * zoom));
+  const boxH = $derived(boxW / aspect);
+  const name = $derived(detail?.title || detail?.file_name || 'Photo');
+
+  // A new photo starts unzoomed; its faces are asked for again.
+  $effect(() => {
+    void detail?.image_id;
+    zoom = 1;
+    showFaces = false;
+    loaded = false;
+  });
+
+  const annotations = $derived(detail?.annotations);
+  const faceCount = $derived(detail?.faces.length ?? 0);
+  const glyph = (id: string) => keymapStore.glyph(id);
+
+  const more = $derived<MenuItem[]>([
+    {
+      id: 'pick',
+      label: 'Mark as pick',
+      icon: 'pick',
+      disabled: busy !== null,
+      onselect: () => onact('pick'),
+    },
+    {
+      id: 'reject',
+      label: 'Mark as reject',
+      icon: 'ban',
+      disabled: busy !== null,
+      onselect: () => onact('reject'),
+    },
+    {
+      id: 'unflag',
+      label: 'Clear pick or reject',
+      icon: 'x',
+      disabled: busy !== null,
+      onselect: () => onact('unflag'),
+    },
+    { id: 'zoom-in', label: 'Zoom in', icon: 'zoom-in', onselect: () => zoomBy(STEP) },
+    {
+      id: 'zoom-out',
+      label: 'Zoom out',
+      icon: 'zoom-out',
+      onselect: () => zoomBy(-STEP),
+    },
+    {
+      id: 'trash',
+      label: 'Move to Trash',
+      icon: 'trash',
+      tone: 'danger',
+      disabled: busy !== null,
+      onselect: () => onact('trash'),
+    },
+  ]);
+
+  // A strip tile is named by its place in the context: "Open photo 5 of 1,204".
+  function stripLabel(i: number): string {
+    const at = viewer.position;
+    const here = viewer.strip.findIndex((t) => t.id === detail?.image_id);
+    if (at === null || viewer.total === null || here < 0) return 'Open photo';
+    const total = viewer.totalCapped
+      ? `${viewer.total.toLocaleString()}+`
+      : viewer.total.toLocaleString();
+    return `Open photo ${(at + i - here + 1).toLocaleString()} of ${total}`;
+  }
+
+  function zoomBy(delta: number): void {
+    zoom = Math.min(MAX, Math.max(MIN, zoom + delta));
+  }
+
+  function onkeydown(e: KeyboardEvent): void {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const t = e.target;
+    if (t instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    if (document.querySelector('[role=dialog][data-dialog=edit]')) return;
+    if (e.key === '+' || e.key === '=') zoomBy(STEP);
+    else if (e.key === '-') zoomBy(-STEP);
+    else if (e.key === '0') zoom = 1;
+    else return;
+    e.preventDefault();
+  }
+
+  const BAR = 'max-md:min-h-11';
+</script>
+
+<svelte:window {onkeydown} />
+
+<Modal
+  label="Photo viewer"
+  {onclose}
+  layer="drawer"
+  align="start"
+  scrim="bg-surface-0"
+  panelClass="flex h-full w-full flex-col bg-surface-0"
+  data-testid="photo-viewer"
+>
+  <div
+    class="flex shrink-0 items-center gap-1 border-b border-line bg-surface-1 px-2 py-1.5 md:gap-2 md:px-3"
+  >
+    <Button
+      variant="ghost"
+      icon="arrow-left"
+      aria-label="Back to the photos"
+      title="Back to the photos ({glyph('library.escape')})"
+      class={BAR}
+      data-testid="viewer-close"
+      onclick={onclose}
+    />
+    <div class="min-w-0 flex-1">
+      <!-- No class on the h1: a page title is PageHeader's, and this frame is the page. -->
+      <div class="text-title font-semibold text-fg-1">
+        <h1
+          style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
+          title={name}
+        >
+          {name}
+        </h1>
+      </div>
+      {#if viewer.position !== null && viewer.total !== null}
+        <p class="text-meta text-fg-3 tabular-nums" data-testid="viewer-position">
+          {viewer.position + 1} of {viewer.totalCapped
+            ? `${viewer.total.toLocaleString()}+`
+            : viewer.total.toLocaleString()}
+        </p>
+      {/if}
+    </div>
+    <div class="max-md:hidden flex items-center gap-1" role="group" aria-label="Zoom">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="zoom-out"
+        aria-label="Zoom out"
+        title="Zoom out"
+        disabled={!detail || zoom <= MIN}
+        onclick={() => zoomBy(-STEP)}
+      />
+      <span
+        class="w-12 text-center text-meta text-fg-2 tabular-nums"
+        data-testid="viewer-zoom">{Math.round(zoom * 100)}%</span
+      >
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="zoom-in"
+        aria-label="Zoom in"
+        title="Zoom in"
+        disabled={!detail || zoom >= MAX}
+        onclick={() => zoomBy(STEP)}
+      />
+    </div>
+    <Button
+      variant="ghost"
+      icon="favourite"
+      aria-label={annotations?.favourite ? 'Remove from Favourites' : 'Add to Favourites'}
+      aria-pressed={annotations?.favourite ?? false}
+      title="{annotations?.favourite
+        ? 'Remove from Favourites'
+        : 'Add to Favourites'} ({glyph('library.favourite')})"
+      class="{BAR} {annotations?.favourite ? 'text-danger-text' : ''}"
+      loading={busy === 'favourite' || busy === 'unfavourite'}
+      disabled={!detail ||
+        (busy !== null && busy !== 'favourite' && busy !== 'unfavourite')}
+      data-testid="viewer-favourite"
+      onclick={() => onact('favourite')}
+    />
+    <Button
+      variant="ghost"
+      icon="faces"
+      aria-label={showFaces ? 'Hide faces' : 'Show faces'}
+      aria-pressed={showFaces}
+      title={!detail
+        ? 'Faces are available once the photo has loaded'
+        : faceCount === 0
+          ? 'No faces were found in this photo'
+          : showFaces
+            ? 'Hide faces'
+            : `Show faces (${plural(faceCount, 'face')})`}
+      class="{BAR} {showFaces ? 'text-info-text' : ''}"
+      disabled={!detail || faceCount === 0}
+      data-testid="viewer-faces"
+      onclick={() => (showFaces = !showFaces)}
+    />
+    {#if info}
+      <Button
+        variant="ghost"
+        icon="info"
+        aria-label={infoShown
+          ? 'Hide the photo information'
+          : 'Show the photo information'}
+        aria-pressed={infoShown}
+        title={infoShown ? 'Hide the photo information' : 'Show the photo information'}
+        class={BAR}
+        data-testid="viewer-info-toggle"
+        onclick={() => (infoOpen = !infoShown)}
+      />
+    {/if}
+    <Menu
+      label="More"
+      items={more}
+      align="end"
+      triggerClass="btn btn-ghost {BAR}"
+      triggerTestid="viewer-more"
+    />
+  </div>
+
+  {#each SLOTS['viewer.banner'] as Banner, i (i)}
+    {#if detail}<Banner photo={detail} />{/if}
+  {/each}
+
+  <div class="flex min-h-0 flex-1">
+    <div class="relative flex min-h-0 min-w-0 flex-1 flex-col">
+      <div
+        class="relative min-h-0 flex-1 overflow-auto"
+        bind:clientWidth={stageW}
+        bind:clientHeight={stageH}
+        data-testid="viewer-stage"
+      >
+        {#if viewer.status === 'failed'}
+          <div class="mx-auto max-w-lg p-6">
+            <ErrorState title="This photo did not load" error={viewer.error} {onretry} />
+          </div>
+        {:else if viewer.status === 'loading' || !detail}
+          <div
+            class="flex size-full items-center justify-center p-4"
+            data-testid="viewer-loading"
+          >
+            <Skeleton block class="aspect-[3/2] w-full max-w-3xl" />
+          </div>
+        {:else}
+          <div class="flex min-h-full min-w-full">
+            <div
+              class="relative m-auto shrink-0 bg-surface-2"
+              style:width="{boxW}px"
+              style:height="{boxH}px"
+            >
+              <img
+                src={resolveApiUrl(detail.preview_url)}
+                alt={name}
+                class="size-full object-contain transition-opacity duration-150 {loaded
+                  ? 'opacity-100'
+                  : 'opacity-0'}"
+                data-testid="viewer-image"
+                onload={() => (loaded = true)}
+              />
+              {#if showFaces}
+                <FaceBoxes faces={detail.faces} />
+              {/if}
+            </div>
+          </div>
+        {/if}
+      </div>
+      <Button
+        variant="secondary"
+        icon="chevron-left"
+        aria-label="Previous photo"
+        title="Previous photo ({glyph('library.move_left')} or {glyph(
+          'library.viewer_previous',
+        )})"
+        class="absolute top-1/2 left-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
+        disabled={!viewer.previousId}
+        data-testid="viewer-previous"
+        onclick={() => viewer.previousId && onstep(viewer.previousId)}
+      />
+      <Button
+        variant="secondary"
+        icon="chevron-right"
+        aria-label="Next photo"
+        title="Next photo ({glyph('library.move_right')} or {glyph(
+          'library.viewer_next',
+        )})"
+        class="absolute top-1/2 right-2 -translate-y-1/2 max-md:min-h-11 max-md:min-w-11"
+        disabled={!viewer.nextId}
+        data-testid="viewer-next"
+        onclick={() => viewer.nextId && onstep(viewer.nextId)}
+      />
+      {#if viewer.contextFailed}
+        <p
+          class="border-t border-line bg-warn-soft px-3 py-1.5 text-meta text-warn-text"
+          role="status"
+          data-testid="viewer-context-failed"
+        >
+          The photos around this one could not be read, so the arrows are off. Reload the
+          page to try again.
+        </p>
+      {/if}
+      {#if viewer.strip.length > 1}
+        <div class="shrink-0 border-t border-line bg-surface-1 px-3 py-2">
+          <Filmstrip
+            tiles={viewer.strip.map((t, i) => ({
+              id: t.id,
+              label: stripLabel(i),
+              thumbUrl: resolveApiUrl(t.thumbUrl),
+            }))}
+            focusedId={detail?.image_id ?? null}
+            navLabel="Photos around this one"
+            onSelect={onstep}
+          />
+        </div>
+      {/if}
+    </div>
+    {#if info && infoShown && !narrow.current}
+      <aside
+        class="w-96 shrink-0 overflow-y-auto border-l border-line bg-surface-1"
+        aria-label="Photo information"
+        data-testid="viewer-info"
+      >
+        {@render info()}
+      </aside>
+    {/if}
+  </div>
+</Modal>
+
+{#if info && infoShown && narrow.current}
+  <Drawer
+    label="Photo information"
+    side="right"
+    widthClass="w-full"
+    onclose={() => (infoOpen = false)}
+  >
+    <div data-testid="viewer-info">
+      {@render info()}
+    </div>
+  </Drawer>
+{/if}

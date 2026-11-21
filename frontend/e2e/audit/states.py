@@ -217,8 +217,62 @@ def _library_views() -> list[View]:
     ]
 
 
+def _viewer_views() -> list[View]:
+    """The photo viewer (lane L-F1b), on `library/viewer_stub.py`."""
+    data = _load('library.stub_data')
+    viewer = _load('library.viewer_stub')
+    photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 3)}'
+    image = '[data-testid=viewer-image]'
+
+    def full(stub: Any) -> None:
+        viewer.serve_viewer(stub)
+
+    def faces(stub: Any) -> None:
+        v = viewer.serve_viewer(stub)
+        v.faces[data.photo_id('2024-12', 3)] = [
+            {'face_id': 'f1', 'box': [0.1, 0.2, 0.3, 0.5], 'person_id': 'per-1', 'name': 'Ana'},
+            {'face_id': 'f2', 'box': [0.6, 0.2, 0.8, 0.5], 'person_id': None, 'name': None},
+        ]
+
+    def held(*, fail: bool) -> Serve:
+        # Only the photo's own read waits or fails, so the viewer's frame shows its skeleton or
+        # its failure.
+        def run(stub: Any) -> None:
+            full(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "This photo could not be read. Try again in a moment."}',
+                    )
+
+            stub.page.route(re.compile(r'/library/photos/[^/?]+(\?.*)?$'), handle)
+
+        return run
+
+    def show_faces(page: Any) -> None:
+        page.get_by_test_id('viewer-faces').click()
+        page.get_by_test_id('face-box').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    return [
+        View(
+            'library-photo',
+            photo,
+            (
+                State('full', full, image),
+                State('loading', held(fail=False), '[data-testid=viewer-loading]'),
+                State('failed', held(fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+        View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
 EXTRA_VIEWS: list[View] = [*_library_views()]
+EXTRA_VIEWS.extend(_viewer_views())
 
 
 def all_views() -> list[View]:

@@ -5,7 +5,7 @@
  */
 import type { Component } from 'svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
-import type { LibraryFilter, PhotoTile } from '$contracts/ts/libraryWire';
+import type { LibraryFilter, PhotoDetail, PhotoTile } from '$contracts/ts/libraryWire';
 
 export interface LibrarySlots {
   /** Drawn beside the served badges of a tile (`PhotoTile`). */
@@ -14,10 +14,13 @@ export interface LibrarySlots {
   'list.filterbar': Component<{ filter: LibraryFilter }>[];
   /** Items added to the menu of an object class chip (`ClassChip`). */
   'class.chip.menu': ((className: string) => MenuItem[])[];
+  /** Drawn in a bar above the picture in the photo viewer (`PhotoViewer`). */
+  'viewer.banner': Component<{ photo: PhotoDetail }>[];
 }
 
 export const SLOTS: LibrarySlots = {
   'tile.badge': [],
   'list.filterbar': [],
   'class.chip.menu': [],
+  'viewer.banner': [],
 };

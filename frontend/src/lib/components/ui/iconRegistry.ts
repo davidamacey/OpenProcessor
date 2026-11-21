@@ -72,6 +72,8 @@ import MapPin from '@lucide/svelte/icons/map-pin';
 import SquareStack from '@lucide/svelte/icons/square-stack';
 import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
+import Flag from '@lucide/svelte/icons/flag';
+import ScanFace from '@lucide/svelte/icons/scan-face';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -143,6 +145,9 @@ export const ICONS = {
   duplicates: SquareStack,
   archived: Archive,
   metadata: FileText,
+  // The viewer: the pick mark, and the faces drawn over a photo.
+  pick: Flag,
+  faces: ScanFace,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

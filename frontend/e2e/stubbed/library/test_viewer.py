@@ -1,0 +1,242 @@
+"""The photo viewer: a photo opens full screen, the arrows and `[` `]` step through its served
+context, the keys act on it, the filmstrip shows the photos around it, faces draw on request,
+and Escape closes it and returns focus to the photo's tile."""
+
+from __future__ import annotations
+
+import re
+
+from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled
+from playwright.sync_api import expect
+from stub_data import LIBRARY_URL, photo_id
+from viewer_stub import serve_viewer
+
+
+DESKTOP = {'width': 1440, 'height': 900}
+NARROW = {'width': 430, 'height': 900}
+
+
+def _photo_url(app_url, image_id, query=''):
+    return f'{app_url}{LIBRARY_URL}/photo/{image_id}{query}'
+
+
+def _open(stub, page, app_url, index=3, viewport=DESKTOP):
+    v = serve_viewer(stub)
+    page.set_viewport_size(viewport)
+    first = v.lib.months[0].key
+    page.goto(_photo_url(app_url, photo_id(first, index)))
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    return v, first
+
+
+def _current(page):
+    return re.search(r'/photo/([^/?]+)', page.url).group(1)
+
+
+def test_a_tile_opens_the_viewer_on_that_photo(stub, page, app_url):
+    v = serve_viewer(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    first = v.lib.months[0].key
+    page.locator(f'[data-image-id="{photo_id(first, 2)}"]').click()
+    expect(page.get_by_test_id('photo-viewer')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('viewer-position')).to_have_text(re.compile(r'^3 of 1,204$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('IMG_0002.JPG')
+
+
+def test_the_arrows_step_through_the_served_context(stub, page, app_url):
+    _, first = _open(stub, page, app_url)
+    page.keyboard.press('ArrowRight')
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 4)))
+    expect(page.get_by_test_id('viewer-position')).to_have_text(re.compile(r'^5 of'))
+    page.keyboard.press('ArrowLeft')
+    page.keyboard.press('ArrowLeft')
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 2)))
+    expect(page.get_by_test_id('viewer-position')).to_have_text(re.compile(r'^3 of'))
+
+
+def test_the_bracket_keys_step_too(stub, page, app_url):
+    _, first = _open(stub, page, app_url)
+    page.keyboard.press(']')
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 4)))
+    page.keyboard.press('[')
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 3)))
+
+
+def test_stepping_crosses_into_the_next_month(stub, page, app_url):
+    v, first = _open(stub, page, app_url)
+    last = v.lib.months[0].count - 1
+    page.goto(_photo_url(app_url, photo_id(first, last)))
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('ArrowRight')
+    expect(page).to_have_url(_photo_url(app_url, photo_id(v.lib.months[1].key, 0)))
+
+
+def test_the_first_photo_has_no_previous(stub, page, app_url):
+    _open(stub, page, app_url, index=0)
+    expect(page.get_by_test_id('viewer-previous')).to_be_disabled()
+    expect(page.get_by_test_id('viewer-next')).to_be_enabled()
+    page.keyboard.press('ArrowLeft')
+    expect(page.get_by_test_id('viewer-position')).to_have_text(re.compile(r'^1 of'))
+
+
+def test_a_step_keeps_one_back_press_from_the_grid(stub, page, app_url):
+    v = serve_viewer(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    first = v.lib.months[0].key
+    page.locator(f'[data-image-id="{photo_id(first, 1)}"]').click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('ArrowRight')
+    page.keyboard.press('ArrowRight')
+    page.go_back()
+    expect(page).to_have_url(f'{app_url}{LIBRARY_URL}')
+
+
+def test_the_filmstrip_shows_the_photos_around_and_a_tile_opens_one(stub, page, app_url):
+    _, first = _open(stub, page, app_url, index=5)
+    items = page.get_by_test_id('filmstrip-item')
+    expect(items).to_have_count(7, timeout=ACTION_TIMEOUT_MS)
+    expect(items.nth(3)).to_have_attribute('aria-current', 'true')
+    expect(items.nth(3)).to_have_attribute('aria-label', 'Open photo 6 of 1,204')
+    expect(items.nth(3)).to_have_attribute('title', 'Open photo 6 of 1,204')
+    items.nth(5).click()
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 7)))
+
+
+def test_escape_closes_and_returns_focus_to_the_tile(stub, page, app_url):
+    v = serve_viewer(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    first = v.lib.months[0].key
+    tile = page.locator(f'[data-image-id="{photo_id(first, 1)}"]')
+    tile.click()
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('Escape')
+    expect(page).to_have_url(f'{app_url}{LIBRARY_URL}')
+    expect(tile).to_be_focused(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_close_on_a_shared_link_goes_to_the_library(stub, page, app_url):
+    _open(stub, page, app_url)
+    page.get_by_test_id('viewer-close').click()
+    expect(page).to_have_url(f'{app_url}{LIBRARY_URL}')
+
+
+def test_favourite_key_writes_and_offers_undo(stub, page, app_url):
+    v, first = _open(stub, page, app_url)
+    fav = page.get_by_test_id('viewer-favourite')
+    expect(fav).to_have_attribute('aria-pressed', 'false')
+    with expect_handled(page, lambda r: r.method == 'POST' and 'annotations' in r.url):
+        page.keyboard.press('f')
+    expect(fav).to_have_attribute('aria-pressed', 'true')
+    assert photo_id(first, 3) in v.favourite
+    expect(page.get_by_text('1 photo added to Favourites')).to_be_visible()
+    page.keyboard.press('f')
+    expect(fav).to_have_attribute('aria-pressed', 'false')
+
+
+def test_pick_reject_and_unflag_keys_mark_the_photo(stub, page, app_url):
+    v, first = _open(stub, page, app_url)
+    marks = []
+    for key in ('p', 'x', 'u'):
+        with expect_handled(page, lambda r: r.method == 'POST' and 'annotations' in r.url):
+            page.keyboard.press(key)
+        marks.append(v.pick[photo_id(first, 3)])
+        page.wait_for_timeout(50)
+    assert marks == ['pick', 'reject', 'none']
+
+
+def test_delete_moves_to_trash_and_carries_on_with_the_next_photo(stub, page, app_url):
+    v, first = _open(stub, page, app_url)
+    with expect_handled(page, lambda r: r.method == 'POST' and r.url.endswith('/photos/trash')):
+        page.keyboard.press('Delete')
+    assert photo_id(first, 3) in v.trashed
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 4)))
+    expect(page.get_by_text('1 photo moved to Trash')).to_be_visible()
+
+
+def test_the_keys_leave_a_text_field_alone(stub, page, app_url):
+    v, first = _open(stub, page, app_url)
+    page.evaluate(
+        "() => { const i = document.createElement('input'); i.id = 'probe'; "
+        "document.querySelector('[data-testid=photo-viewer]').appendChild(i); i.focus(); }"
+    )
+    page.keyboard.type('fp]')
+    assert not v.favourite
+    expect(page).to_have_url(_photo_url(app_url, photo_id(first, 3)))
+
+
+def test_faces_draw_on_request_named_by_person(stub, page, app_url):
+    v = serve_viewer(stub)
+    first = v.lib.months[0].key
+    v.faces[photo_id(first, 3)] = [
+        {'face_id': 'f1', 'box': [0.1, 0.2, 0.3, 0.5], 'person_id': 'per-1', 'name': 'Ana'},
+        {'face_id': 'f2', 'box': [0.6, 0.2, 0.8, 0.5], 'person_id': None, 'name': None},
+    ]
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(first, 3)))
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('face-box')).to_have_count(0)
+    page.get_by_test_id('viewer-faces').click()
+    boxes = page.get_by_test_id('face-box')
+    expect(boxes).to_have_count(2)
+    expect(boxes.first).to_contain_text('Ana')
+    expect(boxes.nth(1)).to_contain_text('Unnamed person')
+    img = page.get_by_test_id('viewer-image').bounding_box()
+    box = boxes.first.bounding_box()
+    assert abs(box['x'] - (img['x'] + img['width'] * 0.1)) < 3
+    assert abs(box['width'] - img['width'] * 0.2) < 3
+    page.get_by_test_id('viewer-faces').click()
+    expect(boxes).to_have_count(0)
+
+
+def test_a_photo_without_faces_says_so(stub, page, app_url):
+    _open(stub, page, app_url)
+    faces = page.get_by_test_id('viewer-faces')
+    expect(faces).to_be_disabled()
+    expect(faces).to_have_attribute('title', 'No faces were found in this photo')
+
+
+def test_zoom_scales_the_picture_and_resets(stub, page, app_url):
+    _open(stub, page, app_url)
+    img = page.get_by_test_id('viewer-image')
+    before = img.bounding_box()['width']
+    page.get_by_role('button', name='Zoom in').click()
+    expect(page.get_by_test_id('viewer-zoom')).to_have_text('150%')
+    assert img.bounding_box()['width'] > before * 1.4
+    page.keyboard.press('0')
+    expect(page.get_by_test_id('viewer-zoom')).to_have_text('100%')
+
+
+def test_a_photo_that_cannot_be_read_shows_the_failure_with_retry(stub, page, app_url):
+    v = serve_viewer(stub)
+    stub.on('GET', r'/library/photos/[^/]+$', (500, {'detail': 'This photo could not be read.'}))
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(v.lib.months[0].key, 1)))
+    expect(page.get_by_test_id('error-state')).to_contain_text(
+        'This photo could not be read.', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_role('button', name='Retry')).to_be_visible()
+
+
+def test_neighbours_failing_leaves_the_photo_open_with_the_arrows_off(stub, page, app_url):
+    v = serve_viewer(stub)
+    stub.on('GET', r'/library/photos/[^/]+/neighbours$', (500, {'detail': 'no'}))
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(v.lib.months[0].key, 3)))
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('viewer-context-failed')).to_be_visible()
+    expect(page.get_by_test_id('viewer-next')).to_be_disabled()
+
+
+def test_at_430_the_acts_are_reachable_without_sideways_scroll(stub, page, app_url):
+    _open(stub, page, app_url, viewport=NARROW)
+    assert page.evaluate('document.documentElement.scrollWidth') <= 430
+    for testid in ('viewer-close', 'viewer-favourite', 'viewer-more'):
+        box = page.get_by_test_id(testid).bounding_box()
+        assert box['height'] >= 43, (testid, box)
+    page.get_by_test_id('viewer-more').click()
+    for name in ('Mark as pick', 'Mark as reject', 'Zoom in', 'Move to Trash'):
+        expect(page.get_by_role('menuitem', name=name)).to_be_visible()
