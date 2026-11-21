@@ -395,7 +395,6 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
 
     def _fake_init(
         self: SingleClassExportService,
-        opensearch: Any,
         *,
         profile: SingleClassExportProfile,
         **_kwargs: Any,
@@ -437,7 +436,7 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
         max_positive_images=250,
         img_max_side=640,
     )
-    response = await export_single_class_handler(payload, MagicMock(), MagicMock())
+    response = await export_single_class_handler(payload, MagicMock())
 
     profile = captured['profile']
     assert profile.class_ids == (7, 3)
@@ -472,7 +471,7 @@ async def test_single_class_handler_maps_bad_config_to_422_not_500(
     monkeypatch.setattr(SingleClassExportService, 'export', _raise)
 
     with pytest.raises(HTTPException) as excinfo:
-        await export_single_class_handler(ExportSingleClassRequest(), MagicMock(), MagicMock())
+        await export_single_class_handler(ExportSingleClassRequest(), MagicMock())
 
     assert excinfo.value.status_code == 422
     assert 'class_ids' in str(excinfo.value.detail)

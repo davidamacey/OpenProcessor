@@ -192,22 +192,8 @@ def test_preflight_blocks_an_empty_multi_class_export(
     assert body['blocked'] is True
 
 
-class _EmptyOpenSearch:
-    """The single-class exporter still scrolls the search index: it has no hits."""
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:
-        return {'_scroll_id': 's', 'hits': {'hits': []}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:
-        return None
-
-
 @pytest.mark.asyncio
 async def test_single_class_export_with_no_matching_item_refuses(tmp_path: Path) -> None:
-    from src.config.region_fields import RegionFields
     from src.services.curation.export_models import SingleClassExportProfile
     from src.services.curation.export_single_class import SingleClassExportService
 
@@ -215,12 +201,10 @@ async def test_single_class_export_with_no_matching_item_refuses(tmp_path: Path)
     reg = InMemoryRegistry()
     reg.add('car')
     service = SingleClassExportService(
-        _EmptyOpenSearch(),
         source=FakeExportSource(),
         profile=SingleClassExportProfile(name='cars', class_ids=(0,)),
         config=cfg,
         registry=reg,
-        region_fields=RegionFields(),
     )
     with pytest.raises(NothingToExportError, match='nothing to export'):
         await service.export(copy_images=False)

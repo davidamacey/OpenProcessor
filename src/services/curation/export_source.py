@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from src.db.repos.dataset_exports import insert_export, new_export_id
-from src.db.repos.export_reads import export_cohort, write_export_manifest
+from src.db.repos.export_reads import export_cohort, write_export_manifest, write_region_manifest
 from src.db.session import project_tx
 
 
@@ -35,6 +35,21 @@ class ExportSource(Protocol):
     ) -> int:
         """Write the selection to ``path`` (see :func:`write_export_manifest`); with ``negatives``
         the reviewed-negative frames of the project too. Returns the rows written."""
+        ...
+
+    async def write_region_manifest(
+        self,
+        path: Path,
+        *,
+        statuses: Sequence[str],
+        empty_statuses: Sequence[str],
+        class_ids: Sequence[int],
+        empty_bg_ratio: float,
+        sample_seed: int,
+        negatives: bool,
+    ) -> int:
+        """Write the region cohort and its sample of empty frames to ``path`` (see
+        :func:`write_region_manifest`); with ``negatives`` the reviewed-negative frames too."""
         ...
 
     async def record_export(
@@ -76,6 +91,30 @@ class DbExportSource:
                 self._session,
                 cohort,
                 path,
+                negatives_project=self._project if negatives else None,
+            )
+
+    async def write_region_manifest(
+        self,
+        path: Path,
+        *,
+        statuses: Sequence[str],
+        empty_statuses: Sequence[str],
+        class_ids: Sequence[int],
+        empty_bg_ratio: float,
+        sample_seed: int,
+        negatives: bool,
+    ) -> int:
+        async with project_tx(self._session, self._project):
+            return await write_region_manifest(
+                self._session,
+                self._project,
+                path,
+                statuses=statuses,
+                empty_statuses=empty_statuses,
+                class_ids=class_ids,
+                empty_bg_ratio=empty_bg_ratio,
+                sample_seed=sample_seed,
                 negatives_project=self._project if negatives else None,
             )
 

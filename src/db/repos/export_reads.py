@@ -22,7 +22,7 @@ import json
 import os
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import func, literal_column, select, text, true
+from sqlalchemy import BigInteger, func, literal, literal_column, select, text, true
 from sqlalchemy.orm import aliased
 
 from src.db.models.classes import ProjectClass
@@ -30,6 +30,7 @@ from src.db.models.item_state import ItemStateRow
 from src.db.models.photos import Photo, PhotoProvenance
 from src.db.queries.item_filter import item_filter_sql
 from src.db.repos.item_reads import resolve_scope
+from src.db.repos.item_records import load_item_records
 from src.domain.item_filter import ItemFilter
 from src.domain.wire_ids import to_wire
 
@@ -37,11 +38,14 @@ from src.domain.wire_ids import to_wire
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Iterator
+    from collections.abc import Awaitable, Callable, Iterator, Sequence
     from pathlib import Path
+    from typing import TextIO
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.item_records import BoxRecord, ItemRecord
 
 EXPORT_ISOLATION: Final = 'REPEATABLE READ'
 MANIFEST_CHUNK: Final = 1000
@@ -126,7 +130,39 @@ async def last_item_change(session: AsyncSession, project_id: uuid.UUID) -> dt.d
     return changed
 
 
-def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
+def region_cohort(
+    project_id: uuid.UUID, *, statuses: Sequence[str], class_ids: Sequence[int] = ()
+) -> Select[Any]:
+    """The items the single-class export reads for the region statuses ``statuses``, as the columns
+    of :func:`export_cohort` and ``region_status``.
+
+    Not the validated selection: a region is the detector's box and a person's verdict on it, so
+    an item is read by its region status (the Python baseline's selection, parity kept), narrowed
+    to the parent classes ``class_ids`` when given. The holdout travels in the row; the export pins
+    a held-out item to its test split.
+    """
+    s = aliased(ItemStateRow, name=STATE)
+    columns: list[Any] = [
+        s.item_key,
+        s.photo_key,
+        s.project_id,
+        s.crop_id,
+        s.bbox,
+        s.class_id,
+        s.holdout,
+        s.region_status,
+    ]
+    statement: Select[Any] = select(*columns).where(
+        s.project_id == project_id, s.region_status.in_(list(statuses))
+    )
+    if class_ids:
+        statement = statement.where(s.class_id.in_(list(class_ids)))
+    return statement
+
+
+def _manifest_statement(
+    cohort: Select[Any], *, sample_seed: int | None = None, limit: int | None = None
+) -> Select[Any]:
     """The cohort with what a manifest row holds, in ``item_key`` order.
 
     The cohort is ordered alone, in a subquery the planner cannot pull up (narrow rows, before any
@@ -134,12 +170,27 @@ def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
     class by its key, the provenance and the photo's items by ``photo_key``). A lateral with a
     limit is not pulled up either, so the plan is a nested loop in the cohort's order and no joined
     set is ever sorted.
+
+    With ``sample_seed`` the cohort is ordered by ``hashint8extended(item_key, seed)`` instead (a
+    fixed pseudo-random order that depends on the seed and the key alone, so the same seed picks
+    the same items) and cut at ``limit``.
     """
+    key = cohort.selected_columns.item_key
+    if sample_seed is None:
+        ordering: tuple[Any, ...] = (key,)
+    else:
+        # hashint8extended is the 64-bit seeded hash of the built-in hash operator class for bigint
+        # (PostgreSQL docs, "Index Method Support Routines" / hash: support function 2, and the
+        # hash-partitioning use of the extended hash functions), stable for a given major version.
+        ordering = (func.hashint8extended(key, literal(sample_seed, BigInteger)), key)
+    inner = cohort.order_by(*ordering)
     # OFFSET 0 is the documented fence (PostgreSQL docs, "Subquery expressions" / planner): without
     # it the planner pulls the subquery up and drops its ORDER BY to sort the joined set instead.
     # Accepted here (S6b ruling 9): one statement per export job, no LIMIT, and the sorted rows are
-    # the cohort's narrow keys, never the wide joined rows.
-    c = cohort.order_by(cohort.selected_columns.item_key).offset(literal_column('0')).subquery('c')
+    # the cohort's narrow keys, never the wide joined rows. A sample has its LIMIT, which fences too.
+    c = (inner.limit(limit) if limit is not None else inner.offset(literal_column('0'))).subquery(
+        'c'
+    )
     o = aliased(ItemStateRow, name='o')
     photo_items = (
         select(func.count())
@@ -148,7 +199,12 @@ def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
         .scalar_subquery()
     )
     pv = (
-        select(PhotoProvenance.dataset_split, PhotoProvenance.source_stem)
+        select(
+            PhotoProvenance.dataset_split,
+            PhotoProvenance.source_stem,
+            PhotoProvenance.stratum,
+            PhotoProvenance.hard_negative,
+        )
         .where(PhotoProvenance.photo_key == c.c.photo_key, PhotoProvenance.kind == 'import')
         .order_by(PhotoProvenance.provenance_key.desc())
         .limit(1)
@@ -169,6 +225,12 @@ def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
         .correlate(c)
         .lateral('cl')
     )
+    extra = [c.c.region_status] if 'region_status' in cohort.selected_columns else []
+    outer = (
+        (func.hashint8extended(c.c.item_key, literal(sample_seed, BigInteger)), c.c.item_key)
+        if sample_seed is not None
+        else (c.c.item_key,)
+    )
     return (
         select(
             c.c.photo_key,
@@ -182,39 +244,81 @@ def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
             c.c.holdout,
             pv.c.dataset_split,
             pv.c.source_stem,
+            pv.c.stratum,
+            pv.c.hard_negative,
             photo_items.label('photo_items'),
+            *extra,
         )
         .select_from(c)
         .join(photo, true())
         .join(cls, true(), isouter=True)
         .join(pv, true(), isouter=True)
-        .order_by(c.c.item_key)
+        .order_by(*outer)
     )
 
 
-def _line(row: Any) -> str:
-    return json.dumps(
-        {
-            'photo_key': row.photo_key,
-            'item_key': row.item_key,
-            'image_id': to_wire(row.image_id),
-            'crop_id': to_wire(row.crop_id),
-            'storage_key': row.storage_key,
-            'bbox': [float(v) for v in row.bbox],
-            'class_id': row.class_id,
-            'class_name': row.class_name,
-            'holdout': bool(row.holdout),
-            'dataset_split': row.dataset_split,
-            'source_stem': row.source_stem,
-            'photo_items': int(row.photo_items),
-        },
-        separators=(',', ':'),
-    )
+def _box_json(box: BoxRecord) -> dict[str, Any]:
+    return {
+        'box_id': box.box_id,
+        'bbox': [float(v) for v in box.bbox],
+        'state': box.state,
+        'score': box.score,
+        'detector': box.detector,
+        'text': box.text,
+        'rejection_reason': box.rejection_reason,
+    }
+
+
+def _line(row: Any, region: ItemRecord | None = None) -> str:
+    """One manifest line; ``region`` adds the item's region status and boxes (with their text)."""
+    line: dict[str, Any] = {
+        'photo_key': row.photo_key,
+        'item_key': row.item_key,
+        'image_id': to_wire(row.image_id),
+        'crop_id': to_wire(row.crop_id),
+        'storage_key': row.storage_key,
+        'bbox': [float(v) for v in row.bbox],
+        'class_id': row.class_id,
+        'class_name': row.class_name,
+        'holdout': bool(row.holdout),
+        'dataset_split': row.dataset_split,
+        'source_stem': row.source_stem,
+        'stratum': row.stratum,
+        'hard_negative': bool(row.hard_negative),
+        'photo_items': int(row.photo_items),
+    }
+    if region is not None:
+        line['region_status'] = row.region_status
+        line['boxes'] = [_box_json(b) for b in region.boxes]
+    return json.dumps(line, separators=(',', ':'))
 
 
 def negatives_path(path: Path) -> Path:
     """The file beside the manifest ``path`` that holds the reviewed-negative frames."""
     return path.with_name(path.name + '.negatives')
+
+
+async def _write_rows(
+    session: AsyncSession, statement: Select[Any], out: TextIO, *, with_boxes: bool
+) -> tuple[int, int]:
+    """Stream ``statement`` into ``out`` a chunk at a time: ``(rows written, rows with an accepted
+    box)``. With ``with_boxes`` each chunk of items reads its records (boxes and their text) in
+    the same transaction through :func:`load_item_records`."""
+    written = boxed = 0
+    stream = await session.stream(statement)
+    async for chunk in stream.partitions(MANIFEST_CHUNK):
+        if with_boxes:
+            records = {
+                r.item_key: r
+                for r in await load_item_records(session, [row.item_key for row in chunk])
+            }
+            lines = ''.join(_line(row, records[row.item_key]) + '\n' for row in chunk)
+            boxed += sum(any(b.state == 'accepted' for b in r.boxes) for r in records.values())
+        else:
+            lines = ''.join(_line(row) + '\n' for row in chunk)
+        await asyncio.to_thread(out.write, lines)
+        written += len(chunk)
+    return written, boxed
 
 
 async def write_export_manifest(
@@ -234,21 +338,76 @@ async def write_export_manifest(
     whatever was committed after the filter was resolved. With ``negatives_project`` the project's
     reviewed-negative frames are read in the same snapshot into :func:`negatives_path`.
     """
+
+    async def rows(out: TextIO) -> int:
+        return (await _write_rows(session, _manifest_statement(cohort), out, with_boxes=False))[0]
+
+    return await _in_snapshot(session, path, negatives_project, rows)
+
+
+EMPTY_POOL_FACTOR: Final = 6
+EMPTY_POOL_FLOOR: Final = 3000
+"""The Python baseline's over-read of region-free items: an empty frame carries several items and
+an export needs distinct frames, so the pool is ``max(wanted * 6, 3000)`` items."""
+
+
+async def write_region_manifest(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    path: Path,
+    *,
+    statuses: Sequence[str],
+    empty_statuses: Sequence[str],
+    class_ids: Sequence[int] = (),
+    empty_bg_ratio: float,
+    sample_seed: int,
+    negatives_project: uuid.UUID | None = None,
+) -> int:
+    """The single-class export's manifest: the items in ``statuses`` (every one, in ``item_key``
+    order, with their boxes and texts), then a sample of the items in ``empty_statuses``; the number
+    of rows written. Same transaction rules as :func:`write_export_manifest`.
+
+    The sample is the first ``max(n * 6, 3000)`` empty items in ``hashint8extended(item_key,
+    sample_seed)`` order, where ``n`` is ``round(boxed items * empty_bg_ratio)``: no stored random
+    score, and the same seed gives the same sample while the items do not change. The exporter
+    trims the pool to its own frame count.
+    """
+
+    async def rows(out: TextIO) -> int:
+        main = region_cohort(project_id, statuses=statuses, class_ids=class_ids)
+        written, boxed = await _write_rows(session, _manifest_statement(main), out, with_boxes=True)
+        wanted = round(boxed * max(0.0, empty_bg_ratio))
+        if wanted > 0:
+            pool = region_cohort(project_id, statuses=empty_statuses, class_ids=class_ids)
+            sample = _manifest_statement(
+                pool,
+                sample_seed=sample_seed,
+                limit=max(wanted * EMPTY_POOL_FACTOR, EMPTY_POOL_FLOOR),
+            )
+            written += (await _write_rows(session, sample, out, with_boxes=True))[0]
+        return written
+
+    return await _in_snapshot(session, path, negatives_project, rows)
+
+
+async def _in_snapshot(
+    session: AsyncSession,
+    path: Path,
+    negatives_project: uuid.UUID | None,
+    write: Callable[[TextIO], Awaitable[int]],
+) -> int:
+    """Run ``write`` into ``path`` inside one ``REPEATABLE READ READ ONLY`` transaction that is
+    committed before the files are put in place; either both files exist or neither."""
     await session.connection(
         execution_options={'isolation_level': EXPORT_ISOLATION, 'postgresql_readonly': True}
     )
-    statement = _manifest_statement(cohort)
     partial = path.with_name(path.name + '.part')
     negatives = negatives_path(path)
     negatives_partial = negatives.with_name(negatives.name + '.part')
     written = 0
     try:
-        stream = await session.stream(statement)
         with partial.open('w', encoding='utf-8') as out:
-            async for chunk in stream.partitions(MANIFEST_CHUNK):
-                lines = ''.join(_line(row) + '\n' for row in chunk)
-                await asyncio.to_thread(out.write, lines)
-                written += len(chunk)
+            written = await write(out)
         if negatives_project is not None:
             frames = await _read_negative_frames(session, negatives_project)
             lines = ''.join(json.dumps(f, separators=(',', ':')) + '\n' for f in frames)

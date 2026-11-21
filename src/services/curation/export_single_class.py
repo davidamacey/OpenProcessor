@@ -47,6 +47,7 @@ rather than forking this file.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import random
 from collections import defaultdict
@@ -54,7 +55,6 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from src.config import CurationConfig, get_curation_config
-from src.config.region_fields import RegionFields, get_region_fields
 from src.core.logging import get_logger
 from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_models import (
@@ -111,27 +111,19 @@ class SingleClassExportService:
 
     def __init__(
         self,
-        opensearch: Any,
         *,
         source: ExportSource,
         profile: SingleClassExportProfile,
         config: CurationConfig | None = None,
         registry: ClassRegistry | None = None,
-        region_fields: RegionFields | None = None,
         max_image_workers: int = 4,
     ) -> None:
-        self.opensearch = opensearch
         self.source = source
         self.profile = profile
         self.config = config or get_curation_config()
         self.registry = registry or get_class_registry()
         self.max_image_workers = max_image_workers
-        self.collector = RowCollector(
-            opensearch,
-            profile=profile,
-            config=self.config,
-            region_fields=region_fields or get_region_fields(),
-        )
+        self.collector = RowCollector(source, profile=profile)
 
     # ----------------------------------------------------------------- public
 
@@ -190,7 +182,9 @@ class SingleClassExportService:
         registry_doc = await self.registry.snapshot()
         names = self._resolve_class_names(registry_doc)
         self.collector.class_names = frozenset(names)
-        rows = await self.collector.collect(image_mode=image_mode, empty_bg_ratio=empty_bg_ratio)
+        rows = await self.collector.collect(
+            image_mode=image_mode, empty_bg_ratio=empty_bg_ratio, seed=seed
+        )
         if not rows:
             raise NothingToExportError(
                 f'no item matches class ids {list(self.profile.class_ids)} '
@@ -222,11 +216,12 @@ class SingleClassExportService:
                 hard_negative_images=n_hard_neg,
             )
 
-        resolved_dir = (
-            export_path(self._exports_key(export_name), write=True)
+        export_key = (
+            self._exports_key(export_name)
             if export_name
-            else export_path(allocate_export_dir(self._exports_key(), started), write=True)
+            else allocate_export_dir(self._exports_key(), started)
         )
+        resolved_dir = export_path(export_key, write=True)
         for split in ('train', 'val', 'test'):
             (resolved_dir / 'images' / split).mkdir(parents=True, exist_ok=True)
             (resolved_dir / 'labels' / split).mkdir(parents=True, exist_ok=True)
@@ -295,7 +290,18 @@ class SingleClassExportService:
             'dataset_export_id': str(export_id),
         }
         manifest_path = resolved_dir / MANIFEST_FILENAME
-        atomic_write_text(manifest_path, json.dumps(manifest, indent=2, sort_keys=True))
+        manifest_text = json.dumps(manifest, indent=2, sort_keys=True)
+        atomic_write_text(manifest_path, manifest_text)
+        # The photos the export holds (a sampled-out photo is not one; a negative frame is).
+        await self.source.record_export(
+            export_id,
+            kind='single_class',
+            class_names=names,
+            manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
+            artifact_prefix=export_key,
+            split_seed=seed,
+            photo_keys={r.photo_key for r in rows if r.photo_key is not None},
+        )
 
         current_symlink = export_path(self._exports_key(self.profile.current_link_name), write=True)
         atomic_symlink_flip(current_symlink, resolved_dir)

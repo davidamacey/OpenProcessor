@@ -12,7 +12,6 @@ from _class_registry_fake import InMemoryRegistry
 from _export_source_fake import FakeExportSource, negative_rows_from_docs, rows_from_docs
 from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config import CurationConfig
 from src.config.region_fields import RegionFields
 from src.services.curation.export import GenericYoloExportService
@@ -81,17 +80,21 @@ async def export_multi_class(
     *,
     images: dict[str, dict[str, Any]] | None = None,
     **kwargs: Any,
-) -> tuple[Path, QueryFakeOpenSearch]:
-    fake = QueryFakeOpenSearch({ITEMS: docs, IMAGES: images or {}})
-    negatives = [d for d in (images or {}).values() if d.get('import_label_state') == 'negative']
-    source = FakeExportSource(
-        rows_from_docs(list(docs.values())), negative_rows_from_docs(negatives)
-    )
+) -> tuple[Path, FakeExportSource]:
+    source = export_source(docs, images)
     service = GenericYoloExportService(source, config=config(tmp_path), registry=registry)
     result = await service.export_dataset(version_tag='fx', copy_images=False, **kwargs)
     export_dir = Path(result.export_dir)
     write_images(export_dir)
-    return export_dir, fake
+    return export_dir, source
+
+
+def export_source(
+    docs: dict[str, dict[str, Any]], images: dict[str, dict[str, Any]] | None
+) -> FakeExportSource:
+    """The manifest of ``docs`` (items-index style) and of the images an import marked negative."""
+    negatives = [d for d in (images or {}).values() if d.get('import_label_state') == 'negative']
+    return FakeExportSource(rows_from_docs(list(docs.values())), negative_rows_from_docs(negatives))
 
 
 def region_item(
@@ -119,12 +122,11 @@ async def export_region_whole_frame(
     image_mode: str = 'whole_frame',
     empty_bg_ratio: float = 10.0,
     **kwargs: Any,
-) -> tuple[Path, QueryFakeOpenSearch]:
+) -> tuple[Path, FakeExportSource]:
     reg = multi_registry(tmp_path / 'reg', ['car', 'truck'])
-    fake = QueryFakeOpenSearch({ITEMS: docs, IMAGES: images or {}})
+    source = export_source(docs, images)
     service = SingleClassExportService(
-        fake,
-        source=FakeExportSource(),
+        source=source,
         profile=SingleClassExportProfile(
             name='plates',
             class_ids=(0,),
@@ -134,7 +136,6 @@ async def export_region_whole_frame(
         ),
         config=config(tmp_path),
         registry=reg,
-        region_fields=F,
     )
     result = await service.export(
         version_tag='fx',
@@ -144,4 +145,4 @@ async def export_region_whole_frame(
     )
     export_dir = Path(result.export_dir)
     write_images(export_dir)
-    return export_dir, fake
+    return export_dir, source

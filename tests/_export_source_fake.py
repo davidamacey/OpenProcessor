@@ -7,6 +7,7 @@ exporter runs without a database. ``manifest_row`` fills the keys a test does no
 
 from __future__ import annotations
 
+import hashlib
 import json
 import uuid
 from contextlib import asynccontextmanager
@@ -41,6 +42,8 @@ def manifest_row(crop_id: str, class_id: int | None, **fields: Any) -> dict[str,
         'holdout': False,
         'dataset_split': None,
         'source_stem': None,
+        'stratum': None,
+        'hard_negative': False,
         'photo_items': 1,
     }
     return {**row, **fields}
@@ -77,9 +80,28 @@ def rows_from_docs(docs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             holdout=bool(d.get('test_holdout')),
             dataset_split=d.get('dataset_split'),
             source_stem=d.get('import_source_stem'),
+            stratum=d.get('import_stratum'),
+            hard_negative=bool(d.get('import_hard_negative')),
             photo_items=per_image[str(d.get('image_id'))],
+            item_key=i + 1,
+            photo_key=1000 + list(per_image).index(str(d.get('image_id'))),
+            **(
+                {
+                    'region_status': d['region_status'],
+                    'boxes': [
+                        {
+                            'box_id': b.get('box_id'),
+                            'bbox': b['bbox_norm'],
+                            'state': b['state'],
+                        }
+                        for b in d.get('region_boxes') or ()
+                    ],
+                }
+                if 'region_status' in d
+                else {}
+            ),
         )
-        for d in docs
+        for i, d in enumerate(docs)
         if d.get('image_id')
     ]
 
@@ -135,6 +157,7 @@ class FakeExportSource:
         self.rows, self.negatives, self.export_id = list(rows), list(negatives), export_id
         self.filters: list[ItemFilter | None] = []
         self.recorded: list[dict[str, Any]] = []
+        self.region_calls: list[dict[str, Any]] = []
 
     async def record_export(
         self,
@@ -169,9 +192,47 @@ class FakeExportSource:
         self, path: Path, item_filter: ItemFilter | None, *, negatives: bool
     ) -> int:
         self.filters.append(item_filter)
-        path.write_text(''.join(json.dumps(r) + '\n' for r in self.rows), encoding='utf-8')
+        return self._write(path, self.rows, negatives=negatives)
+
+    def _write(self, path: Path, rows: Sequence[dict[str, Any]], *, negatives: bool) -> int:
+        path.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
         if negatives:
             negatives_path(path).write_text(
                 ''.join(json.dumps(r) + '\n' for r in self.negatives), encoding='utf-8'
             )
-        return len(self.rows)
+        return len(rows)
+
+    async def write_region_manifest(
+        self,
+        path: Path,
+        *,
+        statuses: Sequence[str],
+        empty_statuses: Sequence[str],
+        class_ids: Sequence[int],
+        empty_bg_ratio: float,
+        sample_seed: int,
+        negatives: bool,
+    ) -> int:
+        """The region manifest of the rows the test gave (rows with ``region_status`` and
+        ``boxes``): what the real writer selects, without a database."""
+        self.region_calls.append(
+            {
+                'statuses': list(statuses),
+                'class_ids': list(class_ids),
+                'empty_bg_ratio': empty_bg_ratio,
+                'sample_seed': sample_seed,
+            }
+        )
+        keep = [r for r in self.rows if not class_ids or r['class_id'] in class_ids]
+        main = [r for r in keep if r['region_status'] in statuses]
+        boxed = sum(any(b['state'] == 'accepted' for b in r['boxes']) for r in main)
+        wanted = round(boxed * max(0.0, empty_bg_ratio))
+        pool = (
+            sorted(
+                (r for r in keep if r['region_status'] in empty_statuses),
+                key=lambda r: hashlib.sha256(f'{sample_seed}:{r["item_key"]}'.encode()).digest(),
+            )[: max(wanted * 6, 3000)]
+            if wanted
+            else []
+        )
+        return self._write(path, [*main, *pool], negatives=negatives)

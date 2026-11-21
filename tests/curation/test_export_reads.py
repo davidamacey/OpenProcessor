@@ -38,6 +38,8 @@ def _row(item_key: int, photo_key: int) -> SimpleNamespace:
         holdout=item_key == 2,
         dataset_split=None,
         source_stem=None,
+        stratum=None,
+        hard_negative=False,
         photo_items=2,
     )
 
@@ -99,6 +101,26 @@ class _Session:
 
 def _sql(statement: Any) -> str:
     return str(statement.compile(dialect=postgresql.dialect()))
+
+
+def test_the_region_cohort_reads_region_statuses_not_the_validated_selection() -> None:
+    sql = _sql(
+        repo.region_cohort(PROJECT, statuses=['detected', 'false_positive'], class_ids=(1, 3))
+    )
+    assert 'region_status IN' in sql
+    assert 'class_id IN' in sql
+    assert 'class_validated' not in sql
+    assert 'class_id IN' not in _sql(repo.region_cohort(PROJECT, statuses=['detected']))
+
+
+def test_the_empty_sample_is_cut_by_the_seeded_hash_of_the_item_key() -> None:
+    cohort = repo.region_cohort(PROJECT, statuses=['no_region_visible'])
+    sampled = _sql(repo._manifest_statement(cohort, sample_seed=7, limit=3000))
+    assert sampled.count('hashint8extended(') == 2  # the cut, and the order of the rows written
+    assert 'LIMIT' in sampled
+    plain = _sql(repo._manifest_statement(cohort))
+    assert 'hashint8extended' not in plain
+    assert plain.rstrip().endswith('ORDER BY c.item_key')
 
 
 @pytest.fixture(autouse=True)
@@ -163,6 +185,8 @@ async def test_the_manifest_holds_the_row_tuple_in_item_key_order(tmp_path: Path
         'holdout',
         'dataset_split',
         'source_stem',
+        'stratum',
+        'hard_negative',
         'photo_items',
     }
     assert rows[1]['holdout'] is True
