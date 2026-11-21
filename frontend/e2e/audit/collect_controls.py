@@ -61,6 +61,14 @@ INSPECT_JS = """
   const ids = (el, attr) =>
     (el.getAttribute(attr) || '').split(/\\s+/).filter(Boolean)
       .map((id) => text(document.getElementById(id))).filter(Boolean).join(' ');
+  // Text a screen reader hears but nobody sees (`sr-only`, the router's announcer): a one-pixel box
+  // or a clipped one. Its text is meant to be wider than its box.
+  const visuallyHidden = (el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return (r.width <= 1 && r.height <= 1) || cs.clip.replace(/[ px]/g, '') === 'rect(0,0,0,0)'
+      || cs.clipPath === 'inset(50%)';
+  };
   const labelOf = (el) => {
     const own = el.labels && el.labels.length ? text(el.labels[0]) : '';
     return own || text(el);
@@ -102,6 +110,7 @@ INSPECT_JS = """
         || el.getAttribute('data-tooltip') || '').trim(),
       icon_only: !label && !!el.querySelector('svg, img'),
       inline_link: el.tagName === 'A' && cs.display === 'inline',
+      visually_hidden: visuallyHidden(el),
       width: Math.round(r.width * 10) / 10,
       height: Math.round(r.height * 10) / 10,
       enabled: !(el.disabled || el.getAttribute('aria-disabled') === 'true'),
@@ -109,7 +118,8 @@ INSPECT_JS = """
     };
   });
   const clippedText = [...document.querySelectorAll('body *')]
-    .filter((el) => visible(el) && text(el) && !el.children.length && clipped(el))
+    .filter((el) => visible(el) && !visuallyHidden(el) && text(el) && !el.children.length
+      && clipped(el))
     .map((el) => ({ element: describe(el), text: text(el).slice(0, 80) }));
   const root = document.documentElement;
   const wide = [...document.querySelectorAll('body *')].filter((el) => {
@@ -122,7 +132,7 @@ INSPECT_JS = """
     clipped_text: clippedText,
     page_scroll_width: root.scrollWidth,
     viewport_width: window.innerWidth,
-    scrolls_sideways: root.scrollWidth > window.innerWidth + 1 || wide.length > 0,
+    scrolls_sideways: root.scrollWidth > window.innerWidth + 1,
     wide_containers: wide,
   };
 }
@@ -143,7 +153,8 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
             found.append(f'{where}: no accessible name')
         if c['icon_only'] and not c['tooltip']:
             found.append(f'{where} ({c["name"] or "unnamed"}): icon-only without a tooltip')
-        if not c['inline_link'] and min(c['width'], c['height']) < MIN_TARGET_PX:
+        small = min(c['width'], c['height']) < MIN_TARGET_PX
+        if small and not c['inline_link'] and not c['visually_hidden']:
             found.append(f'{where} ({c["name"]}): target {c["width"]}x{c["height"]} px under 24')
         if c['clipped']:
             found.append(f'{where} ({c["name"]}): text is clipped')

@@ -74,6 +74,40 @@ def test_a_page_wider_than_430_px_is_reported_only_at_430(page):
     assert not any('scrolls sideways' in f for f in failures_of(page, wide, 1440))
 
 
+SR_ONLY = (
+    'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;'
+    'clip:rect(0,0,0,0);white-space:nowrap'
+)
+
+
+def test_visually_hidden_text_is_not_reported_as_clipped(page):
+    # `sr-only` text is meant for a screen reader: wider than its one-pixel box, and not a finding.
+    html = f'<h1 style="{SR_ONLY}">A heading only a screen reader hears</h1><p>Visible</p>'
+    assert not any('wider than its box' in f for f in failures_of(page, html))
+
+
+def test_a_visibly_clipped_label_next_to_hidden_text_is_still_reported(page):
+    html = (
+        f'<span style="{SR_ONLY}">Hidden</span>'
+        '<div style="width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'
+        'A label far longer than its box</div>'
+    )
+    found = [f for f in failures_of(page, html) if 'wider than its box' in f]
+    assert len(found) == 1
+    assert 'A label far' in found[0]
+
+
+def test_a_full_width_scroller_is_not_a_page_that_scrolls_sideways(page):
+    # The page itself fits 430 px; the table scrolls inside its own box. That is listed in the
+    # inventory for the vision audit, but it is not the page scrolling.
+    html = (
+        '<div style="overflow-x:auto;width:100%"><div style="width:900px;height:20px">table</div>'
+        '</div>'
+    )
+    assert not any('scrolls sideways' in f for f in failures_of(page, html, 430))
+    assert collect_controls.inspect_page(page)['wide_containers']
+
+
 def test_a_clean_page_reports_nothing(page):
     assert failures_of(page, CLEAN) == []
     assert failures_of(page, CLEAN, 430) == []
