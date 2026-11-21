@@ -32,6 +32,7 @@ from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, new_project_record
 from src.services.classes import registry as class_registry
 from src.services.curation.image_item_write import create_drawn_item
+from src.services.curation.location_policy_store import get_location_policy
 from src.services.embedding_spaces import resolve
 from src.services.projects import registry as registry_module
 from src.services.projects.combine.models import CombineRequest
@@ -42,6 +43,8 @@ from .world import StubRegistry
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from src.domain.capture_metadata import CaptureMetadata
 
 DET_SCORE = 0.9
 SIDE = 64
@@ -146,6 +149,8 @@ class RecordWorld:
                 harness.engine = BoxesEngine()
                 harness.engine.embed_dim = harness.pe.dim
                 harness.service.frame_engine = harness.engine
+                # a photo's position is kept as the project's policy says (the factory's wiring)
+                self.monkeypatch.setattr(harness.service, '_location_policy', get_location_policy)
                 # the class routes' services (a drawn item's class lookup) resolve the slug's registry
                 self.monkeypatch.setitem(class_registry._registries, slug, harness.registry)
                 self._harnesses[slug] = harness
@@ -164,24 +169,41 @@ class RecordWorld:
         return self._seed
 
     async def add_image(
-        self, slug: str, *, seed: int | None = None, items: list[dict[str, Any]] | None = None
+        self,
+        slug: str,
+        *,
+        seed: int | None = None,
+        items: list[dict[str, Any]] | None = None,
+        data: bytes | None = None,
+        uploaded: bool = False,
+        capture: CaptureMetadata | None = None,
     ) -> tuple[str, list[str]]:
         """Ingest a real file as ``slug``'s photo, the detector finding one box per spec, then a
         person's edits per spec. Returns the image id and the crop id of each spec in order.
 
         A spec takes ``bbox`` (x1, y1, x2, y2), ``cls`` (a person labels the item with that class
-        name), ``holdout`` (a person freezes it). ``seed`` fixes the bytes."""
+        name), ``holdout`` (a person freezes it). ``seed`` fixes the bytes, ``data`` replaces them.
+        ``uploaded`` stores the file where a dataset import keeps its copy (the project's own
+        upload folder, key ``source/project_state/<slug>/uploads/...``); ``capture`` is what the
+        front's capture reader answers for the file."""
         specs = items or []
         seed = self.next_seed() if seed is None else seed
-        path = self.tmp / 'files' / slug / f'seed_{seed}.jpg'
+        if uploaded:
+            path = self.records[slug].resources.project_state_dir / 'uploads' / 'datasets' / 'x1'
+            path = path / f'seed_{seed}.jpg'
+        else:
+            path = self.tmp / 'files' / slug / f'seed_{seed}.jpg'
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(square_jpeg(seed))
+        path.write_bytes(square_jpeg(seed) if data is None else data)
         with self.bound(slug) as harness:
             before = set(harness.photo_keys)
             engine = harness.engine
             assert isinstance(engine, BoxesEngine)
             engine.boxes = [tuple(s['bbox']) for s in specs]
-            result = await harness.service.ingest_one(harness.photo(path), str(path.resolve()))
+            photo = harness.photo(path)
+            if capture is not None:
+                harness.front.captures[photo.key] = capture
+            result = await harness.service.ingest_one(photo, str(path.resolve()))
             assert result.status == 'success', result
             (image_id,) = set(harness.photo_keys) - before
             by_box = {
@@ -228,6 +250,11 @@ class RecordWorld:
         """The photos by image id, with the import's provenance row."""
         with self.bound(slug) as harness:
             return harness.images
+
+    def embedded(self, slug: str) -> set[str]:
+        """The crop ids that have an item vector in the project."""
+        with self.bound(slug) as harness:
+            return harness.embedded_items()
 
     def snapshot(self, slug: str) -> dict[str, Any]:
         """What a read of the project must leave alone: row counts and a digest of the folded
