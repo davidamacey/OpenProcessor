@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
+from _plan_seed import claims, library, neighbour
+from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, wire
 
 from src.config.project_context import current_project
@@ -237,24 +239,37 @@ def _plan(conn: Any, sql: str) -> str:
     return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
 
 
-def test_the_siblings_of_a_photo_are_read_through_the_photo_key_index(seeded: Seeded) -> None:
-    sql = f'SELECT item_key FROM items WHERE photo_key = ANY(ARRAY[{seeded.photo_key}]::bigint[])'
-    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('ANALYZE items')
-        conn.execute('SET enable_seqscan = off')
-        plan = _plan(conn, sql)
+@pytest.fixture(scope='module')
+def planner(pg: Any) -> Any:
+    """``(connection, project, item key, photo key)`` of a project at the size a library holds with a
+    claim on every photo, another project's rows beside it; analysed, no planner option set."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = make_project(conn, f'drw-{uuid.uuid4().hex[:8]}')
+        library(conn, project)
+        claims(conn, project)
+        claims(conn, neighbour(conn))
+        conn.execute('ANALYZE')
+        found = conn.execute(
+            'SELECT item_key, photo_key FROM items WHERE project_id = %s '
+            'ORDER BY item_key OFFSET 50000 LIMIT 1',
+            (project,),
+        ).fetchone()
+        assert found is not None
+        yield conn, *found
+
+
+def test_the_siblings_of_a_photo_are_read_through_the_photo_key_index(planner: Any) -> None:
+    conn, _item_key, photo_key = planner
+    plan = _plan(
+        conn, f'SELECT item_key FROM items WHERE photo_key = ANY(ARRAY[{photo_key}]::bigint[])'
+    )
     assert 'Index' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
 
-def test_the_claims_of_the_siblings_are_read_through_the_photo_claim_index(
-    seeded: Seeded,
-) -> None:
-    sql = str(claims_repo._FOR_ITEMS).replace(':keys', f'ARRAY[{seeded.item_key}]::bigint[]')
-    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('ANALYZE claims')
-        conn.execute('SET enable_seqscan = off')
-        plan = _plan(conn, sql)
+def test_the_claims_of_the_siblings_are_read_through_the_photo_claim_index(planner: Any) -> None:
+    conn, item_key, _photo_key = planner
+    plan = _plan(conn, str(claims_repo._FOR_ITEMS).replace(':keys', f'ARRAY[{item_key}]::bigint[]'))
     assert 'ix_claims_photo' in plan, plan
     assert 'Seq Scan on claims' not in plan, plan
 

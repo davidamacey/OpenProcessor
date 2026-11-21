@@ -4,7 +4,7 @@ guards a stored original, and the plans of the statements the ingest path adds.
 Pending the wave run (needs PostgreSQL 18 with the 0012 schema and the ``op_vector`` role):
 ``.venv/bin/python -m pytest -m db tests/db/test_ingest_record.py -q --no-cov``; every test passes.
 The plan tests follow ``test_capture_record_plans.py``: against ``OP_CH2_SEED_PROJECT`` when it names
-a project, else a small project of our own with ``enable_seqscan = off``.
+a project, else a project of our own at the size a library holds (``_plan_seed``), no planner option set.
 """
 
 from __future__ import annotations
@@ -15,10 +15,10 @@ import uuid
 from types import SimpleNamespace
 from typing import Any, cast
 
-import _storage_seed as seed
 import numpy as np
 import psycopg
 import pytest
+from _plan_seed import library, neighbour
 from _research_seed import make_project
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -246,10 +246,9 @@ def planner(pg):
             yield conn, row[0]
             return
         project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
-        for n in range(3):
-            seed.item(conn, project, seed.photo(conn, project, f'p{n}'), f'i{n}')
+        library(conn, project)
+        neighbour(conn)
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 

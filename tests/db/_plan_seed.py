@@ -1,0 +1,147 @@
+"""A photo library at the size a plan test reads it at: one project's rows and another's beside them.
+
+A plan test proves which index a named statement uses on a table of the size the product holds, so
+nothing here sets a planner option: the rows are written with ``generate_series`` in one statement per
+table, in time order (an append-only table is, and a BRIN index reads blocks by their range), and the
+tables are analysed. :func:`library` writes photos, items and ``item_state``; the other writers add one
+read table each to a project that has one.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from _research_seed import make_project
+from _storage_seed import analyser
+
+
+ROWS = 100_000
+NEIGHBOUR_ROWS = 40_000
+NEIGHBOUR_PHOTOS = 200_000
+"""Bare photos of the neighbour on top of its items, so the project is a minority of the photo table and a
+project-keyed index is cheaper than walking the table's own key."""
+MINUTES = 3
+"""Minutes between two photos: 100,000 photos span seven months, so the last fourteen days are a narrow range."""
+RUN_TAG = 'run-1'
+PENDING_EVERY = 50
+"""One item in this many has a region result still pending (a backlog, not the whole project)."""
+GATE_SKIP_EVERY = 40
+
+
+def library(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
+    """``rows`` photos, one item each, with ``item_state``; photos oldest first, ``created_at`` rising.
+
+    The client identifier is distinct per photo; one photo in a hundred carries the run tag
+    ``RUN_TAG`` (a run is a small part of a project)."""
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        'frame, decode_route, source, created_at, source_identifier, ingest_run_tag) '
+        "SELECT %s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), 'k/' || n, 10, 640, 480, 1, "
+        "'gpu', 'test', now() - (%s - n) * %s * interval '1 minute', 'sid-' || n, "
+        'CASE WHEN n %% 100 = 0 THEN %s END FROM generate_series(1, %s) AS n ORDER BY n',
+        (project, rows, MINUTES, RUN_TAG, rows),
+    )
+    conn.execute(
+        'INSERT INTO items (project_id, photo_key, crop_id) '
+        'SELECT project_id, photo_key, gen_random_uuid() FROM photos WHERE project_id = %s '
+        'ORDER BY photo_key',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, region_revision, created_at, updated_at) '
+        "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', 1, 1, 'detector', 0, 0, "
+        'p.created_at, p.created_at FROM items i JOIN photos p USING (photo_key) '
+        'WHERE i.project_id = %s ORDER BY i.item_key',
+        (project,),
+    )
+
+
+def photos_only(conn: Any, project: uuid.UUID, rows: int) -> None:
+    """``rows`` bare photos of ``project`` (no items), so the photo table holds many projects' rows."""
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), "
+        "'k/' || n, 10, 640, 480, 1, 'gpu', 'test' FROM generate_series(1, %s) AS n",
+        (project, rows),
+    )
+
+
+def detections_and_results(conn: Any, project: uuid.UUID) -> int:
+    """A detection (a proposal name) and a region result for every item of ``project``; one item in
+    ``PENDING_EVERY`` is pending, one in ``GATE_SKIP_EVERY`` was skipped by the gate. Returns the analyser."""
+    det = analyser(conn)
+    conn.execute(
+        'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
+        "proposal_name, confidence) SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}', 'car', "
+        "(ARRAY['car', 'person', 'truck'])[item_key %% 3 + 1], 0.9 FROM items WHERE project_id = %s "
+        'ORDER BY item_key',
+        (det, project),
+    )
+    conn.execute(
+        'INSERT INTO item_region_results (item_key, project_id, analyser_id, status, gate_skip) '
+        "SELECT item_key, project_id, %s, CASE WHEN item_key %% %s = 0 THEN 'pending_detection' "
+        "ELSE 'detected' END, CASE WHEN item_key %% %s = 1 THEN 'tier3_hit_rate' END "
+        'FROM items WHERE project_id = %s ORDER BY item_key',
+        (det, PENDING_EVERY, GATE_SKIP_EVERY, project),
+    )
+    return det
+
+
+def boxes(conn: Any, project: uuid.UUID, det: int) -> None:
+    """A machine box ``b1`` on every item of ``project``, as ``region_boxes`` and folded ``box_state``."""
+    conn.execute(
+        'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
+        "state) SELECT project_id, item_key, 'b1', %s, 1, '{0,0,1,1}', 'proposed' FROM items "
+        'WHERE project_id = %s ORDER BY item_key',
+        (det, project),
+    )
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, box_key, bbox, state, ordinal) '
+        "SELECT project_id, item_key, box_id, box_key, bbox, 'accepted', 0 FROM region_boxes "
+        'WHERE project_id = %s ORDER BY box_key',
+        (project,),
+    )
+
+
+def claims(conn: Any, project: uuid.UUID) -> None:
+    """A class claim on every photo of ``project``."""
+    conn.execute(
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        "subject_crop_id, subject_bbox, subject_frame) SELECT project_id, 'human', 'api', "
+        "'class_set', 'item', photo_key, crop_id, '{0.1,0.1,0.5,0.5}'::real[], 1 FROM items "
+        'WHERE project_id = %s ORDER BY item_key',
+        (project,),
+    )
+
+
+def captures(conn: Any, project: uuid.UUID, det: int) -> None:
+    """A capture row for every photo; one in ten holds a position."""
+    conn.execute(
+        'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, has_location, '
+        "lat, lon) SELECT photo_key, project_id, %s, 'ok', photo_key %% 10 = 0, "
+        'CASE WHEN photo_key %% 10 = 0 THEN 48.1 END, CASE WHEN photo_key %% 10 = 0 THEN 11.5 END '
+        'FROM photos WHERE project_id = %s ORDER BY photo_key',
+        (det, project),
+    )
+
+
+def neighbour(
+    conn: Any, rows: int = NEIGHBOUR_ROWS, *, results: bool = False, photos: int = 0
+) -> uuid.UUID:
+    """Another project with ``rows`` photos and items, written after the first so the tables hold
+    two projects' rows; with ``results`` it has detections and region results as well."""
+    other = make_project(conn, f'nb-{uuid.uuid4().hex[:8]}')
+    library(conn, other, rows)
+    if photos:
+        photos_only(conn, other, photos)
+    if results:
+        det = detections_and_results(conn, other)
+        captures(conn, other, det)
+    return other
+
+
+def analyse(conn: Any, *tables: str) -> None:
+    for table in tables:
+        conn.execute(f'ANALYZE {table}')

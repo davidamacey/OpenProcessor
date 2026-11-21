@@ -17,6 +17,7 @@ from typing import Any
 import psycopg
 import pytest
 import pytest_asyncio
+from _plan_seed import library, neighbour
 from _research_seed import make_project
 from _storage_seed import analyser, item, photo
 from sqlalchemy import text
@@ -146,8 +147,8 @@ async def test_a_new_read_replaces_the_words_and_an_empty_read_removes_them(
 
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
-    """``(connection, project id)``: the gate's harness project, or an empty one of our own with
-    ``enable_seqscan = off`` so a plan that can use an index must."""
+    """``(connection, project id)``: the gate's harness project, or one of our own at the size a
+    library holds (``_plan_seed``), another project's rows beside it, no planner option set."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         if SEED_PROJECT:
             row = conn.execute(
@@ -157,8 +158,16 @@ def planner(pg: Any) -> Any:
             yield conn, row[0]
             return
         project = make_project(conn, f'itwplan-{uuid.uuid4().hex[:8]}')
-        conn.execute('ANALYZE txt.item_line_text')
-        conn.execute('SET enable_seqscan = off')
+        library(conn, project)
+        other = neighbour(conn)
+        for owner in (project, other):
+            conn.execute(
+                'INSERT INTO txt.item_line_text (item_key, project_id, words) SELECT item_key, '
+                "project_id, upper(substr(md5(item_key::text), 1, 8)) || ' ' || "
+                "upper(substr(md5(item_key::text || 'x'), 1, 6)) FROM items WHERE project_id = %s",
+                (owner,),
+            )
+        conn.execute('ANALYZE')
         yield conn, project
 
 

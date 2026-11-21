@@ -13,9 +13,9 @@ import re
 import uuid
 from typing import Any
 
-import _storage_seed as seed
 import psycopg
 import pytest
+from _plan_seed import library, neighbour
 from _research_seed import make_project
 
 from src.db.queries.item_filter.boxes import box_text_predicate
@@ -30,8 +30,8 @@ SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 
 @pytest.fixture(scope='module')
 def planner(pg: Any) -> Any:
-    """``(connection, project id)``: the gate's harness project, or an empty one of our own with
-    ``enable_seqscan = off`` so a plan that can use an index must."""
+    """``(connection, project id)``: the gate's harness project, or one of our own at the size a
+    library holds (``_plan_seed``), another project's rows beside it, no planner option set."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         if SEED_PROJECT:
             row = conn.execute(
@@ -41,21 +41,26 @@ def planner(pg: Any) -> Any:
             yield conn, row[0]
             return
         project = make_project(conn, f'txtplan-{uuid.uuid4().hex[:8]}')
-        # an empty table gives every index on project_id the same cost, so the planner may take any
-        # of them: read the plans over boxes whose texts are all different, as stored ones are
-        items = [
-            seed.item(conn, project, seed.photo(conn, project, f'p{n}'), f'i{n}')
-            for n in range(250)
-        ]
-        conn.execute(
-            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, text_fold, '
-            "ordinal) SELECT %s, i, 'b' || n, '{0.1,0.1,0.2,0.2}'::real[], 'accepted', "
-            "'det' || (n %% 3), md5(i::text || n::text), 0 "
-            'FROM unnest(%s::bigint[]) AS i, generate_series(1, 20) AS n',
-            (project, items),
-        )
-        conn.execute('ANALYZE box_state')
-        conn.execute('SET enable_seqscan = off')
+        library(conn, project)
+        other = neighbour(conn)
+        # two boxes an item, every text different, as stored ones are; the fragment copy of each item
+        # holds the texts of its boxes, so the project's rows and another's sit in both tables
+        for owner in (project, other):
+            conn.execute(
+                'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, '
+                "text_fold, ordinal) SELECT i.project_id, i.item_key, 'b' || o, "
+                "'{0.1,0.1,0.2,0.2}'::real[], 'accepted', 'det' || (i.item_key %% 3), "
+                'upper(md5(i.item_key::text || o)), o FROM items i CROSS JOIN generate_series(0, 1) o '
+                'WHERE i.project_id = %s',
+                (owner,),
+            )
+            conn.execute(
+                'INSERT INTO txt.item_box_text (item_key, project_id, folds) SELECT item_key, '
+                'project_id, upper(substr(md5(item_key::text), 1, 8)) || upper(substr(md5(item_key::text '
+                "|| 'x'), 1, 8)) FROM items WHERE project_id = %s",
+                (owner,),
+            )
+        conn.execute('ANALYZE')
         yield conn, project
 
 
