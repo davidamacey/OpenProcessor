@@ -190,6 +190,21 @@ def _record_region(record: ItemRecord) -> dict[str, Any]:
     return {key: values.get(key) for key in REGION_WIRE_KEYS}
 
 
+def _record_origin(record: ItemRecord) -> dict[str, Any]:
+    """The origin of a combined item and the conflicts and merges it holds. The origin item id is
+    the item's own id: a combine copies an item under its source crop id."""
+    o = record.origin
+    named = o is not None and o.project is not None
+    return {
+        'origin_project': o.project if o else None,
+        'origin_item_id': to_wire(record.crop_id) if named else None,
+        'origin_image_id': None if o is None or o.image_id is None else to_wire(o.image_id),
+        'origin_split': o.split if o else None,
+        'combine_conflict_origins': list(o.conflict_origins) if o else [],
+        'combine_merged_origins': list(o.merged_origins) if o else [],
+    }
+
+
 def _record_probe(record: ItemRecord) -> dict[str, Any]:
     probe = record.probe
     if probe is None:
@@ -373,13 +388,8 @@ def serialize_record(
         'on_negative_frame': record.on_negative_frame,
         'import_standalone_region': False,
         'proposal_chain': [],
-        'origin_project': None,
-        'origin_item_id': None,
-        'origin_image_id': None,
-        'origin_split': None,
+        **_record_origin(record),
         'combine_conflict': s.combine_conflict,
-        'combine_conflict_origins': [],
-        'combine_merged_origins': [],
         'crop_rank_in_image': s.rank,
         'crop_area_norm': s.area,
         'blur_lap_ratio': detection.blur_lap_ratio if detection else None,

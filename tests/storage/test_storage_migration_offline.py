@@ -326,8 +326,11 @@ def _ddl_columns(statement: str) -> dict[str, tuple[str, bool]]:
 def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> None:
     ddl = _ddl_columns(create_tables(upgrade_sql())[table])
     for column in Base.metadata.tables[table].columns:
-        if column.name in plan.ADDED_COLUMNS_0011.get(table, ()):
-            continue  # revision 0011's, tested against its own render
+        if column.name in (
+            *plan.ADDED_COLUMNS_0011.get(table, ()),
+            *plan.ADDED_COLUMNS_0017C.get(table, ()),
+        ):
+            continue  # a later revision's, tested against its own render
         kind, not_null = ddl[column.name]
         assert column.type.compile(dialect=postgresql.dialect()) == _TYPES[kind], column.name
         assert (not column.nullable) == not_null, column.name

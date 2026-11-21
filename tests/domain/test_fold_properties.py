@@ -14,12 +14,13 @@ import pytest
 
 from src.domain import (
     claim_builders as cb,
+    claim_builders_combine as cbc,
     claim_builders_import as cbi,
     claim_builders_region as cbr,
 )
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_match import DetectionRef, match_items
-from src.domain.claims import without_replays
+from src.domain.claims import commit, without_replays
 from src.domain.fold import fold_item, moved_placement
 from src.domain.fold_class import present_opinions
 from src.domain.region_boxes import RegionBox
@@ -173,7 +174,20 @@ def test_human_outranks_import_and_combine_b2(order: tuple[int, ...]) -> None:
         lambda: cbi.import_label(
             VIEW, import_id='i1', class_name='car', class_id_hint=1, op_id='i'
         ),
-        lambda: cbi.combine_label(VIEW, job_id='j1', class_name='bus', class_id_hint=3, op_id='c'),
+        lambda: cbc.carry_class_onto(
+            commit(
+                cbi.import_label(
+                    VIEW, import_id='i0', class_name='bus', class_id_hint=3, op_id='s'
+                )[0],
+                claim_id=1,
+                at=t(1),
+            ),
+            VIEW,
+            job_id='j1',
+            source_slug='src',
+            op_id='c',
+            rename=lambda name: (name, 3),
+        ),
     ]
     log = Log()
     for index in order:

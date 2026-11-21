@@ -28,7 +28,8 @@ class NewNote:
     item_key: int
     kind: str
     analyser_id: int
-    import_id: uuid.UUID
+    import_id: uuid.UUID | None
+    """``None`` for a note a combine copies: import undo selects by import id, so it never matches."""
     body: Any
 
 

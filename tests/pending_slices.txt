@@ -192,18 +192,10 @@ frontend/e2e/live/test_writes.py::test_draw_move_delete_survive_a_redetect S8d
 tests/live/test_live_preset_documents.py::test_a_preset_document_goes_through_its_revisions LH
 tests/live/test_live_core_ingest.py::test_core_ingest_writes_faces_embeddings_and_ocr LH
 
-# S7a: a dataset import with labels is refused by name (409 import_labels_not_moved, src/services/curation/dataset_import/chunk.py) and the import and combine
-# harness and fixtures read the search-index documents ingest no longer writes; combine copies image_contents, which 0012 allows only for the core (ck_image_contents_core_only).
-# Card: 2_lanes/S7a_import_combine.md (coordinator note of 19 November, from S1a-ii and FS-a: the refusal, the combine copy). Red at wave B (16183937f), found by the full db tier of wave C+D.
-tests/integration/test_class_identity_combine.py::test_class_identity_holds_through_a_combine S7a
-tests/integration/test_class_identity_e2e.py::test_class_identity_holds_at_every_hop S7a
-tests/integration/test_dataset_import_roundtrip.py::test_export_reimports_into_a_fresh_project_and_round_trips S7a
-tests/integration/test_dataset_import_roundtrip.py::test_export_reimports_into_its_own_project_writing_no_labels S7a
+# S7a-3 (wheel): the wheel example runs on a routed in-memory OpenSearch (tests/integration/wheel_world.py RoutedOpenSearch, ITEMS_INDEX documents, the region worker of wheel_worker.py) that the record store no longer serves.
+# Left for a port onto the record (the RecordWorld of tests/projects/combine/world.py and tests/integration/record_export.py): the four other integration ids of the old S7a block (combine, class identity, two round trips) are green.
 tests/integration/test_wheel_example_e2e.py::test_coco_variant_is_detected_and_imports S7a
 tests/integration/test_wheel_example_e2e.py::test_wheel_example_end_to_end S7a
-tests/projects/combine/test_combine_holdout.py::test_preserve_union_keeps_anything_test_in_any_source S7a
-tests/projects/combine/test_combine_holdout.py::test_the_non_priority_copy_decides_when_the_priority_copy_was_train S7a
-tests/projects/combine/test_combine_routes.py::test_the_task_runs_in_the_target_scope_and_activates_it S7a
 
 # S7b-ii: the export selects through validated_export_query (the search form) and item_write_fields, which a record project has no state field for.
 # Card: 2_lanes/S7b-ii_export_cohort.md (table row "What an export selects today (search form)").

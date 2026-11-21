@@ -159,7 +159,7 @@ def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(
             'SELECT photo_key FROM photos WHERE project_id = %s LIMIT 500', (project,)
         )
     ]
-    plan = _explain(conn, provenance_of_photos_statement(project, keys, 'combine'))
+    plan = _explain(conn, provenance_of_photos_statement(project, keys, kinds=('combine',)))
     _assert_indexed(plan, 'uq_photo_provenance_source')
 
 

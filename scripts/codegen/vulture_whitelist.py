@@ -146,7 +146,12 @@ _.move_to_cluster  # human write path builders: wired by storage steps 2 to 4; e
 _.probe_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.unlabel  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.vlm_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.combine_label  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
+_.carry_item_claims  # src/domain/claim_builders_combine.py, a source item's claims for the target: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.carry_class_onto  # src/domain/claim_builders_combine.py, a source class claim onto a merged item: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_merge_record  # src/domain/claim_builders_combine.py, the record of a merge: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_holdout_freeze  # src/domain/claim_builders_combine.py, a freeze the combine writes itself: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_region_box  # src/domain/claim_builders_combine.py, a box claim of the combine: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_standalone_item  # src/domain/claim_builders_combine.py, a standalone item of the combine: first caller lane S7a-3b (chapter 2); entry removed by that lane
 _.import_box  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.import_item  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
@@ -168,8 +173,12 @@ _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original'
 _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
-_.provenance_of_photos_statement  # src/db/repos/photo_provenance.py, the rows of a set of photos: first caller lane S7a step 4 (chapter 2); entry removed by that step
-_.combined_photo_keys  # src/db/repos/photo_provenance.py, the combine copy's duplicate check: first caller lane S7a step 4 (chapter 2); entry removed by that step
+_.combined_origins  # src/db/repos/photo_provenance.py, the combine copy's duplicate check by source: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.frozen_crop_ids  # src/db/repos/combine_reads.py, the crop ids a combine's operations froze (R10): first caller lane S7a-3c (chapter 2); entry removed by that lane
+_.target_revisions  # src/db/repos/combine_reads.py, the target's own revisions after a page's fold (R11): first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.source_pin  # src/db/repos/combine_reads.py, what preview_sha pins of a source (P3): first caller lane S7a-3c (chapter 2); entry removed by that lane
+_.read_page  # src/services/projects/combine/source.py, one keyset page of a source: first caller lane S7a-3c (chapter 2); entry removed by that lane
+_.read_vector_rows_by_keys  # src/db/repos/vector_stream.py, vectors with their input_rev: first caller lane S7a-3b (chapter 2); entry removed by that lane
 _.items_restored  # serialised to the wire or the job file by asdict/model_dump
 _.items_deleted  # serialised to the wire or the job file by asdict/model_dump
 _.class_labels_removed  # serialised to the wire or the job file by asdict/model_dump

@@ -9,15 +9,17 @@ import pytest
 
 from src.domain import (
     claim_builders as cb,
+    claim_builders_combine as cbc,
     claim_builders_import as cbi,
     claim_builders_region as cbr,
 )
 from src.domain.claim_kinds import ActorKind, ClaimKind
 from src.domain.claim_payloads import Origin
+from src.domain.claims import commit
 from src.domain.item_geometry import ItemBoxError
 from src.domain.region_boxes import RegionBox, RegionBoxWriteError
 from src.domain.region_edit_rules import BoxEdit
-from tests.domain.fold_support import VIEW, Log, folded, inputs, opinion
+from tests.domain.fold_support import VIEW, Log, folded, inputs, opinion, t
 
 
 def pl(draft: Any) -> Any:
@@ -221,7 +223,17 @@ def test_import_and_combine_claims_carry_their_actor() -> None:
         VIEW, import_id='i1', box_id='b1', bbox=A, state='accepted', region_seq=0, op_id='o'
     )
     assert box.actor_kind is ActorKind.IMPORT
-    (combine,) = cbi.combine_label(VIEW, job_id='j', class_name='car', class_id_hint=1, op_id='o')
+    (incoming,) = cbi.import_label(
+        VIEW, import_id='i0', class_name='car', class_id_hint=1, op_id='s'
+    )
+    (combine,) = cbc.carry_class_onto(
+        commit(incoming, claim_id=1, at=t(1)),
+        VIEW,
+        job_id='j',
+        source_slug='src',
+        op_id='o',
+        rename=lambda name: (name, 1),
+    )
     assert (combine.actor_kind, pl(combine).via) == (ActorKind.COMBINE, 'combine')
     (conflict,) = cbi.combine_conflict(
         VIEW, job_id='j', origins=['a', 'b'], merged_origins=['a'], op_id='o'

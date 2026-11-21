@@ -8,41 +8,43 @@ import hashlib
 import json
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_roles import IndexRole
-from src.config.project_context import bind_project
+from src.db.repos.vector_state_counts import count_by_state
+from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
-from src.domain.embedding_state import embedded_clause
 from src.services.projects.combine.models import CombineIssue
 from src.services.projects.combine.spaces import primary_space
 
 
 if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
+    from src.db.repos.embedding_spaces import SpaceRow
     from src.services.projects.combine.models import CombineRequest
 
 
-async def _items_with_vectors(client: Any, record: ProjectRecord, vector_field: str) -> int:
-    index = record.resources.indexes[IndexRole.ITEMS]
-    with bind_project(record, read_only=True):
-        query = embedded_clause(vector_field)
-        return int((await client.count(index=index, body={'query': query})).get('count') or 0)
+async def _items_with_vectors(record: ProjectRecord, space: SpaceRow) -> int:
+    assert record.id is not None
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        counts = await count_by_state(
+            session, record.id, table=space.vector_table, space_id=space.id, where=None
+        )
+    return counts.embedded
 
 
 async def embedding_model_mismatch(
-    client: Any, records: list[ProjectRecord], target_keys: frozenset[str]
+    records: list[ProjectRecord], target_keys: frozenset[str]
 ) -> list[CombineIssue]:
     """One warning per source whose primary item space is not a space the target will have.
 
     The comparison is by ``space_key`` (model and version), not by dimension: two models can
-    share a dimension and still produce vectors that mean different things. The executor
-    (``transform_item``) drops those vectors and defers the items for re-embedding; this reports
-    the cost first."""
+    share a dimension and still produce vectors that mean different things. The copy leaves
+    those vectors out and the person's ``backfill`` re-index finds the items; this reports the
+    cost first."""
     out: list[CombineIssue] = []
     for record in records:
         held = await primary_space(record, Target.ITEM)
         if held is None or held.space_key in target_keys:
             continue
-        count = await _items_with_vectors(client, record, held.vector_field)
+        count = await _items_with_vectors(record, held)
         if not count:
             continue
         out.append(
@@ -52,7 +54,7 @@ async def embedding_model_mismatch(
                 project=record.slug,
                 message=f"'{record.slug}' has up to {count} items embedded in the space "
                 f"'{held.space_key}'; the target will not have it ({sorted(target_keys)}). "
-                'Those vectors are not copied and the items are deferred for re-embedding',
+                'Those vectors are not copied; a backfill re-index embeds the items',
                 detail={
                     'project': record.slug,
                     'items': count,

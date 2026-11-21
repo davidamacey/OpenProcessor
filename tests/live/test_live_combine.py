@@ -42,7 +42,6 @@ def test_combine_merges_two_projects_and_dedups_by_content(api: Any, opensearch:
         request: dict[str, Any] = {
             'target': {'slug': target, 'display_name': 'Combined live'},
             'sources': [{'project': a.slug}, {'project': b.slug}],
-            'dedup': 'content_hash',
         }
 
         # Uploaded items carry their detector's class by name, so the preview first asks for a

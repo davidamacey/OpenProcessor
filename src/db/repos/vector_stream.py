@@ -279,6 +279,17 @@ def vectors_by_keys_sql(table: str) -> str:
     )
 
 
+def vector_rows_select_sql(table: str) -> str:
+    """The vectors of given subject keys with the revision each was computed from: the table's
+    primary key, key order (the combine's source read; the plan test explains this statement)."""
+    vec = checked_table(table)
+    return (
+        'SELECT v.subject_key, v.input_rev, v.embedding '  # nosec B608  validated name
+        f'FROM {vec} v WHERE v.project_id = :stream_project AND v.subject_key = ANY(:stream_keys) '
+        'ORDER BY v.subject_key'
+    )
+
+
 def items_of_photos_sql(table: str) -> str:
     """The items standing on given photos with their vectors: ``item_state`` by
     ``ix_item_state_photo_rank`` (its ``photo_key`` lead), the vector by its primary key."""
@@ -315,6 +326,21 @@ async def read_vectors_by_keys(
         bound = {'stream_project': project_id, 'stream_keys': ordered[start : start + KEYS_CHUNK]}
         async for key, blob in _copy_rows(session, sql, bound, ['int8', 'bytea']):
             found[key] = decode_halfvec(blob, dim)
+    return found
+
+
+async def read_vector_rows_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, *, table: str, dim: int, keys: Sequence[int]
+) -> dict[int, tuple[np.ndarray, int]]:
+    """The stored vectors of ``keys`` with their ``input_rev`` (a subject without one is absent),
+    read in chunks of :data:`KEYS_CHUNK` keys: what a combine copies only while it is current."""
+    ordered = sorted(set(keys))
+    found: dict[int, tuple[np.ndarray, int]] = {}
+    sql = f'COPY ({vector_rows_select_sql(table)}) TO STDOUT (FORMAT BINARY)'
+    for start in range(0, len(ordered), KEYS_CHUNK):
+        bound = {'stream_project': project_id, 'stream_keys': ordered[start : start + KEYS_CHUNK]}
+        async for key, rev, blob in _copy_rows(session, sql, bound, ['int8', 'int4', 'bytea']):
+            found[key] = (decode_halfvec(blob, dim), rev)
     return found
 
 

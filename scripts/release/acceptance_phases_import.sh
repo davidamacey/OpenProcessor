@@ -110,7 +110,6 @@ ph_dataset_import() {
 
 ph_combine() {
     local second a b req preview sha job status want_classes
-    ! import_labels_refused || skip "import labels move in lane S7a (the API answers import_labels_not_moved)"
     second="${SLUG}-src2"
     api GET "${PROJECT_API}/export/datasets"; expect 200
     local export_dir
@@ -124,8 +123,7 @@ ph_combine() {
 
     req="$(jq -nc --arg a "$SLUG" --arg b "$second" --arg t "${SLUG}-combined" '
         {target:{slug:$t, display_name:("Acceptance " + $t)},
-         sources:[{project:$a, include:{label_states:"all"}}, {project:$b, include:{label_states:"all"}}],
-         dedup:"none"}')"
+         sources:[{project:$a, include:{label_states:"all"}}, {project:$b, include:{label_states:"all"}}]}')"
     api_json POST "${API_PREFIX}/projects/combine/preview" "$req"; expect 200
     if [[ "$(jqb '.ok')" != true ]]; then
         # combine never auto-accepts: confirm the suggested mapping, as a person would, and preview again

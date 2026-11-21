@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     import psycopg
 
 
@@ -40,12 +42,24 @@ def new_project(conn: psycopg.Connection[Any]) -> uuid.UUID:
 def seed_items(conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = ROWS) -> None:
     """``rows`` photos with one item each: five classes, half validated, a seventh without a
     confidence, distinct update times."""
+    seed_photos(conn, [project], rows)
+    seed_item_rows(conn, project)
+
+
+def seed_photos(conn: psycopg.Connection[Any], projects: Sequence[uuid.UUID], rows: int) -> None:
+    """``rows`` photos for each project, inserted in turn (project 1, project 2, project 1, ...), so
+    the projects' keys mix as they do in a deployment that ingests into several projects at once."""
     conn.execute(
         'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
-        "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), 'k' || g, 1, 1, 1, 1, "
-        "'x', 'camera' FROM generate_series(1, %s) g",
-        (project, rows),
+        'frame, decode_route, source) SELECT (%s::uuid[])[1 + g %% %s], gen_random_uuid(), '
+        "decode(repeat('00', 16), 'hex'), 'k' || g, 1, 1, 1, 1, 'x', 'camera' "
+        'FROM generate_series(1, %s) g',
+        (list(projects), len(projects), rows * len(projects)),
     )
+
+
+def seed_item_rows(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
+    """One item, with its state and the summary, for each photo the project already has."""
     conn.execute(
         'INSERT INTO items (project_id, photo_key, crop_id) '
         'SELECT project_id, photo_key, gen_random_uuid() FROM photos WHERE project_id = %s',

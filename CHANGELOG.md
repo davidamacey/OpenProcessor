@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Removed
+
+- **The combine request's `dedup` field.** A byte-identical photo is always merged into the first source's copy; a request that sends `dedup` (`content_hash` or `none`) is refused with 422. `dedup_iou` stays.
+
 ### Changed
 
 - **The photo list, the photo page, the map and the photo table read the new store.** A filtered page is never cut short (the item filter is a semi-join inside the page statement), the total stops at 10,000 and says so (`total_capped`, `total_unknown`, `index_capped` on the locate answer), and `join_truncated` is gone from `GET /images`, `GET /table` and the map cells. The unlabelled-count sorts are always offered; `422 image_counts_not_ready` is gone.

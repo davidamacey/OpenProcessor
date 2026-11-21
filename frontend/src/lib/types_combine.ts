@@ -15,7 +15,6 @@
 import type { ClassMappingEntry } from '$lib/types_import';
 
 export type CombineLabelStates = 'all' | 'validated_only';
-export type CombineDedupMode = 'content_hash' | 'none';
 export type CombineHoldoutMode = 'preserve_union' | 'recompute' | 'none';
 
 export interface CombineTarget {
@@ -43,7 +42,6 @@ export interface CombineRequest {
   sources: CombineSource[];
   class_mapping?: Record<string, CombineMappingEntry[]>;
   target_classes?: string[] | null;
-  dedup?: CombineDedupMode;
   dedup_iou?: number;
   holdout?: CombineHoldoutMode;
   settings_from?: string | null;

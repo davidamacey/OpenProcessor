@@ -269,7 +269,6 @@ def content_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     fake = ContentRows()
     if request.node.get_closest_marker('db') is None:
         for name in (
-            'record_copy_bound',
             'release_bound',
             'resolve_many_core',
             'claim_many_core',

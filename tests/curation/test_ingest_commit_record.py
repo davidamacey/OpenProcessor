@@ -377,6 +377,31 @@ async def test_an_answer_without_a_frame_is_refused_and_stores_nothing(
     assert record_rows.calls[-1] == ('attach', [])
 
 
+@pytest.mark.asyncio
+async def test_an_unframed_photo_the_project_holds_is_reported_duplicate_not_unframed(
+    record_rows: Record,
+) -> None:
+    [first] = await _commit(_photo('held'))
+
+    [again] = await _commit(_photo('held', frame=None))
+
+    assert again.result.status == 'duplicate'
+    assert again.result.image_id == first.result.image_id
+
+
+@pytest.mark.asyncio
+async def test_an_unframed_photo_whose_id_is_taken_is_reported_taken_not_unframed(
+    record_rows: Record,
+) -> None:
+    taken = _photo('holder')
+    await _commit(taken)
+
+    [clash] = await _commit(_photo('clash', frame=None, image_id=taken.ctx.image_id))
+
+    assert (clash.result.status, clash.result.error_kind) == ('failed', 'bulk_index')
+    assert 'retry' in (clash.result.error or '')
+
+
 @pytest.mark.parametrize(
     ('value', 'frame'),
     [(np.array([6], np.int32), 6), (np.array([0], np.int32), None), (np.array([9]), None),

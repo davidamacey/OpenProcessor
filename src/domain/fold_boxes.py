@@ -126,7 +126,7 @@ def _text_fields(
         text = payload.text or ''
         return {
             'text': text,
-            'text_source': _source_of(claim.actor_kind),
+            'text_source': _source_of(claim.decider),
             'text_choice': 'human',
             'text_confidence': 1.0 if text else None,
             'text_disagreement': None,
@@ -158,7 +158,7 @@ def _build_box(
         payload = geometry.payload
         fields.update(
             bbox=_claimed_bbox(geometry),
-            source=_source_of(geometry.actor_kind),
+            source=_source_of(geometry.decider),
             score=1.0,
             detector=settings.human_detector_name,
             detector_version=settings.human_detector_version,
@@ -282,9 +282,7 @@ def fold_boxes(inp: ItemInputs, live: Sequence[Claim], settings: FoldSettings) -
         status = None if machine_region is None else machine_region.status
     verifier: str | None
     if newest is not None:
-        verifier = (
-            settings.human_detector_name if newest.actor_kind is ActorKind.HUMAN else 'import'
-        )
+        verifier = settings.human_detector_name if newest.decider is ActorKind.HUMAN else 'import'
     else:
         verifier = None if machine_region is None else machine_region.verifier
     set_complete = (

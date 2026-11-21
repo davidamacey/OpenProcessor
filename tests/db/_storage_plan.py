@@ -305,8 +305,15 @@ FOREIGN_KEYS_0017A = {
     ('dataset_export_photos', 'photo_key', 'photos', 'c'),
 }
 
+# revision 0017c (S7a-3): who decided a claim a combine carried in from its source project (15a 3.5)
+ADDED_COLUMNS_0017C = {'claims': ('carried_actor_kind',)}
+NAMED_CHECKS_0017C = {'ck_claims_carried_actor_kind'}
+
 COLUMNS_NOW = {
-    **{t: (*c, *ADDED_COLUMNS_0011.get(t, ())) for t, c in COLUMNS.items()},
+    **{
+        t: (*c, *ADDED_COLUMNS_0011.get(t, ()), *ADDED_COLUMNS_0017C.get(t, ()))
+        for t, c in COLUMNS.items()
+    },
     **COLUMNS_0011,
     **COLUMNS_0016B,
     **COLUMNS_0017A,

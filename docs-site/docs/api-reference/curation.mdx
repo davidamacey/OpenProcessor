@@ -197,7 +197,7 @@ A class is its name. `class_mapping` has one list of `map` / `create` /
 `skip` / `region` rows per source, the same rows a dataset import takes;
 every source class with an included label needs a row (`unmapped_class`).
 The target numbers its own classes. Sources are listed in priority order.
-With `dedup: content_hash`, an image that is byte-identical in two sources is
+An image that is byte-identical in two sources is
 copied once, from the highest-priority source; boxes of the other copy with
 IoU of at least `dedup_iou` and the same target class are merged (the more
 trusted label wins: human, import, VLM, model), and a box with a different

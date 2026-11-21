@@ -65,6 +65,7 @@ LABEL_OPERATION_KINDS = (
     'assist_loop_propagate',
     'assist_loop_review',
     'import',
+    'combine',
     'undo',
 )
 """The kinds of ``label_operations.kind`` (a free-text column; this tuple is the one vocabulary)."""

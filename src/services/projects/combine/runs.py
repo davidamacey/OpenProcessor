@@ -1,7 +1,7 @@
 """The combine run's rows: ``combine_runs`` and ``combine_sources`` beside its ``jobs`` row.
 
 The job parameters hold the request; ``combine_runs.class_mapping`` holds the previewed plan
-(target classes, per-source mapping, duplicates, originals). Combine routes are global, so the
+(target classes, per-source mapping, total photos). Combine routes are global, so the
 lookups below run in deployment scope and then address the job in its target's scope.
 """
 

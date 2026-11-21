@@ -26,8 +26,10 @@ from src.db.models.item_state import BoxStateRow
 from src.db.models.items import ClassOpinion, Detection, ItemNote, ItemRegionResult
 from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
+from src.db.repos.claims import combine_origin_claims_statement
 from src.db.repos.near_dup import item_groups
 from src.db.repos.photo_provenance import item_wire_provenance_statement
+from src.domain.item_origin import CombineClaim, CombineSource, ItemOrigin, item_origin
 
 
 if TYPE_CHECKING:
@@ -297,6 +299,9 @@ class ItemRecord:
     """The split the photo's first import row that names one gave it."""
     on_negative_frame: bool = False
     """Some import or combine row of the photo says the frame was reviewed as a negative."""
+    origin: ItemOrigin | None = None
+    """Where a combine copied the item from and the conflicts and merges it holds; ``None`` for an
+    item no combine touched."""
 
 
 _STATE_COLUMNS = tuple(f.name for f in fields(ItemStateRecord))
@@ -389,17 +394,40 @@ async def _captures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[in
     return {r['photo_key']: _build(CaptureRecord, r) for r in rows}
 
 
-async def _sources(
-    session: AsyncSession, photo_keys: Sequence[int]
-) -> dict[int, tuple[str | None, bool]]:
-    """Per photo: the first row's dataset split that names one, and whether any row says negative
-    (the same meaning the item filter and the image detail give the two)."""
-    out: dict[int, tuple[str | None, bool]] = {}
+@dataclass
+class _PhotoSources:
+    """What a photo's provenance rows say: the first dataset split that names one, whether any row
+    says negative (the same meaning the item filter and the image detail give the two), and the
+    combine rows in order."""
+
+    split: str | None = None
+    negative: bool = False
+    combine: list[CombineSource] | None = None
+
+
+async def _sources(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, _PhotoSources]:
+    out: dict[int, _PhotoSources] = defaultdict(_PhotoSources)
     for row in await _rows(session, item_wire_provenance_statement(photo_keys)):
-        split, negative = out.get(row['photo_key'], (None, False))
-        out[row['photo_key']] = (
-            split or row['dataset_split'],
-            negative or row['label_state'] == 'negative',
+        found = out[row['photo_key']]
+        found.split = found.split or row['dataset_split']
+        found.negative = found.negative or row['label_state'] == 'negative'
+        if row['kind'] == 'combine':
+            found.combine = [
+                *(found.combine or ()),
+                CombineSource(
+                    row['origin_project_slug'], row['origin_image_id'], row['dataset_split']
+                ),
+            ]
+    return out
+
+
+async def _combine_claims(
+    session: AsyncSession, photo_keys: Sequence[int]
+) -> dict[tuple[int, uuid.UUID], list[CombineClaim]]:
+    out: dict[tuple[int, uuid.UUID], list[CombineClaim]] = defaultdict(list)
+    for row in await _rows(session, combine_origin_claims_statement(photo_keys)):
+        out[row['photo_key'], row['subject_crop_id']].append(
+            CombineClaim(row['kind'], row['actor'], row['payload'], row['withdrawn'])
         )
     return out
 
@@ -478,10 +506,11 @@ def _record(
     state: dict[str, Any],
     fam: _Families,
     groups: dict[int, PhotoGroup],
-    sources: dict[int, tuple[str | None, bool]],
+    sources: dict[int, _PhotoSources],
+    combined: dict[tuple[int, uuid.UUID], list[CombineClaim]],
 ) -> ItemRecord:
     key = state['item_key']
-    split, negative = sources.get(state['photo_key'], (None, False))
+    source = sources.get(state['photo_key'], _PhotoSources())
     detections = (_build(DetectionRecord, r) for r in fam.detections.get(key, ()))
     region = fam.regions.get(key)
     return ItemRecord(
@@ -508,8 +537,11 @@ def _record(
         text_lines=tuple(_build(TextLineRecord, r) for r in fam.lines.get(key, ())),
         capture=fam.captures.get(state['photo_key']),
         near_dup=groups.get(key),
-        dataset_split=split,
-        on_negative_frame=negative,
+        dataset_split=source.split,
+        on_negative_frame=source.negative,
+        origin=item_origin(
+            source.combine or (), combined.get((state['photo_key'], state['item_crop_id']), ())
+        ),
     )
 
 
@@ -533,4 +565,5 @@ async def load_item_records(
     for project in {r['project_id'] for r in states.values()}:
         groups.update(await item_groups(session, project, list(states)))
     sources = await _sources(session, photo_keys)
-    return [_record(states[key], fam, groups, sources) for key in keys if key in states]
+    combined = await _combine_claims(session, photo_keys)
+    return [_record(states[key], fam, groups, sources, combined) for key in keys if key in states]

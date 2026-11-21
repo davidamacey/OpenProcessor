@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 CLAIM_COLUMNS = (
     'claim_id', 'at', 'actor_kind', 'actor', 'op_id', 'kind', 'subject_kind', 'photo_key',
     'subject_crop_id', 'subject_box_id', 'subject_pair_id', 'subject_bbox', 'subject_machine_bbox',
-    'subject_frame', 'withdraws_claim_id', 'payload',
+    'subject_frame', 'withdraws_claim_id', 'payload', 'carried_actor_kind',
 )  # fmt: skip
 
 
@@ -58,6 +58,9 @@ def draft_row(project_id: uuid.UUID, draft: ClaimDraft) -> dict[str, Any]:
         'subject_frame': s.frame,
         'withdraws_claim_id': draft.withdraws_claim_id,
         'payload': payload_json(draft.payload),
+        'carried_actor_kind': None
+        if draft.carried_actor_kind is None
+        else draft.carried_actor_kind.value,
     }
 
 
@@ -67,6 +70,7 @@ def claim_from_row(row: Mapping[str, Any] | Any) -> Claim:
 
     kind = ClaimKind(get('kind'))
     crop, pair, op = get('subject_crop_id'), get('subject_pair_id'), get('op_id')
+    carried = get('carried_actor_kind')
     subject = Subject(
         SubjectKind(get('subject_kind')),
         photo_key=get('photo_key'),
@@ -87,4 +91,5 @@ def claim_from_row(row: Mapping[str, Any] | Any) -> Claim:
         subject=subject,
         payload=parse_payload(kind, get('payload')),
         withdraws_claim_id=get('withdraws_claim_id'),
+        carried_actor_kind=None if carried is None else ActorKind(carried),
     )

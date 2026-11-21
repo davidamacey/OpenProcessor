@@ -9,10 +9,8 @@ import numpy as np
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
-from src.config.region_fields import get_region_fields
 from src.domain.item_filter import ItemFilter
 from src.services.curation import semantic_search
-from src.services.projects.combine.copy_docs import transform_item
 from tests.curation import search_fakes
 
 
@@ -56,55 +54,6 @@ async def test_semantic_search_reports_items_it_could_not_search(
     )
 
     assert out['unembedded_in_scope'] == 4
-
-
-def _space_copy(target_dim: int):
-    from projects.combine.world import legacy_space
-
-    from src.domain.embedding_spaces import Target
-    from src.services.projects.combine.spaces import SpaceCopy, SpacePair
-
-    def pair(target: Target) -> SpacePair:
-        return SpacePair(legacy_space(target), legacy_space(target, dim=target_dim))
-
-    return SpaceCopy(pair(Target.ITEM), pair(Target.FRAME), pair(Target.BOX))
-
-
-def test_combine_marks_a_dropped_vector_deferred() -> None:
-    item = {
-        'crop_id': 'c',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'pe_embedding': [0.1, 0.2],
-        'embedding_state': 'embedded',
-    }
-    doc, dropped = transform_item(
-        item,
-        target_image_id='i',
-        target_image_path_='/p',
-        target_class=None,
-        job_id='j',
-        origin_project='o',
-        now='n',
-        spaces=_space_copy(3),
-        fields=get_region_fields(),
-    )
-    assert dropped is True
-    assert 'pe_embedding' not in doc
-    assert doc['embedding_state'] == 'deferred'
-
-    kept, dropped = transform_item(
-        item,
-        target_image_id='i',
-        target_image_path_='/p',
-        target_class=None,
-        job_id='j',
-        origin_project='o',
-        now='n',
-        spaces=_space_copy(2),
-        fields=get_region_fields(),
-    )
-    assert dropped is False
-    assert kept['embedding_state'] == 'embedded'
 
 
 @pytest.mark.asyncio

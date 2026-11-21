@@ -23,6 +23,7 @@ from sqlalchemy import (
     column,
     func,
     literal_column,
+    null,
     select,
     table,
     text,
@@ -47,6 +48,7 @@ CHUNK = 2000
 
 __all__ = [
     'NewPhoto',
+    'PhotoIdentity',
     'PhotoRow',
     'ingest_summary',
     'ingest_summary_days_statement',
@@ -70,10 +72,16 @@ __all__ = [
 
 
 @dataclass(frozen=True)
-class NewPhoto:
+class PhotoIdentity:
+    """What names a photo's content: enough to find out whether the project already holds it."""
+
     image_id: str
     imohash: bytes
     content_sha256: bytes
+
+
+@dataclass(frozen=True)
+class NewPhoto(PhotoIdentity):
     storage_key: str
     size_bytes: int
     width: int
@@ -85,6 +93,8 @@ class NewPhoto:
     ingest_run_tag: str | None = None
     ingest_job_id: uuid.UUID | None = None
     ingest_request_id: str | None = None
+    source_state: str = 'present'
+    client_metadata: Any | None = None
 
 
 @dataclass(frozen=True)
@@ -120,6 +130,9 @@ def _values(project_id: uuid.UUID, photo: NewPhoto) -> dict[str, object]:
         'ingest_run_tag': photo.ingest_run_tag,
         'ingest_job_id': photo.ingest_job_id,
         'ingest_request_id': photo.ingest_request_id,
+        'source_state': photo.source_state,
+        # SQL NULL, not the JSON value null a bare None would store in a JSONB column
+        'client_metadata': null() if photo.client_metadata is None else photo.client_metadata,
     }
 
 

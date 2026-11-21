@@ -278,7 +278,7 @@ def test_two_sources_preview_mapping_and_start(stub, page, app_url):
         'widgets-b': [{'dataset_class': 'widget', 'action': 'map', 'new_class_name': 'widget'}],
     }
     # Nothing the operator never touched is sent.
-    for key in ('dedup', 'dedup_iou', 'holdout', 'settings_from', 'target_classes'):
+    for key in ('dedup_iou', 'holdout', 'settings_from', 'target_classes'):
         assert key not in body
     # The very first preview had no mapping at all; the last carried the touched row.
     assert 'class_mapping' not in previews[0]

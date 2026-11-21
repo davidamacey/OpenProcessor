@@ -46,6 +46,7 @@ from src.db.repos.analysers import (
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.photos import (
     NewPhoto,
+    PhotoIdentity,
     insert_photos,
     lock_imohashes,
     lock_original_hashes,
@@ -504,46 +505,109 @@ def _refuse_unknown_origins(
             )
 
 
+@dataclass(frozen=True)
+class PhotoStore:
+    """What :func:`store_new_photos` decided, by the wire ``image_id`` of each row."""
+
+    stored: dict[str, int]
+    """Stored now: image id to ``photo_key``."""
+    duplicate: dict[str, str]
+    """Not stored, the project holds these exact bytes: image id to the held photo's image id."""
+    taken: set[str]
+    """Not stored, the id names other bytes already (an imohash collision stored first)."""
+    raced: set[str]
+    """Not stored, a concurrent transaction stored the id between the read and the insert."""
+    unframed: set[str]
+    """The ``unframed`` photos of the call that are neither duplicate nor taken."""
+
+
+async def store_new_photos(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    rows: Sequence[NewPhoto],
+    unframed: Sequence[PhotoIdentity] = (),
+) -> PhotoStore:
+    """Steps 2 to 4 of the module text: the imohash locks, the SHA-256 duplicate check, the taken-id
+    check, the original-hash locks and the insert. A row whose image id an earlier row of the call
+    already has is left out of every answer: the caller decides that repeat. An ``unframed``
+    photo (the engine gave no row to store) goes through the duplicate and taken checks only, so a
+    duplicate or taken one is reported as that before it is refused for its missing frame."""
+    every: list[PhotoIdentity] = [*rows, *unframed]
+    await lock_imohashes(session, project, sorted({r.imohash.hex() for r in every}))
+    held = await photos_by_sha256(session, project, [r.content_sha256 for r in every])
+    taken_ids = await photo_keys_by_image_id(
+        session, project, [r.image_id for r in every if r.content_sha256 not in held]
+    )
+    duplicate: dict[str, str] = {}
+    taken: set[str] = set()
+    fresh: list[NewPhoto] = []
+    seen: set[str] = set()
+    for row in every:
+        if row.content_sha256 in held:
+            duplicate[row.image_id] = held[row.content_sha256][1]
+        elif row.image_id in taken_ids:
+            taken.add(row.image_id)
+        elif isinstance(row, NewPhoto) and row.image_id not in seen:
+            seen.add(row.image_id)
+            fresh.append(row)
+    await lock_original_hashes(session, lock_key, [r.content_sha256.hex() for r in fresh])
+    stored = await insert_photos(session, project, fresh)
+    raced = {r.image_id for r in fresh if r.image_id not in stored}
+    return PhotoStore(
+        stored=stored,
+        duplicate=duplicate,
+        taken=taken,
+        raced=raced,
+        unframed={
+            r.image_id for r in unframed if r.image_id not in duplicate and r.image_id not in taken
+        },
+    )
+
+
 async def _insert_new(
     session: AsyncSession, project: uuid.UUID, lock_key: int, group: _Group
 ) -> None:
-    """Steps 2 to 4 of the module text for the group's new photos."""
-    new = [i for i in group.live() if group.prepared[i].ctx.created]
-    await lock_imohashes(session, project, sorted({group.prepared[i].ctx.imohash for i in new}))
-    shas = {i: bytes.fromhex(group.prepared[i].ctx.content.sha256) for i in new}
-    held = await photos_by_sha256(session, project, shas.values())
-    taken = await photo_keys_by_image_id(
-        session, project, [group.prepared[i].ctx.image_id for i in new if shas[i] not in held]
+    """The group's new photos through :func:`store_new_photos`, each answer mapped to its outcome."""
+    asked: dict[int, PhotoIdentity] = {}
+    for i in (i for i in group.live() if group.prepared[i].ctx.created):
+        p = group.prepared[i]
+        asked[i] = _new_photo(p) or PhotoIdentity(
+            image_id=p.ctx.image_id,
+            imohash=bytes.fromhex(p.ctx.content.imohash),
+            content_sha256=bytes.fromhex(p.ctx.content.sha256),
+        )
+    answer = await store_new_photos(
+        session,
+        project,
+        lock_key,
+        [r for r in asked.values() if isinstance(r, NewPhoto)],
+        [r for r in asked.values() if not isinstance(r, NewPhoto)],
     )
-    rows: dict[int, NewPhoto] = {}
-    for i in new:
+    seen: set[str] = set()
+    for i, row in asked.items():
         ctx = group.prepared[i].ctx
-        if shas[i] in held:
+        if row.image_id in answer.duplicate:
             group.outcomes[i] = IndexOutcome(
-                result=_result(ctx, 'duplicate', image_id=held[shas[i]][1])
+                result=_result(ctx, 'duplicate', image_id=answer.duplicate[row.image_id])
             )
-        elif ctx.image_id in taken or any(r.image_id == ctx.image_id for r in rows.values()):
-            msg = f'image {ctx.image_id} no longer names these bytes (an imohash collision was stored first); retry'
+        elif row.image_id in answer.taken or row.image_id in seen:
+            msg = f'image {row.image_id} no longer names these bytes (an imohash collision was stored first); retry'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
-        elif (row := _new_photo(group.prepared[i])) is None:
+        elif row.image_id in answer.unframed:
             msg = 'the engine answered no frame, decode route or key for this photo'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
-        else:
-            rows[i] = row
-    await lock_original_hashes(
-        session, lock_key, [group.prepared[i].ctx.content.sha256 for i in rows]
-    )
-    stored = await insert_photos(session, project, list(rows.values()))
-    for i, row in rows.items():
-        if row.image_id not in stored:
+        elif row.image_id in answer.raced:
             msg = f'image {row.image_id} was stored meanwhile; retry'
-            group.outcomes[i] = _failed(group.prepared[i].ctx, msg, ERROR_KIND_BULK_INDEX)
-            continue
-        group.photo_keys[i] = stored[row.image_id]
-        group.inserted.add(i)
-        if row.image_id != content_image_id(group.prepared[i].ctx.imohash):
-            IMOHASH_COLLISIONS.inc()
-            logger.warning('exact_key_imohash_collision', image_id=row.image_id)
+            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
+        else:
+            group.photo_keys[i] = answer.stored[row.image_id]
+            group.inserted.add(i)
+            if row.image_id != content_image_id(ctx.imohash):
+                IMOHASH_COLLISIONS.inc()
+                logger.warning('exact_key_imohash_collision', image_id=row.image_id)
+        if isinstance(row, NewPhoto):
+            seen.add(row.image_id)
 
 
 async def _find_stored(session: AsyncSession, project: uuid.UUID, group: _Group) -> None:

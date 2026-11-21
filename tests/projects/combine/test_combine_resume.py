@@ -1,134 +1,121 @@
-"""Interrupt, reconcile, resume and cancel of a combine, and undo (deleting
-the target leaves the sources whole)."""
+"""Interrupt, cancel, lease loss and resume of a combine on the record (needs PostgreSQL 18)."""
 
 from __future__ import annotations
 
-import shutil
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from fixtures.job_rows import sql
 
 from src.services.projects.combine import execute
 
-from .test_combine_execute import MAPPING, build
-from .world import World, run_job, snapshot_indexes, tree_hash
+from .record_job import fold
+from .scenario import MAPPING, SOURCES, build
+from .world import run_job
 
 
-def origins(world: World, slug: str) -> list[tuple[str, str]]:
-    return sorted((d['origin_project'], d['origin_item_id']) for d in world.items(slug).values())
+if TYPE_CHECKING:
+    from .world import RecordWorld
 
-
-class Killed(BaseException):
-    pass
+pytestmark = pytest.mark.db
 
 
 def renamed(request: Any, slug: str) -> Any:
     return request.model_copy(update={'target': request.target.model_copy(update={'slug': slug})})
 
 
+def _claims(world: RecordWorld, slug: str) -> int:
+    return sql(
+        world.pg, 'SELECT count(*) FROM claims WHERE project_id = %s', world.records[slug].id
+    )[0][0]
+
+
+def _same_result(world: RecordWorld, slug: str, reference: str) -> None:
+    """The target holds what a one-pass run of the same combine made: items, photos, claims."""
+    assert fold(world, slug) == fold(world, reference)
+    assert world.snapshot(slug)['photos'] == world.snapshot(reference)['photos']
+    assert _claims(world, slug) == _claims(world, reference)  # nothing was written twice
+
+
 @pytest.mark.asyncio
 async def test_cancel_after_a_chunk_settles_the_target_and_a_new_attempt_resumes_from_the_checkpoint(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    record_world: RecordWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    build(world)
+    world = record_world
+    await build(world)
     monkeypatch.setenv('OP_COMBINE_PAGE_SIZE', '2')
-    request = world.request(['cars-a', 'cars-b'], MAPPING)
-    real = execute.copy_page
+    request = world.request(SOURCES, MAPPING)
+    real = execute.record_copy.copy_page
     calls: list[int] = []
 
     async def counting(ctx: Any, source_index: int, page: Any) -> Any:
-        calls.append(len(page))
+        calls.append(len(page.photos))
         return await real(ctx, source_index, page)
 
-    monkeypatch.setattr(execute, 'copy_page', counting)
-    reference, _ = await run_job(world, renamed(request, 'reference'))
-    assert reference.status == 'completed'
+    monkeypatch.setattr(execute.record_copy, 'copy_page', counting)
+    reference = await run_job(world, renamed(request, 'reference'))
+    assert reference.status == 'completed', reference.error
     pages = len(calls)
     assert pages > 2
     calls.clear()
     world.settled.clear()
 
-    run, _ = await run_job(world, request, cancel_after=1)
+    run = await run_job(world, request, cancel_after=1)
     assert run.status == 'cancelled'
     assert world.settled == [False]  # cancel is terminal: the target is failed, not left building
-    assert 0 < len(world.items('combined')) < len(world.items('reference'))
+    assert 0 < len(fold(world, 'combined')) < len(fold(world, 'reference'))
 
     # The reaper resumes an interrupted job under the same id with the checkpoint it wrote.
     world.settled.clear()
-    resumed, _ = await run_job(world, request, resume=run)
-    assert resumed.status == 'completed'
-    assert origins(world, 'combined') == origins(world, 'reference')
-    assert len(origins(world, 'combined')) == len(set(origins(world, 'combined')))
-    assert len(world.images('combined')) == len(world.images('reference'))
+    resumed = await run_job(world, request, resume=run)
+    assert resumed.status == 'completed', resumed.error
+    _same_result(world, 'combined', 'reference')
     assert len(calls) == pages  # the finished chunk was not redone
+    for report in (resumed.report, reference.report):
+        report.pop('freeze_record')  # a row id: one per run
+    assert resumed.report == reference.report
 
 
 @pytest.mark.asyncio
 async def test_an_error_mid_chunk_resumes_to_the_same_result(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    record_world: RecordWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    build(world)
+    world = record_world
+    await build(world)
     monkeypatch.setenv('OP_COMBINE_PAGE_SIZE', '2')
-    request = world.request(['cars-a', 'cars-b'], MAPPING)
-    await run_job(world, renamed(request, 'reference'))
+    request = world.request(SOURCES, MAPPING)
+    reference = await run_job(world, renamed(request, 'reference'))
+    assert reference.status == 'completed', reference.error
+    world.settled.clear()
 
-    real = execute.copy_page
-    seen = {'n': 0}
-
-    async def die_after_writing(ctx: Any, source_index: int, page: Any) -> Any:
-        out = await real(ctx, source_index, page)
-        seen['n'] += 1
-        if seen['n'] == 2:
-            raise RuntimeError('worker died')  # the docs of this chunk are written, its mark is not
-        return out
-
-    monkeypatch.setattr(execute, 'copy_page', die_after_writing)
-    run, _ = await run_job(world, request)
+    # the worker dies after the second page committed and before its checkpoint was written
+    run = await run_job(world, request, kill_at=2)
     assert run.status == 'failed'
     assert world.settled[-1] is False
+    assert len(fold(world, 'combined')) > 0
 
-    monkeypatch.setattr(execute, 'copy_page', real)
-    resumed, _ = await run_job(world, request, resume=run)
-    assert resumed.status == 'completed'
-    assert origins(world, 'combined') == origins(world, 'reference')
-    assert len(world.images('combined')) == len(world.images('reference'))
+    resumed = await run_job(world, request, resume=run)
+    assert resumed.status == 'completed', resumed.error
+    _same_result(world, 'combined', 'reference')
 
 
 @pytest.mark.asyncio
-async def test_resume_uses_the_persisted_plan_not_a_fresh_one(world: World) -> None:
-    build(world)
-    request = world.request(['cars-a', 'cars-b'], MAPPING)
-    run, _ = await run_job(world, request)
+async def test_resume_uses_the_persisted_plan_not_a_fresh_one(record_world: RecordWorld) -> None:
+    world = record_world
+    await build(world)
+    run = await run_job(world, world.request(SOURCES, MAPPING))
     plan = execute.load_plan(run.params, run.document)
     assert plan.mapping.target_classes == ['car', 'truck']
     assert plan.mapping.per_source['cars-b']['sedan'].class_name == 'car'
-    assert plan.duplicates  # the dedup decision is part of the plan
+    assert plan.images_total == 6
     assert plan.request.target.slug == 'combined'
 
 
 @pytest.mark.asyncio
-async def test_a_run_that_lost_its_lease_writes_nothing_more(world: World) -> None:
-    build(world)
-    request = world.request(['cars-a', 'cars-b'], MAPPING)
-    run, _ = await run_job(world, request, lease_lost=True)
+async def test_a_run_that_lost_its_lease_writes_nothing_more(record_world: RecordWorld) -> None:
+    world = record_world
+    await build(world)
+    run = await run_job(world, world.request(SOURCES, MAPPING), lease_lost=True)
     assert run.result is None
-    assert world.items('combined') == {}
+    assert fold(world, 'combined') == {}
     assert world.settled == []  # the successor settles the target
-
-
-@pytest.mark.asyncio
-async def test_deleting_the_target_leaves_the_sources_whole(world: World) -> None:
-    build(world)
-    slugs = ['cars-a', 'cars-b']
-    before = snapshot_indexes(world, slugs)
-    trees = {s: tree_hash(world.records[s].resources.upload_root) for s in slugs}
-    await run_job(world, world.request(slugs, MAPPING))
-    # What a project delete removes: the target's indexes and its upload dir.
-    for index in (world.items_index('combined'), world.images_index('combined')):
-        world.fake.store.pop(index, None)
-    shutil.rmtree(world.records['combined'].resources.upload_root)
-    assert snapshot_indexes(world, slugs) == before
-    assert {s: tree_hash(world.records[s].resources.upload_root) for s in slugs} == trees
-    for image in world.images('cars-a').values():
-        assert Path(image['image_path']).read_bytes()  # hard links never shared the source's fate
