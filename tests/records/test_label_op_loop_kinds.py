@@ -53,5 +53,5 @@ async def test_the_existing_kinds_still_work_and_an_unknown_kind_is_refused(pg_e
         'discard', 'exclude', 'unexclude', 'dismiss', 'review_undismiss', 'vlm_dismiss',
         'probe_dismiss', 'flag_new_class', 'geometry', 'draw', 'audit_start', 'region_edit',
         'region_verdict', 'holdout_freeze',
-        'assist_loop_propagate', 'assist_loop_review', 'undo',
+        'assist_loop_propagate', 'assist_loop_review', 'import', 'undo',
     }  # fmt: skip

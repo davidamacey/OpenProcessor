@@ -431,6 +431,18 @@ class Harness:
         return len(self.claim_kinds(import_id))
 
     @property
+    def photo_keys(self) -> dict[str, int]:
+        """The photo key of every photo of the project by wire image id."""
+        return {
+            image.replace('-', ''): key
+            for image, key in sql(
+                PG,
+                'SELECT image_id::text, photo_key FROM photos WHERE project_id = %s',
+                current_project_id(),
+            )
+        }
+
+    @property
     def images(self) -> dict[str, dict[str, Any]]:
         """Every photo of the project by wire image id, with the import's provenance row."""
         docs: dict[str, dict[str, Any]] = {}
