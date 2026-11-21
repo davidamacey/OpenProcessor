@@ -85,8 +85,9 @@ class ClusterCard(TypedDict):
         int | None,
         Field(
             description=(
-                "review_counts['all']: the review queue sort key; null when that tab is not "
-                'counted for this cluster (unknown, never 0).'
+                'The review queue sort key. Interim, until the owner decides what needs review '
+                'means for a cluster: the live members that are not validated yet. Null when '
+                'either count is unknown.'
             )
         ),
     ]

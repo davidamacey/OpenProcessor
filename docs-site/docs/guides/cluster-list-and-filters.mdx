@@ -62,7 +62,7 @@ common class, the same rule an item follows), `near_dup_group_count` (how many
 near-duplicate groups the members belong to), `label_agreement` (share of the
 labelled members naming the top class), `detector_top_class`, `detector_top_share`,
 `detector_conf_mean`, `validation_state`, `review_counts` per review tab,
-`needs_review_count` (`null` when the cluster's review queue is not counted yet, never 0) and
+`needs_review_count` (for now the live members not validated yet; `null` when either count is unknown) and
 `flags`. The response also carries `sort`, `sort_options`,
 `flag_vocabulary` and `truncated`.
 

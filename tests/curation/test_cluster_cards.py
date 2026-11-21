@@ -246,14 +246,28 @@ async def test_a_class_names_the_card_else_the_detector_else_nothing(
 async def test_an_uncounted_review_tab_is_left_out_never_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The ``all`` tab reads the probe results, so no cluster counts it: the chip count is unknown."""
+    """The ``all`` tab reads the probe results, so no cluster counts it: it is left out."""
     card = (
         await cards_by_id(monkeypatch, card_row(1, 5, review={'outliers': 2, 'mismatches': 0}))
     )[str(uid(1))]
     assert card['review_counts'] == {'outliers': 2, 'mismatches': 0}
     assert 'all' not in card['review_counts']
-    assert card['needs_review_count'] is None
-    assert 'needs_review' not in card['flags']
+
+
+@pytest.mark.asyncio
+async def test_the_interim_review_count_is_the_live_members_not_yet_validated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Until owner question 14.3-1 is answered the chip counts ``n_live - validated_live``."""
+    cards = await cards_by_id(
+        monkeypatch,
+        card_row(1, 5, validated=2),
+        card_row(2, 4, validated=4),
+    )
+    assert cards[str(uid(1))]['needs_review_count'] == 3
+    assert 'needs_review' in cards[str(uid(1))]['flags']
+    assert cards[str(uid(2))]['needs_review_count'] == 0
+    assert 'needs_review' not in cards[str(uid(2))]['flags']
 
 
 @pytest.mark.asyncio
