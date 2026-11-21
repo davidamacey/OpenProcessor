@@ -947,10 +947,16 @@ the items where an import or combine claim lost to a human one (`locked_conflict
 5. **Placement (M6, M21)**: `moved_partition_id`, `moved_cluster_uid` from the deciding `class_moved`.
    Readers use them only while that partition serves, else the serving partition's membership, so an
    old move never shows a cluster the serving partition lacks; its class effect stays.
-6. **Revisions (M11)**: `geometry_revision` = the item's pinning claims and their withdraws plus
-   `items.geometry_seq`; `region_revision` = its box and region claims and their withdraws plus
-   `items.region_seq`. Both only grow and a rebuild reproduces them (claims and sequences are record
-   data); `expected_region_revision` and the thumbnail `?v=` (`wire.py:470`) rely on that.
+6. **Revisions (M11)**: `geometry_revision` = the item's geometry claims (`item_drawn`,
+   `geometry_set`) and their withdraws plus `items.geometry_seq`; it is the editor's token for "someone
+   drew, moved or undid this box" and a label, a freeze, an exclusion or a region box edit does not
+   raise it. `region_revision` = its box and region claims and their withdraws plus `items.region_seq`.
+   Both only grow and a rebuild reproduces them (claims and sequences are record data);
+   `expected_geometry_revision` and `expected_region_revision` rely on that. What an item vector and
+   the thumbnail `?v=` (`wire.py`) follow is not a counter: it is `crop_revision(bbox)`
+   (`src/domain/item_geometry.py`), a signed 32-bit blake2b digest of the folded box as four float32.
+   A claim-kind counter cannot say when the box moved (an unpin by a non-pinning claim lets the
+   re-detected box back in with no claim to count), the digest can, and it needs no column.
    `updated_at` = the newest input `at`/`created_at`, stored only when another column changed (M5).
 
 ### 4.4 Each lock predicate is implied by the data shape
@@ -1166,7 +1172,7 @@ lane deletes it and lists the variables in `src/config/retired_env.py`.
 -- name 'vec.v<projects.lock_key>_<space_key>' (≤ 60 chars), created by the embedding-space job as op_vector
 CREATE TABLE vec.v<lock_key>_<space_key> (
   subject_key bigint PRIMARY KEY, PROJECT,   -- item_key, box_key, photo_key or face_key by embedding_spaces.target
-  input_rev   integer NOT NULL DEFAULT 0,   -- the item's geometry_revision (item space) or region_revision (box space) it was computed from
+  input_rev   integer NOT NULL DEFAULT 0,   -- crop_revision(bbox) of the item's box (item space) or the item's region_revision (box space) it was computed from
   embedding   halfvec(<dim>) NOT NULL
 );
 ALTER TABLE vec.v<lock_key>_<space_key> ALTER COLUMN embedding SET STORAGE PLAIN;
@@ -1411,7 +1417,7 @@ Plan 15 section 11: the wire contract is unchanged except these fields (M19). Ev
 | `kept_changed` (undo responses) | an item excluded after the operation is no longer kept: its claims are withdrawn and it counts `restored` | an operation is undone whole (3.5); exclusion no longer holds a class in place (M2) |
 | `class_unresolved` (item) | added, boolean | a claim whose class name no longer resolves keeps the item locked with no class (M17); the screen must say why |
 | `class_source` of a combine label | `external_label`, as an import | layer 2 |
-| `region_revision`, `geometry_revision` (item) | same meaning (a strictly increasing token, the thumbnail `?v=`); the values restart at re-ingest and also count machine result writes | 4.3 layer 6 (M11) |
+| `region_revision`, `geometry_revision` (item) | same meaning (a strictly increasing token for the editor's optimistic check); the values restart at re-ingest and also count machine result writes; `geometry_revision` counts draws and moves only (never a label) and the thumbnail `?v=` is now a digest of the box, not this counter | 4.3 layer 6 (M11) |
 | `frame_mismatch` (reprocess and import job results) | added, count of claim groups left dormant because the photo's decode frame changed | 3.4 step 1 (M14) |
 
 ## 11. Questions for the coordinator
