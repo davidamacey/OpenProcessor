@@ -85,6 +85,7 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes
     Entry('entity_state', 'cover_photo_key', 'set_null', 'photos'),
+    Entry('dataset_import_images', 'photo_key', 'set_null', 'photos'),
     # no foreign key by design (the key is a text id, or a table that must not cascade): deleted by key
     Entry('vector_gaps', 'subject_key', 'explicit'),
     # pending per-photo count deltas: the compactor would otherwise apply them to a photo that is gone
@@ -97,7 +98,6 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('near_dup_edges', 'b_id', 'explicit'),
     Entry('holdout_near_dup_moves', 'item_id', 'explicit', 'items'),
     Entry('near_dup_pending', 'member_id', 'explicit'),
-    Entry('dataset_import_images', 'image_id', 'explicit'),
     Entry('ingest_source_files', 'image_id', 'explicit'),
     Entry('image_contents', 'image_id', 'explicit'),
     Entry('job_items', 'item_id', 'explicit'),

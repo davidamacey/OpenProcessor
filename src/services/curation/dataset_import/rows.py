@@ -221,7 +221,7 @@ async def holder_of_active_job(session: AsyncSession, job_id: uuid.UUID | None) 
 
 
 def legacy_row(
-    key: str, status: str, image_id: str | None, error: str | None, detail: dict[str, Any]
+    key: str, status: str, photo_key: int | None, error: str | None, detail: dict[str, Any]
 ) -> dict[str, Any]:
     """A ledger row in the shape the importer and the undo have always read."""
     out: dict[str, Any] = {
@@ -229,8 +229,8 @@ def legacy_row(
         'status': _LEGACY_STATUS.get(status, status),
         **{k: v for k, v in detail.items() if k != 'ord'},
     }
-    if image_id is not None:
-        out['image_id'] = image_id
+    if photo_key is not None:
+        out['photo_key'] = photo_key
     if error:
         out['error'] = error
     return out
@@ -311,8 +311,7 @@ class Ledger:
         await self._patch(key, _COLUMN_STATUS[row['status']], row)
 
     async def _patch(self, key: str, status: str, row: dict[str, Any]) -> None:
-        detail = {k: v for k, v in row.items() if k not in ('status', 'rel_path', 'image_id')}
-        items = detail.get('items') or []
+        detail = {k: v for k, v in row.items() if k not in ('status', 'rel_path', 'photo_key')}
         error = (row.get('error') or None) if status == 'failed' else None
         async with self.sessions() as session:
             written = await session.execute(
@@ -322,8 +321,7 @@ class Ledger:
                 )
                 .values(
                     status=status,
-                    image_id=row.get('image_id'),
-                    item_ids=[i['crop_id'] for i in items if i.get('crop_id')],
+                    photo_key=row.get('photo_key'),
                     error=error,
                     detail=DatasetImportImage.detail.op('||')(detail),
                 )
@@ -341,7 +339,7 @@ class Ledger:
                 select(
                     DatasetImportImage.image_key,
                     DatasetImportImage.status,
-                    DatasetImportImage.image_id,
+                    DatasetImportImage.photo_key,
                     DatasetImportImage.error,
                     DatasetImportImage.detail,
                 )
@@ -355,9 +353,9 @@ class Ledger:
                 page = (await session.execute(query)).all()
             if not page:
                 return
-            for key, status, image_id, error, detail in page:
+            for key, status, photo_key, error, detail in page:
                 last = int(detail['ord'])
-                yield legacy_row(key, status, image_id, error, dict(detail))
+                yield legacy_row(key, status, photo_key, error, dict(detail))
 
     async def page(
         self,
@@ -388,7 +386,7 @@ class Ledger:
                     select(
                         DatasetImportImage.image_key,
                         DatasetImportImage.status,
-                        DatasetImportImage.image_id,
+                        DatasetImportImage.photo_key,
                         DatasetImportImage.error,
                         DatasetImportImage.detail,
                     )

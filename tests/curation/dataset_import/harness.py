@@ -107,7 +107,7 @@ class ImportHandle(import_rows.Ledger):
     def ledger_rows(self) -> list[dict[str, Any]]:
         found = sql(
             PG,
-            'SELECT image_key, status, image_id, error, detail FROM dataset_import_images '
+            'SELECT image_key, status, photo_key, error, detail FROM dataset_import_images '
             "WHERE import_id = %s ORDER BY (detail->>'ord')::int",
             uuid.UUID(self.import_id),
         )

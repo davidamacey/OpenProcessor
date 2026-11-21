@@ -205,9 +205,19 @@ CLAIM_KIND_COLUMNS = ('kind', 'subject_kind', 'layer', 'pins_geometry', 'asserts
 
 # Additive changes to tables that exist (15a section 2.1 and 2.2); the other changes to existing
 # tables wait for the lane that rewrites their writers.
-ADDED_COLUMNS = {'dataset_imports': 'dataset_name', 'label_operations': 'dataset_import_id'}
-ADDED_FOREIGN_KEYS = {('label_operations', 'dataset_import_id', 'dataset_imports', 'n')}
-ADDED_FOREIGN_KEY_INDEXES = {('label_operations', 'dataset_import_id', True)}
+ADDED_COLUMNS = {
+    'dataset_imports': 'dataset_name',
+    'label_operations': 'dataset_import_id',
+    'dataset_import_images': 'photo_key',  # revision 0017 (S7a); image_id and item_ids are gone
+}
+ADDED_FOREIGN_KEYS = {
+    ('label_operations', 'dataset_import_id', 'dataset_imports', 'n'),
+    ('dataset_import_images', 'photo_key', 'photos', 'n'),
+}
+ADDED_FOREIGN_KEY_INDEXES = {
+    ('label_operations', 'dataset_import_id', True),
+    ('dataset_import_images', 'photo_key', True),
+}
 
 # What ``test_schema_matches_plan.py`` merges: every index the migration creates, by whether it is
 # partial, and the foreign keys the catalog test reads (a composite key by its first column).
