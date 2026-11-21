@@ -7090,15 +7090,6 @@
             "title": "Class Mapping",
             "type": "object"
           },
-          "dedup": {
-            "default": "content_hash",
-            "enum": [
-              "content_hash",
-              "none"
-            ],
-            "title": "Dedup",
-            "type": "string"
-          },
           "dedup_iou": {
             "default": 0.9,
             "exclusiveMinimum": 0.0,
@@ -7189,15 +7180,6 @@
             },
             "title": "Class Mapping",
             "type": "object"
-          },
-          "dedup": {
-            "default": "content_hash",
-            "enum": [
-              "content_hash",
-              "none"
-            ],
-            "title": "Dedup",
-            "type": "string"
           },
           "dedup_iou": {
             "default": 0.9,

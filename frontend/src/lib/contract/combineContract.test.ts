@@ -31,7 +31,6 @@ const REQUEST = {
   sources: true,
   class_mapping: true,
   target_classes: true,
-  dedup: true,
   dedup_iou: true,
   holdout: true,
   settings_from: true,
@@ -131,10 +130,6 @@ describe('types_combine.ts matches the vendored contract', () => {
   it('the enums the form offers are the contract enums', () => {
     const prop = (schema: string, key: string) =>
       (schemas[schema]!.properties as Record<string, { enum?: string[] }>)[key]!.enum;
-    expect(prop('CombineRequest', 'dedup')).toEqual([
-      'content_hash',
-      'none',
-    ] satisfies T.CombineDedupMode[]);
     expect(prop('CombineRequest', 'holdout')).toEqual([
       'preserve_union',
       'recompute',
@@ -174,7 +169,6 @@ describe('strict request bodies send only declared keys', () => {
       ],
     },
     target_classes: ['widget'],
-    dedup: 'none',
     dedup_iou: 0.5,
     holdout: 'recompute',
     settings_from: 'a',

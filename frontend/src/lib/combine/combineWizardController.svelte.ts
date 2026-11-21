@@ -13,7 +13,6 @@ import { getDatasetFormatsFor, previewCombine, startCombine } from '$lib/api_com
 import { apiErrorText } from '$lib/api_errors';
 import { configErrorDetail } from '$lib/api_profiles';
 import type {
-  CombineDedupMode,
   CombineHoldoutMode,
   CombineIssue,
   CombineLabelStates,
@@ -49,7 +48,6 @@ export interface CombineSourceChoice {
 }
 
 export interface CombineOptionChoices {
-  dedup?: CombineDedupMode;
   dedup_iou?: number;
   holdout?: CombineHoldoutMode;
   settings_from?: string;
@@ -287,7 +285,6 @@ export class CombineWizard {
     const body: CombineRequest = { target, sources };
     if (Object.keys(class_mapping).length > 0) body.class_mapping = class_mapping;
     const o = this.options;
-    if (o.dedup !== undefined) body.dedup = o.dedup;
     if (o.dedup_iou !== undefined) body.dedup_iou = o.dedup_iou;
     if (o.holdout !== undefined) body.holdout = o.holdout;
     if (o.settings_from !== undefined) body.settings_from = o.settings_from;

@@ -6,14 +6,13 @@
    */
   import type { CombineWizard } from '$lib/combine/combineWizardController.svelte';
   import { combineLabel } from '$lib/combine/combineText';
-  import type { CombineDedupMode, CombineHoldoutMode } from '$lib/types_combine';
+  import type { CombineHoldoutMode } from '$lib/types_combine';
 
   interface Props {
     wizard: CombineWizard;
   }
   let { wizard }: Props = $props();
 
-  const DEDUP: CombineDedupMode[] = ['content_hash', 'none'];
   const HOLDOUT: CombineHoldoutMode[] = ['preserve_union', 'recompute', 'none'];
 </script>
 
@@ -21,21 +20,6 @@
   <h2 class="text-body font-semibold text-fg-1">3. Options</h2>
   <p class="text-meta text-fg-3">Anything you leave alone uses the server's default.</p>
   <div class="grid gap-3 sm:grid-cols-2">
-    <label class="block text-body">
-      <span class="mb-1 block text-meta text-fg-2">Duplicate images</span>
-      <select
-        class="w-full rounded border border-line-strong bg-surface-1 px-2 py-1.5 text-body text-fg-1"
-        data-testid="combine-opt-dedup"
-        value={wizard.options.dedup ?? ''}
-        onchange={(e) => {
-          const v = (e.currentTarget as HTMLSelectElement).value;
-          wizard.setOption('dedup', v === '' ? undefined : (v as CombineDedupMode));
-        }}
-      >
-        <option value="">Server default</option>
-        {#each DEDUP as v (v)}<option value={v}>{combineLabel(v)}</option>{/each}
-      </select>
-    </label>
     <label class="block text-body">
       <span class="mb-1 block text-meta text-fg-2">Duplicate box overlap (IoU)</span>
       <input

@@ -19,11 +19,11 @@ class-name conflicts are resolved by a mapping you review first. Examples assume
   Each source class gets `map`, `create`, `skip` or `region`, as in
   [Dataset import](./dataset-import.mdx). The preview returns a `suggested_mapping`; a source
   class with data and no decision is `unmapped_class`.
-- **Dedup.** `content_hash` (default) treats byte-identical images as one: copied once, boxes
-  merged by IoU (`dedup_iou`, default 0.9). `none` keeps every image. Overlapping boxes of the
-  same target class merge and the more trusted label survives (human, import, VLM, model);
-  overlapping boxes of different classes keep the priority label and flag the item
-  `combine_conflict` (with `combine_conflict_origins`).
+- **Duplicate images.** Byte-identical images are one image: copied once, boxes merged by
+  IoU (`dedup_iou`, default 0.9). Overlapping boxes of the same target class merge and the
+  more trusted label survives (human, import, VLM, model); overlapping boxes of different
+  classes keep the priority label and flag the item `combine_conflict` (with
+  `combine_conflict_origins`).
 - **Holdout.** `preserve_union` keeps the sources' frozen test splits as the target's;
   `recompute` draws a new split and warns that models trained on a source may have seen the
   new test images; `none` freezes none.

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Combine wizard, step Options: the "Duplicate images" choice is gone (the server always merges byte-identical photos into the first source's copy); the request no longer carries `dedup`.
+
 ### Changed
 
 - Readiness types: `ReadinessCheck` carries the wire field `count_capped` (the contract test and the fixtures follow the generated contract); the check message the server writes says "at least N" for a capped count.

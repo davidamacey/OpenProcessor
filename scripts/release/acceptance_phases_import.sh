@@ -124,8 +124,7 @@ ph_combine() {
 
     req="$(jq -nc --arg a "$SLUG" --arg b "$second" --arg t "${SLUG}-combined" '
         {target:{slug:$t, display_name:("Acceptance " + $t)},
-         sources:[{project:$a, include:{label_states:"all"}}, {project:$b, include:{label_states:"all"}}],
-         dedup:"none"}')"
+         sources:[{project:$a, include:{label_states:"all"}}, {project:$b, include:{label_states:"all"}}]}')"
     api_json POST "${API_PREFIX}/projects/combine/preview" "$req"; expect 200
     if [[ "$(jqb '.ok')" != true ]]; then
         # combine never auto-accepts: confirm the suggested mapping, as a person would, and preview again

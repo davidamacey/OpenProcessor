@@ -111,7 +111,6 @@ def _combine(api: Any, source: str, target: str) -> None:
     request: dict[str, Any] = {
         'target': {'slug': target, 'display_name': 'Store combine live'},
         'sources': [{'project': source}],
-        'dedup': 'content_hash',
     }
     first = api.post(f'{API_PREFIX}/projects/combine/preview', json=request)
     assert first.status_code == 200, first.text

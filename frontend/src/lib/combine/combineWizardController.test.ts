@@ -121,7 +121,6 @@ describe('request body', () => {
     fill(wizard);
     wizard.setTarget({ description: ' tags ' });
     wizard.setLabelStates('widgets-b', 'validated_only');
-    wizard.setOption('dedup', 'none');
     wizard.setOption('dedup_iou', 0.5);
     wizard.setOption('holdout', 'recompute');
     wizard.setOption('settings_from', 'widgets-b');
@@ -132,13 +131,12 @@ describe('request body', () => {
         { project: 'widgets-b', include: { label_states: 'validated_only' } },
         { project: 'widgets-a' },
       ],
-      dedup: 'none',
       dedup_iou: 0.5,
       holdout: 'recompute',
       settings_from: 'widgets-b',
     });
-    wizard.setOption('dedup', undefined);
-    expect(wizard.requestBody()).not.toHaveProperty('dedup');
+    wizard.setOption('dedup_iou', undefined);
+    expect(wizard.requestBody()).not.toHaveProperty('dedup_iou');
   });
 
   it('removing a source drops its rows and a settings_from naming it', () => {

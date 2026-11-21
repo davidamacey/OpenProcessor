@@ -297,7 +297,7 @@ and its target busy (`project_busy`).
 | `sources[]` | `{project, include: {label_states: all or validated_only}}`. Order is priority: the first source wins ties |
 | `class_mapping` | `{<source project>: [ClassMappingEntry]}`, one row per source class (see [Class identity](#class-identity)) |
 | `target_classes` | optional explicit target class names |
-| `dedup` | `content_hash` (default) or `none`. Byte-identical images are copied once from the first-listed source; boxes of the duplicate merge by IoU (`dedup_iou`, default 0.9) and target class, with human over import over VLM over model |
+| `dedup_iou` | Overlap (default 0.9) at which two boxes of a byte-identical image are one box. A byte-identical image is always copied once, from the first-listed source; boxes of the duplicate merge by IoU and target class, with human over import over VLM over model. There is no `dedup` field: a request that sends it is `422` |
 | `holdout` | `preserve_union` (default), `recompute` (warns), `none` |
 | `settings_from` | optional source project to copy settings from |
 
