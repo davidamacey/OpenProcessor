@@ -100,6 +100,9 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     # shell/compose-only var: docker-compose.data-dir.yml's ${OP_DATA_DIR} and scripts/lib/data_dir.sh
     # (the CLI's start check) are the readers, not Python code.
     'OP_DATA_DIR',
+    # compose-only var: every secret mount's ${OP_SECRETS_DIR:-./secrets} interpolation is the reader,
+    # so a git worktree can share the main checkout's secrets folder.
+    'OP_SECRETS_DIR',
     # compose-only vars -- docker-compose.yml's own
     # ${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-latest}
     # interpolation is the reader, not Python code (see fresh-start E2E
