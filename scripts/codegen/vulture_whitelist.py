@@ -266,3 +266,6 @@ _.GroupingStatus  # src/schemas/curation/library_people.py wire model of a route
 _.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectJobResult  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
+_.resolve_export  # src/services/curation/export_support.py ref resolver: first caller lane S7f step 3 (training run spec); entry removed there
+_.export_ref_of  # src/services/curation/export_support.py ref inverse: first caller lane S7f step 2 (export answers); entry removed there
+_.ExportSourceRef  # src/schemas/curation/exports.py import source form: first caller lane S7f step 5; entry removed there

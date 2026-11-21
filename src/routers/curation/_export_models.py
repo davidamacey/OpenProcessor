@@ -2,23 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 # Runtime import: pydantic resolves the Literal annotation from module globals.
 from src.domain.item_filter import ItemFilter
-
-
-def _check_export_name(name: str) -> str:
-    if not 1 <= len(name) <= 100 or '/' in name or '\\' in name or name in {'.', '..', 'current'}:
-        msg = "an export folder name is 1 to 100 characters with no '/' and no '..'; 'current' is taken"
-        raise ValueError(msg)
-    return name
-
-
-# The folder an export is written to, below the project's exports folder.
-ExportName = Annotated[str, AfterValidator(_check_export_name)]
+from src.schemas.curation.exports import ExportName
 
 
 class ExportYoloRequest(BaseModel):
