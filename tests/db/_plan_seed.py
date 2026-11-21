@@ -12,7 +12,7 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from _research_seed import make_project
+from _research_seed import make_job, make_project
 from _storage_seed import analyser
 
 
@@ -158,3 +158,86 @@ def neighbour(
 def analyse(conn: Any, *tables: str) -> None:
     for table in tables:
         conn.execute(f'ANALYZE {table}')
+
+
+IMPORT_EVERY = 250
+IMPORTS = 100
+"""A library holds many imports of a few hundred photos each: import ``n`` owns the photos whose key is ``n`` modulo ``IMPORT_EVERY`` (400 photos at 100,000), the rest of the library came in other ways."""
+HISTORY_RUNS = 2_000
+"""Finished runs of other exports, each with a trained model: a deployment keeps the last runs of every project."""
+
+
+def training_exports(
+    conn: Any, project: uuid.UUID, members: int = ROWS, history: int = HISTORY_RUNS
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """What a trained model of the project saw, written after :func:`library`: one export holding the
+    first ``members`` photos, a training run over it and a model of origin ``trained``, plus ``IMPORTS``
+    imports of about 400 photos. Returns ``(export id, id of the first import)``.
+
+    The rows are written in SQL, not through the repository writers: the writers insert in batches of
+    10,000 through a session, which is the wrong tool for 100,000 rows of a plan seed."""
+    export = conn.execute(
+        'INSERT INTO dataset_exports (project_id, kind, class_names, manifest_sha256, artifact_prefix, '
+        "split_seed) VALUES (%s, 'yolo', '{car}', 'x', 'exports/' || gen_random_uuid(), 1) RETURNING id",
+        (project,),
+    ).fetchone()[0]
+    conn.execute(
+        'INSERT INTO dataset_export_photos (export_id, project_id, photo_key) '
+        'SELECT %s, project_id, photo_key FROM photos WHERE project_id = %s '
+        'ORDER BY photo_key LIMIT %s',
+        (export, project, members),
+    )
+    job = make_job(conn, project, 'train')
+    run = conn.execute(
+        'INSERT INTO training_runs (project_id, job_id, dataset_export_id, spec, class_names, family, '
+        "base_model, artifact_prefix) VALUES (%s, %s, %s, '{}', '{car}', 'yolo26', 'yolo26n', "
+        "'runs/' || gen_random_uuid()) RETURNING id",
+        (project, job, export),
+    ).fetchone()[0]
+    conn.execute(
+        'INSERT INTO models (project_id, name, version, origin, training_run_id, family, task, labels, '
+        "artifact_storage_key, created_by) VALUES (%s, 'cars', 1, 'trained', %s, 'yolo26', 'detect', "
+        "'{car}', 'models/cars/1/model.onnx', 'test')",
+        (project, run),
+    )
+    conn.execute(
+        'WITH i AS (INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+        "SELECT %(p)s, 'src' || g, 'yolo', '[]', '{}' FROM generate_series(1, %(n)s) g RETURNING id), "
+        'numbered AS (SELECT id, row_number() OVER () - 1 AS n FROM i) '
+        'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id, label_state) '
+        "SELECT p.photo_key, p.project_id, 'import', numbered.id, 'unlabeled' "
+        'FROM photos p JOIN numbered ON p.photo_key %% %(every)s = numbered.n '
+        'WHERE p.project_id = %(p)s ORDER BY p.photo_key',
+        {'p': project, 'n': IMPORTS, 'every': IMPORT_EVERY},
+    )
+    imported = conn.execute(
+        'SELECT import_id FROM photo_provenance WHERE project_id = %s AND photo_key %% %s = 0 LIMIT 1',
+        (project, IMPORT_EVERY),
+    ).fetchone()[0]
+    conn.execute(
+        'WITH e AS (INSERT INTO dataset_exports (project_id, kind, class_names, manifest_sha256, '
+        "artifact_prefix, split_seed) SELECT %(p)s, 'yolo', '{car}', 'x', 'exports/h' || g, 1 "
+        'FROM generate_series(1, %(n)s) g RETURNING id), '
+        'j AS (INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by) '
+        "SELECT %(p)s, 'train', 'jobs', 'queued', interval '1 hour', 'test' "
+        'FROM generate_series(1, %(n)s) RETURNING id), '
+        'pairs AS (SELECT e.id AS export_id, j.id AS job_id, e.rn FROM '
+        '(SELECT id, row_number() OVER () AS rn FROM e) e JOIN '
+        '(SELECT id, row_number() OVER () AS rn FROM j) j USING (rn)), '
+        'r AS (INSERT INTO training_runs (project_id, job_id, dataset_export_id, spec, class_names, '
+        "family, base_model, artifact_prefix) SELECT %(p)s, job_id, export_id, '{}', '{car}', "
+        "'yolo26', 'yolo26n', 'runs/h' || rn FROM pairs RETURNING id, artifact_prefix) "
+        'INSERT INTO models (project_id, name, version, origin, training_run_id, family, task, '
+        "labels, artifact_storage_key, created_by) SELECT %(p)s, 'hist-' || id, 1, 'trained', id, "
+        "'yolo26', 'detect', '{car}', 'models/' || id || '/1/model.onnx', 'test' FROM r",
+        {'p': project, 'n': history},
+    )
+    analyse(
+        conn,
+        'dataset_exports',
+        'dataset_export_photos',
+        'training_runs',
+        'models',
+        'photo_provenance',
+    )
+    return export, imported

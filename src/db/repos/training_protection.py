@@ -26,19 +26,18 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 _TRAINED = 'trained'
 
 
-async def models_protecting(
-    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
-) -> dict[int, str]:
-    """For each of ``photo_keys`` that a trained model of the project saw, the oldest such model's
-    name. Starts at ``ix_dataset_export_photos_photo_key``."""
-    if not photo_keys:
-        return {}
-    rows = await session.execute(
+def models_protecting_statement(
+    project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> Select[int, str]:
+    """The oldest trained model of the project per photo: starts at
+    ``ix_dataset_export_photos_photo_key``."""
+    return (
         select(DatasetExportPhoto.photo_key, Model.name)
         .ext(distinct_on(DatasetExportPhoto.photo_key))
         .join_from(
@@ -55,15 +54,23 @@ async def models_protecting(
         )
         .order_by(DatasetExportPhoto.photo_key, Model.created_at)
     )
+
+
+async def models_protecting(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> dict[int, str]:
+    """For each of ``photo_keys`` that a trained model of the project saw, the oldest such model's
+    name."""
+    if not photo_keys:
+        return {}
+    rows = await session.execute(models_protecting_statement(project_id, photo_keys))
     return {r.photo_key: r.name for r in rows}
 
 
-async def models_protecting_import(
-    session: AsyncSession, project_id: uuid.UUID, import_id: uuid.UUID
-) -> list[str]:
+def models_protecting_import_statement(project_id: uuid.UUID, import_id: uuid.UUID) -> Select[str]:
     """The trained models of the project that saw any photo of the import, oldest first: one
     statement over the import's whole photo set (``ix_photo_provenance_import_id``)."""
-    rows = await session.execute(
+    return (
         select(Model.name)
         .select_from(PhotoProvenance)
         .join(DatasetExportPhoto, DatasetExportPhoto.photo_key == PhotoProvenance.photo_key)
@@ -82,4 +89,11 @@ async def models_protecting_import(
         .group_by(Model.name)
         .order_by(func.min(Model.created_at), Model.name)
     )
+
+
+async def models_protecting_import(
+    session: AsyncSession, project_id: uuid.UUID, import_id: uuid.UUID
+) -> list[str]:
+    """The names :func:`models_protecting_import_statement` finds."""
+    rows = await session.execute(models_protecting_import_statement(project_id, import_id))
     return [r.name for r in rows]
