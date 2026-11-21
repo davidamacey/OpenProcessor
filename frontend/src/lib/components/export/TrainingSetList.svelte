@@ -92,7 +92,6 @@
       <p class="text-meta text-fg-3">{spec.help}</p>
     </div>
     <Button
-      size="sm"
       icon={spec.icon}
       data-testid="training-set-act-{mode}"
       disabled={pager.loading || pager.items.length === 0}

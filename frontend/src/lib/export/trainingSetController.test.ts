@@ -66,6 +66,17 @@ describe('trainingSetController', () => {
     });
   });
 
+  it('a re-read after a save keeps the saved note and the fresh revision', async () => {
+    const { c, read } = make();
+    await c.load();
+    await c.setIncluded('plain', false);
+    read.mockResolvedValueOnce({ ...structuredClone(SET), revision: 9 });
+    await c.load();
+    expect(c.saved).toBe(true);
+    expect(c.data?.revision).toBe(9);
+    expect(c.phase).toBe('ready');
+  });
+
   it('a 409 keeps the server sentence, changes nothing, and a reload clears it', async () => {
     const save = vi.fn(async () => {
       throw new ApiError(409, '/x', {

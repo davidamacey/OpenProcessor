@@ -107,8 +107,7 @@
       >
         <p>{ctl.conflict}</p>
         <div>
-          <Button size="sm" icon="refresh-cw" onclick={() => void reload()}>Reload</Button
-          >
+          <Button icon="refresh-cw" onclick={() => void reload()}>Reload</Button>
         </div>
       </div>
     {/if}

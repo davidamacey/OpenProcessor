@@ -41,12 +41,12 @@ export function createTrainingSetController(deps: TrainingSetDeps = DEFAULT_DEPS
     // A re-read keeps the rows on screen; only the first read shows the loading state.
     if (data == null) phase = 'loading';
     error = null;
-    conflict = null;
-    saveError = null;
-    saved = false;
     try {
       const res = await deps.read();
       if (mine !== gen) return;
+      // Fresh rows and revision supersede a stale-revision refusal; "Saved" stays: the page
+      // re-reads the counts after every save.
+      conflict = null;
       if (!Array.isArray(res?.detectors)) {
         throw new Error('The server answered without a list of detectors.');
       }
