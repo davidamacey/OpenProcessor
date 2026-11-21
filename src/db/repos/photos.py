@@ -48,6 +48,7 @@ CHUNK = 2000
 
 __all__ = [
     'NewPhoto',
+    'PhotoIdentity',
     'PhotoRow',
     'ingest_summary',
     'ingest_summary_days_statement',
@@ -71,10 +72,16 @@ __all__ = [
 
 
 @dataclass(frozen=True)
-class NewPhoto:
+class PhotoIdentity:
+    """What names a photo's content: enough to find out whether the project already holds it."""
+
     image_id: str
     imohash: bytes
     content_sha256: bytes
+
+
+@dataclass(frozen=True)
+class NewPhoto(PhotoIdentity):
     storage_key: str
     size_bytes: int
     width: int

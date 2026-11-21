@@ -21,7 +21,7 @@ from src.db.repos import combine_reads as reads
 from src.db.repos.claims import _OF_PHOTOS
 from src.db.repos.near_dup_holdout import _ANY_VALIDATED_COHORT_SQL, _COHORT_SQL, NO_CLASS_STRATUM
 from src.db.repos.photo_provenance import provenance_of_photos_statement
-from src.db.repos.photos import NewPhoto, photos_by_sha256_statement
+from src.db.repos.photos import NewPhoto, PhotoIdentity, photos_by_sha256_statement
 from src.db.repos.vector_stream import vector_rows_select_sql
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.ingest_index import store_new_photos
@@ -92,6 +92,19 @@ async def test_store_new_photos_decides_each_row_and_keeps_the_source_columns(
     assert again.duplicate == {same_bytes.image_id: first.image_id}
     assert again.taken == {other_bytes.image_id}
     assert set(again.stored) == {_photo(4).image_id}
+
+    # an unframed photo is checked for duplicate and taken first, and answered unframed otherwise
+    held_unframed = PhotoIdentity(_photo(1, image=8).image_id, bytes([1]) * 16, bytes([1]) * 32)
+    clash = PhotoIdentity(plain.image_id, bytes([6]) * 16, bytes([6]) * 32)
+    fresh = PhotoIdentity(_photo(7).image_id, bytes([7]) * 16, bytes([7]) * 32)
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        third = await store_new_photos(
+            session, record.id, record.lock_key, [], [held_unframed, clash, fresh]
+        )
+    assert third.duplicate == {held_unframed.image_id: first.image_id}
+    assert third.taken == {clash.image_id}
+    assert third.unframed == {fresh.image_id}
+    assert third.stored == {}
 
     rows = sql(
         record_world.pg,
