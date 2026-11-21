@@ -30,6 +30,7 @@ collect_controls = importlib.import_module('collect_controls')
 WIDTH = 1440
 CHANGE_WAIT_MS = 1000
 ESCAPE_WAIT_MS = 1000
+DESTINATION_WAIT_MS = 5000
 MAX_CONTROLS = 80
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 
@@ -68,6 +69,23 @@ OWN_STATE_JS = """
 ])
 """
 
+COVERED_JS = """
+(el) => {
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return !!hit && !el.contains(hit);
+}
+"""
+
+# A screen is loaded when its main region has words in it, or it has a heading.
+DESTINATION_JS = """
+() => {
+  const main = document.querySelector('main, [role=main]');
+  return (!!main && (main.innerText || '').trim().length > 0) || !!document.querySelector('h1');
+}
+"""
+
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
 
 CHANGED_JS = """
@@ -86,15 +104,29 @@ def _same_address(a: str, b: str) -> bool:
     return urlparse(a)[:5] == urlparse(b)[:5]
 
 
-def press_failures(record: dict[str, Any]) -> list[str]:
-    """The failing conditions of step A that one press record meets."""
+def _path(url: str) -> str:
+    return urlparse(url).path
+
+
+def press_failures(record: dict[str, Any], *, expects_failures: bool = False) -> list[str]:
+    """The failing conditions of step A that one press record meets.
+
+    A press that opens another screen is judged by that screen having loaded: the requests it
+    makes are the audit of that screen, answered by its own stub, not by this view's.
+    `expects_failures` is for a state that shows a failure on purpose (failed requests are its
+    point).
+    """
     where = f'{record["role"]} {record["element"]} ({record["name"]})'
     found = []
     if record['skipped']:
         return found
     if not record['changed']:
         found.append(f'{where}: does nothing visible')
-    found += [f'{where}: {f} after the press' for f in record['new_log_failures']]
+    if record['left_screen']:
+        if not record['destination_loaded']:
+            found.append(f'{where}: its destination shows nothing')
+    elif not expects_failures:
+        found += [f'{where}: {f} after the press' for f in record['new_log_failures']]
     if record['dialog_opened']:
         if not record['closed_on_escape']:
             found.append(f'{where}: its dialog does not close on Escape')
@@ -108,6 +140,8 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'skipped': '',
         'changed': False,
         'address_changed': False,
+        'left_screen': False,
+        'destination_loaded': None,
         'dialog_opened': False,
         'closed_on_escape': None,
         'focus_returned': None,
@@ -130,6 +164,9 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     ):
         record['skipped'] = 'leaves the app'
         return record
+    if target.evaluate(COVERED_JS):
+        record['skipped'] = 'covered by another element (an open dialog or overlay)'
+        return record
     before = page.evaluate(SNAPSHOT_JS)
     own_before = target.evaluate(OWN_STATE_JS)
     log_before = len(log.failures())
@@ -138,6 +175,9 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         page.wait_for_function(CHANGED_JS, arg=before, timeout=CHANGE_WAIT_MS)
     after = page.evaluate(SNAPSHOT_JS)
     record['address_changed'] = not _same_address(before['href'], after['href'])
+    record['left_screen'] = _path(before['href']) != _path(after['href'])
+    if record['left_screen']:
+        record['destination_loaded'] = _destination_loaded(page)
     record['dialog_opened'] = after['dialogs'] > before['dialogs']
     record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
     record['requests'] = after['requests'] - before['requests']
@@ -158,6 +198,14 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     if record['dialog_opened']:
         _close_with_escape(page, target, record)
     return record
+
+
+def _destination_loaded(page: Any) -> bool:
+    try:
+        page.wait_for_function(DESTINATION_JS, timeout=DESTINATION_WAIT_MS)
+    except collect_controls.PlaywrightError:
+        return False
+    return True
 
 
 def _close_with_escape(page: Any, target: Any, record: dict[str, Any]) -> None:
@@ -205,7 +253,9 @@ def analyse_presses(session: Any) -> dict[str, Any]:
     records = press_all(session.page, session.log, reopen)
     return {
         'presses': records,
-        'failures': [f for r in records for f in press_failures(r)],
+        'failures': [
+            f for r in records for f in press_failures(r, expects_failures=session.state.quiet)
+        ],
     }
 
 

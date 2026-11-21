@@ -43,7 +43,6 @@ NARROW = 430
 MIN_TARGET_PX = 24
 VIEWPORT_HEIGHT = 1000
 NAV_TIMEOUT_MS = 20_000
-QUIET_STATES = frozenset({'loading', 'failed'})  # their failed requests are the point
 
 INSPECT_JS = """
 () => {
@@ -330,7 +329,7 @@ def _audit_one(
         session.page.screenshot(path=str(picture), full_page=True)
         entry['picture'] = str(picture.relative_to(out))
         entry.update(analyse(session))
-        if fail_on_log and state.name not in QUIET_STATES:
+        if fail_on_log and not state.quiet:
             entry['failures'] += session.log.failures()
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests

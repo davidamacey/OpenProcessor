@@ -35,6 +35,10 @@ def _load(module: str) -> Any:
 
 
 STATE_NAMES = ('full', 'empty', 'loading', 'failed', 'many')
+# States whose failed requests are the point of the picture.
+QUIET_STATES = frozenset({'loading', 'failed'})
+# `full` pages of the axe list that show a failure on purpose (a source file that is missing).
+_SHOWS_FAILURE = frozenset({'cluster-detail-source-missing', 'review-source-missing'})
 STEP_TIMEOUT_MS = 15_000
 SETTLE_MS = 800
 
@@ -56,6 +60,12 @@ class State:
     serve: Serve
     ready: str | None = None  # selector proving the data loaded; None: settle for a moment
     reveal: Reveal | None = None  # opens a panel or dialog the state shows
+    expects_failures: bool = False  # the view shows a failed read or file on purpose
+
+    @property
+    def quiet(self) -> bool:
+        """Failed requests and console errors are expected here and are not failures."""
+        return self.name in QUIET_STATES or self.expects_failures
 
 
 @dataclass(frozen=True)
@@ -95,7 +105,7 @@ def _from_axe_pages() -> list[View]:
     for entry in PAGES:
         view_id, path, serve, ready = entry[:4]
         reveal = entry[4] if len(entry) > 4 else None
-        states = [State('full', serve, ready, reveal)]
+        states = [State('full', serve, ready, reveal, view_id in _SHOWS_FAILURE)]
         if reveal is None:
             states += [
                 State('loading', _degraded(serve, fail=False)),

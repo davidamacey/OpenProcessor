@@ -198,6 +198,96 @@ def test_a_console_error_after_a_press_is_reported(page):
     assert any('boom' in f for f in press_controls.press_failures(record))
 
 
+SITE = 'http://fixture.test'
+NAV_BUTTON = 'style="display:inline-block;width:90px;height:32px"'
+
+
+def serve_site(page, pages: dict[str, str]) -> None:
+    """Answers `http://fixture.test/<path>` from `pages`; any other path is a 404."""
+
+    def handle(route):
+        path = route.request.url.removeprefix(SITE).split('?')[0]
+        if path in pages:
+            route.fulfill(status=200, content_type='text/html', body=pages[path])
+        else:
+            route.fulfill(status=404, content_type='application/json', body='{}')
+
+    page.route(f'{SITE}/**', handle)
+
+
+def press_site(page, pages: dict[str, str]) -> list[dict]:
+    serve_site(page, pages)
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.goto(f'{SITE}/a')
+    return press_controls.press_all(page, collect_controls.PageLog(page))
+
+
+def test_a_link_that_opens_a_screen_is_judged_by_that_screen_loading(page):
+    # The next screen makes a request this page's stub never served; that is the next screen's own
+    # audit, not a failure of the link.
+    pages = {
+        '/a': f'<main><a href="/b" {NAV_BUTTON}>Next screen</a></main>',
+        '/b': '<main><h1>Next</h1></main><script>fetch("/missing")</script>',
+    }
+    (record,) = press_site(page, pages)
+    assert record['destination_loaded'] is True
+    assert any('/missing' in f for f in record['new_log_failures'])
+    assert press_controls.press_failures(record) == []
+
+
+def test_a_link_whose_screen_shows_nothing_is_reported(page):
+    pages = {'/a': f'<main><a href="/b" {NAV_BUTTON}>Next screen</a></main>', '/b': ''}
+    (record,) = press_site(page, pages)
+    assert any('destination shows nothing' in f for f in press_controls.press_failures(record))
+
+
+def test_a_failed_request_after_a_press_that_stays_on_the_screen_is_reported(page):
+    pages = {'/a': f'<main><button {NAV_BUTTON} onclick="fetch(\'/missing\')">Load</button></main>'}
+    (record,) = press_site(page, pages)
+    assert any('/missing' in f for f in press_controls.press_failures(record))
+
+
+def test_failed_requests_of_a_state_that_expects_them_are_not_reported(page):
+    pages = {'/a': f'<main><button {NAV_BUTTON} onclick="fetch(\'/missing\')">Load</button></main>'}
+    (record,) = press_site(page, pages)
+    assert press_controls.press_failures(record, expects_failures=True) == []
+
+
+def test_the_states_that_show_a_failure_on_purpose_are_quiet():
+    def serve(_stub):
+        return None
+
+    assert states.State('failed', serve).quiet
+    assert states.State('loading', serve).quiet
+    assert not states.State('full', serve).quiet
+    assert states.State('full', serve, expects_failures=True).quiet
+    by_id = {v.id: v for v in states.all_views()}
+    assert by_id['review-source-missing'].state('full').quiet
+    assert not by_id['workspace-review'].state('full').quiet
+
+
+COVERED_PAGE = """
+<main>
+  <button id="under" style="position:absolute;left:10px;top:10px;width:90px;height:32px"
+    onclick="document.title='pressed'">Under the dialog</button>
+  <div role="dialog" style="position:fixed;inset:0;background:#0003;z-index:5">
+    <button id="inside" style="position:absolute;left:400px;top:300px;width:90px;height:32px"
+      onclick="document.title='inside'">Inside</button>
+  </div>
+</main>
+"""
+
+
+def test_a_control_behind_an_open_dialog_is_skipped_not_failed(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(COVERED_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'covered' in records['Under the dialog']['skipped']
+    assert press_controls.press_failures(records['Under the dialog']) == []
+    assert records['Inside']['skipped'] == ''
+    assert page.title() == 'inside'
+
+
 WORDS_PAGE = """
 <title>Fixture screen</title>
 <main>
