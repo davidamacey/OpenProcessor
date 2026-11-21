@@ -22,3 +22,4 @@ tests/db/test_export_members.py
 tests/db/test_training_protection_plans.py
 tests/db/test_project_counts_plans.py
 tests/db/test_vlm_work_list_plans.py
+tests/db/test_raw_labels.py

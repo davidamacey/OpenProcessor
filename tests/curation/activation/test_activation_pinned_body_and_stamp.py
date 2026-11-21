@@ -42,7 +42,7 @@ def test_pipeline_default_serves_pinned_body_and_stamp(app_client):
     from src.services.labeling.vlm_prompts import prompt_pack_stamp
 
     _activate_then_put(app_client)
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), None))
+    name, rev = asyncio.run(resolve_run_prompt_pack(None))
     lab = get_vlm_labeler(name, rev, usage_source=None)
     print('pipeline default', name, rev, lab._pack.class_system[:20], prompt_pack_stamp(lab._pack))
     assert lab._pack.class_system == GENERIC_ITEM_PACK.class_system
@@ -56,7 +56,7 @@ def test_per_run_pin_of_current_draft_is_stamped_with_its_own_revision(app_clien
     from src.services.labeling.vlm_prompts import prompt_pack_stamp
 
     _activate_then_put(app_client)
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack@2'))
+    name, rev = asyncio.run(resolve_run_prompt_pack('my_pack@2'))
     lab = get_vlm_labeler(name, rev, usage_source=None)
     stamp = prompt_pack_stamp(lab._pack)
     print('per-run my_pack@2 served', lab._pack.class_system[:20], 'stamp', stamp)
@@ -70,7 +70,7 @@ def test_per_run_explicit_name_resolves_latest_revision(app_client):
     from src.services.labeling.run_labeler import get_vlm_labeler
 
     _activate_then_put(app_client)
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack'))
+    name, rev = asyncio.run(resolve_run_prompt_pack('my_pack'))
     lab = get_vlm_labeler(name, rev, usage_source=None)
     print('per-run explicit my_pack ->', rev, lab._pack.class_system[:20])
     assert lab._pack.class_system == 'R2 DRAFT'
@@ -82,7 +82,7 @@ def test_per_run_pin_of_active_old_revision(app_client):
     from src.services.labeling.vlm_prompts import prompt_pack_stamp
 
     _activate_then_put(app_client)
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack@1'))
+    name, rev = asyncio.run(resolve_run_prompt_pack('my_pack@1'))
     lab = get_vlm_labeler(name, rev, usage_source=None)
     assert (name, rev) == ('my_pack', 1)
     assert lab._pack.class_system == GENERIC_ITEM_PACK.class_system
@@ -125,7 +125,7 @@ def test_per_run_pin_of_superseded_revision_is_unresolvable(app_client):
     # this process" wording.
     for far_past in ('my_pack@1', 'my_pack@9'):
         with pytest.raises(RequestRejectedError) as exc_info:
-            asyncio.run(resolve_run_prompt_pack(object(), far_past))
+            asyncio.run(resolve_run_prompt_pack(far_past))
         assert exc_info.value.status_code == 422
         assert 'not resolvable in this process' in exc_info.value.detail['error']
 
@@ -185,7 +185,7 @@ def test_pipeline_omitted_prompt_pack_serves_pinned_body(app_client):
     from src.services.labeling.run_labeler import get_vlm_labeler
 
     _activate_then_put(app_client)
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), None))
+    name, rev = asyncio.run(resolve_run_prompt_pack(None))
     labeler = get_vlm_labeler(name, rev, usage_source=None)
     print('pipeline default', name, rev, labeler._pack.class_system[:30])
     assert labeler._pack.class_system == GENERIC_ITEM_PACK.class_system
@@ -226,7 +226,7 @@ def test_per_run_name_at_past_revision_labels_successfully(app_client):
     from src.services.labeling.run_labeler import get_vlm_labeler
 
     _activate_then_put(app_client)
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack@1'))
+    name, rev = asyncio.run(resolve_run_prompt_pack('my_pack@1'))
     print('resolved', name, rev)
     try:
         labeler = get_vlm_labeler(name, rev, usage_source=None)
@@ -281,7 +281,7 @@ def test_per_run_tag_isolated_from_default_path(app_client):
         ).status_code
         == 200
     )
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack'))
+    name, rev = asyncio.run(resolve_run_prompt_pack('my_pack'))
     lab = get_vlm_labeler(name, rev, usage_source=None)
     assert rev == 3
     assert prompt_pack_stamp(lab._pack, revision=rev) == 'my_pack@3'
@@ -289,5 +289,5 @@ def test_per_run_tag_isolated_from_default_path(app_client):
     print('per-run', prompt_pack_stamp(lab._pack), 'default route', prompt_pack_stamp(d._pack))
     assert prompt_pack_stamp(d._pack) == 'my_pack@1'
     # per-run draft pin
-    name, rev = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack@3'))
+    name, rev = asyncio.run(resolve_run_prompt_pack('my_pack@3'))
     assert prompt_pack_stamp(get_vlm_labeler(name, rev, usage_source=None)._pack) == 'my_pack@3'

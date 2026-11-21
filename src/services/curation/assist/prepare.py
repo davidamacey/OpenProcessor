@@ -141,11 +141,11 @@ async def _check_classes(request: AssistRunRequest) -> None:
 
 
 async def _resolve_inputs(
-    opensearch: AsyncOpenSearch, request: AssistRunRequest
+    request: AssistRunRequest,
 ) -> tuple[str | None, int | None, PromptPack, RunVlm]:
     """Validate the request against what the project has now and pin the pack and endpoint."""
     validate_request(request)
-    pack_name, pack_revision = await resolve_run_prompt_pack(opensearch, request.prompt_pack)
+    pack_name, pack_revision = await resolve_run_prompt_pack(request.prompt_pack)
     pack = resolve_pack(pack_name, pack_revision)
     _check_pack(request, pack)
     await _check_classes(request)
@@ -160,7 +160,7 @@ async def _resolve_inputs(
 
 
 async def prepare_run(opensearch: AsyncOpenSearch, request: AssistRunRequest) -> PreparedRun:
-    pack_name, pack_revision, pack, vlm = await _resolve_inputs(opensearch, request)
+    pack_name, pack_revision, pack, vlm = await _resolve_inputs(request)
     scope = await resolve_scope(opensearch, request)
     return PreparedRun(
         request=request,
@@ -174,7 +174,6 @@ async def prepare_run(opensearch: AsyncOpenSearch, request: AssistRunRequest) ->
 
 
 async def prepare_queued(
-    opensearch: AsyncOpenSearch,
     request: AssistRunRequest,
     resolved: ResolvedScope,
     *,
@@ -184,7 +183,7 @@ async def prepare_queued(
     """The run a worker executes: the request validated again against the project as it is
     now, with the sample the start request resolved. Raises ``RuntimeError`` (the job fails)
     when the endpoint or the pack is no longer the one the user was shown."""
-    pack_name, pack_revision, pack, vlm = await _resolve_inputs(opensearch, request)
+    pack_name, pack_revision, pack, vlm = await _resolve_inputs(request)
     planned = (
         (resolved.vlm or {}).get('name'),
         (resolved.vlm or {}).get('revision'),

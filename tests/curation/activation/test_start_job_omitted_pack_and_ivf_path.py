@@ -11,8 +11,9 @@ from unittest.mock import AsyncMock
 import pytest
 
 from curation.activation.constants import PREFIX, pack_body
+from curation.autolabel_record_fakes import AutolabelRecord
 from curation.test_auto_label_selection import _run_kwargs
-from curation.test_pipeline import _FakeOpenSearch, install_registry
+from curation.test_pipeline import install_registry
 from src.domain.item_filter import ItemFilter
 from src.services.curation.auto_label_run import run_auto_label
 
@@ -23,6 +24,12 @@ if str(SCRIPTS_DIR) not in sys.path:
 
 
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
+
+
+@pytest.fixture(autouse=True)
+def _auto_label_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The items these runs select: one plain pallet item."""
+    AutolabelRecord({3: ['pallet-1']}).install(monkeypatch)
 
 
 @pytest.fixture(autouse=True)
@@ -54,7 +61,7 @@ async def test_omitted_stale_settings_doc_pack_is_ignored_and_echo_matches_label
         'src.services.curation.settings_store.get_curation_settings',
         AsyncMock(return_value={'defaults': {'prompt_pack': 'food_v2'}}),
     )
-    summary = await run_auto_label(opensearch=_FakeOpenSearch({3: ['pallet-1']}), **_run_kwargs())
+    summary = await run_auto_label(opensearch=object(), **_run_kwargs())
     ran = [inst._pack.name for inst in labeler_spy]
     assert summary['prompt_pack'] == 'pallet_v1'
     assert ran == [summary['prompt_pack']]
@@ -133,7 +140,7 @@ async def test_start_omitted_stale_settings_doc_pack_is_ignored_not_flagged_omit
         AsyncMock(return_value={'defaults': {'prompt_pack': 'food_v2'}}),
     )
     await pipeline_start.pipeline_auto_label_start(
-        session=cast('Any', object()), opensearch=object(), item_filter=ItemFilter()
+        session=cast('Any', object()), item_filter=ItemFilter()
     )
     assert captured['prompt_pack'] == 'pallet_v1'
     assert captured['prompt_pack_omitted'] is False
@@ -196,7 +203,7 @@ async def test_start_then_active_switch_real_job_serves_pinned_or_new(
     # calls above -- so this items-search-only client (distinct from
     # `object()`, which only models the configs index) never needs to
     # answer a config-store read.
-    await run_auto_label(opensearch=_FakeOpenSearch({3: ['pallet-1']}), **args)
+    await run_auto_label(opensearch=object(), **args)
 
     ran = [inst._pack.class_system for inst in labeler_spy]
     assert ran
@@ -213,7 +220,7 @@ async def test_direct_call_omitted_labeler_matches_active(
     a real ``run_auto_label`` call with ``prompt_pack`` omitted must
     use the currently-active pack for the labeler."""
 
-    summary = await run_auto_label(opensearch=_FakeOpenSearch({3: ['pallet-1']}), **_run_kwargs())
+    summary = await run_auto_label(opensearch=object(), **_run_kwargs())
     assert [inst._pack.name for inst in labeler_spy] == [summary['prompt_pack']]
 
 
@@ -238,7 +245,7 @@ async def test_direct_call_branch_computes_omitted_signal(
         return real(resolved_name)
 
     monkeypatch.setattr(auto_label_run, 'omitted_pack_is_store_active', _spy)
-    await run_auto_label(opensearch=_FakeOpenSearch({}), **_run_kwargs(run_vlm=False))
+    await run_auto_label(opensearch=object(), **_run_kwargs(run_vlm=False))
     assert calls == ['pallet_v1']
 
 

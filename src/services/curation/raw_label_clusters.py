@@ -9,14 +9,9 @@ This module groups the distinct raw strings by text-embedding similarity
 group after its most frequent member, and ranks the groups by item volume
 so a curator sees the biggest candidate sub-classes first.
 
-The output contract is the set of item fields that
-``GET {api_prefix}/review/raw_label_clusters`` aggregates on — the
-``*_FIELD`` constants below are the single definition both that endpoint
-and the offline writer (``scripts/curation/cluster_raw_labels.py``) use.
-The field *values* predate the generic port and are part of the live
-items-index mapping (see
-:func:`src.clients.curation_opensearch.ensure_fields.ensure_items_label_cluster_fields`),
-so they are not renamed here.
+The output is one ``raw_label_clusters`` row per distinct raw label (``label_cluster_id``,
+``cluster_name``, ``distance``), written by ``scripts/curation/cluster_raw_labels.py`` and read by
+``GET {api_prefix}/review/raw_label_clusters`` (:mod:`src.db.repos.raw_labels`).
 
 Cluster ids are ``blake2b(cluster_name)`` truncated to a positive int32:
 re-running on grown data keeps a cluster's id stable as long as its
@@ -35,16 +30,6 @@ import numpy as np
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-
-
-# Pre-existing items-index field names (see module docstring) — named
-# after the VLM integration that first wrote them. Referenced only through
-# these constants so a future schema rename is a one-line change.
-RAW_LABEL_FIELD = 'vlm_raw_label'
-CLUSTER_ID_FIELD = 'vlm_label_cluster_id'
-CLUSTER_NAME_FIELD = 'vlm_label_cluster_name'
-CLUSTER_DISTANCE_FIELD = 'vlm_label_cluster_distance'
-UNMATCHED_CLASS_SOURCE = 'vlm_unmatched'
 
 
 @dataclass(frozen=True)
@@ -190,25 +175,9 @@ def rank_clusters(
     return ranked
 
 
-def cluster_update_doc(assignment: ClusterAssignment, now: str) -> dict[str, Any]:
-    """Partial item-document update written for one clustered item."""
-    return {
-        CLUSTER_ID_FIELD: int(assignment.label_cluster_id),
-        CLUSTER_NAME_FIELD: str(assignment.cluster_name),
-        CLUSTER_DISTANCE_FIELD: float(assignment.distance),
-        'updated_at': now,
-    }
-
-
 __all__ = [
-    'CLUSTER_DISTANCE_FIELD',
-    'CLUSTER_ID_FIELD',
-    'CLUSTER_NAME_FIELD',
-    'RAW_LABEL_FIELD',
-    'UNMATCHED_CLASS_SOURCE',
     'ClusterAssignment',
     'cluster_terms',
-    'cluster_update_doc',
     'hash_embed',
     'rank_clusters',
     'stable_label_cluster_id',

@@ -8,7 +8,6 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.reprocess_fixtures import (
     FakeEngineRoute,
@@ -22,7 +21,6 @@ from curation.reprocess_fixtures import (
 from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage, stage_request
 from src.services.curation.autolabel.progress import STAGES
-from src.services.curation.autolabel.selection import unvalidated_count_query, vlm_selection_query
 
 
 if TYPE_CHECKING:
@@ -171,28 +169,31 @@ async def test_an_embed_failure_is_reported_and_does_not_fail_the_run(
     assert out['images_failed'] == 1
 
 
-def test_the_vlm_selection_and_counts_honor_the_item_filter() -> None:
-    flt = ItemFilter(class_names=['car'])
-    selection = vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
-        class_id=None,
-        cluster_uid=None,
-        classifier_confidence_skip_vlm=0.8,
-        item_filter=flt,
-    )
-    assert 'case_insensitive' in str(selection)
-    assert 'case_insensitive' in str(
-        unvalidated_count_query(
-            embedding=DEFAULT_WRITE_FIELDS, class_id=None, cluster_uid=None, item_filter=flt
+@pytest.mark.asyncio
+async def test_the_vlm_selection_and_counts_honor_the_item_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from curation.autolabel_record_fakes import AutolabelRecord
+    from src.services.curation.autolabel.selection import resolve_vlm_selection
+
+    AutolabelRecord().install(monkeypatch)
+
+    async def select(flt: ItemFilter | None) -> Any:
+        return await resolve_vlm_selection(
+            class_id=None,
+            cluster_uid=None,
+            classifier_confidence_skip_vlm=0.8,
+            item_filter=flt,
+            max_vlm_crops=0,
+            scope_override=None,
         )
-    )
-    plain = vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
-        class_id=None,
-        cluster_uid=None,
-        classifier_confidence_skip_vlm=0.8,
-    )
-    assert 'case_insensitive' not in str(plain)
+
+    selection = await select(ItemFilter(class_names=['car']))
+    assert 's.class_id = ANY' in selection.where.where
+    assert 's.class_id = ANY' in selection.scope.where
+    plain = await select(None)
+    assert 's.class_id = ANY' not in plain.where.where
+    assert 's.class_id = ANY' not in plain.scope.where
 
 
 def test_the_stage_request_selects_only_vectorless_items_in_scope() -> None:
@@ -210,16 +211,27 @@ def test_the_stage_request_scopes_to_the_cluster_uid() -> None:
     flt = stage_request(None, uid, ItemFilter()).targets.filter
     assert flt is not None
     assert flt.cluster_uids == [uid]
-    selection = vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
+
+
+@pytest.mark.asyncio
+async def test_the_vlm_selection_scopes_to_the_cluster_uid(monkeypatch: pytest.MonkeyPatch) -> None:
+    from curation.autolabel_record_fakes import AutolabelRecord
+    from src.services.curation.autolabel.selection import resolve_vlm_selection
+
+    uid = uuid.uuid4()
+    AutolabelRecord().install(monkeypatch)
+    selection = await resolve_vlm_selection(
         class_id=None,
         cluster_uid=uid,
         classifier_confidence_skip_vlm=0.8,
+        item_filter=None,
+        max_vlm_crops=0,
+        scope_override=None,
     )
-    assert {'term': {'cluster_uid': str(uid)}} in selection['bool']['filter']
-    assert {'term': {'cluster_uid': str(uid)}} in unvalidated_count_query(
-        embedding=DEFAULT_WRITE_FIELDS, class_id=None, cluster_uid=uid
-    )['bool']['filter']
+    for where in (selection.where, selection.scope):
+        assert where is not None
+        assert 'm.cluster_uid = ANY' in where.where
+        assert [str(uid)] in where.params.values()
 
 
 @pytest.mark.usefixtures('packs', 'job_dir')

@@ -46,9 +46,7 @@ def reject_detection_profile(detection_profile: Any) -> None:
         )
 
 
-async def resolve_run_prompt_pack(
-    opensearch: Any, prompt_pack: Any
-) -> tuple[str | None, int | None]:
+async def resolve_run_prompt_pack(prompt_pack: Any) -> tuple[str | None, int | None]:
     """Resolve the per-run ``prompt_pack`` id, and PIN a revision:
     ``"name@<revision>"`` pins that exact
     revision; a bare ``"name"`` resolves to ``(name, None)`` -- "latest
@@ -79,7 +77,7 @@ async def resolve_run_prompt_pack(
                 },
             ) from None
     try:
-        resolved = await resolve_strategy_selection('prompt_pack', name_only, opensearch)
+        resolved = await resolve_strategy_selection('prompt_pack', name_only)
     except UnknownStrategyError as exc:
         raise RequestRejectedError(
             status_code=422,
@@ -91,7 +89,7 @@ async def resolve_run_prompt_pack(
                 'valid_ids': exc.valid,
             },
         ) from exc
-    if revision is not None and opensearch is not None:
+    if revision is not None:
         # validate + pin the exact
         # revision at REQUEST time, not job-start time -- an unresolvable
         # `name@rev` (including the currently-*activated*-but-superseded
@@ -100,10 +98,7 @@ async def resolve_run_prompt_pack(
         # once the background job called `get_vlm_labeler`. §3.7 requires
         # a 422 here instead. `get_prompt_pack` resolves `name@rev` against
         # both the current doc and the store's pinned-active-revision copy, so this covers exactly the revision the job
-        # will resolve later. `opensearch=None` (no client -- unit tests
-        # exercising this resolver in isolation, same contract as
-        # `resolve_effective_default`) skips the store lookup entirely,
-        # same as before this fix -- there is nothing to validate against.
+        # will resolve later.
         from src.services.config_store import get_config_store
         from src.services.labeling.vlm_prompts import get_prompt_pack
 
@@ -130,7 +125,7 @@ async def resolve_run_prompt_pack(
                     'requested': requested,
                 },
             )
-    elif requested is not None and opensearch is not None:
+    elif requested is not None:
         # an explicit per-run bare `name`
         # (no `@rev`) means "latest saved revision" per any_domain_plan.md
         # §3.7 ("Per-run `?prompt_pack=` ... accepts `name` (latest saved

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from fixtures.job_rows import make_project, sql
@@ -142,30 +142,26 @@ def test_a_cancelling_job_still_reads_running_and_a_finished_one_carries_its_res
 async def test_the_worker_refuses_a_run_whose_pack_changed_since_it_was_planned(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def inputs(_opensearch, _request):
+    async def inputs(_request):
         vlm = SimpleNamespace(name='ua', revision=1, endpoint=None)
         pack = SimpleNamespace(name='newer-pack')
         return None, 2, pack, vlm
 
     monkeypatch.setattr('src.services.curation.assist.prepare._resolve_inputs', inputs)
     with pytest.raises(RuntimeError, match='changed since the run was planned'):
-        await prepare_queued(
-            cast('Any', object()), REQUEST, RESOLVED, sampled_ids=['c1'], box_ids=None
-        )
+        await prepare_queued(REQUEST, RESOLVED, sampled_ids=['c1'], box_ids=None)
 
 
 @pytest.mark.asyncio
 async def test_the_worker_accepts_a_run_whose_inputs_are_the_planned_ones(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def inputs(_opensearch, _request):
+    async def inputs(_request):
         vlm = SimpleNamespace(name='ua', revision=1, endpoint=None)
         pack = SimpleNamespace(name='generic')
         return None, None, pack, vlm
 
     monkeypatch.setattr('src.services.curation.assist.prepare._resolve_inputs', inputs)
-    run = await prepare_queued(
-        cast('Any', object()), REQUEST, RESOLVED, sampled_ids=['c1'], box_ids=None
-    )
+    run = await prepare_queued(REQUEST, RESOLVED, sampled_ids=['c1'], box_ids=None)
     assert run.scope.sampled_ids == ['c1']
     assert (run.scope.digest, run.scope.seed) == ('sha256:x', 7)

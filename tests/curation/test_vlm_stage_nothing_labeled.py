@@ -14,8 +14,7 @@ from unittest.mock import AsyncMock
 import pytest
 from _class_registry_fake import InMemoryRegistry, use_registry
 
-from curation.query_fakes import QueryFakeOpenSearch
-from curation.test_vlm_empty_class_answer import ITEMS, _item
+from curation.autolabel_record_fakes import AutolabelRecord
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
@@ -35,7 +34,7 @@ async def _run(
     from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
-    fake = QueryFakeOpenSearch({ITEMS: {cid: _item(cid) for cid in answers}})
+    record = AutolabelRecord({None: list(answers)}).install(monkeypatch)
     VlmWorld({cid: item() for cid in answers}).install(
         monkeypatch, unreadable=tuple(unreadable), with_registry=False
     )
@@ -53,14 +52,13 @@ async def _run(
     monkeypatch.setattr(
         auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
     )
-    monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
     registry = InMemoryRegistry()
     registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
     use_registry(registry)
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    return await pipeline_auto_label(opensearch=fake, run_vlm=True)
+    return await pipeline_auto_label(opensearch=record, run_vlm=True)
 
 
 def _failed(cid: str) -> VlmClassPrediction:

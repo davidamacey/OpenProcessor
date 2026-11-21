@@ -100,7 +100,7 @@ async def prepare_loop(
             'budget.max_vlm_crops is required to start a loop: it has no default',
         )
     await require_item_classes()
-    pack_name, pack_revision = await resolve_run_prompt_pack(opensearch, request.prompt_pack)
+    pack_name, pack_revision = await resolve_run_prompt_pack(request.prompt_pack)
     pack = resolve_pack(pack_name, pack_revision)
     vlm = await resolve_run_vlm(
         request.vlm, pack=pack, acknowledge_external=request.acknowledge_external

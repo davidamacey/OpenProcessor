@@ -9,8 +9,9 @@ from typing import Annotated, Any
 from fastapi import Query
 
 from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
 from src.routers.curation._autolabel_models import AutoLabelJobState
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation.pipeline_params import (
     ACKNOWLEDGE_EXTERNAL_DESC,
@@ -34,7 +35,6 @@ from src.services.curation.autolabel.run_vlm import (
     require_run_vlm,
     resolve_run_vlm,
 )
-from src.services.curation.image_join import has_image_predicates
 from src.services.curation.vlm_policy import VlmScope
 from src.services.labeling.run_labeler import resolve_pack
 from src.services.rejections import rejection
@@ -55,7 +55,6 @@ _EMBED_MISSING_DESC = (
 )
 async def pipeline_auto_label_start(
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     item_filter: ItemFilterQuery,
     vlm_batch_size: Annotated[int, Query(ge=4, le=64)] = 32,
     vlm_concurrency: Annotated[int, Query(ge=1, le=128)] = 16,
@@ -81,13 +80,10 @@ async def pipeline_auto_label_start(
     """
     from src.services.curation.autolabel import service
 
-    # The job rebuilds its scope in a worker, which has no image join to apply.
-    if has_image_predicates(item_filter):
-        raise rejection(
-            422,
-            'invalid_request',
-            'auto_label does not take area, location or near-duplicate-group filters',
-        )
+    try:
+        refuse_pending(item_filter)
+    except FilterNotMovedError as exc:
+        raise rejection(422, 'invalid_request', str(exc)) from exc
     # Resolved here (422 before queueing) so the job args echo what runs.
     reject_detection_profile(detection_profile)
     # captured BEFORE
@@ -98,7 +94,7 @@ async def pipeline_auto_label_start(
     # why the job needs this as its OWN signal, distinct from the echoed
     # `prompt_pack` name.
     prompt_pack_was_omitted = not isinstance(prompt_pack, str)
-    prompt_pack, prompt_pack_revision = await resolve_run_prompt_pack(opensearch, prompt_pack)
+    prompt_pack, prompt_pack_revision = await resolve_run_prompt_pack(prompt_pack)
     if prompt_pack_was_omitted:
         # only the store-active
         # case has TOCTOU draft risk -- a legacy-settings-doc/env/file

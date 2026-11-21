@@ -19,7 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.testclient import TestClient
 
-from curation.test_pipeline import _FakeOpenSearch
+from curation.autolabel_record_fakes import AutolabelRecord
 from src.domain.item_filter import ItemFilter
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, GENERIC_REGION_PACK
 
@@ -105,7 +105,7 @@ async def test_start_ignores_a_stale_settings_doc_pack_when_omitted(
         AsyncMock(return_value={'defaults': {'prompt_pack': 'food_v2'}}),
     )
     await pipeline_start.pipeline_auto_label_start(
-        session=cast('Any', object()), opensearch=object(), item_filter=ItemFilter()
+        session=cast('Any', object()), item_filter=ItemFilter()
     )
     assert captured['prompt_pack'] == 'pallet_v1'
 
@@ -129,6 +129,12 @@ def _run_kwargs(**overrides: Any) -> dict[str, Any]:
 
 
 @pytest.fixture(autouse=True)
+def _auto_label_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The items these runs select: one plain pallet item."""
+    AutolabelRecord({3: ['pallet-1']}).install(monkeypatch)
+
+
+@pytest.fixture(autouse=True)
 def _no_crops_to_read(monkeypatch: pytest.MonkeyPatch) -> None:
     """The items these runs select are plain readable crops."""
     from curation.vlm_record_world import VlmWorld
@@ -142,7 +148,7 @@ async def test_job_uses_the_overridden_pack(labeler_spy: list[Any]) -> None:
     from src.routers.curation.pipeline_public import pipeline_auto_label
 
     summary = await pipeline_auto_label(
-        opensearch=_FakeOpenSearch({3: ['pallet-1']}),
+        opensearch=object(),
         **_run_kwargs(prompt_pack='food_v2'),
     )
     assert summary['prompt_pack'] == 'food_v2'
@@ -154,9 +160,7 @@ async def test_job_uses_the_overridden_pack(labeler_spy: list[Any]) -> None:
 async def test_job_omitted_pack_uses_default(labeler_spy: list[Any]) -> None:
     from src.routers.curation.pipeline_public import pipeline_auto_label
 
-    summary = await pipeline_auto_label(
-        opensearch=_FakeOpenSearch({3: ['pallet-1']}), **_run_kwargs()
-    )
+    summary = await pipeline_auto_label(opensearch=object(), **_run_kwargs())
     assert summary['prompt_pack'] == 'pallet_v1'
     assert 'detection_profile' not in summary
     assert [inst._pack.name for inst in labeler_spy] == ['pallet_v1']
@@ -169,7 +173,7 @@ async def test_job_rejects_unknown_pack(labeler_spy: list[Any]) -> None:
     from src.routers.curation.pipeline_public import pipeline_auto_label
 
     with pytest.raises(RequestRejectedError) as info:
-        await pipeline_auto_label(opensearch=_FakeOpenSearch({}), **_run_kwargs(prompt_pack='nope'))
+        await pipeline_auto_label(opensearch=object(), **_run_kwargs(prompt_pack='nope'))
     assert info.value.status_code == 422
     assert labeler_spy == []
 
@@ -182,7 +186,7 @@ async def test_job_rejects_detection_profile(labeler_spy: list[Any]) -> None:
 
     with pytest.raises(RequestRejectedError) as info:
         await pipeline_auto_label(
-            opensearch=_FakeOpenSearch({}),
+            opensearch=object(),
             **_run_kwargs(detection_profile='license_plate'),
         )
     assert info.value.status_code == 422

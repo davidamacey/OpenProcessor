@@ -9,10 +9,16 @@ from typing import Any
 import pytest
 
 from curation.activation.constants import PREFIX, pack_body
+from curation.autolabel_record_fakes import AutolabelRecord
 from src.services.curation.auto_label_run import run_auto_label
 
 
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
+
+
+@pytest.fixture(autouse=True)
+def _auto_label_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    AutolabelRecord().install(monkeypatch)
 
 
 def test_start_job_args_are_accepted_by_pipeline_fn():
@@ -39,7 +45,6 @@ def test_job_keeps_request_pin_without_reresolving(app_client, monkeypatch):
     worker -> ``pipeline_fn(**trigger_args)`` supplies it),
     ``pipeline_auto_label`` must use the pin as-is and must NOT call
     ``resolve_run_prompt_pack`` again."""
-    from curation.test_pipeline import _FakeOpenSearch
     from src.services.curation import auto_label_run
     from src.services.curation.autolabel.run_params import resolve_run_prompt_pack
 
@@ -54,7 +59,7 @@ def test_job_keeps_request_pin_without_reresolving(app_client, monkeypatch):
     )
 
     # What /start does at request time: resolve-and-pin once.
-    name, revision = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack@1'))
+    name, revision = asyncio.run(resolve_run_prompt_pack('my_pack@1'))
     assert (name, revision) == ('my_pack', 1)
 
     def _must_not_be_called(*_a, **_kw):  # pragma: no cover - failure path
@@ -63,10 +68,9 @@ def test_job_keeps_request_pin_without_reresolving(app_client, monkeypatch):
         )
 
     monkeypatch.setattr(auto_label_run, 'resolve_run_prompt_pack', _must_not_be_called)
-    fake_os = _FakeOpenSearch({})
     summary = asyncio.run(
         run_auto_label(
-            opensearch=fake_os,
+            opensearch=object(),
             vlm_batch_size=32,
             vlm_concurrency=8,
             max_vlm_crops=0,
@@ -87,7 +91,6 @@ def test_job_keeps_request_pin_without_reresolving(app_client, monkeypatch):
 
 
 def _run_job(c, monkeypatch, query):
-    from curation.test_pipeline import _FakeOpenSearch
     from src.services.curation import auto_label_run
     from src.services.curation.autolabel import service as auto_label_job
     from src.services.curation.autolabel.run_params import resolve_run_prompt_pack as real_resolve
@@ -102,13 +105,13 @@ def _run_job(c, monkeypatch, query):
     r = c.post(f'/curation/projects/default/pipeline/auto_label/start{query}')
     assert r.status_code in (200, 202), r.text
 
-    async def _resolve(_os, pp):
-        return await real_resolve(object(), pp)
+    async def _resolve(pp):
+        return await real_resolve(pp)
 
     monkeypatch.setattr(auto_label_run, 'resolve_run_prompt_pack', _resolve)
     args = {k: v for k, v in captured.items() if k != 'opensearch'}
     args['run_vlm'] = False
-    summary = asyncio.run(run_auto_label(opensearch=_FakeOpenSearch({}), **args))
+    summary = asyncio.run(run_auto_label(opensearch=object(), **args))
     return captured, summary
 
 
