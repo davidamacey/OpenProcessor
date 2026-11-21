@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Status | Registered 2026-11-20 before any score was read |
-| Decision: | pending (filled in after the full run) |
+| Decision | see the Decision line at the end of the results |
 | Feeds | chapter 4 lane H1 (the HEIC decoder and its settings) |
 | Code | `scripts/research/colour_heic/` (exact pins in `requirements.txt`), tests in `tests/research_scripts/test_colour_heic.py` |
 | Raw outputs | `artifacts_local/research/r6/` (private; never tracked) |
@@ -88,4 +88,23 @@ conversion counter of the engine rose by 567 converted frames (the 500 "on" twin
 - Per the card's "if the bar is missed": reported to the coordinator for the engine owner; profile kinds that failed: all
   misses are Display P3 twins (the only profile in the colour half). The decision and the cause are not settled here.
 
-Not yet run: decode timing per megapixel (quiet host) and the decision.
+### HEIC decode timing (run 21 November, CPU, one process)
+
+The first 100 files of the sorted sample (1,219 megapixels), decoded three times in a row under the host's exclusive
+lock (no other OpenProcessor job; the other project on the host had paused its GPU and heavy CPU work). The 100 files
+also passed the comparison again: 100 decoded, 100 sizes matching, mean absolute difference 0.019 (worst 0.084).
+
+| Repetition | Milliseconds per megapixel | Load average (1 min) |
+|---|---|---|
+| 1 | 41.3 | 5.9 |
+| 2 | 41.3 | 4.9 |
+| 3 | 42.1 | 5.0 |
+
+A 12-megapixel HEIC photo decodes in about half a second on one CPU process with pillow-heif 1.8.1 (libheif 1.23.6).
+The host was not idle (load about 5 on a many-core host); the three repetitions agree within 2%.
+
+Decision: HEIC bar met (400 of 400 decode, sizes match the reference, about 41 ms per megapixel on one CPU
+process), so chapter 4 lane H1 may build on libheif 1.23.6. libheif is LGPL-3.0: how it is linked in the engine
+image is the owner's call, recorded with H1. Colour bar missed (448 of 500 pairs at cosine 0.99 or more with the
+conversion on, and no measurable difference between on and off): today's behaviour stays, and the miss goes to the
+engine owner with its one cause still open (the twins' JPEG re-encode was not separated from the colour change).
