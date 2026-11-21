@@ -145,7 +145,7 @@ def _labelled(pg: PgDatabase, world: World) -> None:
     failed fifth item, so a label's states differ."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
-            "UPDATE item_state SET detector_class_name = CASE item_key % 5 WHEN 0 THEN 'person' "
+            "UPDATE item_state SET detector_class_name = CASE item_key %% 5 WHEN 0 THEN 'person' "
             "WHEN 1 THEN 'person' WHEN 2 THEN 'car' END WHERE project_id = %s",
             (world.project,),
         )
@@ -206,7 +206,7 @@ def test_the_labelled_statement_at_size_plans_without_a_sort_over_a_seq_scan_of_
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         seed_items(conn, project, 100_000)
         conn.execute(
-            "UPDATE item_state SET detector_class_name = 'l' || (item_key % 40) WHERE project_id = %s",
+            "UPDATE item_state SET detector_class_name = 'l' || (item_key %% 40) WHERE project_id = %s",
             (project,),
         )
         _fill_vectors(

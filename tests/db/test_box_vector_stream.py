@@ -87,7 +87,7 @@ def test_only_the_asked_states_arrive(pg: PgDatabase, search_world: World) -> No
     assert _read(search_world.project, search_world, states=('false_positive',)) == []
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
-            "UPDATE box_state SET state = 'false_positive' WHERE project_id = %s AND box_key % 2 = 0",
+            "UPDATE box_state SET state = 'false_positive' WHERE project_id = %s AND box_key %% 2 = 0",
             (search_world.project,),
         )
     both = _read(search_world.project, search_world, states=('accepted', 'false_positive'))
@@ -115,7 +115,7 @@ def test_a_vector_of_an_older_region_revision_is_not_a_row(
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
             'UPDATE item_state SET region_revision = region_revision + 1 '
-            'WHERE project_id = %s AND item_key % 2 = 0',
+            'WHERE project_id = %s AND item_key %% 2 = 0',
             (search_world.project,),
         )
     after = sum(len(b.keys) for b in _read(search_world.project, search_world))
@@ -126,7 +126,7 @@ def test_a_where_over_the_item_keeps_the_rows_it_keeps(pg: PgDatabase, search_wo
     where = 's.item_key % 3 = 0'
     blocks = _read(search_world.project, search_world, where=where)
     assert [k for b in blocks for k in b.keys] == [
-        r[0] for r in _stored(pg, search_world, 'AND s.item_key % 3 = 0')
+        r[0] for r in _stored(pg, search_world, 'AND s.item_key %% 3 = 0')
     ]
 
 

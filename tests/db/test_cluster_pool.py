@@ -74,18 +74,18 @@ def test_the_pool_is_what_nobody_has_settled(pg: PgDatabase, search_world: World
     _mark(
         pg,
         search_world,
-        'UPDATE item_state SET class_source = %s WHERE item_key % 4 = 1 AND project_id = %s',
+        'UPDATE item_state SET class_source = %s WHERE item_key %% 4 = 1 AND project_id = %s',
         confident[0],
     )
     _mark(
         pg,
         search_world,
-        "UPDATE item_state SET class_source = 'detector' WHERE item_key % 4 = 2 AND project_id = %s",
+        "UPDATE item_state SET class_source = 'detector' WHERE item_key %% 4 = 2 AND project_id = %s",
     )
     _mark(
         pg,
         search_world,
-        'UPDATE item_state SET excluded = true WHERE item_key % 11 = 0 AND project_id = %s',
+        'UPDATE item_state SET excluded = true WHERE item_key %% 11 = 0 AND project_id = %s',
     )
     expected = _keys(
         pg,
