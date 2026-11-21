@@ -23,6 +23,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import psycopg
 import pytest
 from _class_registry_fake import InMemoryRegistry
 from opensearchpy.exceptions import NotFoundError
@@ -107,12 +108,17 @@ def app_client(fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock):
 
 
 @pytest.mark.db
-@pytest.mark.usefixtures('world')
 def test_test_holdout_freeze_rejects_re_run_without_force(
-    app_client: Any, fake_opensearch: AsyncMock
+    app_client: Any, pg_env: Any, world: Any
 ) -> None:
-    # Pretend an existing holdout already exists.
-    fake_opensearch.count = AsyncMock(return_value={'count': 1234})
+    # An existing holdout: the summary of held-out items says so, whatever wrote the flag.
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+            "class_validated, excluded, holdout, n) VALUES (%s, 'camera', 0, '', '', true, false, "
+            'true, 1234)',
+            (world,),
+        )
     r = app_client.post('/curation/projects/default/test_holdout/freeze', json={'percent': 10})
     assert r.status_code == 409
     assert 'force' in r.text.lower()

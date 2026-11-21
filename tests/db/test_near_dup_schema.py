@@ -76,14 +76,14 @@ def test_groups_and_members_take_their_project_from_the_run(conn, world) -> None
     run = _run(conn, world['a'], 'image', 'superseded')
     group = conn.execute(
         'INSERT INTO near_dup_groups (run_id, project_id, purpose, lineage_id, representative_id, '
-        "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, %s, 'dedup', %s, 'x', 2, 1, 1) "
+        "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, %s, 'dedup', %s, 1, 2, 1, 1) "
         'RETURNING id, project_id',
         (run, world['b'], uuid.uuid4()),
     ).fetchone()
     assert group[1] == world['a']
     member_project = conn.execute(
         'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
-        "cosine_to_rep) VALUES (%s, 'dedup', 'x', %s, true, 1) RETURNING project_id",
+        "cosine_to_rep) VALUES (%s, 'dedup', 1, %s, true, 1) RETURNING project_id",
         (run, group[0]),
     ).fetchone()[0]
     assert member_project == world['a']
@@ -93,7 +93,7 @@ def test_one_representative_per_group(conn, world) -> None:
     run = _run(conn, world['a'], 'image', 'superseded')
     group = conn.execute(
         'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-        "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'leak', %s, 'x', 2, 1, 1) "
+        "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'leak', %s, 1, 2, 1, 1) "
         'RETURNING id',
         (run, uuid.uuid4()),
     ).fetchone()[0]
@@ -101,9 +101,9 @@ def test_one_representative_per_group(conn, world) -> None:
         'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
         "cosine_to_rep) VALUES (%s, 'leak', %s, %s, true, 1)"
     )
-    conn.execute(sql, (run, 'm1', group))
+    conn.execute(sql, (run, 1, group))
     with pytest.raises(errors.UniqueViolation, match='uq_near_dup_members_rep'):
-        conn.execute(sql, (run, 'm2', group))
+        conn.execute(sql, (run, 2, group))
 
 
 def test_an_imohash_may_repeat_and_a_sha256_is_stored_once_per_project(conn, world) -> None:
@@ -127,13 +127,7 @@ def test_a_pair_is_stored_in_order(conn, world) -> None:
     with pytest.raises(errors.CheckViolation):
         conn.execute(
             'INSERT INTO near_dup_edges (project_id, level, space, a_id, b_id, kind, score) '
-            "VALUES (%s, 'image', 's', 'b', 'a', 'embedding', 0.99)",
-            (world['a'],),
-        )
-    with pytest.raises(errors.CheckViolation):
-        conn.execute(
-            'INSERT INTO near_dup_decisions (project_id, level, a_id, b_id, decision, decided_by) '
-            "VALUES (%s, 'image', 'b', 'a', 'same', 'u')",
+            "VALUES (%s, 'image', 's', 2, 1, 'embedding', 0.99)",
             (world['a'],),
         )
 
@@ -141,7 +135,7 @@ def test_a_pair_is_stored_in_order(conn, world) -> None:
 def test_a_pending_member_is_one_row_per_project_level_and_member(conn, world) -> None:
     sql = (
         'INSERT INTO near_dup_pending (project_id, level, member_id, reason) '
-        "VALUES (%s, 'image', 'm', %s)"
+        "VALUES (%s, 'image', 7, %s)"
     )
     conn.execute(sql, (world['a'], 'added'))
     with pytest.raises(errors.UniqueViolation):
@@ -165,38 +159,30 @@ def test_a_project_scope_sees_only_its_rows_in_every_table(pg, conn, world) -> N
         run = _run(conn, project, 'image', 'superseded')
         group = conn.execute(
             'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-            "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', %s, 'x', 2, 1, 1) "
+            "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', %s, 1, 2, 1, 1) "
             'RETURNING id',
             (run, uuid.uuid4()),
         ).fetchone()[0]
         conn.execute(
             'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
-            "cosine_to_rep) VALUES (%s, 'dedup', 'x', %s, true, 1)",
+            "cosine_to_rep) VALUES (%s, 'dedup', 1, %s, true, 1)",
             (run, group),
         )
     for owner in (world['a'], world['b']):  # no row may come from another test of the module
         conn.execute(
             'INSERT INTO near_dup_pending (project_id, level, member_id, reason) '
-            "VALUES (%s, 'image', 'scope-m', 'added') ON CONFLICT DO NOTHING",
+            "VALUES (%s, 'image', 9001, 'added') ON CONFLICT DO NOTHING",
             (owner,),
         )
-    conn.execute(
-        'INSERT INTO near_dup_decisions (project_id, level, a_id, b_id, decision, decided_by) '
-        "VALUES (%s, 'item', 'a', 'b', 'same', 'u')",
-        (world['a'],),
-    )
     # image_contents holds no project row since 0012_ingest_cutover (its CHECK)
-    for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members', 'near_dup_pending',
-                  'near_dup_decisions'):  # fmt: skip
+    for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members', 'near_dup_pending'):
         total = _visible(pg, table, 'deployment')
         mine = _visible(pg, table, 'project', world['a'])
         theirs = _visible(pg, table, 'project', world['b'])
         core = _visible(pg, table, 'core')
         assert mine + theirs <= total, table
         assert core <= total, table
-        if table != 'near_dup_decisions':
-            assert mine < total, table
-    assert _visible(pg, 'near_dup_decisions', 'project', world['b']) == 0
+        assert mine < total, table
 
 
 def test_a_project_scope_cannot_write_another_projects_run(pg, world) -> None:

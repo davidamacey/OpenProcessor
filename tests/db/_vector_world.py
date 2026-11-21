@@ -126,6 +126,9 @@ class _More:
     def __init__(self, rows: Any) -> None:
         self._rows = rows
 
+    def __iter__(self) -> Any:
+        return iter(self._rows)
+
     def all(self) -> list[Any]:
         return self._rows.all()
 
@@ -144,6 +147,14 @@ class _More:
 class _Session(PlanSession):
     async def execute(self, statement: Any, params: Any = None) -> Any:
         return _More(await super().execute(statement, params))
+
+    async def scalar(self, statement: Any, params: Any = None) -> Any:
+        """``AsyncSession.scalar`` of an entity select: the first row, or ``None``."""
+        return next(iter(await super().execute(statement, params)), None)
+
+    async def scalars(self, statement: Any, params: Any = None) -> Any:
+        """``AsyncSession.scalars``: the rows of an entity select (every column) as they are."""
+        return list(await super().execute(statement, params))
 
 
 def _bare(table: str) -> str:

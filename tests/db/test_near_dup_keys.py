@@ -24,21 +24,28 @@ The gate runs these at the chapter's size on the ten-million seed (lane GS); her
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _research_seed import make_profile
 from _vector_world import _no_scan_of, _plan_run
 
 from src.db.repos import duplicate_verdicts, near_dup as repo, near_dup_export
 from src.db.repos.vector_search import knn_by_keys
 from src.db.repos.vector_stream import (
+    client_side,
+    items_by_keys_sql,
+    items_of_photos_sql,
     read_items_by_keys,
     read_items_of_photos,
     read_vectors_by_keys,
+    vectors_by_keys_sql,
 )
+from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import to_wire
 
@@ -53,16 +60,19 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_asyn
 GROUPS = 400
 CORE_IMAGES = 2000
 VERDICTS = 300
+FILLER_CLAIMS = 30000
 
 
 def _seed_run(pg: PgDatabase, project: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
     """A current image run over the world's photos: groups of two consecutive photo keys."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        profile = make_profile(conn, project, 'near_dup_profile')
         run_id = conn.execute(
             'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-            "algorithm_version) VALUES (%s, 'image', 'full', 'current', '{}'::jsonb, 'frame', 'v1') "
+            'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
+            "'image', 'full', 'current', '{}'::jsonb, 'frame', 'v1', %s, %s, now()) "
             'RETURNING id',
-            (project,),
+            (project, *profile),
         ).fetchone()
         assert run_id is not None
         run_id = run_id[0]
@@ -116,6 +126,15 @@ def _seed_verdicts(pg: PgDatabase, project: uuid.UUID) -> tuple[uuid.UUID, str, 
                 "'duplicate_verdict', 'pair', %s, %s, %s::jsonb)",
                 (project, uuid.UUID(first), uuid.UUID(second), json.dumps(payload)),
             )
+        # the project's other claims, which its verdict index leaves out and a scan of the project
+        # or of the claim key must read through
+        conn.execute(
+            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+            "subject_crop_id, subject_bbox, subject_frame) SELECT %s, 'human', 'api', 'class_set', "
+            "'item', (SELECT min(photo_key) FROM photos WHERE project_id = %s), "
+            "gen_random_uuid(), '{0.1,0.1,0.5,0.5}'::real[], 1 FROM generate_series(1, %s)",
+            (project, project, FILLER_CLAIMS),
+        )
         conn.execute('ANALYZE claims')
     return verdict_id, *pair
 
@@ -155,66 +174,113 @@ def test_the_export_seats_turn_wire_ids_into_keys_by_the_photo_index(
             )
         ]
 
-    seats, plans = _plan_run(pg, lambda s: near_dup_export.dedup_seats(s, run_id, images))
+    # At 800 members a merge join over the whole run costs less than forty index probes; at the
+    # sizes an export runs on it does not, so the toy-size alternatives are removed (as
+    # ``test_vector_stream`` removes its hash join) and the probe plan must exist and use the index.
+    seats, plans = _plan_run(
+        pg,
+        lambda s: near_dup_export.dedup_seats(s, run_id, images),
+        settings=('enable_seqscan = off', 'enable_mergejoin = off', 'enable_hashjoin = off'),
+    )
     assert set(seats) == set(images)
     assert any('uq_photos_image_id' in p for p in plans), plans
     for table in ('photos', 'near_dup_members'):
         _no_scan_of(plans, f'public.{table}')
 
 
+def _world_keys(pg: PgDatabase, project: uuid.UUID) -> tuple[list[int], list[int]]:
+    """The item keys and photo keys of the world's first 199 items (the keys are global
+    identities, so they never start at 1)."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for table in ('photos', 'items', 'item_state'):  # the plan is the one a project's size gets
+            conn.execute(f'ANALYZE {table}')
+        rows = conn.execute(
+            'SELECT item_key, photo_key FROM item_state WHERE project_id = %s '
+            'ORDER BY item_key LIMIT 199',
+            (project,),
+        ).fetchall()
+    return [r[0] for r in rows], sorted({r[1] for r in rows})
+
+
+def _copy_plan(pg: PgDatabase, sql: str, bound: dict[str, Any]) -> str:
+    """The plan of the SELECT a binary COPY wraps (a COPY has no plan of its own)."""
+    statement, values = client_side(sql[len('COPY (') : sql.rindex(') TO STDOUT')], bound)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('SET enable_seqscan = off')
+        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
+
+
+def _read_as_project(project: uuid.UUID, call: Any) -> Any:
+    async def run() -> Any:
+        async with async_session_factory()() as session, project_tx(session, project):
+            return await call(session)
+
+    return asyncio.run(run())
+
+
 def test_the_vector_reads_by_key_never_scan_the_vector_table(
     pg: PgDatabase, search_world: World
 ) -> None:
     table, dim = search_world.item_space.vector_table, search_world.dim
-    keys = list(range(1, 200))
+    item_keys, photo_keys = _world_keys(pg, search_world.project)
 
     async def call(session: Any) -> Any:
         vectors = await read_vectors_by_keys(
-            session, search_world.project, table=table, dim=dim, keys=keys
+            session, search_world.project, table=table, dim=dim, keys=item_keys
         )
         items = await read_items_of_photos(
-            session, search_world.project, table=table, dim=dim, photo_keys=keys
+            session, search_world.project, table=table, dim=dim, photo_keys=photo_keys
         )
         return vectors, items
 
-    (vectors, items), plans = _plan_run(pg, call)
+    vectors, items = _read_as_project(search_world.project, call)
     assert vectors
     assert items
-    _no_scan_of(plans, table)
+    for sql in (vectors_by_keys_sql(table), items_of_photos_sql(table)):
+        bound = {'stream_project': search_world.project, 'stream_keys': item_keys}
+        _no_scan_of([_copy_plan(pg, sql, bound)], table)
 
 
 def test_the_items_by_key_walk_item_state_and_the_vector_table_by_their_primary_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
     table, dim = search_world.item_space.vector_table, search_world.dim
-    keys = list(range(1, 200))
+    item_keys, _ = _world_keys(pg, search_world.project)
 
-    items, plans = _plan_run(
-        pg,
-        lambda s: read_items_by_keys(s, search_world.project, table=table, dim=dim, item_keys=keys),
+    items = _read_as_project(
+        search_world.project,
+        lambda s: read_items_by_keys(
+            s, search_world.project, table=table, dim=dim, item_keys=item_keys
+        ),
     )
     assert items
     assert [i.item_key for i in items] == sorted(i.item_key for i in items)
+    plan = _copy_plan(
+        pg,
+        items_by_keys_sql(table),
+        {'stream_project': search_world.project, 'stream_keys': item_keys},
+    )
+    assert 'pk_item_state' in plan, plan
     for scanned in (table, 'public.item_state'):
-        _no_scan_of(plans, scanned)
+        _no_scan_of([plan], scanned)
 
 
 def test_the_member_wire_ids_read_the_photo_and_item_primary_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
-    keys = list(range(1, 200))
+    item_keys, photo_keys = _world_keys(pg, search_world.project)
 
     async def call(session: Any) -> Any:
-        photos = await repo.member_wire_ids(session, search_world.project, 'image', keys)
-        items = await repo.member_wire_ids(session, search_world.project, 'item', keys)
+        photos = await repo.member_wire_ids(session, search_world.project, 'image', photo_keys)
+        items = await repo.member_wire_ids(session, search_world.project, 'item', item_keys)
         return photos, items
 
     (photos, items), plans = _plan_run(pg, call)
     assert photos
     assert items
     assert len(plans) == 2, plans
-    assert 'photos_pkey' in plans[0], plans[0]
-    assert 'items_pkey' in plans[1], plans[1]
+    assert 'pk_photos' in plans[0], plans[0]
+    assert 'pk_items' in plans[1], plans[1]
     for scanned in ('public.photos', 'public.items'):
         _no_scan_of(plans, scanned)
 
@@ -222,19 +288,19 @@ def test_the_member_wire_ids_read_the_photo_and_item_primary_keys(
 def test_the_member_facts_read_items_and_photos_by_their_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
-    keys = list(range(1, 200))
+    item_keys, photo_keys = _world_keys(pg, search_world.project)
 
     async def call(session: Any) -> Any:
-        items = await repo.member_facts(session, search_world.project, 'item', keys)
-        photos = await repo.member_facts(session, search_world.project, 'image', keys)
+        items = await repo.member_facts(session, search_world.project, 'item', item_keys)
+        photos = await repo.member_facts(session, search_world.project, 'image', photo_keys)
         return items, photos
 
     (items, photos), plans = _plan_run(pg, call)
     assert items
     assert photos
     assert len(plans) == 2, plans
-    assert 'item_state_pkey' in plans[0], plans[0]
-    assert 'photos_pkey' in plans[1], plans[1]
+    assert 'pk_item_state' in plans[0], plans[0]
+    assert 'pk_photos' in plans[1], plans[1]
     for scanned in ('public.item_state', 'public.photos'):
         _no_scan_of(plans, scanned)
 
@@ -291,7 +357,7 @@ def test_the_core_keys_walk_the_image_unique_index_and_the_content_primary_key(
     assert sorted(by_key.values()) == sorted(image_ids)
     assert len(plans) == 2, plans
     assert 'uq_image_contents_image' in plans[0], plans[0]
-    assert 'image_contents_pkey' in plans[1], plans[1]
+    assert 'pk_image_contents' in plans[1], plans[1]
     _no_scan_of(plans, 'public.image_contents')
 
 

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from fixtures.job_rows import sql
+from near_duplicates.engine import new_core_library
 
 from src.db.session import async_session_factory, core_tx
 from src.services.near_duplicates import pending
@@ -47,7 +48,8 @@ def test_nothing_pending_starts_nothing(pg) -> None:
 
 
 def test_pending_rows_start_one_deployment_wide_job_and_a_live_one_blocks_the_next(pg) -> None:
-    _mark_core_pending(['a', 'b'])
+    lib = new_core_library(pg, {'a': [1.0, 0.0], 'b': [0.0, 1.0]})
+    _mark_core_pending(list(lib.image_ids.values()))
 
     _tick(1_800_000_000.0)
     _tick(1_800_000_000.0)  # the same slot delivered twice

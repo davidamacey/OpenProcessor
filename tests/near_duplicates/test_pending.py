@@ -6,6 +6,7 @@ import psycopg
 import pytest
 from sqlalchemy.exc import DBAPIError
 
+from src.db.repos import near_dup_pending as pending_repo
 from src.db.session import async_session_factory, core_tx, project_tx
 from src.services.near_duplicates.pending import PendingError, enqueue_core_pending, enqueue_keys
 
@@ -94,14 +95,16 @@ async def test_core_rows_have_no_project_and_a_project_scope_cannot_write_them(p
     ]
 
     async with async_session_factory()() as session, project_tx(session, project):
+        # a project scope does not even read the core content row, so the service queues nothing
+        assert await enqueue_core_pending(session, [a], 'added') == 0
         with pytest.raises(DBAPIError, match='row-level security'):
-            await enqueue_core_pending(session, [a], 'added')
+            await pending_repo.enqueue_pending(session, None, 'core', [lib.keys['a']], 'added')
         await session.rollback()
     async with async_session_factory()() as session, core_tx(session, 'test'):
         with pytest.raises(PendingError):
             await enqueue_core_pending(session, [a], 'moved')
 
 
-async def test_an_image_id_with_no_content_row_enqueues_nothing(pg) -> None:
+async def test_an_image_id_with_no_content_row_enqueues_nothing(pg_registry) -> None:
     async with async_session_factory()() as session, core_tx(session, 'test'):
         assert await enqueue_core_pending(session, ['core-never-stored'], 'added') == 0

@@ -39,8 +39,8 @@ def _pending(pg, project):
         ).fetchall()
 
 
-async def _build_item_run(env) -> None:
-    """A current item-level run, so the item level counts as built."""
+async def _build_item_run(env, lib) -> None:
+    """A current item-level run in the item space, so the item level counts as built."""
     async with env.scope() as session:
         run_id = await repo.start_run(
             session,
@@ -51,7 +51,7 @@ async def _build_item_run(env) -> None:
             parent_run_id=None,
             profile=(env.profile.config_id, env.profile.revision),
             params={},
-            space=env.plan.space_key,
+            space=lib.item.space_key,
             algorithm_version='nd-1',
         )
         run = await repo.get_run(session, run_id)
@@ -90,7 +90,7 @@ async def test_an_incremental_run_marks_the_items_of_the_regrouped_images(
     )
     env = await make_env(pg, lib)
     run = await full_build(env)
-    await _build_item_run(env)
+    await _build_item_run(env, lib)
 
     assert run is not None
     started = await chain.after_image_run(

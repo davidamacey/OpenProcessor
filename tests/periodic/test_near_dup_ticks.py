@@ -62,7 +62,7 @@ def build_level(project: uuid.UUID, level: str) -> None:
 def mark_pending(project: uuid.UUID, level: str) -> None:
     async def go() -> None:
         async with scope_for(project)() as session:
-            await pending.enqueue_pending(session, project, level, ['m1', 'm2'], 'vector_changed')
+            await pending.enqueue_keys(session, project, level, [1, 2], 'vector_changed')
 
     asyncio.run(go())
 

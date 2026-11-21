@@ -82,6 +82,12 @@ async def spaces(project, monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_the_decisions_list_is_newest_first_and_pages_by_cursor(pg, project) -> None:
     lib = await seed_images(pg, project, {}, list('abcdef'))
     _w = lib.wire
+
+    def _pair(a: str, b: str) -> tuple[str, str]:
+        # a verdict names its pair in id order, whichever way it was posted
+        first, second = sorted((_w(a), _w(b)))
+        return first, second
+
     for a, b in [('a', 'b'), ('c', 'd'), ('e', 'f')]:
         async with async_session_factory()() as session:
             await service.decide(
@@ -93,19 +99,19 @@ async def test_the_decisions_list_is_newest_first_and_pages_by_cursor(pg, projec
         first = await service.decisions(
             session, project, level='image', member_id=None, cursor=None, limit=2
         )
-    assert [(d.a_id, d.b_id) for d in first.items] == [(_w('e'), _w('f')), (_w('c'), _w('d'))]
+    assert [(d.a_id, d.b_id) for d in first.items] == [_pair('e', 'f'), _pair('c', 'd')]
     assert first.next_cursor is not None
     async with async_session_factory()() as session:
         second = await service.decisions(
             session, project, level='image', member_id=None, cursor=first.next_cursor, limit=2
         )
-    assert [(d.a_id, d.b_id) for d in second.items] == [(_w('a'), _w('b'))]
+    assert [(d.a_id, d.b_id) for d in second.items] == [_pair('a', 'b')]
     assert second.next_cursor is None
     async with async_session_factory()() as session:
         named = await service.decisions(
             session, project, level=None, member_id=_w('d'), cursor=None, limit=10
         )
-    assert [(d.a_id, d.b_id) for d in named.items] == [(_w('c'), _w('d'))]
+    assert [(d.a_id, d.b_id) for d in named.items] == [_pair('c', 'd')]
 
 
 @pytest.mark.db

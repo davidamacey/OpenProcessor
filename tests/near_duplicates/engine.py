@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 
+from src.clients.opensearch.names import IndexName
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.session import async_session_factory, core_tx
 from src.domain.embedding_spaces import Role, Target
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CORE_DIM = 32
-GLOBAL = 'op_global'
+GLOBAL = IndexName.GLOBAL.value
 
 
 def basis(count: int, dim: int = CORE_DIM) -> np.ndarray:
@@ -113,7 +114,10 @@ async def patch_space_resolution(monkeypatch: pytest.MonkeyPatch, project: uuid.
     async def resolved(target: Target, _key: str | None = None) -> SimpleNamespace:
         row = rows[target]
         return SimpleNamespace(
-            space_key=row.space_key, index_role=row.index_role, vector_field=row.vector_field
+            space_key=row.space_key,
+            index_role=row.index_role,
+            vector_field=row.vector_field,
+            vector_table=row.vector_table,
         )
 
     monkeypatch.setattr(status, 'embedding_space', resolved)
@@ -187,6 +191,26 @@ class Library:
                     "VALUES (%s, %s, %s, %s, '{0,0,1,1}', 0.5, 1, 'detector', 0, false, 0, "
                     'now(), now(), %s)',
                     (row[0], self.project, self.photos[photo], crop_id, detector_class),
+                )
+                # a detection keeps the item in the record: the fold of an item with none deletes it
+                conn.execute(
+                    'INSERT INTO analysers (kind, name, version, config_sha256) '
+                    "VALUES ('detector', 'nd-test', '1', repeat('0', 64)) ON CONFLICT DO NOTHING"
+                )
+                analyser = conn.execute(
+                    "SELECT analyser_id FROM analysers WHERE kind = 'detector' AND name = 'nd-test'"
+                ).fetchone()
+                assert analyser is not None
+                conn.execute(
+                    'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, '
+                    "class_name, confidence) VALUES (%s, %s, %s, %s, '{0,0,1,1}'::real[], %s, 0.9)",
+                    (
+                        self.project,
+                        self.photos[photo],
+                        row[0],
+                        analyser[0],
+                        detector_class or 'object',
+                    ),
                 )
                 self.items[name] = row[0]
                 self.crops[name] = crop_id
