@@ -58,6 +58,10 @@ def _seed(pg: PgDatabase, world: World) -> tuple[uuid.UUID, uuid.UUID]:
         )
         conn.execute('UPDATE item_state SET holdout = true WHERE item_key = %s', (items[3],))
         conn.execute("UPDATE box_state SET state = 'rejected' WHERE box_key = %s", (boxes[6],))
+        # the world validates every second item by key: start from none, then validate exactly one
+        conn.execute(
+            'UPDATE item_state SET class_validated = false WHERE project_id = %s', (project,)
+        )
         conn.execute(
             'UPDATE item_state SET class_validated = true WHERE item_key = %s', (items[1],)
         )
