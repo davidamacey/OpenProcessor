@@ -178,6 +178,3 @@ tests/live/test_live_core_ingest.py::test_core_ingest_writes_faces_embeddings_an
 # Card: 2_lanes/S7b-ii_export_cohort.md (table row "What an export selects today (search form)").
 tests/integration/test_export_preflight_roundtrip.py::test_include_classes_filter_actually_applies_to_a_real_export S7b-ii
 
-# S8d: the reprocess job locks (reprocess_locks.py) still read item documents from the search index, which ingest no longer writes.
-# Not a named refusal: the test seeds its locked item through ingest and the index. Card: 2_lanes/S8d_reruns.md step 3 (reprocess_job.py, reprocess_locks.py on the record).
-tests/curation/jobs_a/test_reprocess_locked_item.py::test_the_job_entry_point_never_writes_a_locked_item_either S8d

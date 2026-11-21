@@ -239,27 +239,18 @@ def project_items(stack: Stack) -> dict[str, dict[str, Any]]:
     return stack.world.items(SLUG)
 
 
-def queue_for_the_region_stage(stack: Stack, crops: list[str]) -> None:
-    """Put the items in the region worker's queue, as the reprocess route does for the profile's
-    parent class (lane S8d moves that route onto the record; until then the queue is the rows it
-    would write)."""
-    project = stack.world.records[SLUG].id
-    sql(
-        stack.world.pg,
-        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('detector', 'primary', "
-        "'1', repeat('c', 64)) ON CONFLICT DO NOTHING",
-    )
-    sql(
-        stack.world.pg,
-        'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
-        'SELECT i.item_key, i.project_id, (SELECT analyser_id FROM analysers WHERE kind = '
-        "'detector' AND name = 'primary' AND version = '1'), 'pending_detection' "
-        'FROM items i WHERE i.project_id = %s AND replace(i.crop_id::text, %s, %s) = ANY(%s)',
-        project,
-        '-',
-        '',
-        crops,
-    )
+def pending_region_crops(stack: Stack) -> set[str]:
+    """The wire ids of the items the region worker will pick up: a pending ``item_region_results`` row."""
+    return {
+        crop
+        for (crop,) in sql(
+            stack.world.pg,
+            "SELECT replace(i.crop_id::text, '-', '') FROM item_region_results r "
+            "JOIN items i ON i.item_key = r.item_key WHERE r.status LIKE 'pending%%' "
+            'AND r.project_id = %s',
+            stack.world.records[SLUG].id,
+        )
+    }
 
 
 def proposal_names(stack: Stack, crops: set[str]) -> dict[str, str]:
@@ -415,7 +406,28 @@ def test_wheel_example_end_to_end(
     # -- hop 5: the worker finds wheels, on car items only (by name) ---------
     cars = {k: d for k, d in items.items() if d['class_name'] == 'car'}
     assert len(cars) == per_name['car']
-    queue_for_the_region_stage(stack, sorted(cars))
+    dry = client.post(
+        f'{API}/reprocess',
+        json={
+            'targets': {'filter': {'missing_status': True}},
+            'scopes': ['region'],
+            'dry_run': True,
+        },
+    )
+    assert dry.status_code == 200, dry.text
+    assert dry.json()['scopes'][0]['queued'] == 0
+    assert pending_region_crops(stack) == set()
+    go = client.post(
+        f'{API}/reprocess',
+        json={
+            'targets': {'filter': {'missing_status': True}},
+            'scopes': ['region'],
+            'dry_run': False,
+        },
+    )
+    assert go.status_code == 200, go.text
+    # Only the profile's parent class (car) is queued; truck and bus items are not.
+    assert pending_region_crops(stack) == set(cars)
 
     def done() -> bool:
         (pending,) = sql(

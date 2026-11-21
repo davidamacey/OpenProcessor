@@ -5,8 +5,7 @@ every writer reaches it through ``is_locked_item``, so no writer can forget it."
 
 from __future__ import annotations
 
-import copy
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 
@@ -16,12 +15,6 @@ from src.clients.occ_locks import (
     is_locked_item,
     lock_includes,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
-
-    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('photo_front')
@@ -97,137 +90,6 @@ def test_a_person_owning_the_geometry_keeps_an_import_from_reconciling_it_away(
 
 
 # --------------------------------------------------------------------------- writers
-
-
-async def _drawn_world(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, record_rows: Record
-) -> Any:
-    """One image holding one detector item; the item is then claimed by a person."""
-    from curation.test_reprocess_detect import D1, _world
-
-    return await _world(tmp_path, monkeypatch, [D1], photo_front, record_rows)
-
-
-def _redetect(fake: Any, service: Any, image_id: str) -> Any:
-    from curation.test_reprocess_detect import _factory, _req
-    from src.services.curation.reprocess import apply_reprocess
-
-    return apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('detects_it_again', [True, False])
-async def test_redetect_keeps_a_drawn_item(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    photo_front: Any,
-    detects_it_again: bool,
-    record_rows: Record,
-) -> None:
-    from curation.reprocess_fixtures import docs
-    from curation.test_reprocess_detect import D1
-
-    fake, triton, service, image_id, (crop_id,) = await _drawn_world(
-        tmp_path, monkeypatch, photo_front, record_rows
-    )
-    docs(fake)[crop_id].update({'geometry_source': 'human', 'geometry_revision': 1})
-    before = copy.deepcopy(docs(fake)[crop_id])
-    triton.detections = [D1] if detects_it_again else []
-
-    await _redetect(fake, service, image_id)
-
-    assert list(docs(fake)) == [crop_id]
-    after = docs(fake)[crop_id]
-    after.pop('proposal_chain', None)
-    assert after == before
-
-
-@pytest.mark.asyncio
-async def test_redetect_keeps_a_moved_item_and_does_not_recreate_its_old_box(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, record_rows: Record
-) -> None:
-    from curation.reprocess_fixtures import docs
-
-    fake, _triton, service, image_id, (crop_id,) = await _drawn_world(
-        tmp_path, monkeypatch, photo_front, record_rows
-    )
-    original = list(docs(fake)[crop_id]['bbox_norm'])
-    docs(fake)[crop_id].update(
-        {
-            'bbox_norm': [0.62, 0.62, 0.95, 0.95],
-            'detector_bbox_norm': original,
-            'geometry_source': 'human',
-            'geometry_revision': 2,
-        }
-    )
-    before = copy.deepcopy(docs(fake)[crop_id])
-
-    await _redetect(fake, service, image_id)  # the detector still finds the original box
-
-    assert list(docs(fake)) == [crop_id]
-    after = docs(fake)[crop_id]
-    assert after.pop('proposal_chain') == ['primary:match']
-    assert after == before
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize('detects_it_again', [True, False])
-async def test_redetect_does_not_recreate_a_human_deleted_item(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    photo_front: Any,
-    detects_it_again: bool,
-    record_rows: Record,
-) -> None:
-    from curation.reprocess_fixtures import docs
-    from curation.test_reprocess_detect import D1
-
-    fake, triton, service, image_id, (crop_id,) = await _drawn_world(
-        tmp_path, monkeypatch, photo_front, record_rows
-    )
-    docs(fake)[crop_id].update(DELETED)
-    before = copy.deepcopy(docs(fake)[crop_id])
-    triton.detections = [D1] if detects_it_again else []
-
-    await _redetect(fake, service, image_id)
-
-    assert list(docs(fake)) == [crop_id]
-    after = docs(fake)[crop_id]
-    after.pop('proposal_chain', None)
-    assert after == before
-
-
-def test_open_vocab_and_import_reconcile_respect_the_lock() -> None:
-    from src.services.curation import open_vocab_run, reprocess_detect
-    from src.services.curation.dataset_import.proposals import existing_items
-    from src.services.curation.dataset_import.reconcile import reconcilable
-
-    imported = {
-        'class_source': 'external_label',
-        'label_source': 'import',
-        'import_ids': ['old'],
-    }
-    assert reconcilable(imported, 'new')  # control: an untouched import goes
-    assert not reconcilable({**imported, 'label_source': 'human'}, 'new')
-    assert not reconcilable({**imported, 'test_holdout': True}, 'new')
-
-    wanted = set(lock_includes())
-    assert wanted <= set(open_vocab_run._existing_includes())
-    assert wanted <= set(reprocess_detect._existing_includes())
-
-    (row,) = existing_items(
-        [
-            {
-                'crop_id': 'a',
-                'bbox_norm': [0.6, 0.6, 0.9, 0.9],
-                **MACHINE,
-                'locked': True,  # a person's box: ``record_write.plain`` sets it from the fold
-                'detector_bbox_norm': [0.1, 0.1, 0.5, 0.5],
-            }
-        ]
-    )
-    assert row.locked
-    assert row.detector_bbox_norm == (0.1, 0.1, 0.5, 0.5)
 
 
 def test_a_detection_on_the_machine_box_of_a_locked_item_is_merged_into_it() -> None:

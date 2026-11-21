@@ -70,6 +70,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_region_drain_narrowed | a | `ingest_project('narrow')`; `/ingest/region_drain` of its project |
 | test_live_s3_sources | a | `ingest_project('s3src')`; objects live in its own bucket prefix |
 | test_live_search | a | module `ingest_project('search')` |
+| test_live_training_set_export | a | `ingest_project('tsexport')`; the export and its status are the project's own |
 | test_queue_delivery | a | own jobs and unique task ids; `compose logs` and `psql` are read-only (the filter is the id) |
 | test_control_plane_smoke | b | `_compose.kill('jobs-worker')` (l.149), Postgres and broker restarts |
 | test_job_load | b | `start_burst` of jobs and replica-count compose calls (l.85) |
@@ -80,6 +81,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_models_promote | b | asserts the whole `/models/exports` list is unchanged (l.59-66) |
 | test_live_train | b | `docker_ps_snapshot()` of the whole project (l.71) |
 | test_live_train_promote | b | deployment-wide `/models/` list (l.45) and a train on `default` |
+| test_live_training_set | b | `_compose.compose('restart', 'api', ...)` (l.49) |
 | test_live_upload_store | b | `_compose.compose('restart', 'front', 'api')` (l.155) |
 | test_live_vlm | b | `compose('up', '--force-recreate', 'api')` (l.273), `fake_vlm` mode |
 | test_one_vs_n | b | `reconfigure(...)` (l.277) |

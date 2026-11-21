@@ -101,6 +101,22 @@ def test_an_open_vocabulary_target_the_answer_agrees_with_has_no_suggestion() ->
     assert (state.vlm_suggestion_class_id, state.vlm_suggestion_name) == (None, None)
 
 
+def test_a_matched_answer_that_disagrees_with_an_open_vocabulary_target_is_the_name_only_suggestion() -> (
+    None
+):
+    target = opinion('open_vocab_target', 'car', at=1)
+    state = folded(inputs(opinions=[target, _vlm('bus')])).state
+    assert (state.class_name, state.class_source) == ('car', 'open_vocab_target')
+    assert (state.vlm_suggestion_class_id, state.vlm_suggestion_name) == (None, 'bus')
+
+
+def test_an_empty_answer_gives_an_open_vocabulary_target_no_suggestion() -> None:
+    target = opinion('open_vocab_target', 'car', at=1)
+    empty = opinion('vlm', None, at=LATER, outcome='empty')
+    state = folded(inputs(opinions=[target, empty])).state
+    assert (state.vlm_suggestion_class_id, state.vlm_suggestion_name) == (None, None)
+
+
 @pytest.mark.parametrize('outcome', ['unmatched', 'new_class_pending', 'empty'])
 def test_no_vlm_outcome_clears_a_person_s_class(outcome: str) -> None:
     log = Log()

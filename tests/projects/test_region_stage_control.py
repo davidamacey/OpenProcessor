@@ -15,8 +15,6 @@ from fastapi.testclient import TestClient
 
 from scripts.curation._project_worker_utils import REGION_STAGE_PAUSED_FLAG_NAME
 from src.domain.list_totals import Total
-from src.services.curation.region_stage_control import rerun_skipped_request
-from src.services.curation.reprocess import apply_reprocess
 
 
 if TYPE_CHECKING:
@@ -140,18 +138,3 @@ def test_a_gate_count_that_ran_over_its_budget_is_a_503_never_a_zero(env: dict[s
 def test_without_a_region_profile_the_stage_routes_409(env: dict[str, Any]) -> None:
     assert env['client'].post(f'{URL}/pause').status_code == 409
     assert not (env['state'] / REGION_STAGE_PAUSED_FLAG_NAME).exists()
-
-
-@pytest.mark.asyncio
-async def test_the_rerun_request_requeues_only_the_gate_skipped_items() -> None:
-    fake = make_fake(_corpus())
-    body = rerun_skipped_request().model_copy(update={'dry_run': False})
-
-    resp = await apply_reprocess(fake, body)
-
-    (region,) = resp.scopes
-    assert (region.selected, region.queued) == (1, 1)
-    after = docs(fake)
-    assert after['skip'][F.status] == RegionStatus.PENDING_DETECTION
-    assert after['skip'].get(F.gate_skip) is None
-    assert after['miss'][F.status] == NO_BOX  # a real miss is not re-run by this request

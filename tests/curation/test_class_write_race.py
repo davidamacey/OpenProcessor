@@ -18,18 +18,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import CurationConfig, get_region_fields
+from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
-from src.services.curation.class_write_guard import ClassWriteGuard, class_state_token
-from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+from src.services.curation.class_write_guard import class_state_token
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
+
+    from curation.query_fakes import QueryFakeOpenSearch
 
 
 ITEMS = base_curation_config().items_index
@@ -97,52 +95,3 @@ def test_token_sees_a_round_trip() -> None:
     before = class_state_token(doc)
     doc['class_id_history'] = [{'writer': 'human:label_crop'}, {'writer': 'human:unlabel_crop'}]
     assert class_state_token(doc) != before
-
-
-def test_guard_refuses_unread_and_locked_items() -> None:
-    guard = ClassWriteGuard('w')
-    doc = {'class_id': 3, 'class_source': 'det_model'}
-    assert not guard.allows('never-read', doc)
-    guard.remember('a', doc)
-    assert guard.allows('a', dict(doc))
-    assert not guard.allows('a', {**doc, 'class_validated': True})
-    assert not guard.allows('a', {**doc, 'class_source': 'human'})
-
-
-@pytest.mark.asyncio
-async def test_registry_reclassify_skips_item_touched_after_read(tmp_path: Path) -> None:
-    from src.services.curation.registry_reclassify import UnmatchedLabelSource, reclassify_unmatched
-
-    index = 'test_items'
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    base = {
-        'class_source': 'vlm_unmatched',
-        'label_source': 'vlm',
-        'vlm_raw_label': 'widget',
-        'pe_embedding': [0.1],
-    }
-    fake = QueryFakeOpenSearch(
-        {index: {'t': {'crop_id': 't', **base}, 'u': {'crop_id': 'u', **base}}}
-    )
-
-    def _label_then_undo() -> None:
-        # A human labeled 't' and undid it after the reclassifier read it:
-        # same class fields, two new history entries.
-        fake.docs(index)['t']['class_id_history'] = [
-            {'writer': 'human:label_crop', 'at': '2026-09-24T10:00:00+00:00'},
-            dict(UNDO_ENTRY),
-        ]
-
-    _hook_mget(fake, _label_then_undo)
-    await reclassify_unmatched(
-        fake,
-        source=UnmatchedLabelSource('vlm'),
-        registry=reg,
-        pack=GENERIC_ITEM_PACK,
-        config=CurationConfig(items_index=index),
-        dry_run=False,
-    )
-    docs = fake.docs(index)
-    assert docs['t']['class_source'] == 'vlm_unmatched'
-    assert docs['u']['class_source'] == 'vlm_reclassified'

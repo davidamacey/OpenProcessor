@@ -27,13 +27,10 @@ from src.services.curation.reprocess_models import (
     ReprocessScopeResult,
     ReprocessTargets,
 )
-from src.services.curation.reprocess_targets import existing_images
 
 
 if TYPE_CHECKING:
     import uuid
-
-    from opensearchpy import AsyncOpenSearch
 
 logger = get_logger(__name__)
 
@@ -64,7 +61,6 @@ def stage_request(
 
 
 async def run_embed_missing_stage(
-    opensearch: AsyncOpenSearch,
     *,
     class_id: int | None,
     cluster_uid: uuid.UUID | None,
@@ -77,7 +73,7 @@ async def run_embed_missing_stage(
     failed: the run goes on and the later stages work on what has a vector).
     ``route`` is injectable for tests."""
     try:
-        return await _embed_missing(opensearch, class_id, cluster_uid, item_filter, progress, route)
+        return await _embed_missing(class_id, cluster_uid, item_filter, progress, route)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -86,7 +82,6 @@ async def run_embed_missing_stage(
 
 
 async def _embed_missing(
-    opensearch: AsyncOpenSearch,
     class_id: int | None,
     cluster_uid: uuid.UUID | None,
     item_filter: dict[str, Any] | None,
@@ -94,21 +89,19 @@ async def _embed_missing(
     route: GpuEmbedRoute | None,
 ) -> dict[str, Any]:
     request = stage_request(class_id, cluster_uid, ItemFilter(**(item_filter or {})))
-    plan = await plan_reprocess(opensearch, request)
-    if not plan.image_ids or plan.embed is None:
+    plan = await plan_reprocess(request)
+    if not plan.photos or plan.embed is None:
         return {'skipped': True, 'reason': 'nothing to embed'}
     owned_pool: Any = None
     if route is None:
         owned_pool, route = await _owned_engine()
-    result = ReprocessScopeResult(scope='embed', selected=len(plan.image_ids))
+    result = ReprocessScopeResult(scope='embed', selected=len(plan.photos))
     try:
-        for start in range(0, len(plan.image_ids), CHUNK):
+        for start in range(0, len(plan.photos), CHUNK):
             if progress is not None:
-                progress.update(processed=start, total=len(plan.image_ids))
+                progress.update(processed=start, total=len(plan.photos))
                 progress.raise_if_cancelled()
-            chunk = plan.image_ids[start : start + CHUNK]
-            docs = await existing_images(opensearch, chunk, index=_images_index())
-            await embed_image_chunk(opensearch, route, docs, plan.embed, result)
+            await embed_image_chunk(route, plan.photos[start : start + CHUNK], plan.embed, result)
     finally:
         if owned_pool is not None:
             await owned_pool.close()
@@ -120,14 +113,8 @@ async def _embed_missing(
     if result.failed:
         # Surfaces as a failed job (job.failed_stages), not a silent success.
         summary['status'] = 'error'
-        summary['error'] = f'{result.failed} of {len(plan.image_ids)} images failed to embed'
+        summary['error'] = f'{result.failed} of {len(plan.photos)} images failed to embed'
     return summary
-
-
-def _images_index() -> str:
-    from src.config import get_curation_config
-
-    return get_curation_config().images_index
 
 
 __all__ = ['run_embed_missing_stage', 'stage_request']

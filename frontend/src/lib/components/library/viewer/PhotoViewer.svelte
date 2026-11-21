@@ -9,6 +9,9 @@
    */
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { displayPath } from '$components/library/bundles/bundleView';
+  import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
+  import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
@@ -50,6 +53,8 @@
   let stageW = $state(0);
   let stageH = $state(0);
   let loaded = $state(false);
+  // The edited version shows first; the choice is this photo's and is not stored.
+  let showOriginal = $state(false);
 
   const detail = $derived(viewer.detail);
   const aspect = $derived(detail ? detail.width / detail.height : 1.5);
@@ -65,6 +70,7 @@
     void detail?.image_id;
     zoom = 1;
     showFaces = false;
+    showOriginal = false;
     loaded = false;
   });
 
@@ -292,13 +298,19 @@
               style:height="{boxH}px"
             >
               <img
-                src={resolveApiUrl(detail.preview_url)}
+                src={resolveApiUrl(displayPath(detail, showOriginal))}
                 alt={name}
                 class="size-full object-contain transition-opacity duration-150 {loaded
                   ? 'opacity-100'
                   : 'opacity-0'}"
                 data-testid="viewer-image"
                 onload={() => (loaded = true)}
+              />
+              <MotionPlayer photo={detail} />
+              <VersionToggle
+                photo={detail}
+                {showOriginal}
+                ontoggle={() => (showOriginal = !showOriginal)}
               />
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />

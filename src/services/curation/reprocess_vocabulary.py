@@ -60,7 +60,7 @@ JOB_STATUS_LABELS: dict[str, str] = {
 }
 
 #: Why an item counts toward ``locked_skipped`` (the rule is
-#: :mod:`src.services.curation.reprocess_locks`).
+#: :mod:`src.db.queries.rerun_locks`).
 LOCK_REASON_LABELS: dict[str, tuple[str, str]] = {
     'human_label': (
         'Human label',

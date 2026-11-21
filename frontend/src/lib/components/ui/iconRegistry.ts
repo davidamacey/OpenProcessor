@@ -83,6 +83,9 @@ import Merge from '@lucide/svelte/icons/merge';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
 import UserRoundX from '@lucide/svelte/icons/user-round-x';
+import CirclePlay from '@lucide/svelte/icons/circle-play';
+import FileImage from '@lucide/svelte/icons/file-image';
+import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -153,6 +156,10 @@ export const ICONS = {
   people: Users,
   duplicates: SquareStack,
   archived: Archive,
+  // `live`, `raw` and `edited` are badge names too (a photo that is several files).
+  live: CirclePlay,
+  raw: FileImage,
+  edited: SlidersHorizontal,
   metadata: FileText,
   // The viewer: the pick mark, and the faces drawn over a photo.
   pick: Flag,

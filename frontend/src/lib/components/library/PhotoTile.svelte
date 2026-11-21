@@ -6,6 +6,7 @@
    * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
    * it shows on hover and focus, and on every tile while something is selected.
    */
+  import { badgeTitle } from '$components/library/bundles/bundleView';
   import Icon from '$components/ui/Icon.svelte';
   import { ICONS, type IconName } from '$components/ui/iconRegistry';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
@@ -97,8 +98,12 @@
       data-testid="tile-badges"
     >
       {#each badges as badge (badge)}
-        <span class="rounded-full bg-black/50 p-1 text-white" data-badge={badge}>
-          <Icon name={badge} size={12} />
+        <span
+          class="rounded-full bg-black/50 p-1 text-white"
+          data-badge={badge}
+          title={badgeTitle(badge)}
+        >
+          <Icon name={badge} size={12} label={badgeTitle(badge)} />
         </span>
       {/each}
       {#each fillers as Filler, i (i)}

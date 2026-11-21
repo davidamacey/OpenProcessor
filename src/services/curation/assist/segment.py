@@ -1,7 +1,8 @@
 """The ``segment`` action: re-queue the run's items for the region worker, wait for it.
 
-The worker is a separate process. The run stamps each item it re-queues with how the worker
-verifies the new boxes (``region_run_verify``, cleared by the worker when it writes the item), then
+The worker is a separate process. The run names each item it re-queues in its ``job_items`` and
+sets its ``verify`` param, which is how the worker verifies the new boxes (spent when the worker
+writes the item), then
 sits in ``waiting_region`` until no item of the run is pending (the region status of its items, read
 from the record in one statement per poll). A validated set is never re-queued (the lock rule), so
 it is not waited for.
@@ -10,45 +11,39 @@ it is not waited for.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import TYPE_CHECKING
 
 from src.config import RegionStatus
 from src.config.project_context import current_project_id
 from src.db.repos.items import item_keys_by_crop_id
 from src.db.repos.region_results import current_statuses
+from src.db.repos.rerun_writes import add_run_items
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.assist.models import SegmentResult
-from src.services.curation.region_requeue import apply_requeue_ids
+from src.services.curation.region_requeue import requeue_item_keys
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
     from src.tasks.runtime.context import JobContext
 
 POLL_S = 2.0
 WAIT_MAX_S = 2.5 * 3600.0
 """A region worker that never answers must not hold the run forever; shorter than the kind's
 3 h soft limit, so the run ends with ``pending`` reported and time left for the VLM stage."""
-_PAGE = 500
 
 
-async def requeue_for_run(
-    opensearch: AsyncOpenSearch, ids: list[str], *, run_id: str, verify: str
-) -> int:
-    """Re-queue ``ids`` for detection with ``run_id`` and ``verify`` stamped on them;
-    how many were queued."""
-    queued = 0
-    for start in range(0, len(ids), _PAGE):
-        result = await apply_requeue_ids(
-            opensearch,
-            ids[start : start + _PAGE],
-            target=RegionStatus.PENDING_DETECTION,
-            clear_detection=True,
-            stamp={'region_run_id': run_id, 'region_run_verify': verify},
-        )
-        queued += result['updated']
-    return queued
+async def requeue_for_run(ids: list[str], *, run_id: str, verify: str) -> int:
+    """Re-queue ``ids`` for detection and give the run's job its verify choice: the ids go to the
+    run's ``job_items`` and ``verify`` to its params, which the region worker's poll reads (the
+    choice is spent by the item's next region write, so ``detected_at`` is never touched). Written
+    before the results are reset, so the worker never sees a pending item without its choice. How
+    many were queued."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        await add_run_items(session, uuid.UUID(run_id), ids, verify)
+    keys = await _item_keys(ids)
+    return (await requeue_item_keys(keys, target=RegionStatus.PENDING_DETECTION)).updated
 
 
 async def _item_keys(ids: list[str]) -> list[int]:

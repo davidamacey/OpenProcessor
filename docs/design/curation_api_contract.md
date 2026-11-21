@@ -912,8 +912,8 @@ profile's `text_reader`:
 - The VLM's reply keys `region_bbox_correct`, `region_confidence` and
   `region_text` are a fixed protocol of the prompt packs. They are stored as
   the box's `bbox_correct`, `confidence` and `text`.
-- `scripts/curation/rederive_region_text.py` re-applies the rules to stored
-  box text (dry run by default).
+- The chosen text of a box is derived from its stored readings when the item is
+  folded, so a change of the rules is applied by the `fold_rebuild` job.
 
 ### `region_detector_chain`
 
@@ -2184,10 +2184,14 @@ and retry path.
 - Response: `dry_run`, `scopes[]` (`scope`, `selected`, `locked_skipped`,
   `queued`, `not_found`, `failed`, `breakdown[]`, `detail`), `items[]` (not on
   a dry run) and `job` for work that runs in the background.
-- The lock rule applies: locked items and boxes are never written and are
-  counted as `locked_skipped`.
+- The lock rule applies: an item whose class, box or region set a person (or a
+  validated import) decided, and every holdout item, is never rewritten by a run;
+  `locked_skipped` counts them. A `detect` run keeps such an item and replaces
+  the machine items of the same photo, so it does not skip the photo. A photo
+  a trained model was trained on is skipped whole and counted in
+  `detail.protected_skipped` with the models in `detail.protected_sentence`.
 - A `detect` or `embed` run over more than `OP_REPROCESS_SYNC_MAX` images
-  (default 20) runs as a file-backed job. `job.status` is `queued`, `running`,
+  (default 20) runs as a job. `job.status` is `queued`, `running`,
   `completed`, `completed_with_errors`, `cancelled` or `failed`. One job runs
   at a time (`409 reprocess_busy`). Cancel stops after the current chunk.
 - `suggested_reprocess` in an activation impact is a ready `ReprocessRequest`.

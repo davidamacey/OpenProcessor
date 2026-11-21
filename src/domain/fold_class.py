@@ -28,6 +28,7 @@ from src.domain.ingest_class_sources import (
     PROPAGATED_CLASS_SOURCE,
     VLM_CLASS_SOURCE,
 )
+from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
@@ -132,6 +133,15 @@ def _vlm_suggestion(
     return None, None
 
 
+def _target_suggestion(target: ClassOpinion, vlm: ClassOpinion) -> tuple[int | None, str | None]:
+    """The name a VLM answer suggests on an open-vocabulary target: the class it matched, the new
+    class it proposed or the raw class it gave; none when it is empty or agrees with the target."""
+    answer = vlm.class_name or vlm.proposed_class or vlm.raw_class
+    if not answer or normalize_class_name(answer) == normalize_class_name(target.class_name or ''):
+        return None, None
+    return None, answer
+
+
 def machine_class(
     inp: ItemInputs,
     settings: FoldSettings,
@@ -183,9 +193,10 @@ def machine_class(
             )
         suggestion = _vlm_suggestion(op, ref, wire)
         vlm = opinions.get('vlm')
-        if source == 'open_vocab_target' and vlm is not None and vlm.proposed_class:
-            # The target class stays; the VLM's answer is kept as a name-only suggestion.
-            suggestion = (None, vlm.proposed_class)
+        if source == 'open_vocab_target' and vlm is not None:
+            # The target class stays; the VLM's answer, whatever its outcome, is the name-only
+            # suggestion unless it names the target's own class.
+            suggestion = _target_suggestion(op, vlm)
         return ClassDecision(
             ref,
             wire,

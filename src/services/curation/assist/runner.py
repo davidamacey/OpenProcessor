@@ -38,7 +38,6 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.curation.assist.chunk import ChunkOutcome
@@ -108,9 +107,7 @@ def _result(
     )
 
 
-async def _segment_stage(
-    ctx: JobContext, opensearch: AsyncOpenSearch, prepared: PreparedRun
-) -> SegmentResult | None:
+async def _segment_stage(ctx: JobContext, prepared: PreparedRun) -> SegmentResult | None:
     """Re-queue the run's items for the region worker and wait for it; ``None`` when the
     run does not segment."""
     spec = prepared.request.segment
@@ -118,7 +115,7 @@ async def _segment_stage(
         return None
     ids = prepared.scope.sampled_ids
     run_id = str(ctx.job_id)
-    queued = await requeue_for_run(opensearch, ids, run_id=run_id, verify=spec.verify)
+    queued = await requeue_for_run(ids, run_id=run_id, verify=spec.verify)
     await ctx.progress(0, queued, assist_job.WAITING_STAGE, force=True)
     result = await wait_for_region(ctx, ids, queued)
     await ctx.progress(0, len(ids), 'asking', force=True)
@@ -133,7 +130,7 @@ async def start_run(
     return assist_job.queued_state(job, prepared)
 
 
-async def run_assist(ctx: JobContext, opensearch: AsyncOpenSearch) -> tuple[dict[str, Any], bool]:
+async def run_assist(ctx: JobContext) -> tuple[dict[str, Any], bool]:
     """Run the queued job to its end: the :class:`AssistResult` dump, and whether any VLM
     request failed or any crop was unreadable (the handler wraps it as a result with errors).
 
@@ -157,7 +154,7 @@ async def run_assist(ctx: JobContext, opensearch: AsyncOpenSearch) -> tuple[dict
     meta = _meta(ctx, now_iso(), labeler, prepared)
     actions = request.actions
     ids = prepared.scope.sampled_ids
-    segment = await _segment_stage(ctx, opensearch, prepared)
+    segment = await _segment_stage(ctx, prepared)
     done = 0
 
     async def progress(processed: int) -> None:

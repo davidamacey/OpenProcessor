@@ -121,7 +121,7 @@ async def _async_main(args: argparse.Namespace, request: ReprocessRequest) -> in
     )
     try:
         try:
-            plan = await apply_reprocess(client, request.model_copy(update={'dry_run': True}))
+            plan = await apply_reprocess(request.model_copy(update={'dry_run': True}))
         except ReprocessTargetsError as exc:
             print(f'error: {exc}', file=sys.stderr)
             return 2
@@ -137,7 +137,7 @@ async def _async_main(args: argparse.Namespace, request: ReprocessRequest) -> in
             return 0
         if result.selected - result.locked_skipped == 0:
             return 0
-        applied = await apply_reprocess(client, request)
+        applied = await apply_reprocess(request)
         print(f'\nqueued={applied.scopes[0].queued:,}')
         return 0
     finally:

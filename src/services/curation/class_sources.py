@@ -250,8 +250,8 @@ def unmatched_class_clear(current: dict[str, Any]) -> dict[str, Any]:
     registry" -- keeping the item's *prior* ``class_id``/``class_name``
     (usually from a proposal/classifier/earlier VLM pass) would show a class
     the write's own ``class_source`` says wasn't matched. Clearing it is
-    restorable: the caller's history snapshot (``record_class_snapshot`` /
-    ``with_class_snapshot``) records the prior state before this lands.
+    restorable: the caller's history snapshot (``record_class_snapshot``) records the
+    prior state before this lands.
 
     Returns ``{}`` when the item is human-owned or class-validated
     (:func:`src.services.curation.class_write_guard.class_write_locked`) --

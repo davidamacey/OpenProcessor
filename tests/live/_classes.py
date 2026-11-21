@@ -23,6 +23,7 @@ ISOLATED = frozenset(
         'test_live_region_drain_narrowed',
         'test_live_s3_sources',
         'test_live_search',
+        'test_live_training_set_export',
         'test_queue_delivery',
     }
 )
@@ -39,6 +40,7 @@ STACK_ACTING = frozenset(
         'test_live_engine_unavailable',
         'test_live_models_promote',
         'test_live_train',
+        'test_live_training_set',
         'test_live_train_promote',
         'test_live_upload_store',
         'test_live_vlm',

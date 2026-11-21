@@ -42,9 +42,8 @@ from prometheus_client import Counter
 from src.clients import photo_path
 from src.core.logging import get_logger
 from src.db.repos import image_contents as repo
-from src.db.session import async_session_factory, core_tx, project_tx
+from src.db.session import async_session_factory, core_tx
 from src.domain.content_ref import ContentRef
-from src.services.config_store.bound_project import bound_project_id
 from src.utils.stage_timing import stage_timer
 
 
@@ -154,16 +153,6 @@ async def _decide(
     await repo.lock_imohash(session, project_id, content.imohash)
     rows = await repo.rows_for_imohash(session, project_id, content.imohash)
     return await _verdict(session, rows, content)
-
-
-async def release_bound(image_ids: Iterable[str]) -> int:
-    """Forget the contents of deleted (or never written) images of the bound project."""
-    ids = list(image_ids)
-    if not ids:
-        return 0
-    project_id = await bound_project_id()
-    async with async_session_factory()() as session, project_tx(session, project_id):
-        return await repo.release_contents(session, project_id, ids)
 
 
 # --- The core global index: the same key, rows with no project ---------------------------------

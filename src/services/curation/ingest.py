@@ -67,6 +67,7 @@ from src.services.curation.ingest_models import (
     IngestSummary,
 )
 from src.services.curation.ingest_policy import IngestPolicy
+from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
 from src.services.near_duplicates.content_key import content_image_id
 
 
@@ -283,6 +284,8 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         if result.error_kind == ERROR_KIND_ENGINE_UNAVAILABLE:
             msg = result.error or 'the image engine is unavailable'
             raise EngineUnavailableError(msg)
+        if result.status == 'success':
+            await schedule_open_vocab_after_ingest([result.image_id])
         return result
 
     async def ingest_photos(self, jobs: Sequence[PhotoJob]) -> list[IngestResult]:
@@ -316,7 +319,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         """
         from src.services.curation.ingest_batch import run_ingest_batch
 
-        return await run_ingest_batch(
+        batch = await run_ingest_batch(
             self,
             list(photos),
             list(image_paths),
@@ -324,6 +327,10 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             source_identifiers=source_identifiers,
             ingest_run_id=ingest_run_id,
         )
+        await schedule_open_vocab_after_ingest(
+            sorted({r.image_id for r in batch.results if r.status == 'success'})
+        )
+        return batch
 
 
 __all__ = [

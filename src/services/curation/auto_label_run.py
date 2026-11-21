@@ -88,7 +88,6 @@ async def _embed_missing_stage(run: Run) -> dict[str, Any]:
     """Lazy trigger: embed the in-scope items stored without a vector first."""
     start_cancellable_stage(run, 'embed_missing')
     return await run_embed_missing_stage(
-        run.opensearch,
         class_id=run.class_id,
         cluster_uid=run.cluster_uid,
         item_filter=run.item_filter,
