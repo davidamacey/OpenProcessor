@@ -51,10 +51,8 @@ logger = logging.getLogger(__name__)
 
 REQUESTER = 'reaper'
 EVENT_BATCHES_PER_TICK = 10
-# Projection task kind -> (rule, the job kind that syncs it).
-PROJECTION_JOBS: dict[str, tuple[str, str]] = {
-    'cluster_partition': ('i', 'cluster_projection_sync'),
-}
+# (projection task kind, rule, the job kind that syncs it); empty since the cluster projection went.
+PROJECTION_JOBS: tuple[tuple[str, str, str], ...] = ()
 
 
 def _mark_all(session: Session, job_ids: list[uuid.UUID]) -> None:
@@ -249,7 +247,7 @@ class Reaper:
         report.projection_started += self._start_projection_syncs('i')
 
     def _start_projection_syncs(self, rule: str) -> int:
-        kinds_of_rule = {k: job for k, (r, job) in PROJECTION_JOBS.items() if r == rule}
+        kinds_of_rule = {k: job for k, r, job in PROJECTION_JOBS if r == rule}
         ready = [k for k, job in kinds_of_rule.items() if job in KINDS]
         if not ready:
             return 0

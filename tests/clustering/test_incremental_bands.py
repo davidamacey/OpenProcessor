@@ -36,7 +36,7 @@ def _data():
     rng = np.random.default_rng(5)
     centers = np.eye(16)[:4] * 5.0
     vectors = np.vstack([c + rng.normal(size=(40, 16)) * 0.1 for c in centers]).astype(np.float32)
-    return [f'crop{i:04d}' for i in range(len(vectors))], vectors, centers.astype(np.float32)
+    return [i + 1 for i in range(len(vectors))], vectors, centers.astype(np.float32)
 
 
 @pytest.fixture

@@ -1,0 +1,10 @@
+# Lane S6a (chapter 2): the cluster projection onto the search service is deleted; a partition is filled and served from the record.
+tests/clustering/test_projection_nested_limit.py::test_both_scripts_carry_the_limit_guard	gone: the projection scripts and their nested-document limit are deleted (lane S6a); nothing writes a cluster field into a search document
+tests/clustering/test_projection_nested_limit.py::test_bulk_counts_over_limit_items_apart_from_failures	gone: the projection is deleted (lane S6a)
+tests/clustering/test_projection_fenced.py::test_a_single_activation_projects_once_and_flips_serving	python: tests/db/test_partition_fill.py::test_the_pointer_flips_only_after_the_summaries_are_filled
+tests/clustering/test_projection_fenced.py::test_an_older_projection_writes_nothing_after_a_newer_activation	python: tests/db/test_partition_fill.py::test_a_second_fill_changes_nothing
+tests/clustering/test_projection_fenced.py::test_a_document_already_holding_a_newer_partition_is_left_alone	gone: no search document holds a partition any more (lane S6a)
+tests/clustering/test_projection_fenced.py::test_failed_items_keep_the_old_partition_serving	python: tests/db/test_partition_fill.py::test_the_pointer_flips_only_after_the_summaries_are_filled
+tests/clustering/test_projection_fenced.py::test_a_box_key_updates_inside_the_item	gone: no search document holds a box cluster field any more (lane S6a)
+tests/clustering/test_activation_occ.py::test_one_activation_writes_one_projection_task_and_one_event	python: tests/clustering/test_activation_occ.py::test_one_activation_writes_one_event_and_no_projection_task
+tests/clustering/test_cluster_run_job.py::test_a_projection_start_is_idempotent_per_partition	python: tests/clustering/test_cluster_run_job.py::test_a_fill_start_is_idempotent_per_partition

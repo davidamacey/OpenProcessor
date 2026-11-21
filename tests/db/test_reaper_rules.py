@@ -15,6 +15,7 @@ from src.clients import task_queue
 from src.config.job_kinds import KINDS
 from src.config.job_kinds.kind import JobKind
 from src.config.queue import TaskQueues
+from src.services.jobs import reaper as reaper_module
 
 
 if TYPE_CHECKING:
@@ -236,6 +237,10 @@ def test_rule_d_fails_a_job_that_waited_past_its_limit(env, broker) -> None:
 
 @pytest.fixture
 def sync_kinds(monkeypatch):
+    # no production kind is synced by a projection task now; the rule is exercised with a test entry
+    monkeypatch.setattr(
+        reaper_module, 'PROJECTION_JOBS', (('cluster_partition', 'i', 'cluster_projection_sync'),)
+    )
     for name, group in (('cluster_projection_sync', 'cluster_projection'),):
         kind = JobKind(
             name=name,
@@ -292,7 +297,9 @@ def test_rule_i_waits_while_the_group_is_busy(env, broker, sync_kinds) -> None:
 
 
 def test_rule_i_does_nothing_for_a_kind_nobody_registered(env, broker, monkeypatch) -> None:
-    monkeypatch.delitem(KINDS, 'cluster_projection_sync')  # the real family registers it
+    monkeypatch.setattr(
+        reaper_module, 'PROJECTION_JOBS', (('cluster_partition', 'i', 'cluster_projection_sync'),)
+    )
     project = make_project(env)
     task = projection_task(env, project)
     reaper(broker).tick()

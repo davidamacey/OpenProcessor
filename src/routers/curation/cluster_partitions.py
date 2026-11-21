@@ -2,7 +2,7 @@
 
 ``POST clusters/runs`` queues a ``cluster_run``; ``GET clusters/partitions`` lists what runs
 produced; ``PUT clusters/activation`` makes one partition pending (409 ``partition_conflict`` when
-the caller's view is stale) and queues the projection that serves it.
+the caller's view is stale) and queues the fill that fills its summaries and serves it.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from src.schemas.curation.cluster_partitions import (
     ClusterRunRequest,
 )
 from src.services.clustering import activation as activation_service
-from src.services.clustering.job import start_projection, start_run
+from src.services.clustering.job import start_fill, start_run
 from src.services.clustering.partitions import PartitionRow, get_partition, list_partitions
 from src.services.embedding_spaces.resolve import embedding_space
 
@@ -107,7 +107,7 @@ async def activate_cluster_partition(
         raise RequestRejectedError(
             404, {'error': 'partition_not_ready', 'message': str(exc)}
         ) from exc
-    started = await start_projection(
+    started = await start_fill(
         session,
         project,
         partition_id=body.partition_id,

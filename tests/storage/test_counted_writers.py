@@ -19,20 +19,24 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 STATE = 'src/db/repos/state.py'
 COMPACT = 'src/db/repos/sum_compact.py'
+CLUSTER_SQL = 'src/db/repos/sum_cluster_sql.py'  # the compactor's SQL builder for kinds 7 to 10
 
 # table -> (the SQL name, the ORM classes), and who may write it
 COUNTED = {
     'item_state': ('item_state', ('ItemStateRow',), {STATE}),
     'box_state': ('box_state', ('BoxStateRow',), {STATE}),
     'photo_capture': ('photo_capture', ('PhotoCapture',), {STATE}),
-    'sum_deltas': ('sum_deltas', ('SumDelta',), {STATE, COMPACT}),
+    'sum_deltas': ('sum_deltas', ('SumDelta',), {STATE, COMPACT, CLUSTER_SQL}),
 }
 # the zero photo_counts row of a new photo is the one base-row write outside the compactor (6.2 item 6)
 BASE = {
     'sum_items': ('SumItems',), 'sum_review': ('SumReview',), 'sum_region': ('SumRegion',),
     'sum_box': ('SumBox',), 'sum_photos': ('SumPhotos',), 'photo_counts': ('PhotoCounts',),
+    'sum_cluster': ('SumCluster',), 'sum_cluster_class': ('SumClusterClass',),
+    'sum_cluster_review': ('SumClusterReview',), 'sum_cluster_dup': ('SumClusterDup',),
+    'sum_cluster_card': ('SumClusterCard',),
 }  # fmt: skip
-BASE_WRITERS = {COMPACT}
+BASE_WRITERS = {COMPACT, CLUSTER_SQL}
 ZERO_ROW_WRITERS = {STATE: {'photo_counts'}}
 
 _SKIP = ('src/db/migrations/',)
@@ -80,9 +84,8 @@ def test_only_the_compactor_writes_a_base_summary_table(
     assert writers <= allowed, (
         f'{table} is written outside {sorted(allowed)}: {sorted(writers - allowed)}'
     )
-    assert (
-        f"'{table}'" in sources[COMPACT]
-    )  # the compactor's spec table builds its SQL, so it names the table
+    # the compactor's spec table, or the cluster builder, builds its SQL, so one of them names the table
+    assert f"'{table}'" in sources[COMPACT] or f'INTO {table} ' in sources[CLUSTER_SQL]
 
 
 def test_the_scan_sees_a_second_writer_when_there_is_one() -> None:

@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.db.repos import sum_cluster_sql as cluster_sql
 from src.db.repos.upserts import fill_template
 from src.db.session import project_tx
 from src.domain import review_tabs, tallies
@@ -167,8 +168,9 @@ def _upsert(spec: SumKind) -> str:
 
 
 def compact_sql() -> str:
-    """The one statement of a compactor batch (15b section 6.5). Returns ``n_moved``."""
-    kinds = ',\n'.join(_upsert(spec) for spec in SPECS)
+    """The one statement of a compactor batch (15b section 6.5). Returns ``n_moved`` and the
+    ``(partition, cluster)`` pairs of the cluster kinds it moved (``NULL`` when it moved none)."""
+    kinds = ',\n'.join([*(_upsert(spec) for spec in SPECS), *cluster_sql.UPSERTS])
     return f"""WITH batch AS (
   SELECT project_id, kind, delta_id FROM sum_deltas
   WHERE project_id = :p LIMIT :batch FOR UPDATE SKIP LOCKED
@@ -176,8 +178,8 @@ def compact_sql() -> str:
   DELETE FROM sum_deltas d USING batch b
   WHERE (d.project_id, d.kind, d.delta_id) = (b.project_id, b.kind, b.delta_id)
   RETURNING d.*
-), {kinds}
-SELECT (SELECT count(*) FROM moved) AS n_moved"""  # nosec B608  built from the constant SPECS, no input
+), {kinds}, {cluster_sql.TOUCHED}
+SELECT (SELECT count(*) FROM moved) AS n_moved{cluster_sql.TOUCHED_RESULT}"""  # nosec B608  constants, no input
 
 
 def rebuild_sql(spec: SumKind) -> str:
@@ -211,11 +213,19 @@ _P = bindparam('p', type_=UUID(as_uuid=True))
 
 async def compact_batch(session: AsyncSession, project: uuid.UUID, *, batch: int = BATCH) -> int:
     """Fold up to ``batch`` pending deltas of the project into the base rows; the rows moved.
-    The caller commits after each batch (one transaction per batch)."""
+    A batch that moved cluster kinds then rewrites the cards of the clusters it touched, as a
+    second statement (sub-statements of one ``WITH`` cannot see each other's effects, so the
+    roll-up reads the base rows the first statement wrote). The caller commits after each batch
+    (one transaction per batch)."""
     result = await session.execute(
         text(compact_sql()).bindparams(_P), {'p': project, 'batch': batch}
     )
-    return int(result.scalar_one())
+    moved, parts, clusters = result.one()
+    if parts:
+        pairs = {'parts': parts, 'clusters': clusters}
+        await session.execute(text(cluster_sql.LOCK_CARDS), pairs)
+        await session.execute(text(cluster_sql.batch_cards()), pairs)
+    return int(moved)
 
 
 async def has_pending(session: AsyncSession, project: uuid.UUID) -> bool:
@@ -256,6 +266,61 @@ async def rebuild_tallies(
             )
             corrected[kind] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
     return corrected
+
+
+_PART = bindparam('part', type_=UUID(as_uuid=True))
+_CURRENT_ITEM_RUN = text(
+    "SELECT id FROM near_dup_runs WHERE project_id = :p AND level = 'item' AND status = 'current'"
+).bindparams(_P)
+_PARTITION_TARGET = text('SELECT target FROM cluster_partitions WHERE id = :part').bindparams(_PART)
+
+
+async def fill_partition(
+    factory: async_sessionmaker[AsyncSession], project: uuid.UUID, partition_id: uuid.UUID
+) -> dict[int, int]:
+    """Insert the correcting deltas of the cluster kinds 7 to 10 for one partition (15b 6.7 step 3).
+
+    The same difference as :func:`rebuild_tallies` (true count minus the ``_now`` view), restricted
+    to the partition and run in one ``REPEATABLE READ`` transaction. A box partition has no
+    summary and gets none. Kind 10 is filled against the project's current item run, if any.
+    """
+    corrected: dict[int, int] = {}
+    async with factory() as session, project_tx(session, project):
+        await session.connection(execution_options={'isolation_level': REBUILD_ISOLATION})
+        target = (await session.execute(_PARTITION_TARGET, {'part': partition_id})).scalar_one()
+        if target != 'item':
+            return corrected
+        run = (await session.execute(_CURRENT_ITEM_RUN, {'p': project})).scalar_one_or_none()
+        params = {'p': project, 'part': partition_id, 'run': run}
+        for kind, sql in zip(cluster_sql.CLUSTER_KINDS, cluster_sql.fill_statements(), strict=True):
+            if kind == tallies.KIND_CLUSTER_DUP and run is None:
+                continue
+            result = await session.execute(text(sql).bindparams(_P, _PART), params)
+            corrected[kind] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return corrected
+
+
+async def compact_all(
+    factory: async_sessionmaker[AsyncSession], project: uuid.UUID, *, batch: int = BATCH
+) -> int:
+    """Compact the project's pending deltas, one transaction per batch, until none is left; the
+    rows moved. Meant for the partition fill, which needs its own corrections folded in."""
+    total = 0
+    while True:
+        async with factory() as session, project_tx(session, project):
+            moved = await compact_batch(session, project, batch=batch)
+        total += moved
+        if moved < batch:
+            return total
+
+
+async def write_partition_cards(session: AsyncSession, partition_id: uuid.UUID) -> int:
+    """Write the card of every cluster of the partition from its base rows, in one statement
+    (15b 6.7 step 3); the number of cards written."""
+    result = await session.execute(
+        text(cluster_sql.partition_cards()).bindparams(_PART), {'part': partition_id}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
 _OWN_XID = text('SELECT pg_current_xact_id()::text')

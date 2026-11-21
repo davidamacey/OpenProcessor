@@ -1,23 +1,25 @@
-"""Handlers of ``cluster_run`` and ``cluster_projection_sync`` and the calls that start them.
+"""Handlers of ``cluster_run`` and ``cluster_fill`` and the calls that start them.
 
 The handlers run in a worker with the project's scope bound by the job wrapper; they bind the
 project's record for the index names and read vectors through the embedding registry
-(``embedding_space``), never an environment field name.
+(``embedding_space``), never an environment field name. ``cluster_fill`` fills the summaries of a
+partition a person activated and flips it to serving (``fill.fill_and_serve``); a run that
+activates its own partition does the same inline.
 """
 
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from src.config.cluster_profile import TARGET_AXES, default_profile_body
-from src.config.curation_accessors import items_index
 from src.config.project_context import bind_project
 from src.db.repos import config as config_repo, config_activations
+from src.db.session import async_session_factory
 from src.domain.embedding_spaces import Target
 from src.domain.job_failure import JobFailedError
 from src.schemas.curation.research_config import ClusterProfileBody
-from src.services.clustering import activation as activation_service
+from src.services.clustering import activation as activation_service, fill
 from src.services.clustering.partitions import PartitionSpace
 from src.services.clustering.run import RunRefused, run_partition
 from src.services.embedding_spaces.resolve import embedding_space
@@ -31,13 +33,13 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 RUN_KIND = 'cluster_run'
-PROJECTION_KIND = 'cluster_projection_sync'
+FILL_KIND = 'cluster_fill'
 ACTOR_AUTO = 'system:cluster_run'
 _SPACE_TARGET = {'item': Target.ITEM, 'region_box': Target.BOX}
 
 
 def scope_key(target: str, level: str, embedding_field: str) -> str:
-    """The exclusivity scope of both kinds: one run or projection per (target, level, field)."""
+    """The exclusivity scope of both kinds: one run or fill per (target, level, field)."""
     return f'{target}:{level}:{embedding_field}'
 
 
@@ -83,7 +85,7 @@ async def start_run(
     )
 
 
-async def start_projection(
+async def start_fill(
     session: AsyncSession,
     project: uuid.UUID,
     *,
@@ -93,9 +95,10 @@ async def start_projection(
     embedding_field: str,
     requested_by: str,
 ) -> Any:
+    """Queue the fill and serving flip of a partition a person activated (one per partition)."""
     return await start_job(
         session,
-        PROJECTION_KIND,
+        FILL_KIND,
         project,
         params={
             'partition_id': str(partition_id),
@@ -161,7 +164,9 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
                 space=PartitionSpace.of(space),
                 method=profile.method,
                 params=profile.params,
-                keys=keys,
+                keys=cast(
+                    'list[int]', keys
+                ),  # lane S6b's snapshot returns subject keys (joined at merge)
                 vectors=vectors,
                 parent_partition_id=current.serving_partition_id if current else None,
                 profile=pin,
@@ -182,73 +187,28 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
                     reason='auto',
                 )
                 activated = True
+    served = fill.PENDING
     if activated:
-        from src.db.session import async_session_factory
-
-        async with async_session_factory()() as session:
-            await start_projection(
-                session,
-                ctx.project_id,
-                partition_id=outcome.partition_id,
-                target=target,
-                level=level,
-                embedding_field=space.vector_field,
-                requested_by=ACTOR_AUTO,
-            )
+        await ctx.progress(len(keys), len(keys), 'fill')
+        served = await fill.fill_and_serve(
+            async_session_factory(), ctx.project_id, outcome.partition_id
+        )
     return {
         'status': 'success',
         'partition_id': str(outcome.partition_id),
         'n_items': outcome.n_items,
         'n_clusters': outcome.n_clusters,
         'activated': activated,
+        'serving': served == fill.SERVING,
         'stability': outcome.stability,
     }
 
 
-async def cluster_projection_sync(ctx: JobContext) -> dict[str, Any]:
-    """Write a pending partition onto the items, fenced, and flip it to serving."""
-    from src.services.clustering.projection import project_partition
-
-    if ctx.project_id is None or ctx.project_slug is None:
-        raise RunRefused('cluster_projection_sync needs a project')
+async def cluster_fill(ctx: JobContext) -> dict[str, Any]:
+    """Fill the summaries of a partition a person activated and flip it to serving."""
+    if ctx.project_id is None:
+        raise RunRefused('cluster_fill needs a project')
     partition_id = uuid.UUID(str(ctx.params['partition_id']))
-    target = str(ctx.params['target'])
-    level = str(ctx.params.get('level', 'class'))
-    record = await resolve_project(ctx.project_slug)
-    client = await ctx.client('opensearch')
-    with bind_project(record):
-        async with ctx.session() as session:
-            space = await embedding_space(_SPACE_TARGET[target])
-            current = await activation_service.get_activation(
-                session,
-                project=ctx.project_id,
-                target=target,
-                level=level,
-                embedding_field=space.vector_field,
-            )
-            old = (
-                current.serving_partition_id
-                if current and current.serving_partition_id != partition_id
-                else None
-            )
-
-            async def on_batch(written: int) -> None:
-                await ctx.progress(written, None, 'project')
-
-            result = await project_partition(
-                session,
-                client,
-                project=ctx.project_id,
-                partition_id=partition_id,
-                index=items_index(),
-                target=target,
-                old_partition_id=old,
-                on_batch=on_batch,
-            )
-    return {
-        'status': result.status,
-        'written': result.written,
-        'cleared': result.cleared,
-        'failed': result.failed,
-        'skipped_over_nested_limit': result.skipped_over_nested_limit,
-    }
+    await ctx.progress(0, None, 'fill')
+    status = await fill.fill_and_serve(async_session_factory(), ctx.project_id, partition_id)
+    return {'status': status, 'partition_id': str(partition_id)}

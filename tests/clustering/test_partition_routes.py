@@ -43,7 +43,7 @@ async def _partition(project) -> uuid.UUID:
             space=SPACE,
             method='ivf',
             params={},
-            members=[PartitionMember('a', uid), PartitionMember('b', None, 'unassigned')],
+            members=[PartitionMember(1, uid), PartitionMember(2, None, 'unassigned')],
         )
 
 
@@ -166,11 +166,11 @@ async def test_the_listing_serves_the_revision_the_next_activation_must_send(htt
         await http.put(f'{base}/activation', json={'target': 'item', 'partition_id': str(first)})
     ).status_code == 202
 
-    # One projection per project at a time: cancel the first activation's.
+    # One fill per project at a time: cancel the first activation's.
     sql(
         pg,
         "UPDATE jobs SET status = 'cancelled', finished_at = now() "
-        "WHERE project_id = %s AND kind = 'cluster_projection_sync'",
+        "WHERE project_id = %s AND kind = 'cluster_fill'",
         project,
     )
     listed = {p['id']: p for p in (await http.get(f'{base}/partitions')).json()['partitions']}

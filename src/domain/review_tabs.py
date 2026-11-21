@@ -283,9 +283,19 @@ _SQL: dict[str, str] = {
 }
 
 
-def leaf_sql(test: Cond, alias: str) -> str:
-    """One condition on an ``alias`` state column as SQL, never NULL; the form every tab's SQL shares."""
-    column = f'{alias}.{test.column}'
+MEMBER_SCORE_COLUMN = 'cluster_score'
+"""The column name the tabs use for a membership's score (``cluster_memberships.score``)."""
+
+
+def leaf_sql(test: Cond, alias: str, member: str | None = None) -> str:
+    """One condition on an ``alias`` state column as SQL, never NULL; the form every tab's SQL shares.
+    A condition that reads the membership score reads ``member.score`` (``member`` is then required)."""
+    if test.reads == 'membership':
+        if member is None or test.column != MEMBER_SCORE_COLUMN:
+            raise TabNotCountedError(f'{test.column} needs the membership alias')
+        column = f'{member}.score'
+    else:
+        column = f'{alias}.{test.column}'
     if test.op == 'ne_column':
         return f'coalesce({column} <> {alias}.{test.value}, false)'
     if test.op in ('is_null', 'not_null'):
@@ -297,17 +307,20 @@ def leaf_sql(test: Cond, alias: str) -> str:
     return _SQL[test.op].format(c=column, v=value)
 
 
-def _sql(expr: Expr, alias: str) -> str:
+def _sql(expr: Expr, alias: str, member: str | None) -> str:
     if isinstance(expr, Cond):
-        return leaf_sql(expr, alias)
+        return leaf_sql(expr, alias, member)
     if isinstance(expr, Not):
-        return f'NOT ({_sql(expr.part, alias)})'
+        return f'NOT ({_sql(expr.part, alias, member)})'
     joiner = ' AND ' if isinstance(expr, All) else ' OR '
-    return '(' + joiner.join(_sql(p, alias) for p in expr.parts) + ')'
+    return '(' + joiner.join(_sql(p, alias, member) for p in expr.parts) + ')'
 
 
-def sql_predicate(tab: str, alias: str = 's') -> str:
-    """The same expression as a SQL boolean over ``alias``, never NULL. Constants only; no input."""
-    if not item_tallied(tab):
+def sql_predicate(tab: str, alias: str = 's', *, member: str | None = None) -> str:
+    """The same expression as a SQL boolean over ``alias``, never NULL. Constants only; no input.
+    With ``member`` (the alias of a ``cluster_memberships`` row) a tab that reads the membership
+    score is allowed too: the form ``sum_cluster_review`` counts."""
+    allowed = counted(tab) if member else item_tallied(tab)
+    if not allowed:
         raise TabNotCountedError(f'review tab {tab!r} is not counted from one state row')
-    return _sql(TABS[tab], alias)
+    return _sql(TABS[tab], alias, member)

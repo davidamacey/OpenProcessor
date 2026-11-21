@@ -27,7 +27,7 @@ from scipy.sparse.csgraph import connected_components
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Hashable, Mapping
 
 Transition = Literal['new', 'survived', 'split', 'merged', 'absorbed']
 
@@ -66,9 +66,9 @@ class LineageResult:
 
 
 def _pair_overlaps(
-    old: Mapping[Any, Collection[str]], new: Mapping[Any, Collection[str]]
+    old: Mapping[Any, Collection[Hashable]], new: Mapping[Any, Collection[Hashable]]
 ) -> Counter[tuple[Any, Any]]:
-    where: dict[str, Any] = {}
+    where: dict[Hashable, Any] = {}
     for key, members in old.items():
         for member in members:
             where[member] = key
@@ -119,8 +119,8 @@ def _assign(
 
 
 def match_groups(
-    old: Mapping[Any, Collection[str]],
-    new: Mapping[Any, Collection[str]],
+    old: Mapping[Any, Collection[Hashable]],
+    new: Mapping[Any, Collection[Hashable]],
     min_jaccard: float = MIN_JACCARD,
 ) -> LineageResult:
     """Match ``new`` groups to ``old`` groups by member overlap and classify every new group.
