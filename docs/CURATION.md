@@ -475,6 +475,14 @@ closed: upload the model again.
 [Exports and retention](../docs-site/docs/operations/exports-and-retention.mdx),
 [Training and promote](../docs-site/docs/operations/training-and-promote.mdx).
 
+When a profile runs several detectors, `GET /curation/projects/{project}/training_set` lists them
+(a detector is a name and a version, so two versions of one model are two switches) with how many
+objects and how many labelled objects each holds, and `PUT .../training_set/detectors` saves which
+detectors' objects are left out of the training set; the default is every detector in. The choice
+is saved per project and survives a restart. It shares one revision with the project's other
+settings: a save of any other setting makes a stale `expected_revision` answer `409
+revision_conflict`, so reload and send again.
+
 ## Models you must supply
 
 Nothing here ships a pretrained region detector, VLM or trainer weights.

@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0017d_read_indexes'
+HEAD = '0017e_training_detectors'
 
 
 def test_there_is_exactly_one_head() -> None:
