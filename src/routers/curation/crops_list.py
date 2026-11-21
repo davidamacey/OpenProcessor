@@ -171,6 +171,10 @@ async def _computed_order(
         )
         ordered = await ordered_crops_page(
             opensearch,
+            session,
+            project_id=current_project_id(),
+            include_test=browse.include_test,
+            include_excluded=include_excluded,
             index=items_index(),
             order=browse.order,
             query_clause=listing.query_clause,
@@ -186,6 +190,10 @@ async def _computed_order(
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
+    except FilterNotMovedError as exc:
+        raise _not_moved(exc) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise server_error(503, 'opensearch unavailable', exc) from exc
     if ordered is None:

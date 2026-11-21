@@ -15,14 +15,21 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.db.queries.item_filter import visibility_clauses
+from src.db.session import project_tx
 from src.services.curation.crop_browse import crops_page, embedding_pool_query_and_count
 from src.services.curation.detections_summary import suggested_embed_request
 from src.services.curation.list_cursor import page_body, split_page
+from src.services.curation.selection.pool_fetch import PoolSpaceError
+from src.services.curation.selection.scope import PoolScope, pool_where
 from src.services.embedding_spaces.readers import item_vector_field
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Awaitable, Callable
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.item_filter import ItemFilter
 
@@ -41,7 +48,11 @@ def _embed_suggestion(item_filter: ItemFilter, n_unembedded: int) -> dict[str, A
 
 async def ordered_crops_page(
     opensearch: Any,
+    session: AsyncSession,
     *,
+    project_id: uuid.UUID,
+    include_test: bool,
+    include_excluded: bool,
     index: str,
     order: str,
     query_clause: dict[str, Any],
@@ -86,9 +97,20 @@ async def ordered_crops_page(
                 n_unembedded=max(0, n_pool - pool_count),
                 suggested_reprocess=_embed_suggestion(item_filter, n_pool - pool_count),
             )
-        distances = await compute_centroid_distances(
-            opensearch, index, pool_query, embedding_field=vector_field, current_count=pool_count
+        scope = PoolScope(
+            item_filter,
+            tuple(visibility_clauses(include_test=include_test, include_excluded=include_excluded)),
         )
+        try:
+            async with project_tx(session, project_id):
+                distances = await compute_centroid_distances(
+                    session,
+                    project_id,
+                    await pool_where(session, project_id, scope),
+                    current_count=pool_count,
+                )
+        except PoolSpaceError:
+            return None
         if distances is None:
             return None
         ranked = sorted(distances, key=lambda i: (-distances[i], i))
