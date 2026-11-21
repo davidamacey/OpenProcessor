@@ -16,7 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from src.clients.curation_opensearch.open_vocab_fields import OpenVocabStatus
+from src.domain.open_vocab_status import OpenVocabStatus
 from src.services.curation import open_vocab_vocabulary as vocab
 from src.services.curation.reprocess_models import ReprocessFilter
 from src.services.detection import profile_registry

@@ -144,3 +144,16 @@ tests/curation/test_reprocess_open_vocab.py::test_the_estimate_divides_by_the_se
 tests/curation/test_reprocess_open_vocab.py::test_the_estimate_uses_measured_latency_and_the_concurrency_cap	gone: the open-vocabulary pass reads its items from item_state and writes through ingest_index (replaces + OpenVocabOrigin); the OpenSearch document world these tests faked is gone (owed: db tests of the pass, see checkpoint c2-s8d "Test debt")
 tests/curation/test_reprocess_open_vocab.py::test_the_segmenter_being_down_trips_after_three_images_and_writes_nothing	python: tests/curation/test_open_vocab_record.py::test_a_segmenter_outage_writes_nothing_and_trips_after_three_photos
 tests/projects/test_region_stage_control.py::test_the_rerun_request_requeues_only_the_gate_skipped_items	gone: built on the OpenSearch item document fake; the scope reads and writes the record now (owed: a db test per route and scope, see checkpoint c2-s8d "Test debt")
+tests/curation/test_registry_reclassify.py::test_apply_promotes_only_resolvable_unguarded_items	python: tests/curation/test_registry_reclassify.py::test_apply_promotes_only_resolvable_labels
+tests/curation/test_registry_reclassify.py::test_excluded_item_is_never_promoted	python: tests/db/test_registry_reclassify.py::test_the_pass_rewrites_an_undecided_item_and_never_a_persons
+tests/curation/test_registry_reclassify.py::test_dry_run_counts_without_writing	python: tests/curation/test_registry_reclassify.py::test_a_dry_run_counts_without_writing
+tests/curation/test_registry_reclassify.py::test_second_run_is_a_noop	python: tests/db/test_registry_reclassify.py::test_a_second_pass_finds_nothing
+tests/curation/test_registry_reclassify.py::test_search_after_cursor_resumes_an_interrupted_run	gone: no cursor on the record; a rewritten opinion leaves the unmatched set, so a second run resumes by itself (tests/db/test_registry_reclassify.py::test_a_second_pass_finds_nothing)
+tests/curation/test_registry_reclassify.py::test_other_prefix_is_selected_independently	gone: the record has one labeling path (source vlm); the prefix option is deleted
+tests/curation/test_registry_reclassify.py::test_prefix_is_validated	gone: UnmatchedLabelSource is deleted with the label prefix
+tests/curation/test_registry_reclassify.py::test_cli_defaults_to_dry_run_with_vlm_prefix	python: tests/curation/test_registry_reclassify.py::test_cli_defaults_to_dry_run
+tests/curation/test_registry_reclassify.py::test_cli_apply_runs_every_prefix	python: tests/curation/test_registry_reclassify.py::test_cli_apply_writes_and_a_registry_without_classes_is_refused
+tests/curation/test_registry_reclassify.py::test_cli_refuses_empty_registry	python: tests/curation/test_registry_reclassify.py::test_cli_apply_writes_and_a_registry_without_classes_is_refused
+tests/curation/test_registry_reclassify.py::test_cli_start_after_requires_single_prefix	gone: the --start-after and --label-prefix options are deleted
+tests/curation/test_class_write_race.py::test_registry_reclassify_skips_item_touched_after_read	python: tests/db/test_registry_reclassify.py::test_the_pass_rewrites_an_undecided_item_and_never_a_persons
+tests/curation/test_class_write_race.py::test_guard_refuses_unread_and_locked_items	gone: ClassWriteGuard was only the reclassifier's; the record locks the items and reads the lock again
