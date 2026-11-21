@@ -4,7 +4,7 @@ scriptable segmenter, an ingested image world, and a set decoder."""
 from __future__ import annotations
 
 import io
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from _class_registry_fake import InMemoryRegistry
 from _content_fake import offline_file
@@ -130,6 +130,10 @@ async def ingested_world(
     monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
     fake = make_fake([])
     service = make_service(fake, FakeTriton([]))
+    # ingest stores the engine's whole-frame vector in the record's vector table, which is as wide as
+    # the encoder; the engine fake answers 3 values unless told otherwise
+    embed_dim = curation_accessors.get_curation_config().encoder_embedding_dim
+    cast('Engine', service.frame_engine).embed_dim = embed_dim
     ids = []
     for i in range(n):
         path = root / f'{i}.jpg'
@@ -148,6 +152,7 @@ async def ingested_world(
         ids.append(res.image_id)
     engine = Engine('ok', {})
     engine.read_sizes = True
+    engine.embed_dim = embed_dim
     service.frame_engine = engine
     install_cutting_engine(tmp_path, monkeypatch)
     return fake, service, ids

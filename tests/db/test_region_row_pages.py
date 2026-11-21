@@ -3,10 +3,10 @@ pending the wave run: needs PostgreSQL 18).
 
 The behaviour tests run ``region_row_page`` as the application role over a small seeded project; the
 route's own work is ``tests/curation/test_regions_route.py`` and the statement text is
-``tests/storage/test_box_row_statements.py``. The plan tests (pattern of ``test_events_cursor.py``:
-``enable_seqscan = off`` so a plan that can use an index must) name X6, X26, X27 for the three
-ways a page is ordered, ``uq_box_state_item_box`` for the second statement, and X7 for the fragment
-probe. ``OP_CH2_SEED_PROJECT`` runs the plans over the gate's big project instead.
+``tests/storage/test_box_row_statements.py``. The plan tests read the planner's own choice over a
+project of :data:`PLAN_ITEMS` items (``ANALYZE`` run, no planner setting changed) and name X6, X26,
+X27 for the three ways a page is ordered, the key-bounded index read for the second statement, and X7
+for the fragment probe. ``OP_CH2_SEED_PROJECT`` runs the plans over the gate's big project instead.
 """
 
 from __future__ import annotations
@@ -243,13 +243,56 @@ async def test_a_fragment_under_three_characters_is_refused(world: Any, query: s
 # --- plans -----------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def plans(world: Any) -> Any:
-    pg, project, keys = world
+PLAN_ITEMS = 100_000
+"""Items of the plan project: two boxes each, so ``box_state`` holds many pages of every state and
+detector and the planner has a real choice (a smaller project makes the by-state index as cheap as
+the by-key one for the second statement)."""
+
+
+@pytest.fixture(scope='module')
+def plan_project(pg: Any) -> Any:
+    """``(project, item keys newest first)`` of a project built once for the module, ``ANALYZE``
+    run, no planner setting changed. With ``OP_CH2_SEED_PROJECT`` the gate's project is read as it is."""
     seeded = seeded_project()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
-        yield conn, seeded or project, keys
+        project = seeded
+        if project is None:
+            project = new_project(conn)
+            seed_items(conn, project, rows=PLAN_ITEMS)
+            conn.execute(
+                'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, score, '
+                "detector, ordinal) SELECT s.project_id, s.item_key, 'b' || o, "
+                "'{0.1,0.1,0.2,0.3}'::real[], (ARRAY['accepted','accepted','accepted','accepted',"
+                "'accepted','accepted','rejected','rejected','rejected','false_positive'])"
+                '[(s.item_key + o) %% 10 + 1], random(), '
+                "'det_' || (ARRAY['a','b','c'])[(s.item_key + o) %% 3 + 1], o "
+                'FROM item_state s CROSS JOIN generate_series(0, 1) o WHERE s.project_id = %s',
+                (project,),
+            )
+            conn.execute(
+                'INSERT INTO txt.item_box_text (item_key, project_id, folds) SELECT item_key, '
+                'project_id, upper(substr(md5(item_key::text), 1, 8)) FROM item_state '
+                'WHERE project_id = %s',
+                (project,),
+            )
+            for table in ('box_state', 'item_state', 'txt.item_box_text'):
+                conn.execute(f'ANALYZE {table}')
+        keys = [
+            r[0]
+            for r in conn.execute(
+                'SELECT item_key FROM item_state WHERE project_id = %s '
+                'ORDER BY item_key DESC LIMIT 51',
+                (project,),
+            )
+        ]
+    return project, keys
+
+
+@pytest.fixture
+def plans(pg: Any, plan_project: Any) -> Any:
+    project, keys = plan_project
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        yield conn, project, keys
 
 
 def _explain(conn: Any, sql: str, binder: Binder, project: uuid.UUID) -> str:
@@ -284,11 +327,16 @@ def test_a_page_of_items_is_an_ordered_range_of_its_box_index(
 def test_the_second_statement_reads_the_boxes_of_the_page_items_by_key(plans: Any) -> None:
     conn, project, keys = plans
     binder = Binder(prefix='bx')
-    sql = box_rows_statement(BoxPageFilter(states=('accepted',)), binder, keys=keys[:2])
+    sql = box_rows_statement(BoxPageFilter(states=('accepted',)), binder, keys=keys)
 
     plan = _explain(conn, sql, binder, project)
 
-    assert 'uq_box_state_item_box' in plan, plan
+    # Either index reads exactly the page's keys: ``uq_box_state_item_box`` leads with ``item_key``;
+    # ``ix_box_state_state`` (project, state, item_key) has equalities on its first two columns, so
+    # ``item_key = ANY`` is an index search, not a filter. At 100k items the planner prices them
+    # alike (335 vs 337) and takes the by-state one, so the plan is read for the bound, not the name.
+    assert 'uq_box_state_item_box' in plan or 'ix_box_state_state' in plan, plan
+    assert re.search(r'Index Cond: .*\(item_key = ANY', plan), plan
     assert 'Seq Scan on box_state' not in plan, plan
 
 

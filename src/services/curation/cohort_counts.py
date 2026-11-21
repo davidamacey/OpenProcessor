@@ -64,22 +64,37 @@ async def _where(
     )
 
 
+async def _where_or_unmoved(
+    session: AsyncSession, project_id: uuid.UUID, q: CohortQuery, profile: DetectionProfile
+) -> FilterSql | None:
+    """The cohort's filter, or ``None`` when it reads a family not on the record yet (raised before
+    any statement): that cohort is served unknown, never zero, so the others still answer."""
+    try:
+        return await _where(session, project_id, q, profile)
+    except FilterNotMovedError:
+        return None
+
+
 async def cohort_totals(
     session: AsyncSession,
     project_id: uuid.UUID,
     queries: Sequence[CohortQuery],
     profile: DetectionProfile,
 ) -> list[Total]:
-    """The size of each cohort, in one transaction.
+    """The size of each cohort, in one transaction; a cohort of a family not on the record yet is
+    served unknown.
 
     Raises:
         UnknownCandidateModeError: a region cohort names no mode.
-        FilterNotMovedError, ValueError: as :func:`item_filter_sql`.
+        ValueError: as :func:`item_filter_sql`.
     """
     totals: list[Total] = []
     async with project_tx(session, project_id):
         for q in queries:
-            where = await _where(session, project_id, q, profile)
+            where = await _where_or_unmoved(session, project_id, q, profile)
+            if where is None:
+                totals.append(Total.not_counted())
+                continue
             totals.append(await count_items(session, project_id, where, cap=TOTAL_CAP))
     return totals
 
@@ -91,11 +106,8 @@ async def _count(
     group: CountGroup,
     profile: DetectionProfile,
 ) -> CohortCount:
-    try:
-        where = await _where(session, project_id, q, profile)
-    except FilterNotMovedError:
-        # a cohort whose filter reads a family not on the record yet is served unknown, never zero,
-        # so the other cohorts of the matrix still answer
+    where = await _where_or_unmoved(session, project_id, q, profile)
+    if where is None:
         return CohortCount(Total.not_counted(), {}, groups_unknown=True)
     total = await count_items(session, project_id, where, cap=TOTAL_CAP)
     groups = await grouped_item_counts(

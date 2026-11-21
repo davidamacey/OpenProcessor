@@ -13,7 +13,7 @@ from curation.open_vocab_fixtures import (
     ingested_world,
     make_set,
 )
-from curation.reprocess_fixtures import docs, images_index
+from curation.reprocess_fixtures import images_index
 from fixtures.job_rows import sql
 from projects.conftest import seed_default_project
 
@@ -94,7 +94,8 @@ def test_the_registered_task_drains_every_pending_image_once(
     assert (status, result) == ('completed', {'drained': 3, 'segmenter_down': 0})
     assert {fake.docs(images_index())[i]['open_vocab_status'] for i in ids} == {'done'}
     assert len(seg.calls) == 3
-    assert docs(fake) != {}
+    # the ingested images carry no detection, so the three items are the hits of the run, on the record
+    assert sql(pg, 'SELECT count(*) FROM items') == [(3,)]
     curation_mod._default_curation_config = None
     capacity_mod._cache = None
     set_project_registry(None)
