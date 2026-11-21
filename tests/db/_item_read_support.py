@@ -98,10 +98,14 @@ def sorted_rows(plan: str) -> int:
     return max((int(n) for n in re.findall(r'Sort  \(cost=[\d.]+ rows=(\d+)', plan)), default=0)
 
 
-def seed_plan_world(conn: psycopg.Connection[Any]) -> uuid.UUID:
+def seed_plan_world(conn: psycopg.Connection[Any], *, detector_scored: bool = False) -> uuid.UUID:
     """A project of :data:`PLAN_ROWS` items among another project's rows of the same size, the
-    shape a plan test reads at: a project filter is selective, so an index is the right plan."""
-    seed_items(conn, new_project(conn), PLAN_ROWS)
+    shape a plan test reads at: a project filter is selective, so an index is the right plan.
+    ``detector_scored`` gives both projects' items a detector confidence, all but a hundredth (the
+    walk's missing segment): a project that runs a detector looks like this, and the column's
+    statistics then describe each project rather than one scored beside one unscored."""
+    other = new_project(conn)
+    seed_items(conn, other, PLAN_ROWS)
     project = new_project(conn)
     seed_items(conn, project, PLAN_ROWS)
     # a person labelled the validated half and a model the rest: the sources a filter names
@@ -110,6 +114,12 @@ def seed_plan_world(conn: psycopg.Connection[Any]) -> uuid.UUID:
         'WHERE project_id = %s',
         (project,),
     )
+    if detector_scored:
+        conn.execute(
+            'UPDATE item_state SET detector_confidence = random() '
+            'WHERE project_id IN (%s, %s) AND item_key %% 100 <> 0',
+            (project, other),
+        )
     fill_item_summary(conn, project)
     conn.execute('VACUUM ANALYZE item_state')
     return project
