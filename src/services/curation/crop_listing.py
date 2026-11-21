@@ -15,6 +15,7 @@ from src.db.queries.item_filter import (
 from src.db.repos.item_reads import (
     ObjectSort,
     class_ids_by_name,
+    hidden_counts_rows,
     ids_to_item_keys,
     object_sort,
     read_item_page,
@@ -209,6 +210,37 @@ async def crop_page(
         )
         records = await load_item_records(session, [int(r['item_key']) for r in kept])
     return CropPage(records, next_cursor, counts)
+
+
+async def hidden_wire(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    *,
+    include_test: bool,
+    include_excluded: bool,
+) -> dict[str, Any]:
+    """What the list hides for ``f`` (the wire ``hidden`` block), read from the record, for the
+    computed orders that rank a pool outside the page statement.
+
+    Raises :class:`~src.db.queries.item_filter.FilterNotMovedError` for a family that has not
+    moved."""
+    refuse_pending(f)
+    async with project_tx(session, project_id):
+        scope = await resolve_scope(session, project_id, f)
+        hidden = await hidden_counts_rows(
+            session,
+            project_id,
+            f,
+            scope,
+            include_test=include_test,
+            include_excluded=include_excluded,
+        )
+    return {
+        'test_holdout': hidden.test_holdout,
+        'excluded': hidden.excluded,
+        'capped': hidden.capped,
+    }
 
 
 @dataclass(frozen=True)

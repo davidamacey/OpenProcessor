@@ -23,10 +23,12 @@ FIELDS: Final = frozenset({'cluster_uids'})
 
 SERVING_PARTITION: Final = (
     '(SELECT a.serving_partition_id FROM cluster_activations a '
-    "WHERE a.project_id = s.project_id AND a.target = 'item' AND a.level = 'class' "
+    "WHERE a.project_id = :flt_project AND a.target = 'item' AND a.level = 'class' "
     'ORDER BY a.updated_at DESC LIMIT 1)'
 )
-"""The partition the project serves, over the alias ``s`` (``item_state``)."""
+"""The partition the project serves. It reads the statement's bound ``:flt_project`` (every list
+statement binds it beside ``s.project_id = :flt_project``), so it does not depend on a row of the
+outer query: the planner evaluates it once and reads the membership index with the answer."""
 
 
 def member_score_at_most(value: float, b: Binder) -> str:

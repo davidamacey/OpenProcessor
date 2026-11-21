@@ -104,7 +104,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
     for name, value in {
         'project_tx': tx, 'resolve_scope': scope, 'load_item_records': records,
         'current_project_id': lambda: PROJECT, 'project_api_base': lambda: '/p',
-        'hidden_in_record': hidden,
+        'hidden_counts_rows': hidden,
     }.items():  # fmt: skip
         monkeypatch.setattr(image_view, name, value)
     monkeypatch.setattr(image_view.near_dup_repo, 'photo_groups', r.photo_groups)

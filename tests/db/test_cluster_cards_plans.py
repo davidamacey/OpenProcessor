@@ -2,18 +2,31 @@
 
 A cluster's members are read by X22 ``ix_cluster_memberships_cluster`` and the cluster-fit sorts by
 X23 ``ix_cluster_memberships_score`` (15a section 2.6, 15b P8); neither holds a sequential scan of
-``cluster_memberships``. The partition is seeded at 60,000 members in 300 clusters and analysed;
-the planner is left at its defaults, so a sequential scan shows when an index is not used.
+``cluster_memberships``. The partition is seeded at 60,000 members in 300 clusters, with an
+``item_state`` row for each, and analysed; the planner is left at its defaults, so a sequential
+scan shows when an index is not used.
 """
 
 from __future__ import annotations
 
+import asyncio
+import secrets
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
 from _research_seed import make_partition, make_project
+from sqlalchemy.dialects import postgresql
+
+from src.db.queries.item_filter import FilterScope, visibility_clauses
+from src.db.repos.item_reads import object_sort, read_item_page
+from src.domain.item_filter import ItemFilter
+from src.domain.list_totals import Total
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 pytestmark = pytest.mark.db
@@ -24,26 +37,44 @@ CLUSTERS = 300
 
 @pytest.fixture(scope='module')
 def seeded(pg):
-    """``(connection, partition id, one cluster uid)`` of an analysed partition of its own."""
+    """``(connection, partition id, one cluster uid, project id)`` of an analysed, served
+    partition of its own."""
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
         partition = make_partition(conn, project)
+        # item_key is global: this seeding takes its own block of keys. Foreign keys are off for
+        # this seeding connection only.
+        first = secrets.randbelow(10**6) * MEMBERS + 9_000_000
+        conn.execute('SET session_replication_role = replica')
+        conn.execute(
+            'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+            'geometry_source, geometry_revision, region_revision, created_at, updated_at) '
+            "SELECT %s + g, %s, g, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, 1, "
+            'now(), now() FROM generate_series(1, %s) g',
+            (first, project, MEMBERS),
+        )
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
             'state, score) '
-            'SELECT %s, %s, g, md5((g %% %s)::text)::uuid, %s, (g %% 1000) / 1000.0 '
+            'SELECT %s, %s, %s + g, md5((g %% %s)::text)::uuid, %s, (g %% 1000) / 1000.0 '
             'FROM generate_series(1, %s) g',
-            (partition, project, CLUSTERS, 'assigned', MEMBERS),
+            (partition, project, first, CLUSTERS, 'assigned', MEMBERS),
         )
+        conn.execute(
+            'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
+            "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', 'f', %s, 'test')",
+            (project, partition),
+        )
+        conn.execute('ANALYZE item_state')
         conn.execute('ANALYZE cluster_memberships')
         row = conn.execute(
             'SELECT cluster_uid FROM cluster_memberships WHERE partition_id = %s LIMIT 1',
             (partition,),
         ).fetchone()
         assert row is not None
-        yield conn, partition, row[0]
+        yield conn, partition, row[0], project
 
 
 def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
@@ -51,8 +82,40 @@ def explain(conn: Any, sql: str, params: dict[str, Any]) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
+class _Recorder:
+    """Stands in for the session: keeps the statement the repository function sends."""
+
+    def __init__(self) -> None:
+        self.statements: list[tuple[Any, Any]] = []
+
+    async def execute(self, statement: Any, params: Any = None) -> Any:
+        self.statements.append((statement, params))
+        return []
+
+
+def _page_plan(conn: Any, project: uuid.UUID, f: ItemFilter, sort_id: str) -> str:
+    """The plan of the page statement ``read_item_page`` sends for ``f`` in ``sort_id`` order."""
+    recorder = _Recorder()
+    asyncio.run(
+        read_item_page(
+            cast('AsyncSession', recorder),
+            project,
+            f,
+            FilterScope(project_id=project),
+            object_sort(sort_id),
+            state=None,
+            limit=50,
+            total=Total.exact(MEMBERS),
+            extra=visibility_clauses(include_test=False, include_excluded=False),
+        )
+    )
+    [(statement, params)] = recorder.statements
+    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
+    return explain(conn, str(compiled), {**compiled.params, **(params or {})})
+
+
 def test_a_clusters_members_are_read_by_the_member_index_in_score_order(seeded) -> None:
-    conn, partition, uid = seeded
+    conn, partition, uid, _project = seeded
     plan = explain(
         conn,
         'SELECT subject_key, score FROM cluster_memberships '
@@ -66,7 +129,7 @@ def test_a_clusters_members_are_read_by_the_member_index_in_score_order(seeded) 
 
 
 def test_the_cluster_fit_sort_walks_the_score_index(seeded) -> None:
-    conn, partition, _uid = seeded
+    conn, partition, _uid, _project = seeded
     plan = explain(
         conn,
         'SELECT subject_key, score FROM cluster_memberships '
@@ -80,12 +143,31 @@ def test_the_cluster_fit_sort_walks_the_score_index(seeded) -> None:
 
 
 def test_the_cluster_filter_probes_the_member_index_for_the_named_clusters(seeded) -> None:
-    conn, partition, uid = seeded
+    conn, partition, uid, _project = seeded
     plan = explain(
         conn,
         'SELECT m.subject_key FROM cluster_memberships m '
         'WHERE m.partition_id = %(p)s AND m.cluster_uid = ANY(%(u)s::uuid[])',
         {'p': partition, 'u': [str(uid)]},
     )
+    assert 'ix_cluster_memberships_cluster' in plan, plan
+    assert 'Seq Scan' not in plan, plan
+
+
+@pytest.mark.parametrize('direction', ['asc', 'desc'])
+def test_the_object_list_on_the_cluster_fit_sort_walks_the_score_index(seeded, direction) -> None:
+    """The page ``GET /crops?sort=cluster_score:<dir>`` reads (P8): X23 gives the order, so no
+    sort node and no sequential scan of either table."""
+    conn, _partition, _uid, project = seeded
+    plan = _page_plan(conn, project, ItemFilter(), f'cluster_score:{direction}')
+    assert 'ix_cluster_memberships_score' in plan, plan
+    assert 'Seq Scan' not in plan, plan
+    assert 'Sort' not in plan, plan
+
+
+def test_core_first_reads_a_clusters_members_without_a_sequential_scan(seeded) -> None:
+    """``order=core_first``: the cluster filter and the cluster-fit sort together, one page."""
+    conn, _partition, uid, project = seeded
+    plan = _page_plan(conn, project, ItemFilter(cluster_uids=[uid]), 'cluster_score:desc')
     assert 'ix_cluster_memberships_cluster' in plan, plan
     assert 'Seq Scan' not in plan, plan

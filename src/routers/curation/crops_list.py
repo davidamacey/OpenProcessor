@@ -27,9 +27,9 @@ from src.services.curation.crop_listing import (
     crop_page,
     crop_records_by_ids,
     crops_by_ids,
+    hidden_wire,
 )
-from src.services.curation.crop_orders import ordered_crops_page
-from src.services.curation.hidden_counts import hidden_counts
+from src.services.curation.crop_orders import CORE_FIRST_SORT, ordered_crops_page
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.list_locate import Absent
 from src.services.curation.wire import serialize_records
@@ -111,14 +111,16 @@ async def list_crops(
         )
     narrowed = not item_filter.is_empty()
     include_excluded = browse.include_excluded or 'excluded' in item_filter.review_status
-    if browse.order != 'default':
+    # The cluster view's cut line: the cluster's members, best-scored first, paged like any sort.
+    core_first = browse.order == 'core_first' and len(item_filter.cluster_uids) == 1
+    if browse.order != 'default' and not core_first:
         ranked = await _computed_order(
-            opensearch, session, item_filter, browse, cursor, limit, include_excluded
+            opensearch, session, item_filter, browse, limit, include_excluded
         )
         if ranked is not None:
             return ranked
     try:
-        sort_id, _clause = parse_crop_sort(browse.sort)
+        sort_id, _clause = parse_crop_sort(CORE_FIRST_SORT if core_first else browse.sort)
         wanted_filter = crop_filter(item_filter, browse)
         page = await crop_page(
             session,
@@ -144,9 +146,12 @@ async def list_crops(
             next_cursor=page.next_cursor,
             limit=limit,
             crops=serialize_records(page.records),
-            sort_applied=sort_id,
+            sort_applied='core_first' if core_first else sort_id,
             narrowed=narrowed,
             hidden=page.counts.hidden_wire(),
+            method='core_first' if core_first else None,
+            n_pool=page.counts.total.n if core_first else None,
+            n_unembedded=0 if core_first else None,
         )
     )
 
@@ -156,12 +161,12 @@ async def _computed_order(
     session: DbSessionDep,
     item_filter: Any,
     browse: Any,
-    cursor: str | None,
     limit: int,
     include_excluded: bool,
 ) -> JSONResponse | None:
-    """``order=outliers|core_first|diverse`` rank the matched pool in memory (lane S6c moves them
-    with the vectors); ``None`` from the ranker falls back to the plain sort."""
+    """``order=outliers|diverse`` rank the matched pool in memory (they take the vectors from the
+    search service until lane S6b moves them); ``None`` from the ranker falls back to the plain
+    sort."""
     listing = await resolve_listing(opensearch, session, current_project_id(), item_filter, browse)
     try:
         n_pool = int(
@@ -178,7 +183,6 @@ async def _computed_order(
             if len(item_filter.cluster_uids) == 1
             else None,
             item_filter=listing.item_filter,
-            cursor=cursor,
             limit=limit,
             k=browse.k,
             n_pool=n_pool,
@@ -190,15 +194,16 @@ async def _computed_order(
         raise server_error(503, 'opensearch unavailable', exc) from exc
     if ordered is None:
         return None
-    ordered['hidden'] = {
-        **await hidden_counts(
-            opensearch,
-            listing.filter_clauses,
+    try:
+        ordered['hidden'] = await hidden_wire(
+            session,
+            current_project_id(),
+            listing.item_filter,
             include_test=browse.include_test,
             include_excluded=include_excluded,
-        ),
-        'capped': False,
-    }
+        )
+    except FilterNotMovedError as exc:
+        raise _not_moved(exc) from exc
     return _json(ordered)
 
 

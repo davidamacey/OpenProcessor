@@ -8,19 +8,9 @@ aggregation counts them (https://docs.opensearch.org/latest/aggregations/bucket/
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from src.config.curation_accessors import items_index
-from src.db.repos.item_reads import HiddenResult, hidden_counts_rows
-
-
-if TYPE_CHECKING:
-    import uuid
-
-    from sqlalchemy.ext.asyncio import AsyncSession
-
-    from src.db.queries.item_filter import FilterScope
-    from src.domain.item_filter import ItemFilter
 
 
 async def hidden_counts(
@@ -52,20 +42,3 @@ async def hidden_counts(
     for key in named:
         counts[key] = int((buckets.get(key) or {}).get('doc_count', 0))
     return counts
-
-
-async def hidden_in_record(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    f: ItemFilter,
-    scope: FilterScope,
-    *,
-    include_test: bool,
-    include_excluded: bool,
-) -> HiddenResult:
-    """The items matching ``f`` that the list hides, read from the record: a summary sum when ``f``
-    is summary keys, else a count capped at ``TOTAL_CAP`` (``capped`` says a count is a lower
-    bound). A kind the page includes counts 0."""
-    return await hidden_counts_rows(
-        session, project_id, f, scope, include_test=include_test, include_excluded=include_excluded
-    )

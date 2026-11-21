@@ -59,12 +59,12 @@ def test_prepare_filter_include_test_keeps_holdout_items() -> None:
     assert 'NOT s.holdout' not in prepare_filter(None, include_test=True).extra
 
 
-def test_prepare_filter_cluster_uid_waits_for_lane_s6a() -> None:
-    """The cluster family moves with lane S6a: until then a cluster is refused, never ignored."""
-    with pytest.raises(RequestRejectedError) as raised:
-        prepare_filter(None, cluster_uid=uuid.uuid4())
-    assert raised.value.status_code == 400
-    assert 'cluster_uids' in str(raised.value.detail)
+def test_prepare_filter_cluster_uid_narrows_to_the_serving_partitions_cluster() -> None:
+    """A cluster is a filter of the record (``cluster_uids``), never ignored."""
+    uid = uuid.uuid4()
+    flt = prepare_filter(ItemFilter(cluster_uids=[uuid.uuid4()]), cluster_uid=uid)
+    assert uid in flt.item_filter.cluster_uids
+    assert len(flt.item_filter.cluster_uids) == 2
 
 
 def test_prepare_filter_date_range_binds_the_given_bounds() -> None:
@@ -96,7 +96,7 @@ def test_prepare_filter_a_tab_names_its_own_cohort() -> None:
 
 @pytest.mark.parametrize(
     ('tab', 'needle'),
-    [('no_such_tab', 'unknown review tab'), ('outliers', 'review_tab'), ('uncertainty', 'probe')],
+    [('no_such_tab', 'unknown review tab'), ('uncertainty', 'probe')],
 )
 def test_prepare_filter_refuses_a_tab_it_cannot_answer_before_any_query(
     tab: str, needle: str
@@ -271,7 +271,7 @@ async def test_a_refused_filter_never_reaches_the_encoder(monkeypatch: pytest.Mo
     search_fakes.install(monkeypatch)
     encoder = _fake_encoder()
     with pytest.raises(RequestRejectedError):
-        await _text(pe_encoder=encoder, cluster_uid=uuid.uuid4())
+        await _text(pe_encoder=encoder, tab='uncertainty')
     encoder.encode_text.assert_not_called()
 
 

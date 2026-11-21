@@ -139,10 +139,12 @@ def test_a_tab_that_contradicts_the_filters_own_is_refused() -> None:
 
 def test_a_family_that_has_not_moved_to_the_record_refuses_the_scope() -> None:
     from src.db.queries.item_filter import FilterNotMovedError
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.selection.scope import pool_scope
 
+    unmoved = ItemFilter(viz_box=(0.0, 0.0, 1.0, 1.0))
     with pytest.raises(FilterNotMovedError):
-        pool_scope(item_filter=None, review_tab=None, cluster_uid=uuid.uuid4())
+        pool_scope(item_filter=unmoved, review_tab=None, cluster_uid=None)
 
 
 def test_a_stored_scope_rebuilds_the_same_filter(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -370,11 +372,17 @@ def test_get_crops_order_diverse_uses_the_computed_order_when_enabled(
         'src.services.curation.diverse_order.compute_diverse_order',
         AsyncMock(return_value=['crop-b', 'crop-a']),
     )
+    # what the list hides is read from the record (the database tier's tests)
+    hidden = {'test_holdout': 3, 'excluded': 1, 'capped': False}
+    monkeypatch.setattr(
+        'src.routers.curation.crops_list.hidden_wire', AsyncMock(return_value=hidden)
+    )
     r = crops_app_client.get(
         '/curation/projects/default/crops', params={'order': 'diverse', 'page_size': 50}
     )
     assert r.status_code == 200
     body = r.json()
+    assert body['hidden'] == hidden
     assert body['total'] == 2
     assert [c['crop_id'] for c in body['crops']] == ['crop-b', 'crop-a']
 
@@ -485,10 +493,10 @@ def test_select_diverse_unmoved_filter_family_400(select_app_client: _Client) ->
     until then the scope is refused, never answered without the predicate."""
     r = select_app_client.post(
         '/curation/projects/default/select/diverse',
-        json={'k': 5, 'scope': {'cluster_uid': str(uuid.uuid4())}},
+        json={'k': 5, 'scope': {'item_filter': {'viz_box': [0.0, 0.0, 1.0, 1.0]}}},
     )
     assert r.status_code == 400
-    assert 'clusters' in r.json()['detail']
+    assert 'viz_box' in r.json()['detail']
 
 
 def test_select_diverse_sync_path_respects_k_and_stays_in_scope(

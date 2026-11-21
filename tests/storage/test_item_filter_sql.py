@@ -123,7 +123,7 @@ def test_a_cluster_filter_reads_the_memberships_of_the_serving_partition_only() 
     sql = _build(cluster_uids=uids)
     assert 'cluster_memberships' in sql.where
     assert 'serving_partition_id' in sql.where
-    assert 'a.project_id = s.project_id' in sql.where
+    assert 'a.project_id = :flt_project' in sql.where
     assert [str(u) for u in uids] in sql.params.values()
 
 

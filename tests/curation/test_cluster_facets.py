@@ -10,7 +10,6 @@ from pydantic import TypeAdapter
 
 from curation import query_fakes
 from curation._cluster_cards_helpers import curation_client, uid
-from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.schemas.curation.clusters import ClusterFacets
@@ -78,16 +77,6 @@ def _facets(client: TestClient, cluster: int = 1) -> dict[str, Any]:
     resp = client.get(f'{URL}/clusters/{uid(cluster)}/facets')
     assert resp.status_code == 200, resp.text
     return resp.json()
-
-
-def test_the_object_list_cannot_count_a_cluster_until_its_family_moves(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Every facet count below used to be checked against the total of the matching ``GET /crops``.
-    # The list refuses a cluster filter until lane S6a moves the clusters, which restores those
-    # cross-checks.
-    refusing = refusing_client(monkeypatch)
-    assert_not_moved(refusing, 'clusters', 'cluster_uids', cluster_uid=uid(1))
 
 
 def test_the_response_has_the_documented_shape(client: TestClient) -> None:

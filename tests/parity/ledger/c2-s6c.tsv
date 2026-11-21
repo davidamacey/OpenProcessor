@@ -1,0 +1,10 @@
+# Lane S6c (chapter 2): the cluster screens read the serving partition
+tests/curation/test_cluster_facets.py::test_the_object_list_cannot_count_a_cluster_until_its_family_moves	gone: the cluster filter is answered from the serving partition; python: tests/storage/test_item_filter_sql.py::test_a_cluster_filter_reads_the_memberships_of_the_serving_partition_only
+tests/curation/test_core_first_scale.py::test_core_first_pages_best_scored_members_without_a_cluster_scan	python: tests/curation/test_crops_cursor.py::test_core_first_pages_one_clusters_members_by_the_cluster_fit_sort
+tests/curation/test_state_filters_follow_registry.py::test_the_all_review_tab_waits_for_the_cluster_fit_family	python: tests/storage/test_item_filter_sql.py::test_the_outliers_tab_reads_the_membership_score_of_the_serving_partition
+tests/curation/test_semantic_search.py::test_prepare_filter_cluster_uid_waits_for_lane_s6a	python: tests/curation/test_semantic_search.py::test_prepare_filter_cluster_uid_narrows_to_the_serving_partitions_cluster
+tests/curation/test_semantic_search.py::test_prepare_filter_refuses_a_tab_it_cannot_answer_before_any_query[outliers-review_tab]	python: tests/storage/test_item_filter_sql.py::test_the_outliers_tab_reads_the_membership_score_of_the_serving_partition
+tests/curation/test_list_cursor.py::test_page_body_asks_for_one_extra_and_ends_on_the_tiebreak	gone: the search_after page helpers served only the OpenSearch core_first page, now a record sort; the keyset page is tests/curation/test_list_cursor.py::test_split_rows_gives_a_cursor_only_when_more_remain
+tests/curation/test_list_cursor.py::test_page_body_resumes_after_the_cursor	gone: the search_after page helpers are deleted with the OpenSearch core_first page
+tests/curation/test_list_cursor.py::test_split_page_gives_a_cursor_only_when_more_remain	gone: the search_after page helpers are deleted with the OpenSearch core_first page
+tests/curation/test_list_cursor.py::test_page_body_keeps_a_sort_that_already_ends_on_the_tiebreak	gone: the search_after page helpers are deleted with the OpenSearch core_first page

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import uuid
 from typing import Any
+from unittest.mock import AsyncMock
 
 import numpy as np
 import pytest
@@ -174,6 +175,11 @@ def test_diverse_order_honors_k(
 
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     monkeypatch.setattr(diverse_order, 'fetch_pool_embeddings', _fake_fetch)
+    # what the list hides is read from the record (the database tier's tests)
+    monkeypatch.setattr(
+        'src.routers.curation.crops_list.hidden_wire',
+        AsyncMock(return_value={'test_holdout': 0, 'excluded': 0, 'capped': False}),
+    )
     diverse_order._ORDER_CACHE.clear()
 
     r = client.get(f'{P}/crops', params={'order': 'diverse', 'k': 2})

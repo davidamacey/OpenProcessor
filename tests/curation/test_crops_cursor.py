@@ -4,6 +4,8 @@ of every sort: `tests/curation/test_list_cursor.py`, `tests/db/test_item_reads.p
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
@@ -52,6 +54,26 @@ def test_a_page_serves_its_records_totals_hidden_counts_and_cursor(
     assert body['hidden'] == {'test_holdout': 3, 'excluded': 1, 'capped': True}
     assert 'join_truncated' not in body
     assert all('image_path' not in c and 'source_image_path' not in c for c in body['crops'])
+
+
+def test_core_first_pages_one_clusters_members_by_the_cluster_fit_sort(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cut-line order is the record's ``cluster_score:desc`` page of the one named cluster:
+    a cursor like any sort, no pool ranked outside the page statement."""
+    uid = uuid.uuid4()
+    page = CropPage([record(1)], 'more', counts(Total.exact(4221)))
+    script = Scripted(page=page)
+    client = scripted_client(monkeypatch, script)
+    body = client.get(
+        f'{BASE}/crops', params={'cluster_uid': str(uid), 'order': 'core_first', 'limit': 60}
+    ).json()
+    call = script.page_calls[-1]
+    assert call['sort_id'] == 'cluster_score:desc'
+    assert call['filter'].cluster_uids == [uid]
+    assert (body['sort_applied'], body['method']) == ('core_first', 'core_first')
+    assert (body['total'], body['n_pool'], body['n_unembedded']) == (4221, 4221, 0)
+    assert body['next_cursor'] == 'more'
 
 
 def test_an_unknown_total_is_served_as_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
