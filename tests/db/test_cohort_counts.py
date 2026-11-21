@@ -121,6 +121,31 @@ async def test_the_summary_counts_every_cohort_per_class_in_one_pass(world: Any)
 
 
 @pytest.mark.asyncio
+async def test_a_cohort_whose_filter_has_not_moved_is_unknown_and_the_others_still_count(
+    world: Any,
+) -> None:
+    _pg, project, _k = world
+    # model_disagreements reads the probe's result table, which is not on the record yet
+    unmoved = CohortQuery(ItemFilter(review_tab='model_disagreements'))
+    moved = CohortQuery(ItemFilter(), 'detector_blind_spots')
+
+    async with async_session_factory()() as session:
+        counts, _undecided = await cohort_summary_counts(
+            session,
+            project,
+            [unmoved, moved],
+            CohortQuery(ItemFilter(review_tab='to_label')),
+            PROFILE,
+        )
+
+    assert counts[0].total.unknown
+    assert counts[0].groups_unknown
+    assert counts[0].groups == {}
+    assert counts[1].total.n == 1
+    assert not counts[1].groups_unknown
+
+
+@pytest.mark.asyncio
 async def test_a_grouped_count_over_its_budget_answers_none_not_a_partial_matrix(
     world: Any,
 ) -> None:

@@ -54,6 +54,7 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for slug, record in records.items():
             project = record.id
+            photos = seed_record(conn, slug, project, root)
             profile = _profile(conn, project)
             run = _one(conn.execute(_RUN, (project, *profile)))
             lineage = uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-near-dup-group')
@@ -62,16 +63,15 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
                     'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
                     "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', %s, %s, "
                     '2, 1, 1) RETURNING id',
-                    (run, lineage, f'{slug}-item-0001'),
+                    (run, lineage, photos[1]),
                 )
             )
-            for n, rep in ((1, True), (2, False)):
+            for n, rep in ((1, True), (2, False)):  # image level: a member is a photo key
                 conn.execute(
                     'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, '
                     "is_representative, cosine_to_rep) VALUES (%s, 'dedup', %s, %s, %s, 1)",
-                    (run, f'{slug}-item-000{n}', group, rep),
+                    (run, photos[n], group, rep),
                 )
-            seed_record(conn, slug, project, root)
             out[slug] = {
                 'job_id': str(finished_job(conn, project, 'noop')),
                 'run_id': str(run),

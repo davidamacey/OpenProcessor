@@ -14,7 +14,13 @@ from src.config.projects import new_project_names
 from src.db.repos import jobs as repo
 from src.db.session import sync_deployment_tx, sync_project_tx
 from src.db.vector_ddl import TARGET_CODES
-from src.domain.embedding_spaces import index_role_for
+from src.domain.embedding_spaces import (
+    LEGACY_BOX_NESTED_PATH,
+    LEGACY_ITEM_STATE_FIELD,
+    LEGACY_ITEM_VECTOR_FIELD,
+    Target,
+    index_role_for,
+)
 
 
 if TYPE_CHECKING:
@@ -48,6 +54,15 @@ def make_project(pg: PgDatabase, slug: str | None = None, status: str = 'active'
     return project
 
 
+#: The search-side columns a project's first primary space of a target keeps until lane S9a drops
+#: them (``embedding_spaces._search_columns``): (vector field, state field, nested path).
+_LEGACY_COLUMNS = {
+    Target.ITEM: (LEGACY_ITEM_VECTOR_FIELD, LEGACY_ITEM_STATE_FIELD, None),
+    Target.BOX: (f'{LEGACY_BOX_NESTED_PATH}.embedding', None, LEGACY_BOX_NESTED_PATH),
+    Target.FRAME: (LEGACY_ITEM_VECTOR_FIELD, None, None),
+}
+
+
 def seed_default_spaces(pg: PgDatabase, project: uuid.UUID) -> None:
     """The three primary, ready default embedding spaces a real project create writes.
 
@@ -72,8 +87,9 @@ def seed_default_spaces(pg: PgDatabase, project: uuid.UUID) -> None:
         for row in default_space_rows(project, frame=frame, crop=crop, created_by='test'):
             conn.execute(
                 'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, '
-                'dim, role, status, index_role, vector_field, vector_table, vector_index, created_by) '
-                'SELECT %s, %s, %s, %s, %s, %s, %s, %s, t.name, t.name, %s::jsonb, %s FROM '
+                'dim, role, status, index_role, vector_field, state_field, nested_path, vector_table, '
+                'vector_index, created_by) '
+                'SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, t.name, %s::jsonb, %s FROM '
                 "(SELECT 'vec.v' || lock_key || '_' || %s || '_' || %s AS name FROM projects "
                 'WHERE id = %s) AS t',
                 (
@@ -85,6 +101,7 @@ def seed_default_spaces(pg: PgDatabase, project: uuid.UUID) -> None:
                     row.role.value,
                     row.status.value,
                     index_role_for(row.target),
+                    *_LEGACY_COLUMNS[row.target],
                     json.dumps(row.vector_index.model_dump(mode='json')),
                     row.created_by,
                     TARGET_CODES[row.target],

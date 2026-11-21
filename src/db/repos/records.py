@@ -59,6 +59,8 @@ LABEL_OPERATION_KINDS = (
     'geometry',
     'draw',
     'audit_start',
+    'region_edit',
+    'region_verdict',
     'holdout_freeze',
     'assist_loop_propagate',
     'assist_loop_review',
