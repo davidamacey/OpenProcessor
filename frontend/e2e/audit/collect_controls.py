@@ -202,7 +202,7 @@ def serve_app(preset: str | None) -> Iterator[str]:
     if url:
         yield url.rstrip('/')
         return
-    server = states._load('harness.server')
+    server = states.load('harness.server')
     build = subprocess.run(
         ['npm', 'run', 'build'],
         cwd=server.ROOT,
