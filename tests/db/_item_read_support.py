@@ -125,7 +125,9 @@ class PlanSession:
 class _Rows:
     def __init__(self, cursor: psycopg.Cursor[Any]) -> None:
         names = [c.name for c in cursor.description or []]
-        self._rows = [dict(zip(names, r, strict=True)) for r in cursor.fetchall()] if names else []
+        # the raw rows too: columns that share a name (four unnamed counts) collapse in a dict
+        self.tuples = cursor.fetchall() if names else []
+        self._rows = [dict(zip(names, r, strict=True)) for r in self.tuples]
 
     def __iter__(self) -> Any:
         from types import SimpleNamespace

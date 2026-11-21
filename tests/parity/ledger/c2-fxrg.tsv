@@ -1,0 +1,2 @@
+# Lane FX-RG (chapter 2): the region counts of the dashboard roll up the record, one count per box (S2b).
+tests/curation/test_stats_dataset_region_detectors_agg.py::test_region_detectors_agg_counts_crops_not_boxes	python: tests/curation/test_stats_dataset_region_detectors_agg.py::test_every_box_is_counted_once_whatever_its_state

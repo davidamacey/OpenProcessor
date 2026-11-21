@@ -9,9 +9,11 @@ by ``uq_box_state_item_box``. The pattern and the seed-project switch of ``test_
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from typing import Any
 
+import _storage_seed as seed
 import psycopg
 import pytest
 from _research_seed import make_project
@@ -39,6 +41,19 @@ def planner(pg: Any) -> Any:
             yield conn, row[0]
             return
         project = make_project(conn, f'txtplan-{uuid.uuid4().hex[:8]}')
+        # an empty table gives every index on project_id the same cost, so the planner may take any
+        # of them: read the plans over boxes whose texts are all different, as stored ones are
+        items = [
+            seed.item(conn, project, seed.photo(conn, project, f'p{n}'), f'i{n}')
+            for n in range(250)
+        ]
+        conn.execute(
+            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, detector, text_fold, '
+            "ordinal) SELECT %s, i, 'b' || n, '{0.1,0.1,0.2,0.2}'::real[], 'accepted', "
+            "'det' || (n %% 3), md5(i::text || n::text), 0 "
+            'FROM unnest(%s::bigint[]) AS i, generate_series(1, 20) AS n',
+            (project, items),
+        )
         conn.execute('ANALYZE box_state')
         conn.execute('SET enable_seqscan = off')
         yield conn, project
@@ -92,11 +107,19 @@ def test_the_trigram_candidates_use_x7(planner: Any) -> None:
 
 def test_the_candidate_folds_are_read_by_item_key(planner: Any) -> None:
     conn, project = planner
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT item_key FROM box_state WHERE project_id = %s LIMIT 3', (project,)
+        ).fetchall()
+    ]
     plan = _plan(
         conn,
         'SELECT DISTINCT b.text_fold FROM box_state b WHERE b.project_id = %(p)s '
         'AND b.item_key = ANY(%(k)s) AND b.text_fold IS NOT NULL',
-        {'p': project, 'k': [1, 2, 3]},
+        {'p': project, 'k': keys},
     )
-    assert 'uq_box_state_item_box' in plan or 'ix_box_state_text' in plan, plan
+    # the keys are an index condition of whichever box_state index the planner takes (the unique
+    # (item_key, box_id) or, by skip scan, a (project_id, state, item_key) one), never a filter
+    assert re.search(r'Index Cond:.*item_key = ANY', plan), plan
     assert 'Seq Scan' not in plan, plan

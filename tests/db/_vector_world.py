@@ -135,6 +135,11 @@ class _More:
     def scalar_one(self) -> Any:
         return self._rows.scalar_one()
 
+    def one(self) -> tuple[Any, ...]:
+        """The only row, as a tuple of its values (what a SQLAlchemy ``Row`` unpacks to)."""
+        [found] = self._rows.tuples
+        return tuple(found)
+
     def one_or_none(self) -> Any:
         found = self._rows.all()
         return found[0] if found else None

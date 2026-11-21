@@ -7,6 +7,7 @@ is found by word prefix. A later write with no text removes the copy (15b sectio
 
 from __future__ import annotations
 
+import asyncio
 import random
 import uuid
 from typing import Any
@@ -31,10 +32,43 @@ from src.services.record.context import fold_context
 
 
 pytest_plugins = ['_records_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine', 'active_profile')]
 
 BOX = (0.2, 0.2, 0.4, 0.4)
 LINE = {'text': 'Smith Motors', 'box_norm': [0.1, 0.1, 0.5, 0.2], 'confidence': 0.9}
+
+
+@pytest.fixture
+def active_profile(world: uuid.UUID) -> None:
+    """An active region profile: the fold refuses a stored reading under a project without one."""
+    from src.db.repos import config as repo
+
+    async def activate() -> None:
+        async with async_session_factory()() as session, project_tx(session, world):
+            doc = await repo.save_config(
+                session,
+                project_id=world,
+                kind='region_profile',
+                name='plates',
+                body={
+                    'text_reader': 'ocr',
+                    'text_uppercase': True,
+                    'text_charset': '[A-Z0-9]',
+                    'text_len_min': 2,
+                    'text_len_max': 10,
+                },
+                expected_revision=None,
+            )
+            await repo.activate(
+                session,
+                project_id=world,
+                axis='detection_profile',
+                config_id=doc.id,
+                revision=doc.revision,
+                expected_active=None,
+            )
+
+    asyncio.run(activate())
 
 
 @pytest.fixture
@@ -51,7 +85,9 @@ def seeded(pg_env: Any, world: uuid.UUID) -> tuple[uuid.UUID, int, int, int]:
 async def _write_box(
     project: uuid.UUID, item_key: int, det: int, reader: int, read: str | None
 ) -> None:
-    texts = [] if read is None else [{'reader': 'ocr', 'analyser_id': reader, 'text': read}]
+    # a box keeps the readings stored for it until its reader stores another: "no text" is the
+    # reader's new reading of nothing, not an absent one
+    texts = [{'reader': 'ocr', 'analyser_id': reader, 'text': read}]
     async with async_session_factory()() as session, project_tx(session, project):
         prepared = await prepare_region_write(
             session,

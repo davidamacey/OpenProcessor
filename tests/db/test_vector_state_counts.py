@@ -102,7 +102,8 @@ def test_the_counts_equal_the_rows_of_the_embedding_state_filter(
 
 
 def test_a_filter_narrows_the_counted_items(pg: PgDatabase, search_world: World) -> None:
-    where = item_filter_sql(ItemFilter(class_id=1), FilterScope())
+    # a class id filter reads the class family the route resolves from the registry
+    where = item_filter_sql(ItemFilter(class_id=1), FilterScope(class_id_family=(1,)))
     narrowed, _ = _count(pg, search_world, where)
     everything, _ = _count(pg, search_world)
     assert 0 < sum(narrowed) < sum(everything)

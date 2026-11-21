@@ -8,7 +8,6 @@ from fastapi import HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._crop_params import CropBrowse, crop_filter
@@ -58,7 +57,7 @@ async def training_cohorts(
             [_query(c['params'], c['row_kind'], class_id) for c in cohorts],
             region_profile_or_neutral(),
         )
-    except (FilterNotMovedError, UnknownCandidateModeError, ValueError) as exc:
+    except (UnknownCandidateModeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {
         'cohorts': [
@@ -94,7 +93,7 @@ async def training_cohort_summary(session: DbSessionDep, registry: RegistryDep) 
             _query(UNDECIDED.params, UNDECIDED.row_kind, None),
             region_profile_or_neutral(),
         )
-    except (FilterNotMovedError, UnknownCandidateModeError, ValueError) as exc:
+    except (UnknownCandidateModeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return build_summary(
         cohorts,

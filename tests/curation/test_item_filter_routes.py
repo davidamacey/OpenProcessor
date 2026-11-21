@@ -5,16 +5,21 @@ from __future__ import annotations
 
 import json
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 
 from curation.crops_route_fakes import BASE, Scripted, scripted_client
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
 
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 SHARED_PARAMS = {
     'class_name',
@@ -71,19 +76,45 @@ def fake_os() -> _RecordingOS:
     return _RecordingOS()
 
 
-@pytest.fixture
-def app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
+def _mounted_app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
     monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from _curation_app import mount_curation_routers
 
-    from curation.review_rail_fakes import serve_review_rail
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    return app
+
+
+@pytest.fixture
+def app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
+    """The routes with the review rail and the request session stood in (no database)."""
+    from curation.review_rail_fakes import serve_review_rail
+
+    app = _mounted_app(monkeypatch, fake_os)
     serve_review_rail(app, monkeypatch)
     return app
+
+
+@pytest.fixture
+def db_app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, world: uuid.UUID) -> FastAPI:
+    """The routes over the migrated database of ``world``: the request session is a real one."""
+    return _mounted_app(monkeypatch, fake_os)
+
+
+@pytest.fixture
+def statements() -> Iterator[list[str]]:
+    """Every statement (with its parameters) the app's engines send while the test runs."""
+    seen: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, parameters: Any, *_a: Any) -> None:
+        seen.append(f'{statement} {parameters!r}')
+
+    event.listen(Engine, 'before_cursor_execute', record)
+    yield seen
+    event.remove(Engine, 'before_cursor_execute', record)
 
 
 @pytest.mark.parametrize('path', FILTERED_ROUTES)
@@ -107,31 +138,34 @@ PARAMS = {
     'path', ['/review/to_label', '/stats/classes', '/stats/dataset', '/clusters', '/regions']
 )
 @pytest.mark.db
-@pytest.mark.usefixtures('world')
 def test_the_filter_reaches_the_query(
-    app: FastAPI, fake_os: _RecordingOS, request: pytest.FixtureRequest, path: str
+    db_app: FastAPI,
+    fake_os: _RecordingOS,
+    statements: list[str],
+    request: pytest.FixtureRequest,
+    path: str,
 ) -> None:
     if path == '/regions':
         request.getfixturevalue('reference_region_profile')
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(db_app, raise_server_exceptions=False) as client:
         r = client.get(f'{_common.config.api_prefix}/projects/default{path}', params=PARAMS)
     assert r.status_code < 500, r.text
-    sent = ' '.join(fake_os.bodies)
-    for needle in ('hot dog', 'crop_area_norm', 'embedding_state', 'import_ids', 'class_validated'):
-        assert needle in sent, (path, needle)
+    sent = ' '.join([*fake_os.bodies, *statements])
+    # each condition as the search body spells it, or as the record's SQL does
+    for spellings in (
+        ('hot dog',),
+        ('crop_area_norm', 's.area >='),
+        ('embedding_state', 'vector_gaps'),
+        ('import_ids',),
+        ('class_validated',),
+    ):
+        assert any(spelling in sent for spelling in spellings), (path, spellings)
 
 
 @pytest.mark.parametrize('path', ['/stats/classes', '/clusters'])
 @pytest.mark.db
-@pytest.mark.usefixtures('world')
-def test_a_malformed_band_is_a_400(app: FastAPI, path: str) -> None:
-    from src.core.db_session import get_db
-
-    async def no_database() -> Any:  # the filter is refused before any session is used
-        yield None
-
-    app.dependency_overrides[get_db] = no_database
-    with TestClient(app, raise_server_exceptions=False) as client:
+def test_a_malformed_band_is_a_400(db_app: FastAPI, path: str) -> None:
+    with TestClient(db_app, raise_server_exceptions=False) as client:
         r = client.get(
             f'{_common.config.api_prefix}/projects/default{path}',
             params={'min_area': '0.9', 'max_area': '0.1'},
