@@ -45,8 +45,7 @@ async function flushMicrotasks(): Promise<void> {
 const EXPORT_STATUS_SUCCESS = {
   status: 'success',
   last_run: '2026-09-24T12:00:00Z',
-  export_dir: '/data/export/yolo/v1',
-  path: '/data/export/yolo/v1',
+  export_name: 'v1',
   version_tag: 'v1',
   dataset_sha: 'abc123',
   seed: null,
@@ -71,8 +70,7 @@ const EXPORT_STATUS_SUCCESS = {
 const EXPORT_STATUS_PRE_D5343CB = {
   status: 'success',
   last_run: '2026-09-20T12:00:00Z',
-  export_dir: '/data/export/yolo/v0',
-  path: '/data/export/yolo/v0',
+  export_name: 'v0',
   version_tag: 'v0',
   dataset_sha: 'old123',
   seed: 42,
@@ -135,7 +133,7 @@ function makeFetchMock(
       return Promise.resolve(
         jsonResponse({
           status: 'success',
-          export_dir: '/data/export/yolo/v2',
+          export_name: 'v2',
           image_count: 500,
           object_count: 620,
           split_counts: { train: 400, val: 80, test: 20 },

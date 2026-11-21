@@ -40,8 +40,7 @@ export function datasetLabel(d: ExportDataset): string {
   const samp = d.sampling === 'stratified_even' ? ' · sampled' : '';
   const cur = d.is_current ? ' · current' : '';
   const when = d.exported_at ? d.exported_at.slice(0, 16).replace('T', ' ') : '';
-  const dir = d.export_dir.split('/').pop() ?? d.export_dir;
-  return `${dir} (${n} imgs${samp}${tag}${cur}) ${when}`.trim();
+  return `${d.export_name} (${n} imgs${samp}${tag}${cur}) ${when}`.trim();
 }
 
 export function checkSeverityClass(s: PreflightCheck['severity']): string {

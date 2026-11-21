@@ -175,7 +175,7 @@
       job at a time.
     </p>
   {/if}
-  {#if !dataset.datasetExportDir}
+  {#if !dataset.datasetExport}
     <p
       class="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 text-meta text-warn-text"
     >
@@ -183,7 +183,7 @@
     </p>
   {:else}
     <TrainForm
-      datasetExportDir={dataset.datasetExportDir}
+      datasetExport={dataset.datasetExport}
       {profiles}
       {presets}
       {holdout}

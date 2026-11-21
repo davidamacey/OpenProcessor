@@ -166,8 +166,8 @@
       {#if run.exportState.last_run}
         · {formatTimestamp(run.exportState.last_run)}
       {/if}
-      {#if run.exportState.export_dir}
-        · <code class="text-fg-2">{run.exportState.export_dir}</code>
+      {#if run.exportState.export_name}
+        · <code class="text-fg-2">{run.exportState.export_name}</code>
       {/if}
       {#if run.exportState.error}
         · <span class="text-danger-text">{run.exportState.error}</span>

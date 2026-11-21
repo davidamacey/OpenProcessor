@@ -56,7 +56,7 @@ def register_train_mount(stub):
         {
             'status': 'success',
             'last_run': '2026-09-01T00:00:00Z',
-            'export_dir': '/nas/exports/2026-09-01',
+            'export_name': '2026-09-01',
         },
     )
     stub.on('GET', r'/export/datasets(\?|$)', {'datasets': []})

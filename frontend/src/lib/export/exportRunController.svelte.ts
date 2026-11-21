@@ -29,7 +29,7 @@ function statusFromResult(res: ExportResult): ExportStatus {
   return {
     status: res.status,
     last_run: res.finished_at ?? res.started_at ?? new Date().toISOString(),
-    export_dir: res.export_dir ?? null,
+    export_name: res.export_name ?? null,
     error: res.status === 'failed' ? (res.message ?? 'unknown error') : null,
     message: res.message ?? null,
     image_count: res.image_count ?? null,
@@ -87,7 +87,7 @@ export function createExportRunController(loadAll: () => Promise<void>) {
             pollHandle = null;
           }
           if (s.status === 'success') {
-            toastStore.success(`Export complete: ${s.export_dir ?? 'see manifest'}`);
+            toastStore.success(`Export complete: ${s.export_name ?? 'see manifest'}`);
             await loadAll();
           } else if (s.status === 'failed') {
             toastStore.error(`Export failed: ${s.error ?? 'unknown'}`);
@@ -126,7 +126,7 @@ export function createExportRunController(loadAll: () => Promise<void>) {
       }
       exportRunning = false;
       if (res.status === 'success') {
-        toastStore.success(`Export complete: ${res.export_dir ?? res.status}`);
+        toastStore.success(`Export complete: ${res.export_name ?? res.status}`);
         // Bug 1: the "frozen multi-class export" card/registry download
         // buttons are gated on `hasMulticlassExport`, which only
         // `loadAll()` (re-fetching `{API_PREFIX}/export/datasets`) can

@@ -34,9 +34,9 @@
       <p class="text-meta text-fg-2">{run.exportState?.message ?? '…'}</p>
     {:else if run.exportState?.status === 'success'}
       <p class="mb-2 text-body text-success-text">Export complete.</p>
-      {#if run.exportState.export_dir}
+      {#if run.exportState.export_name}
         <p class="mb-3 break-all text-meta text-fg-2">
-          <code>{run.exportState.export_dir}</code>
+          <code>{run.exportState.export_name}</code>
         </p>
       {/if}
       {#if run.exportState.split_counts || run.exportState.image_count != null || run.exportState.object_count != null}

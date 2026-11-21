@@ -94,7 +94,7 @@ describe('runExport', () => {
     vi.mocked(exportYolo).mockResolvedValue({
       status: 'success',
       finished_at: '2026-01-02T00:00:00Z',
-      export_dir: '/out/v1',
+      export_name: 'v1',
       image_count: 7,
       object_count: 9,
     } as never);
@@ -108,7 +108,7 @@ describe('runExport', () => {
     expect(c.exportState).toMatchObject({
       status: 'success',
       last_run: '2026-01-02T00:00:00Z',
-      export_dir: '/out/v1',
+      export_name: 'v1',
       error: null,
       image_count: 7,
       object_count: 9,
@@ -117,7 +117,7 @@ describe('runExport', () => {
     });
     expect(c.exportRunning).toBe(false);
     expect(c.exportModalOpen).toBe(true);
-    expect(toastStore.success).toHaveBeenCalledWith('Export complete: /out/v1');
+    expect(toastStore.success).toHaveBeenCalledWith('Export complete: v1');
     expect(loadAll).toHaveBeenCalledTimes(1);
     c.dispose();
   });

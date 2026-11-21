@@ -98,7 +98,7 @@ describe('TrainForm — GPU picker', () => {
     instance = mount(TrainForm, {
       target,
       props: {
-        datasetExportDir: '/data/export',
+        datasetExport: { profile_name: null, export_name: 'v1' },
         profiles: [],
         presets: [],
         preflight: null,
@@ -137,7 +137,7 @@ describe('TrainForm — GPU picker', () => {
     instance = mount(TrainForm, {
       target,
       props: {
-        datasetExportDir: '/data/export',
+        datasetExport: { profile_name: null, export_name: 'v1' },
         profiles: [],
         presets: [],
         preflight: null,
