@@ -60,7 +60,7 @@ async def test_the_manifest_holds_every_exportable_item_in_key_order(
 ) -> None:
     pg, project = world
     written = await _write(project, tmp_path / 'm.jsonl')
-    rows = list(repo.read_export_manifest(tmp_path / 'm.jsonl'))
+    rows = list(repo.read_manifest_rows(tmp_path / 'm.jsonl'))
     expected = _scalar(
         pg,
         'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated '
@@ -102,6 +102,93 @@ async def test_an_export_during_labelling_reflects_one_snapshot(
         pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
     )
     assert after == PHOTOS > written
+
+
+def _own_project(pg: Any, photos: int = 200) -> uuid.UUID:
+    """A small project the test may change; the module's project stays as seeded."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        seed_items(conn, project, photos)
+    return project
+
+
+def _add_negative_frame(pg: Any, project: uuid.UUID, photo_key: int, import_id: uuid.UUID) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id, label_state) '
+            "VALUES (%s, %s, 'import', %s, 'negative')",
+            (photo_key, project, import_id),
+        )
+
+
+def _new_import(pg: Any, project: uuid.UUID) -> uuid.UUID:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(  # type: ignore[index]
+            'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+            "VALUES (%s, 'k', 'yolo', '[]', '{}') RETURNING id",
+            (project,),
+        ).fetchone()[0]
+
+
+@pytest.mark.asyncio
+async def test_a_change_between_the_scope_and_the_manifest_does_not_split_the_export(
+    world: Any, tmp_path: Path
+) -> None:
+    pg, _ = world
+    project = _own_project(pg)
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            cohort = await repo.export_cohort(session, project, None)
+        # A labeller commits between the scope and the manifest: the whole export sees it.
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(
+                'UPDATE item_state SET class_validated = NOT class_validated WHERE project_id = %s',
+                (project,),
+            )
+            keys = {
+                r[0]
+                for r in conn.execute(
+                    'SELECT item_key FROM item_state WHERE project_id = %s AND class_validated',
+                    (project,),
+                )
+            }
+        async with project_tx(session, project):
+            written = await repo.write_export_manifest(
+                session, cohort, tmp_path / 'm.jsonl', negatives_project=project
+            )
+    rows = list(repo.read_manifest_rows(tmp_path / 'm.jsonl'))
+    assert written == len(rows) == len(keys) > 0
+    assert {r['item_key'] for r in rows} == keys
+
+
+@pytest.mark.asyncio
+async def test_the_negative_frames_are_read_in_the_same_snapshot_as_the_items(
+    world: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pg, _ = world
+    project = _own_project(pg)
+    import_id = _new_import(pg, project)
+    first = _scalar(pg, 'SELECT min(photo_key) FROM photos WHERE project_id = %s', project)
+    _add_negative_frame(pg, project, first, import_id)
+    added = {'done': False}
+    original = repo._line
+
+    def _line_then_add(row: Any) -> str:
+        if not added['done']:
+            added['done'] = True
+            _add_negative_frame(pg, project, first + 1, import_id)
+        return original(row)
+
+    monkeypatch.setattr(repo, '_line', _line_then_add)
+    async with async_session_factory()() as session, project_tx(session, project):
+        cohort = await repo.export_cohort(session, project, None)
+    async with async_session_factory()() as session, project_tx(session, project):
+        await repo.write_export_manifest(
+            session, cohort, tmp_path / 'm.jsonl', negatives_project=project
+        )
+    assert added['done']
+    assert [f['photo_key'] for f in repo.read_negative_rows(tmp_path / 'm.jsonl')] == [first]
+    assert _scalar(pg, 'SELECT count(*) FROM photo_provenance WHERE project_id = %s', project) == 2
 
 
 @pytest.mark.asyncio

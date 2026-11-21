@@ -171,19 +171,35 @@ def _line(row: Any) -> str:
     )
 
 
-async def write_export_manifest(session: AsyncSession, cohort: Select[Any], path: Path) -> int:
+def negatives_path(path: Path) -> Path:
+    """The file beside the manifest ``path`` that holds the reviewed-negative frames."""
+    return path.with_name(path.name + '.negatives')
+
+
+async def write_export_manifest(
+    session: AsyncSession,
+    cohort: Select[Any],
+    path: Path,
+    *,
+    negatives_project: uuid.UUID | None = None,
+) -> int:
     """Write the cohort to ``path`` (JSON lines, ``item_key`` order); the number of rows written.
 
     ``session`` is inside its ``project_tx`` and has run no statement: the isolation level is
     chosen through ``Session.connection``, the one point where SQLAlchemy lets a transaction choose
     it. One ``REPEATABLE READ READ ONLY`` transaction reads through a server-side cursor
-    (``Session.stream``) and is closed before this returns; the file is written whole or not at all.
+    (``Session.stream``) and is closed before this returns; the files are written whole or not at
+    all. The cohort statement runs inside that snapshot, so the item list is one consistent cut
+    whatever was committed after the filter was resolved. With ``negatives_project`` the project's
+    reviewed-negative frames are read in the same snapshot into :func:`negatives_path`.
     """
     await session.connection(
         execution_options={'isolation_level': EXPORT_ISOLATION, 'postgresql_readonly': True}
     )
     statement = _manifest_statement(cohort)
     partial = path.with_name(path.name + '.part')
+    negatives = negatives_path(path)
+    negatives_partial = negatives.with_name(negatives.name + '.part')
     written = 0
     try:
         stream = await session.stream(statement)
@@ -192,28 +208,40 @@ async def write_export_manifest(session: AsyncSession, cohort: Select[Any], path
                 lines = ''.join(_line(row) + '\n' for row in chunk)
                 await asyncio.to_thread(out.write, lines)
                 written += len(chunk)
+        if negatives_project is not None:
+            frames = await _read_negative_frames(session, negatives_project)
+            lines = ''.join(json.dumps(f, separators=(',', ':')) + '\n' for f in frames)
+            await asyncio.to_thread(negatives_partial.write_text, lines, 'utf-8')
         await session.commit()
         await asyncio.to_thread(os.replace, partial, path)
+        if negatives_project is not None:
+            await asyncio.to_thread(os.replace, negatives_partial, negatives)
     except BaseException:
         if session.in_transaction():
             await session.rollback()
         await asyncio.to_thread(partial.unlink, True)
+        await asyncio.to_thread(negatives_partial.unlink, True)
         raise
     return written
 
 
-def read_export_manifest(path: Path) -> Iterator[dict[str, Any]]:
+def read_manifest_rows(path: Path) -> Iterator[dict[str, Any]]:
     """The rows of a manifest file, in the order they were written (no transaction is open)."""
     with path.open(encoding='utf-8') as handle:
         for line in handle:
             yield json.loads(line)
 
 
-async def read_negative_frames(
+def read_negative_rows(path: Path) -> list[dict[str, Any]]:
+    """The reviewed-negative frames written beside the manifest ``path``, in ``image_id`` order."""
+    return list(read_manifest_rows(negatives_path(path)))
+
+
+async def _read_negative_frames(
     session: AsyncSession, project_id: uuid.UUID
 ) -> list[dict[str, Any]]:
     """The photos a dataset import marked as reviewed negatives, in ``image_id`` order: ``photo_key``,
     ``image_id`` (wire), ``storage_key``, ``negative_for``, ``dataset_split``, ``source_stem``,
-    ``stratum`` and ``hard_negative``. The caller's session is inside its ``project_tx``."""
+    ``stratum`` and ``hard_negative``; read inside the manifest's snapshot."""
     rows = (await session.execute(_NEGATIVE_FRAMES, {'project': project_id})).all()
     return [{**r._asdict(), 'image_id': to_wire(r.image_id)} for r in rows]

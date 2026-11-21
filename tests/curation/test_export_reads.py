@@ -76,6 +76,18 @@ class _Session:
     def in_transaction(self) -> bool:
         return self._open
 
+    async def execute(self, statement: Any, params: dict[str, Any]) -> Any:
+        self.calls.append('execute')
+        self.statements.append(statement)
+        image_id = uuid.UUID(int=7)
+        frames = [
+            SimpleNamespace(
+                image_id=image_id, _asdict=lambda: {'photo_key': 7, 'image_id': image_id}
+            )
+        ]
+        assert params == {'project': PROJECT}
+        return SimpleNamespace(all=lambda: frames)
+
     async def commit(self) -> None:
         self.calls.append('commit')
         self._open = False
@@ -137,7 +149,7 @@ async def test_the_manifest_holds_the_row_tuple_in_item_key_order(tmp_path: Path
     cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
     path = tmp_path / 'm.jsonl'
     await repo.write_export_manifest(session, cohort, path)  # type: ignore[arg-type]
-    rows = list(repo.read_export_manifest(path))
+    rows = list(repo.read_manifest_rows(path))
     assert [r['item_key'] for r in rows] == [1, 2, 3]
     assert set(rows[0]) == {
         'photo_key',
@@ -168,6 +180,31 @@ async def test_a_failed_read_leaves_no_file_and_no_open_transaction(tmp_path: Pa
         await repo.write_export_manifest(session, cohort, path)  # type: ignore[arg-type]
     assert session.calls[-1] == 'rollback'
     assert not path.exists()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_the_negative_frames_are_read_inside_the_manifest_snapshot(tmp_path: Path) -> None:
+    session = _Session([_row(1, 10), _row(2, 11), _row(3, 12)])
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    path = tmp_path / 'm.jsonl'
+    await repo.write_export_manifest(session, cohort, path, negatives_project=PROJECT)  # type: ignore[arg-type]
+    assert session.calls == ['connection', 'stream', 'execute', 'commit']
+    frames = repo.read_negative_rows(path)
+    assert frames == [{'photo_key': 7, 'image_id': uuid.UUID(int=7).hex}]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_leaves_no_negatives_file(tmp_path: Path) -> None:
+    session = _Session([_row(i, i) for i in range(1, 6)], fail_after=2)
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    with pytest.raises(RuntimeError, match='connection lost'):
+        await repo.write_export_manifest(
+            session,  # type: ignore[arg-type]
+            cohort,
+            tmp_path / 'm.jsonl',
+            negatives_project=PROJECT,
+        )
     assert not list(tmp_path.iterdir())
 
 

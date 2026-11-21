@@ -174,6 +174,6 @@ _.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo
 _.export_cohort  # src/db/repos/export_reads.py, the one export selection: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
 _.count_export_cohort  # src/db/repos/export_reads.py, the capped count of the selection: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
 _.write_export_manifest  # src/db/repos/export_reads.py, the manifest writer: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
-_.read_export_manifest  # src/db/repos/export_reads.py, the manifest reader: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
-_.read_negative_frames  # src/db/repos/export_reads.py, the reviewed-negative frames: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
+_.read_manifest_rows  # src/db/repos/export_reads.py, the manifest reader: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
+_.read_negative_rows  # src/db/repos/export_reads.py, the reviewed-negative frames of a manifest: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
 _.exportable_clause  # src/db/repos/export_reads.py, the three conditions of an exportable item: first caller lane S7e (chapter 2); entry removed by that lane
