@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import new_project, seed_items
+from _item_read_support import new_project, seed_item_rows, seed_photos
 from _storage_seed import analyser
 from fixtures.job_rows import sql
 from projects.combine.record_world import RecordWorld
@@ -216,13 +216,14 @@ def big(pg: Any) -> Iterator[Any]:
     ) as conn:
         det = analyser(conn)
         projects = [new_project(conn) for _ in range(2)]
+        seed_photos(conn, projects, ROWS)  # keys alternate between the projects
         frozen = {}
         for project in projects:
             frozen[project] = _seed(conn, project, det)
+        # the seed rewrote every photo row (its sha256): vacuum so the planner's page and
+        # visibility numbers are the settled ones, not whatever autovacuum has reached
+        conn.execute('VACUUM (ANALYZE) photos')
         conn.execute('ANALYZE')
-        # The project the plans read is the one seeded second: its keys follow the other's, so a
-        # primary-key scan with a project filter would walk ROWS useless rows (planning two
-        # projects whose keys interleave is the planner's free choice, cheap either way at LIMIT 200).
         target = projects[1]
         floors = conn.execute(
             'SELECT (SELECT min(photo_key) FROM photos WHERE project_id = %s), '
@@ -240,7 +241,7 @@ def big(pg: Any) -> Iterator[Any]:
 
 
 def _seed(conn: Any, project: uuid.UUID, det: int) -> uuid.UUID:
-    seed_items(conn, project, ROWS)
+    seed_item_rows(conn, project)
     conn.execute(
         "UPDATE photos SET content_sha256 = decode(md5(photo_key::text) || md5(photo_key::text || 'x'), 'hex') "
         'WHERE project_id = %s',
@@ -281,13 +282,13 @@ def _seed(conn: Any, project: uuid.UUID, det: int) -> uuid.UUID:
     conn.execute(
         'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, withdraws_claim_id) '
         "SELECT project_id, 'human', 'api', 'withdraw', 'claim', claim_id FROM claims "
-        "WHERE project_id = %s AND kind = 'holdout_frozen' AND photo_key %% 10 = 0",
+        "WHERE project_id = %s AND kind = 'holdout_frozen' AND (photo_key / 2) %% 10 = 0",
         (project,),
     )
     conn.execute(
         'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
         'origin_image_id) SELECT photo_key, project_id, %s, %s, gen_random_uuid() FROM photos '
-        'WHERE project_id = %s AND photo_key %% 10 < 4',
+        'WHERE project_id = %s AND (photo_key / 2) %% 10 < 4',
         ('combine', 'other', project),
     )
     _seed_results(conn, project, det)
@@ -319,7 +320,8 @@ def _seed_results(conn: Any, project: uuid.UUID, det: int) -> None:
         "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes WHERE project_id = %s",
         (det, project),
     )
-    photos = 'FROM photos WHERE project_id = %s AND photo_key %% 10 = 0'
+    # keys alternate between the two projects: halve them first, or one project gets every row
+    photos = 'FROM photos WHERE project_id = %s AND (photo_key / 2) %% 10 = 0'
     for statement in (
         "INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status) SELECT photo_key, project_id, %s, 'ok' ",
         'INSERT INTO photo_derivatives (photo_key, project_id, analyser_id, aspect) SELECT photo_key, project_id, %s, 1.3 ',
@@ -373,10 +375,8 @@ def _page(big: Any, project: uuid.UUID) -> tuple[list[int], list[int]]:
 
 def test_r1_a_source_page_walks_the_photo_key_index(big: Any) -> None:
     plan = _plan(big.conn, reads.source_photos_statement(big.a, big.photo_floor + 5000, PAGE))
-    # Each seeded project owns one contiguous key range, so walking ``pk_photos`` with the project
-    # as a filter is as cheap as ``ix_photos_project_photo`` and the planner may take either; both
-    # are a keyset range read. The gate item: at many interleaved projects it must be the latter.
-    _indexed(plan, ['ix_photos_project_photo', 'pk_photos'], 'photos')
+    # The two projects' keys alternate, so only ``ix_photos_project_photo`` serves the page.
+    _indexed(plan, ['ix_photos_project_photo'], 'photos')
 
 
 def test_r2_the_pages_items_use_the_photo_key_index(big: Any) -> None:
@@ -468,8 +468,7 @@ def test_p1_the_probe_of_an_earlier_source_reads_the_sha256_index(big: Any) -> N
     ('statement', 'indexes'),
     [
         (reads.PIN_UPDATED_SQL, ['ix_item_state_updated']),
-        # as R1: a project's keys are one contiguous range here, so ``pk_photos`` serves the top 1 too
-        (reads.PIN_PHOTO_SQL, ['ix_photos_project_photo', 'pk_photos']),
+        (reads.PIN_PHOTO_SQL, ['ix_photos_project_photo']),
         (reads.PIN_TOTAL_SQL, ['sum_items']),
     ],
 )
