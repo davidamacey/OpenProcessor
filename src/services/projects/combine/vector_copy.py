@@ -2,7 +2,8 @@
 
 A vector is comparable between two projects only when both hold a space of the same ``space_key``
 (model and version), and it is the vector of what the subject is now only when its ``input_rev``
-is the subject's own revision (geometry for an item, region for a box, none for a frame). The pure
+is the subject's own revision (the token of its box for an item, region for a box, none for a
+frame; a label or a freeze keeps an item's vector current, a moved box does not). The pure
 part (:func:`vector_plan`, :func:`current`, :func:`select_vectors`) decides which source vectors
 qualify; :func:`copy_vectors` writes them with the target's own revisions, read after the page's
 last fold. A vector that does not qualify is left out and counted: the person's ``backfill``
@@ -52,8 +53,8 @@ def current(row_rev: int, state_rev: int) -> bool:
 class ItemSubject:
     source_key: int
     target_key: int
-    geometry_revision: int
-    """The source item's geometry revision."""
+    crop_revision: int
+    """The token of the source item's box (``src.domain.item_geometry.crop_revision``)."""
     region_revision: int
 
 
@@ -99,7 +100,7 @@ def select_vectors(
     if (held := vectors.get(Target.ITEM)) is not None:
         for subject in items:
             vector = _take(
-                picked, plan.get(Target.ITEM), held, subject.source_key, subject.geometry_revision
+                picked, plan.get(Target.ITEM), held, subject.source_key, subject.crop_revision
             )
             if vector is not None:
                 picked.items[subject.target_key] = vector
@@ -143,7 +144,7 @@ async def copy_vectors(
     picked: Selection,
     revisions: Mapping[int, tuple[int, int]],
 ) -> int:
-    """Write the selected vectors; ``revisions`` are the target items' ``(geometry, region)``
+    """Write the selected vectors; ``revisions`` are the target items' ``(crop, region)``
     revisions after the page's last fold. A box the target has no row for is counted dropped.
     Returns the number of vectors dropped here and in :func:`select_vectors`."""
     dropped = picked.dropped

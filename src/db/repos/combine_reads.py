@@ -25,6 +25,7 @@ from src.db.models.items import ClassOpinion, Detection, Item, ItemNote, ItemReg
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.repos.upserts import any_of
+from src.domain.item_geometry import crop_revision
 from src.domain.wire_ids import to_wire
 
 
@@ -227,9 +228,9 @@ def frozen_crop_ids_statement(op_ids: Sequence[uuid.UUID]) -> Select[*tuple[Any,
 
 def target_revisions_statement(item_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:
     """R11, the target's own revisions of items: ``pk_item_state``."""
-    return select(
-        ItemStateRow.item_key, ItemStateRow.geometry_revision, ItemStateRow.region_revision
-    ).where(any_of(ItemStateRow.item_key, sorted(set(item_keys))))
+    return select(ItemStateRow.item_key, ItemStateRow.bbox, ItemStateRow.region_revision).where(
+        any_of(ItemStateRow.item_key, sorted(set(item_keys)))
+    )
 
 
 PIN_UPDATED_SQL = text(
@@ -312,11 +313,11 @@ async def frozen_crop_ids(session: AsyncSession, op_ids: Sequence[uuid.UUID]) ->
 async def target_revisions(
     session: AsyncSession, item_keys: Sequence[int]
 ) -> dict[int, tuple[int, int]]:
-    """``(geometry_revision, region_revision)`` of each item (R11)."""
+    """``(crop revision of its box, region_revision)`` of each item (R11)."""
     if not item_keys:
         return {}
     rows = await session.execute(target_revisions_statement(item_keys))
-    return {r.item_key: (r.geometry_revision, r.region_revision) for r in rows}
+    return {r.item_key: (crop_revision(r.bbox), r.region_revision) for r in rows}
 
 
 async def source_pin(session: AsyncSession, project_id: uuid.UUID) -> SourcePin:
