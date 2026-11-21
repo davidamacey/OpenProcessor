@@ -260,7 +260,7 @@ def _scan_once(
     return read_op_export(root, path_guard=path_guard)
 
 
-def _front_keys(images: list[Path]) -> list[tuple[Path, str]]:
+def front_keys(images: list[Path]) -> list[tuple[Path, str]]:
     """``(image, file key)`` of each image the front can name; an image under no mounted root
     (for example one only readable under the export root) has no key and stays unsized."""
     from src.clients import photo_path
@@ -280,7 +280,7 @@ async def _fill_sizes(sizes: ImageSizes) -> None:
     cannot read stays unknown, and the reader reports it as ``image_unreadable``."""
     from src.clients import photo_path
 
-    keyed = await asyncio.to_thread(_front_keys, list(sizes.wanted))
+    keyed = await asyncio.to_thread(front_keys, list(sizes.wanted))
     if not keyed:
         return
     answers = await photo_path.get_photo_path_client().fingerprint(

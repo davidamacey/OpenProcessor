@@ -115,11 +115,31 @@ def test_no_keys_means_no_statement() -> None:
 def test_every_family_is_one_statement_by_set_never_one_per_item() -> None:
     session = _Session([_state_row(1), _state_row(2), _state_row(3)])
     _run(session, [1, 2, 3])
-    assert len(session.statements) == 13
+    assert len(session.statements) == 14
     for statement in session.statements:
         assert '= ANY' in statement
+    assert sum('FROM photo_provenance' in s for s in session.statements) == 1
     assert 'FROM item_state AS s JOIN photos AS p' in session.statements[0]
     assert 'LEFT OUTER JOIN project_classes AS c' in session.statements[0]
+
+
+def test_an_items_split_and_negative_frame_come_from_its_photos_provenance_rows() -> None:
+    provenance: list[dict[str, Any]] = [
+        {'photo_key': 100, 'dataset_split': None, 'label_state': 'labeled'},
+        {'photo_key': 100, 'dataset_split': 'val', 'label_state': 'negative'},
+        {'photo_key': 100, 'dataset_split': 'train', 'label_state': None},
+        {'photo_key': 101, 'dataset_split': 'test', 'label_state': 'labeled'},
+    ]
+    empty: list[dict[str, Any]] = []
+    session = _Session(
+        [_state_row(1, 100), _state_row(2, 101), _state_row(3, 102)],
+        *[empty] * 12,
+        provenance,
+    )
+    by_key = {r.item_key: r for r in _run(session, [1, 2, 3])}
+    assert (by_key[1].dataset_split, by_key[1].on_negative_frame) == ('val', True)
+    assert (by_key[2].dataset_split, by_key[2].on_negative_frame) == ('test', False)
+    assert (by_key[3].dataset_split, by_key[3].on_negative_frame) == (None, False)
 
 
 def test_the_near_dup_group_of_a_page_is_one_read_and_mapped_to_its_item() -> None:

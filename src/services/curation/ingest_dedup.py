@@ -54,25 +54,29 @@ class IngestDedupMixin:
         return {'image_id': image_id} if image_id in found else None
 
     async def resolve_contents(self, entries: Sequence[ContentRef]) -> list[Resolved]:
-        """Each file's content against the stored photos: one read by SHA-256, one by the ids the
-        other files would take."""
-        if not entries:
-            return []
-        project = await bound_project_id()
-        shas = [bytes.fromhex(c.sha256) for c in entries]
-        async with async_session_factory()() as session, project_tx(session, project):
-            held = await photos_by_sha256(session, project, shas)
-            fresh = [c for c, sha in zip(entries, shas, strict=True) if sha not in held]
-            taken = await photo_keys_by_image_id(
-                session, project, [content_image_id(c.imohash) for c in fresh]
-            )
-        resolved: list[Resolved] = []
-        for content, sha in zip(entries, shas, strict=True):
-            holder = held.get(sha)
-            if holder is not None:
-                resolved.append(Resolved({'image_id': holder[1]}, content.imohash))
-            elif content_image_id(content.imohash) in taken:
-                resolved.append(Resolved(None, content.sha256))
-            else:
-                resolved.append(Resolved(None, content.imohash))
-        return resolved
+        return await resolve_stored_contents(entries)
+
+
+async def resolve_stored_contents(entries: Sequence[ContentRef]) -> list[Resolved]:
+    """Each file's content against the stored photos: one read by SHA-256, one by the ids the
+    other files would take."""
+    if not entries:
+        return []
+    project = await bound_project_id()
+    shas = [bytes.fromhex(c.sha256) for c in entries]
+    async with async_session_factory()() as session, project_tx(session, project):
+        held = await photos_by_sha256(session, project, shas)
+        fresh = [c for c, sha in zip(entries, shas, strict=True) if sha not in held]
+        taken = await photo_keys_by_image_id(
+            session, project, [content_image_id(c.imohash) for c in fresh]
+        )
+    resolved: list[Resolved] = []
+    for content, sha in zip(entries, shas, strict=True):
+        holder = held.get(sha)
+        if holder is not None:
+            resolved.append(Resolved({'image_id': holder[1]}, content.imohash))
+        elif content_image_id(content.imohash) in taken:
+            resolved.append(Resolved(None, content.sha256))
+        else:
+            resolved.append(Resolved(None, content.imohash))
+    return resolved

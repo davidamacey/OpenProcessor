@@ -11,13 +11,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import File, Query, Response, UploadFile
-from opensearchpy.exceptions import OpenSearchException
 
 from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
 from src.db.session import async_session_factory
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._dataset_import_models import (
     DatasetFormatsResponse,
     DatasetImportEntry,
@@ -34,6 +33,7 @@ from src.routers.curation._dataset_import_views import job_wire, preview_wire
 from src.routers.curation._dataset_issue_wire import issues_to_wire
 from src.services.classes.registry import ClassRegistryError
 from src.services.curation.dataset_import import control, runner, upload_job
+from src.services.curation.dataset_import.already_stored import count_already_stored
 from src.services.curation.dataset_import.options import DatasetImportRequest, DatasetPreviewRequest
 from src.services.curation.dataset_import.paths import (
     DatasetPathNotAllowedError,
@@ -89,33 +89,6 @@ async def _prepare(request: DatasetPreviewRequest, registry: ClassRegistry) -> P
         ) from None
 
 
-async def _already_indexed(opensearch: Any, prepared: PreparedImport) -> int:
-    """Entries whose resolved path an images doc already carries (a re-import
-    of the same files). Content duplicates under other paths are found at
-    import time, where the bytes are hashed."""
-    paths = [str(e.abs_image_path.resolve()) for e in prepared.scan.entries]
-    if not paths:
-        return 0
-    cfg = get_curation_config()
-    found: set[str] = set()
-    try:
-        for i in range(0, len(paths), 1000):
-            resp = await opensearch.search(
-                index=cfg.images_index,
-                body={
-                    'size': 1000,
-                    'query': {'terms': {'image_path': paths[i : i + 1000]}},
-                    '_source': ['image_path'],
-                },
-            )
-            found.update(
-                h['_source'].get('image_path') for h in (resp.get('hits') or {}).get('hits') or []
-            )
-    except OpenSearchException:
-        return 0
-    return len(found & set(paths))
-
-
 # ------------------------------------------------------------------- upload
 
 
@@ -149,11 +122,10 @@ async def upload_dataset(file: Annotated[UploadFile, File()]) -> DatasetUploadAc
 
 
 @router.post('/datasets/preview', response_model=DatasetPreview)
-async def preview_dataset(
-    body: DatasetPreviewRequest, opensearch: OpenSearchDep, registry: RegistryDep
-) -> DatasetPreview:
+async def preview_dataset(body: DatasetPreviewRequest, registry: RegistryDep) -> DatasetPreview:
     prepared = await _prepare(body, registry)
-    return preview_wire(prepared, already_indexed=await _already_indexed(opensearch, prepared))
+    stored = await count_already_stored([e.abs_image_path for e in prepared.scan.entries])
+    return preview_wire(prepared, already_indexed=stored)
 
 
 # ------------------------------------------------------------------- start

@@ -131,6 +131,18 @@ def provenance_of_photos_statement(
     )
 
 
+def item_wire_provenance_statement(photo_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:
+    """What the item wire serves of the photos' sources, by set: ``uq_photo_provenance_source``
+    (``photo_key`` leads). Inside ``project_tx``, so row-level security adds the project."""
+    return (
+        select(
+            PhotoProvenance.photo_key, PhotoProvenance.dataset_split, PhotoProvenance.label_state
+        )
+        .where(any_of(PhotoProvenance.photo_key, sorted(set(photo_keys))))
+        .order_by(PhotoProvenance.photo_key, PhotoProvenance.provenance_key)
+    )
+
+
 async def combined_photo_keys(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
 ) -> set[int]:

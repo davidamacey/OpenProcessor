@@ -185,6 +185,24 @@ async def test_negatives_unlabeled_and_splits(tmp_path: Path, monkeypatch) -> No
 
 
 @pytest.mark.asyncio
+async def test_the_item_records_serve_the_imported_split(tmp_path: Path, monkeypatch) -> None:
+    from src.config.project_context import current_project_id
+    from src.db.repos.item_records import load_item_records
+    from src.db.session import async_session_factory, project_tx
+
+    h = Harness(tmp_path, monkeypatch)
+    h.registry.add('car')
+    root = tmp_path / 'ds'
+    write_yolo(root, names=['car'], images={'pos': ['0 0.5 0.5 0.2 0.2']}, split='val')
+    await h.run(h.request(root, map_all(h.registry, 'car')))
+    keys = h.item_keys()
+    project_id = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        records = await load_item_records(session, keys)
+    assert [(r.dataset_split, r.on_negative_frame) for r in records] == [('val', False)]
+
+
+@pytest.mark.asyncio
 async def test_freeze_test_split_marks_holdout_and_leaves_current_untouched(
     tmp_path: Path, monkeypatch
 ) -> None:

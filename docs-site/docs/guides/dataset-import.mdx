@@ -96,7 +96,9 @@ curl -s -X POST "$API/curation/projects/cars/datasets/preview" \
 
 The response has `format`, `root`, `source_sha`, `import_key`, `splits`, `totals`,
 `classes` (per class: `boxes`, `images`, `suggestion`, `resolved`), `region`, `issues`,
-`blocking`, `force_allowed` and `estimate`. For COCO with explicit files add
+`blocking`, `force_allowed` and `estimate`. `totals.images_already_indexed` counts the images
+whose exact bytes a photo of the project already holds (by content, whatever the file name or
+folder). For COCO with explicit files add
 `"coco_annotations": [{"path": "annotations/instances_train.json", "images_dir": "images/train", "split": "train"}]`
 to `source`.
 

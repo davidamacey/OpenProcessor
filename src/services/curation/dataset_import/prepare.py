@@ -38,8 +38,7 @@ from src.services.curation.dataset_import.scan import scan_dataset, source_sha
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from src.clients.curation_opensearch import ClassRegistryFile
-    from src.services.classes.registry import ClassRegistry
+    from src.services.classes.registry import ClassRegistry, RegistryDoc
     from src.services.curation.dataset_import.options import DatasetPreviewRequest
     from src.services.curation.dataset_import.paths import PathGuard
     from src.services.curation.dataset_import.scan import DatasetScan
@@ -80,7 +79,7 @@ class ProjectView:
     export_root: Path | None
 
 
-def registry_class_views(reg: ClassRegistryFile) -> list[RegistryClassView]:
+def registry_class_views(reg: RegistryDoc) -> list[RegistryClassView]:
     return [
         RegistryClassView(
             class_id=c.class_id,
@@ -119,7 +118,7 @@ def _pack_synonyms() -> dict[str, str]:
     return {norm_class_name(k): v for k, v in pack.synonyms.items()}
 
 
-def pin_project_view(registry: ClassRegistryFile) -> ProjectView:
+def pin_project_view(registry: RegistryDoc) -> ProjectView:
     """Read the bound project's classes, synonyms, region profile and export
     root once."""
     from src.config.curation_accessors import get_curation_config

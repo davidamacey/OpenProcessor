@@ -6,8 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import RegionFields, get_region_fields
-
 
 if TYPE_CHECKING:
     import uuid
@@ -36,7 +34,6 @@ class ImportContext:
     export_root: Path | None
     freeze_test: bool
     ledger: Ledger
-    region_fields: RegionFields = field(default_factory=get_region_fields)
     stem_resolutions: dict[str, Any] = field(default_factory=dict)
     """OpenProcessor-export stems resolved to existing docs (per chunk)."""
     seen_images: dict[str, dict[str, Any]] = field(default_factory=dict)

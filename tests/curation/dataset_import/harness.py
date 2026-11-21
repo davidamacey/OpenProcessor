@@ -276,6 +276,18 @@ class Harness:
                 key,
             )
 
+    def item_keys(self) -> list[int]:
+        """The integer keys of every visible item, in key order."""
+        return [
+            r[0]
+            for r in sql(
+                PG,
+                'SELECT item_key FROM item_state WHERE excluded = false AND project_id = %s '
+                'ORDER BY item_key',
+                current_project_id(),
+            )
+        ]
+
     @property
     def items(self) -> dict[str, dict[str, Any]]:
         """Every item the record shows (excluded ones are gone for a person), by wire crop id, in

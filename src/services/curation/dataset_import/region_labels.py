@@ -16,10 +16,10 @@ import dataclasses
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.clients.occ_locks import is_human_marker
 from src.config.region_source import CANDIDATE_IMPORT
 from src.db.repos.results import ResultWrite
 from src.domain import claim_builders_import
+from src.domain.fold_locks import is_human_marker
 from src.domain.region_boxes import next_box_id
 from src.services.curation.ingest_index import IMPORT_ANALYSER_NAME
 from src.services.curation.item_doc import DetectedItem

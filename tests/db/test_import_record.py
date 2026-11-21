@@ -4,8 +4,10 @@ Each read names the index it uses and holds no sequential scan of ``photos``, ``
 ``claims`` in a project of 30,000 photos (``ANALYZE`` after the seed; no planner option is set):
 
 - an import's lookup of a photo by its content key: ``uq_photos_image_id`` (``project_id, image_id``);
+- the preview's lookup of the bytes the project already holds: `uq_photos_sha256`;
 - the ledger resume and the undo walk over an import's provenance rows: ``ix_photo_provenance_import_id``;
 - the combine copy's duplicate check over a set of photos: ``uq_photo_provenance_source``;
+- the item wire's read of a page's sources (split, negative frame): ``uq_photo_provenance_source``;
 - the reconcile and undo read of an import's claims by its operation: ``uq_claims_op_subject``.
 
 The behaviour tests (an import never overrides a person; undo leaves items a person claimed) are owed
@@ -30,8 +32,10 @@ from src.db.models.photos import Photo
 from src.db.repos.claims import _LIVE_OF_OPERATION
 from src.db.repos.photo_provenance import (
     import_provenance_statement,
+    item_wire_provenance_statement,
     provenance_of_photos_statement,
 )
+from src.db.repos.photos import photos_by_sha256_statement
 from src.db.repos.upserts import any_of
 from src.db.session import async_session_factory, project_tx
 from src.domain.history import HUMAN_LABEL_WRITER
@@ -65,9 +69,10 @@ def plan_world(pg):
         assert row is not None
         import_id = row[0]
         conn.execute(
-            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
-            'height, frame, decode_route, source) '
-            "SELECT %s, gen_random_uuid(), decode(md5(n::text), 'hex'), 'source/' || n || '.jpg', "
+            'INSERT INTO photos (project_id, image_id, imohash, content_sha256, storage_key, '
+            'size_bytes, width, height, frame, decode_route, source) '
+            "SELECT %s, gen_random_uuid(), decode(md5(n::text), 'hex'), "
+            "decode(md5(n::text) || md5(n::text || 'x'), 'hex'), 'source/' || n || '.jpg', "
             "10, 640, 480, 1, 'gpu', 'test' FROM generate_series(1, %s) AS n",
             (project, PHOTOS),
         )
@@ -134,6 +139,12 @@ def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(plan
     _assert_indexed(_explain(conn, statement), 'uq_photos_image_id')
 
 
+def test_the_previews_lookup_of_stored_bytes_reads_the_sha256_index(plan_world) -> None:
+    conn, project, _import_id, _ops = plan_world
+    wanted = [bytes.fromhex(uuid.uuid4().hex * 2) for _ in range(500)]
+    _assert_indexed(_explain(conn, photos_by_sha256_statement(project, wanted)), 'uq_photos_sha256')
+
+
 def test_the_ledger_resume_reads_an_imports_provenance_by_its_partial_index(plan_world) -> None:
     conn, project, import_id, _ops = plan_world
     plan = _explain(conn, import_provenance_statement(project, import_id, 0))
@@ -149,6 +160,13 @@ def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(
         )
     ]
     plan = _explain(conn, provenance_of_photos_statement(project, keys, 'combine'))
+    _assert_indexed(plan, 'uq_photo_provenance_source')
+
+
+def test_the_item_wires_read_of_a_pages_sources_uses_the_provenance_key_index(plan_world) -> None:
+    conn, _project, _import_id, _ops = plan_world
+    keys = [r[0] for r in conn.execute('SELECT photo_key FROM photos LIMIT 500')]
+    plan = _explain(conn, item_wire_provenance_statement(keys))
     _assert_indexed(plan, 'uq_photo_provenance_source')
 
 

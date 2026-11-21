@@ -27,6 +27,7 @@ from src.db.models.items import ClassOpinion, Detection, ItemNote, ItemRegionRes
 from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.repos.near_dup import item_groups
+from src.db.repos.photo_provenance import item_wire_provenance_statement
 
 
 if TYPE_CHECKING:
@@ -292,6 +293,10 @@ class ItemRecord:
     capture: CaptureRecord | None = None
     near_dup: PhotoGroup | None = None
     """The item's dedup group in the current item run (:func:`near_dup.item_groups`)."""
+    dataset_split: str | None = None
+    """The split the photo's first import row that names one gave it."""
+    on_negative_frame: bool = False
+    """Some import or combine row of the photo says the frame was reviewed as a negative."""
 
 
 _STATE_COLUMNS = tuple(f.name for f in fields(ItemStateRecord))
@@ -384,6 +389,21 @@ async def _captures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[in
     return {r['photo_key']: _build(CaptureRecord, r) for r in rows}
 
 
+async def _sources(
+    session: AsyncSession, photo_keys: Sequence[int]
+) -> dict[int, tuple[str | None, bool]]:
+    """Per photo: the first row's dataset split that names one, and whether any row says negative
+    (the same meaning the item filter and the image detail give the two)."""
+    out: dict[int, tuple[str | None, bool]] = {}
+    for row in await _rows(session, item_wire_provenance_statement(photo_keys)):
+        split, negative = out.get(row['photo_key'], (None, False))
+        out[row['photo_key']] = (
+            split or row['dataset_split'],
+            negative or row['label_state'] == 'negative',
+        )
+    return out
+
+
 def _state_of(row: dict[str, Any]) -> ItemStateRecord:
     return _build(ItemStateRecord, row, crop_id=row['item_crop_id'])
 
@@ -454,8 +474,14 @@ def _optional[T: DataclassInstance](record: type[T], row: dict[str, Any] | None)
     return None if row is None else _build(record, row)
 
 
-def _record(state: dict[str, Any], fam: _Families, groups: dict[int, PhotoGroup]) -> ItemRecord:
+def _record(
+    state: dict[str, Any],
+    fam: _Families,
+    groups: dict[int, PhotoGroup],
+    sources: dict[int, tuple[str | None, bool]],
+) -> ItemRecord:
     key = state['item_key']
+    split, negative = sources.get(state['photo_key'], (None, False))
     detections = (_build(DetectionRecord, r) for r in fam.detections.get(key, ()))
     region = fam.regions.get(key)
     return ItemRecord(
@@ -482,6 +508,8 @@ def _record(state: dict[str, Any], fam: _Families, groups: dict[int, PhotoGroup]
         text_lines=tuple(_build(TextLineRecord, r) for r in fam.lines.get(key, ())),
         capture=fam.captures.get(state['photo_key']),
         near_dup=groups.get(key),
+        dataset_split=split,
+        on_negative_frame=negative,
     )
 
 
@@ -504,4 +532,5 @@ async def load_item_records(
     groups: dict[int, PhotoGroup] = {}
     for project in {r['project_id'] for r in states.values()}:
         groups.update(await item_groups(session, project, list(states)))
-    return [_record(states[key], fam, groups) for key in keys if key in states]
+    sources = await _sources(session, photo_keys)
+    return [_record(states[key], fam, groups, sources) for key in keys if key in states]
