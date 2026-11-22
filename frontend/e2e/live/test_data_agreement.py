@@ -71,28 +71,22 @@ def test_dashboard_cluster_count_agrees_with_stats_dataset(
         pytest.skip('the live project has no clusters yet; nothing to agree on')
     page = guarded_page.page
     page.goto(f'{live_url}{page_path(live_project, "/dashboard")}', wait_until='domcontentloaded')
-    # `data-testid="dataset-cluster-count"` (DatasetStats.svelte) is only
-    # in source as of this change — the deployment at OP_CROPWRIGHT_LIVE_URL
-    # is a prior build without it (this tier is instructed not to rebuild
-    # or restart the container), so select by the stable dt/dd label
-    # pairing instead, which works against both the old and new build.
-    dt = page.locator('dt:has-text("Clusters (total now)")')
-    dt.wait_for(timeout=15_000)
-    dd = dt.locator('xpath=following-sibling::dd[1]')
+    # The cluster count sits in the collapsed "Pipeline details" block.
+    page.locator('[data-testid="pipeline-details"] > summary').click()
+    count = page.locator('[data-testid="dataset-cluster-count"]')
+    count.wait_for(timeout=15_000)
     # SSE-pushed; the first snapshot frame can take a beat past DOM mount.
     page.wait_for_function(
         """
         () => {
-          const dt = Array.from(document.querySelectorAll('dt'))
-            .find((el) => el.textContent.includes('Clusters (total now)'));
-          const dd = dt && dt.nextElementSibling;
-          const text = dd && dd.textContent.trim();
+          const el = document.querySelector('[data-testid="dataset-cluster-count"]');
+          const text = el && el.textContent.trim();
           return !!text && text !== '0';
         }
         """,
         timeout=15_000,
     )
-    displayed = int(dd.inner_text().strip().replace(',', ''))
+    displayed = int(count.inner_text().strip().replace(',', ''))
 
     ok, first, second = agrees_with_retry(
         live_url, live_project, '/stats/dataset', ('clusters', 'cluster_count'), displayed
@@ -352,9 +346,12 @@ def test_region_drain_agrees(
 ) -> None:
     """The /ingest region-drain panel's total_unfinished agrees with GET
     {prefix}/ingest/region_drain. Uses wait_for_stable_text — the value
-    moves during a live cascade, per the plan."""
+    moves during a live cascade, per the plan. The worklog lives on the Activity tab."""
     page = guarded_page.page
-    page.goto(f'{live_url}{page_path(live_project, "/ingest")}', wait_until='domcontentloaded')
+    page.goto(
+        f'{live_url}{page_path(live_project, "/ingest?tab=activity")}',
+        wait_until='domcontentloaded',
+    )
     el = page.locator('[data-testid="region-drain-total-unfinished"]')
     el.wait_for(timeout=15_000)
     wait_for_stable_text(page, '[data-testid="region-drain-total-unfinished"]')
@@ -385,9 +382,13 @@ def test_gallery_total_agrees_with_images_total(
     page.locator('[data-testid="image-card"]').first.wait_for(timeout=15_000)
     displayed = int(page.locator('[data-testid="gallery-total"]').inner_text().replace(',', ''))
     assert displayed == served, f'Gallery showed {displayed} images, GET /images total is {served}'
-    # Every visible card draws exactly the boxes the card served; the page was fetched with
-    # the same default limit, so compare the first page.
+    # A card thumbnail draws every item box the card served and no region box (a region box draws
+    # only for the selected item, BoxLayer `allRegions`); the page was fetched with the same default
+    # limit, so compare the first page.
     cards = api_get(live_url, live_project, '/images')['items']
     for card in cards:
-        drawn = page.locator(f'[data-image-id="{card["image_id"]}"] [data-testid="overlay-box"]')
-        assert drawn.count() == len(card['boxes']), card['image_id']
+        card_boxes = page.locator(
+            f'[data-image-id="{card["image_id"]}"] [data-testid="overlay-box"]'
+        )
+        served_items = [b for b in card['boxes'] if b['kind'] != 'region']
+        assert card_boxes.count() == len(served_items), card['image_id']

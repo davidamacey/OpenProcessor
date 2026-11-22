@@ -141,6 +141,7 @@ async def review_page(
             where,
             include_test=filters.include_test,
             include_excluded=False,
+            extra_filter=extra_filter,
         )
         page = await read_item_page(
             session,
@@ -189,6 +190,7 @@ async def review_locate(
             where,
             include_test=filters.include_test,
             include_excluded=False,
+            extra_filter=extra_filter,
         )
         found = await locate_in_record(
             session, project_id, f, scope, sort, crop_id, total, extra=extra
@@ -238,6 +240,7 @@ async def review_tab_totals(
                 where,
                 include_test=filters.include_test,
                 include_excluded=False,
+                extra_filter=extra_filter,
             )
             out[tab] = TabTotal(total, None)
     return out

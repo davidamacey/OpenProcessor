@@ -188,6 +188,13 @@ Index(
     ),
 )
 
+Index(
+    'ix_item_state_region_rejected',
+    ItemStateRow.project_id,
+    ItemStateRow.item_key,
+    postgresql_where=text('region_rejected_count >= 1 AND NOT excluded AND NOT region_validated'),
+)
+
 
 class BoxStateRow(Base):
     """One row per live box: the machine box folded with its box claims."""

@@ -345,6 +345,8 @@ PARTIAL_INDEXES_0017E = {'ix_item_state_excluded_reason'}
 PARTIAL_INDEXES_0017F = {'ix_item_state_held_back'}
 # revision 0018b (FX-P1M2): the adopt census, unclassed items by the detector's label
 PARTIAL_INDEXES_0018B = {'ix_item_state_adoptable'}
+# revision 0018c: the rejected statuses of the regions queue, items with a rejected box still open
+PARTIAL_INDEXES_0018C = {'ix_item_state_region_rejected'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -388,6 +390,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0017E
     | PARTIAL_INDEXES_0017F
     | PARTIAL_INDEXES_0018B
+    | PARTIAL_INDEXES_0018C
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES

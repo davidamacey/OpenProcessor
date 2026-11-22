@@ -632,10 +632,12 @@ async def hidden_counts_rows(
     *,
     include_test: bool,
     include_excluded: bool,
+    extra_filter: Sequence[str] = (),
 ) -> HiddenResult:
-    """The items matching ``f`` that the list hides: a summary sum when ``f`` is summary keys
-    (P3), else a capped count (P4) per hidden kind. A kind the page includes counts 0."""
-    where = item_filter_sql(f, scope)
+    """The items matching ``f`` and ``extra_filter`` (the list's own conjuncts beyond its filter
+    fields) that the list hides: a summary sum when that is summary keys alone (P3), else a capped
+    count (P4) per hidden kind. A kind the page includes counts 0."""
+    where = item_filter_sql(f, scope, extra=extra_filter)
     counts: dict[str, Total] = {}
     for kind, column, shown in (
         ('test_holdout', 'holdout', include_test),
@@ -645,7 +647,11 @@ async def hidden_counts_rows(
             counts[kind] = Total.exact(0)
             continue
         flags = {'holdout': column == 'holdout' or None, 'excluded': column == 'excluded' or None}
-        exact = await exact_total(session, f, scope, project_id=project_id, **flags)
+        exact = (
+            None
+            if extra_filter
+            else await exact_total(session, f, scope, project_id=project_id, **flags)
+        )
         if exact is None:
             hidden = FilterSql(
                 ' AND '.join(c for c in [where.where, f's.{column}'] if c), where.params
