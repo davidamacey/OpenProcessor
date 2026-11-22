@@ -13,6 +13,7 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
+  import { plural } from '$lib/format/plural';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
@@ -23,10 +24,16 @@
     personId: string;
     /** What the person is called in the empty state. */
     name: string | null;
+    /** The served counts that decide the empty state's one next step. */
+    suggested: number;
+    faces: number;
   }
-  let { personId, name }: Props = $props();
+  let { personId, name, suggested, faces }: Props = $props();
 
   const filter = $derived({ ...NO_FILTER, person: [personId] });
+  const base = $derived<`/library/people/${string}`>(
+    `/library/people/${encodeURIComponent(personId)}`,
+  );
   const store = new TimelineStore();
   const selection = new LibrarySelection(store);
   $effect(() => {
@@ -98,7 +105,24 @@
         icon="library"
         title="No photos of {name ?? 'this person'} yet"
         description="Photos of this person appear here once their faces are grouped."
-      />
+      >
+        {#snippet action()}
+          {#if suggested > 0}
+            <a
+              class="btn btn-primary"
+              href={resolve(libraryHref(`${base}/review`) as '/')}
+              data-testid="person-empty-review"
+              >Review {plural(suggested, 'suggestion')}</a
+            >
+          {:else if faces > 0}
+            <a
+              class="btn btn-primary"
+              href={resolve(libraryHref(`${base}?tab=faces`) as '/')}
+              data-testid="person-empty-faces">Show faces</a
+            >
+          {/if}
+        {/snippet}
+      </EmptyState>
     </div>
   {:else}
     <PhotoGrid {store} endSpace={selection.empty ? 0 : 72}>

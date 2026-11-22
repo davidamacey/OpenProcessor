@@ -6,6 +6,8 @@
    */
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import { resolve } from '$app/paths';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import type { FaceCard, Person } from '$contracts/ts/libraryWire';
@@ -18,6 +20,7 @@
   } from '$lib/components/library/people/SelectionBar.svelte';
   import SplitFacesDialog from '$lib/components/library/people/SplitFacesDialog.svelte';
   import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
     person: Person;
@@ -149,7 +152,26 @@
         description={shown === 'all'
           ? 'Faces appear here once they are grouped into this person.'
           : 'Show all faces to see the rest.'}
-      />
+      >
+        {#snippet action()}
+          {#if shown !== 'all'}
+            <Button variant="primary" onclick={() => (shown = 'all')}
+              >Show all faces</Button
+            >
+          {:else if person.suggested_count > 0}
+            <a
+              class="btn btn-primary"
+              href={resolve(
+                libraryHref(
+                  `/library/people/${encodeURIComponent(person.person_id)}/review`,
+                ) as '/',
+              )}
+              data-testid="faces-empty-review"
+              >Review {plural(person.suggested_count, 'suggestion')}</a
+            >
+          {/if}
+        {/snippet}
+      </EmptyState>
     {/snippet}
   </FaceGrid>
 </div>
