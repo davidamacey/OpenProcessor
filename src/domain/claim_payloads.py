@@ -7,14 +7,24 @@ in ``[0, 1]``) in the frame of the photo's decode (``subject_frame`` on the clai
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from src.config.region_state import RegionStatus
 from src.domain.claim_kinds import ClaimKind
 from src.domain.region_boxes import BOX_STATES
+from src.domain.wire_ids import to_uuid
 
 
 Box4 = tuple[float, float, float, float]
@@ -100,7 +110,7 @@ class ClassSet(Payload):
 
 
 class Empty(Payload):
-    """restored, review_dismissed, review_restored, withdraw."""
+    """restored, review_dismissed, review_restored, withdraw, trashed, untrashed."""
 
 
 class HiddenOpinion(Payload):
@@ -250,6 +260,127 @@ class DuplicateVerdict(Payload):
     decision: Literal['same', 'different']
 
 
+# --- the gallery kinds (15a section 3.3, phase 5) ----------------------------------------------
+
+
+def _wire(value: str) -> str:
+    to_uuid(value)
+    return value
+
+
+WireId = Annotated[str, AfterValidator(_wire)]
+"""A content id as the wire carries it (``image_id``, a face id): 32 lowercase hex digits."""
+
+EntityKind = Literal['person', 'place', 'event', 'trip', 'album', 'keyword', 'memory']
+"""``entities.kind`` (the check of ``src.db.models.gallery.ENTITY_KINDS``)."""
+AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
+
+
+class FlagSet(Payload):
+    """``favourite_set``, ``hidden_set``, ``archived_set``."""
+
+    value: bool
+
+
+class PickSet(Payload):
+    value: Literal['pick', 'reject', 'none']
+
+
+class CaptureCorrected(Payload):
+    """A person's correction of a photo's time or position. A field left ``None`` is not corrected
+    by this claim: the time (``taken_local`` with ``offset_minutes``), the position (``lat`` with
+    ``lon``) and ``altitude_m`` each take the newest live claim that sets them."""
+
+    taken_local: dt.datetime | None = None
+    offset_minutes: int | None = Field(default=None, ge=-12 * 60, le=14 * 60)
+    lat: float | None = Field(default=None, ge=-90.0, le=90.0)
+    lon: float | None = Field(default=None, ge=-180.0, le=180.0)
+    altitude_m: float | None = None
+    location_source: Literal['user', 'gpx', 'track']
+    """Where the corrected position came from (a position read from the file is ``exif``)."""
+
+    @model_validator(mode='after')
+    def _one_correction(self) -> Self:
+        if (self.lat is None) != (self.lon is None):
+            msg = 'a corrected position names both lat and lon'
+            raise ValueError(msg)
+        if self.taken_local is not None and self.taken_local.tzinfo is not None:
+            msg = 'taken_local is the wall clock of the photo: no time zone'
+            raise ValueError(msg)
+        if self.offset_minutes is not None and self.taken_local is None:
+            msg = 'an offset corrects a time: name taken_local with it'
+            raise ValueError(msg)
+        if (self.taken_local, self.lat, self.altitude_m) == (None, None, None):
+            msg = 'a correction sets a time, a position or an altitude'
+            raise ValueError(msg)
+        return self
+
+
+class TextSet(Payload):
+    """A person's title or caption. ``None`` leaves the field to an older claim or the file; an
+    empty string clears it."""
+
+    title: str | None = None
+    caption: str | None = None
+
+    @model_validator(mode='after')
+    def _sets_something(self) -> Self:
+        if self.title is None and self.caption is None:
+            msg = 'a text claim sets a title or a caption'
+            raise ValueError(msg)
+        return self
+
+
+class EntityCreated(Payload):
+    kind: EntityKind
+    name: str | None = None
+
+
+class EntityNamed(Payload):
+    name: str = Field(min_length=1)
+    parent_entity_id: uuid.UUID | None = None
+    """The parent keyword (a keyword's hierarchy); ``None`` is the top level."""
+
+
+class EntityMerged(Payload):
+    into_entity_id: uuid.UUID
+
+
+class EntityHidden(Payload):
+    hidden: bool
+
+
+class EntityDescribed(Payload):
+    """An album's description; an empty string clears it."""
+
+    description: str
+
+
+class EntityCoverSet(Payload):
+    """The cover photo; the claim row carries its ``photo_key`` too, so erasing the photo deletes
+    the claim."""
+
+    photo_id: WireId
+
+
+class EntitySortSet(Payload):
+    sort: AlbumSort
+
+
+class MemberChange(Payload):
+    """``member_added``, ``member_removed``: the member photo, also on the row as ``photo_key``."""
+
+    subject_kind: Literal['photo']
+    subject_id: WireId
+    position: float | None = None
+
+
+class FaceDecision(Payload):
+    """``face_confirmed``, ``face_rejected``: the person the face is or is not."""
+
+    person_entity_id: uuid.UUID
+
+
 def _box_state(value: str) -> str:
     if value not in BOX_STATES:
         msg = f'box state {value!r} is not one of {BOX_STATES}'
@@ -281,6 +412,25 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.BOX_DELETED: BoxDeleted,
     ClaimKind.DUPLICATE_VERDICT: DuplicateVerdict,
     ClaimKind.WITHDRAW: Empty,
+    ClaimKind.FAVOURITE_SET: FlagSet,
+    ClaimKind.HIDDEN_SET: FlagSet,
+    ClaimKind.ARCHIVED_SET: FlagSet,
+    ClaimKind.PICK_SET: PickSet,
+    ClaimKind.TRASHED: Empty,
+    ClaimKind.UNTRASHED: Empty,
+    ClaimKind.CAPTURE_CORRECTED: CaptureCorrected,
+    ClaimKind.TEXT_SET: TextSet,
+    ClaimKind.ENTITY_CREATED: EntityCreated,
+    ClaimKind.ENTITY_NAMED: EntityNamed,
+    ClaimKind.ENTITY_MERGED: EntityMerged,
+    ClaimKind.ENTITY_HIDDEN: EntityHidden,
+    ClaimKind.ENTITY_DESCRIBED: EntityDescribed,
+    ClaimKind.ENTITY_COVER_SET: EntityCoverSet,
+    ClaimKind.ENTITY_SORT_SET: EntitySortSet,
+    ClaimKind.MEMBER_ADDED: MemberChange,
+    ClaimKind.MEMBER_REMOVED: MemberChange,
+    ClaimKind.FACE_CONFIRMED: FaceDecision,
+    ClaimKind.FACE_REJECTED: FaceDecision,
 }
 
 

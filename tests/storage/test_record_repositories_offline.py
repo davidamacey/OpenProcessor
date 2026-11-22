@@ -23,13 +23,15 @@ from src.db.models.analysis import AnalysisLedger
 from src.db.models.claims import Claim as ClaimRow
 from src.db.models.items import Detection
 from src.db.models.scores import ItemProjection
-from src.db.repos import analysers, claims, items, photos, results, state, upserts
+from src.db.repos import analysers, claims, entities, faces, items, photos, results, state, upserts
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
 from src.db.repos.fold_load import load_item_inputs
-from src.domain import claim_builders
-from src.domain.claim_kinds import ActorKind
-from src.domain.claims import ClaimDraft, commit
+from src.domain import claim_builders, claim_builders_entity, claim_builders_face
+from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
+from src.domain.claim_payloads import FlagSet
+from src.domain.claims import ClaimDraft, Subject, commit
 from src.domain.fold import fold_item
+from src.domain.fold_gallery_state import FaceRef
 from src.domain.fold_state import BoxState, FoldSettings
 from src.domain.results import (
     DEFAULT_PRECEDENCE,
@@ -263,6 +265,139 @@ def test_the_undo_walk_pages_an_operations_live_claims_by_id() -> None:
     assert session.calls[0][1]['after'] == 40
 
 
+def _gallery_row(draft: ClaimDraft, claim_id: int, **extra: Any) -> Row:
+    return Row(**draft_row(PROJECT, draft), claim_id=claim_id, at=T0, **extra)
+
+
+def test_a_claim_row_names_the_face_video_and_entity_columns_and_reads_them_back() -> None:
+    face = claim_builders_face.face_confirmed(
+        FaceRef(CROP, 5), person_key=3, person_entity_id=uuid.uuid4(), op_id=OP
+    )
+    assert {'subject_face_id', 'subject_video_key', 'subject_entity_key'} <= set(CLAIM_COLUMNS)
+    row = draft_row(PROJECT, face)
+    assert (row['subject_face_id'], row['subject_entity_key']) == (uuid.UUID(hex=CROP), 3)
+    # every item claim stores the three as null, so one VALUES list holds both kinds of row
+    item = draft_row(PROJECT, _drafts()[0])
+    assert set(item) == set(row)
+    assert (item['subject_face_id'], item['subject_video_key'], item['subject_entity_key']) == (
+        None,
+        None,
+        None,
+    )
+    assert claim_from_row({**row, 'claim_id': 1, 'at': T0}).subject.face_id == CROP
+
+
+def test_the_item_loaders_read_only_item_and_box_claims_so_a_photo_claim_never_reaches_a_fold() -> (
+    None
+):
+    for load, arg in (
+        (claims.load_claims_for_items, [3]),
+        (claims.load_subject_claims_of_photos, [5]),
+    ):
+        session = FakeSession()
+        run(load(session, arg))
+        sql = ' '.join(str(session.calls[0][0]).split())
+        assert "c.subject_kind IN ('item', 'box')" in sql
+    # a favourite on a photo whose items are folded: what the item loader would hand the fold
+    favourite = ClaimDraft(
+        ActorKind.HUMAN,
+        'api',
+        OP,
+        ClaimKind.FAVOURITE_SET,
+        Subject(SubjectKind.PHOTO, photo_key=5),
+        FlagSet(value=True),
+    )
+    assert draft_row(PROJECT, favourite)['subject_crop_id'] is None
+
+
+def _sql(session: FakeSession) -> str:
+    return ' '.join(str(session.calls[0][0]).split())
+
+
+def test_the_photo_state_loader_reads_photo_and_media_claims_by_photo_with_their_withdraws() -> (
+    None
+):
+    heart = ClaimDraft(
+        ActorKind.HUMAN,
+        'api',
+        OP,
+        ClaimKind.FAVOURITE_SET,
+        Subject(SubjectKind.PHOTO, photo_key=5),
+        FlagSet(value=True),
+    )
+    undo = claim_builders.withdraw_claim(1, op_id=OP)
+    session = FakeSession(
+        FakeResult([_gallery_row(heart, 1, owner=5), _gallery_row(undo, 2, owner=5)])
+    )
+    loaded = run(claims.load_photo_claims(session, [9, 5, 5]))
+    sql = _sql(session)
+    assert "c.photo_key = ANY(:photos) AND c.subject_kind IN ('photo', 'media')" in sql
+    assert 'w.withdraws_claim_id = b.claim_id' in sql
+    assert 'ORDER BY owner, claim_id' in sql
+    assert session.calls[0][1] == {'photos': [5, 9]}
+    assert [c.claim_id for c in loaded[5]] == [1, 2]
+    assert loaded[9] == []
+    assert run(claims.load_photo_claims(FakeSession(), [])) == {}
+
+
+def test_the_entity_loader_uses_the_predicate_of_the_field_index_without_member_claims() -> None:
+    session = FakeSession()
+    run(claims.load_entity_claims(session, [4, 3]))
+    sql = _sql(session)
+    assert "c.subject_kind = 'entity' AND c.kind NOT IN ('member_added', 'member_removed')" in sql
+    assert session.calls[0][1] == {'entities': [3, 4]}
+
+
+def test_the_member_loader_reads_one_entity_by_photo_never_by_entity_alone() -> None:
+    added = claim_builders_entity.member_added(3, photo_key=5, photo_id=CROP, op_id=OP)
+    session = FakeSession(FakeResult([_gallery_row(added, 1, owner=5)]))
+    loaded = run(claims.load_member_claims(session, 3, [6, 5]))
+    sql = _sql(session)
+    assert 'c.photo_key = ANY(:photos) AND c.subject_entity_key = :entity' in sql
+    assert "c.kind IN ('member_added', 'member_removed')" in sql
+    assert session.calls[0][1] == {'photos': [5, 6], 'entity': 3}
+    assert [c.kind for c in loaded[5]] == [ClaimKind.MEMBER_ADDED]
+    assert loaded[6] == []
+
+
+def test_the_face_loader_reads_through_the_photos_and_answers_by_wire_id() -> None:
+    face_id = 'cd' * 16
+    reject = claim_builders_face.face_rejected(
+        FaceRef(face_id, 5), person_key=3, person_entity_id=uuid.uuid4(), op_id=OP
+    )
+    session = FakeSession(FakeResult([_gallery_row(reject, 1, owner=uuid.UUID(hex=face_id))]))
+    loaded = run(claims.load_face_claims(session, [5], [face_id]))
+    sql = _sql(session)
+    assert "c.photo_key = ANY(:photos) AND c.subject_kind = 'face'" in sql
+    assert 'c.subject_face_id = ANY(:faces)' in sql
+    assert session.calls[0][1] == {'photos': [5], 'faces': [uuid.UUID(hex=face_id)]}
+    assert [c.kind for c in loaded[face_id]] == [ClaimKind.FACE_REJECTED]
+
+
+def test_the_undo_walk_row_carries_the_gallery_subject() -> None:
+    face_id = 'cd' * 16
+    session = FakeSession(
+        FakeResult(
+            [
+                Row(
+                    claim_id=4,
+                    photo_key=5,
+                    subject_crop_id=None,
+                    item_key=None,
+                    subject_kind='face',
+                    subject_video_key=None,
+                    subject_entity_key=3,
+                    subject_face_id=uuid.UUID(hex=face_id),
+                )
+            ]
+        )
+    )
+    (claim,) = run(claims.live_claims_of_operation(session, OP))
+    assert (claim.subject_kind, claim.entity_key, claim.face_id) == ('face', 3, face_id)
+    assert claim.item_key is None
+    assert 'c.subject_entity_key, c.subject_face_id' in _sql(session)
+
+
 # --- photos, items, locks ----------------------------------------------------------------------
 
 
@@ -311,6 +446,34 @@ def test_the_item_lock_is_for_update_in_ascending_key_order_whatever_the_callers
         for s in sessions
     ]
     assert arrays == [[2, 5, 9], [2, 5, 9]]
+
+
+@pytest.mark.parametrize(
+    ('lock', 'table', 'key'),
+    [(entities.lock_entities, 'entities', 'entity_key'), (faces.lock_faces, 'faces', 'face_key')],
+)
+def test_the_entity_and_face_locks_are_for_no_key_update_in_key_order(
+    lock: Any, table: str, key: str
+) -> None:
+    session = FakeSession(FakeResult([Row(**{key: 2}), Row(**{key: 9})]))
+    assert run(lock(session, [9, 2, 9])) == [2, 9]
+    sql = session.sql()
+    assert sql.endswith('FOR NO KEY UPDATE')
+    assert f'ORDER BY {table}.{key}' in sql
+    array = next(iter(session.calls[0][0].compile(dialect=postgresql.dialect()).params.values()))
+    assert list(array) == [2, 9]
+    assert run(lock(FakeSession(), [])) == []
+
+
+def test_a_top_level_keyword_is_looked_up_with_is_null_which_the_unique_index_serves() -> None:
+    top, child = FakeSession(), FakeSession()
+    run(entities.keyword_key_by_name(top, PROJECT, 'travel', None))
+    run(entities.keyword_key_by_name(child, PROJECT, 'portugal', 4))
+    assert 'entity_state.parent_key IS NULL' in top.sql()
+    assert 'entity_state.parent_key = ' in child.sql()
+    for s in (top, child):
+        assert 'IS NOT DISTINCT FROM' not in s.sql()
+        assert 'entity_state.kind = ' in s.sql()
 
 
 def test_no_lock_is_taken_for_no_keys() -> None:

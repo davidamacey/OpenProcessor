@@ -2,8 +2,10 @@
 
 One list: the rows of the ``claim_kinds`` table are this catalog (15a section 3.2). A claim is
 one appended row; the current state of an item is the fold of the machine results and the live
-claims (:mod:`src.domain.fold`). Phase-5 gallery kinds (favourite, album, person, ...) are added
-by the lane that folds them; this catalog holds the kinds the item, box and duplicate folds read.
+claims (:mod:`src.domain.fold`). The gallery kinds (a photo's flags, time and text; an album, keyword
+or person and its members; a face's person) feed the photo, entity and face folds
+(:mod:`src.domain.fold_photo`, :mod:`src.domain.fold_entity`, :mod:`src.domain.fold_face`), never an
+item's.
 """
 
 from __future__ import annotations
@@ -64,6 +66,25 @@ class ClaimKind(StrEnum):
     BOX_DELETED = 'box_deleted'
     DUPLICATE_VERDICT = 'duplicate_verdict'
     WITHDRAW = 'withdraw'
+    FAVOURITE_SET = 'favourite_set'
+    HIDDEN_SET = 'hidden_set'
+    ARCHIVED_SET = 'archived_set'
+    PICK_SET = 'pick_set'
+    TRASHED = 'trashed'
+    UNTRASHED = 'untrashed'
+    CAPTURE_CORRECTED = 'capture_corrected'
+    TEXT_SET = 'text_set'
+    ENTITY_CREATED = 'entity_created'
+    ENTITY_NAMED = 'entity_named'
+    ENTITY_MERGED = 'entity_merged'
+    ENTITY_HIDDEN = 'entity_hidden'
+    ENTITY_DESCRIBED = 'entity_described'
+    ENTITY_COVER_SET = 'entity_cover_set'
+    ENTITY_SORT_SET = 'entity_sort_set'
+    MEMBER_ADDED = 'member_added'
+    MEMBER_REMOVED = 'member_removed'
+    FACE_CONFIRMED = 'face_confirmed'
+    FACE_REJECTED = 'face_rejected'
 
 
 class Layer(StrEnum):
@@ -76,6 +97,9 @@ class Layer(StrEnum):
     REGION = 'region'
     PAIR = 'pair'
     WITHDRAW = 'withdraw'
+    PHOTO = 'photo'
+    ENTITY = 'entity'
+    FACE = 'face'
 
 
 @dataclass(frozen=True)
@@ -104,6 +128,25 @@ def _k(
 
 
 _I, _B = SubjectKind.ITEM, SubjectKind.BOX
+_PHOTO_FLAGS = (
+    ClaimKind.FAVOURITE_SET,
+    ClaimKind.HIDDEN_SET,
+    ClaimKind.ARCHIVED_SET,
+    ClaimKind.PICK_SET,
+    ClaimKind.TRASHED,
+    ClaimKind.UNTRASHED,
+)
+_ENTITY_KINDS = (
+    ClaimKind.ENTITY_CREATED,
+    ClaimKind.ENTITY_NAMED,
+    ClaimKind.ENTITY_MERGED,
+    ClaimKind.ENTITY_HIDDEN,
+    ClaimKind.ENTITY_DESCRIBED,
+    ClaimKind.ENTITY_COVER_SET,
+    ClaimKind.ENTITY_SORT_SET,
+    ClaimKind.MEMBER_ADDED,
+    ClaimKind.MEMBER_REMOVED,
+)
 KINDS: dict[ClaimKind, KindInfo] = dict(
     (
         _k(ClaimKind.ITEM_DRAWN, _I, Layer.GEOMETRY, pins=True, asserts=True),
@@ -129,6 +172,12 @@ KINDS: dict[ClaimKind, KindInfo] = dict(
         _k(ClaimKind.BOX_DELETED, _B, Layer.BOX, pins=True),
         _k(ClaimKind.DUPLICATE_VERDICT, SubjectKind.PAIR, Layer.PAIR),
         _k(ClaimKind.WITHDRAW, SubjectKind.CLAIM, Layer.WITHDRAW),
+        *(_k(k, SubjectKind.PHOTO, Layer.PHOTO) for k in _PHOTO_FLAGS),
+        _k(ClaimKind.CAPTURE_CORRECTED, SubjectKind.MEDIA, Layer.PHOTO),
+        _k(ClaimKind.TEXT_SET, SubjectKind.MEDIA, Layer.PHOTO),
+        *(_k(k, SubjectKind.ENTITY, Layer.ENTITY) for k in _ENTITY_KINDS),
+        _k(ClaimKind.FACE_CONFIRMED, SubjectKind.FACE, Layer.FACE),
+        _k(ClaimKind.FACE_REJECTED, SubjectKind.FACE, Layer.FACE),
     )
 )
 
@@ -137,6 +186,9 @@ CLASS_DECIDING_KINDS = frozenset(
     {ClaimKind.CLASS_SET, ClaimKind.CLASS_CLEARED, ClaimKind.CLASS_MOVED}
 )
 PINNING_KINDS = frozenset(k for k, info in KINDS.items() if info.pins_geometry)
+MEMBER_KINDS = frozenset({ClaimKind.MEMBER_ADDED, ClaimKind.MEMBER_REMOVED})
+"""The entity kinds folded into ``membership_state``; every other entity kind is a field of
+``entity_state`` (the split of ``ix_claims_entity_fields``)."""
 
 
 # Whether a claim of the kind can change the rank of any item among its photo's items (rank is the
@@ -145,7 +197,8 @@ PINNING_KINDS = frozenset(k for k, info in KINDS.items() if info.pins_geometry)
 # (``src.services.record.apply``) locks and folds only the named items when no input can change rank, and
 # every sibling of the photo when one can. A drawn item and a geometry claim change an area, an exclusion
 # or restore is treated as changing rank (the wire counts an excluded item out of its photo's order), and
-# a withdraw can undo any of those, so the kind alone cannot say: it is rank changing.
+# a withdraw can undo any of those, so the kind alone cannot say: it is rank changing. A gallery kind never
+# reaches an item's fold, so none changes a rank.
 RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.ITEM_DRAWN: True,
     ClaimKind.GEOMETRY_SET: True,
@@ -170,6 +223,25 @@ RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.BOX_DELETED: False,
     ClaimKind.DUPLICATE_VERDICT: False,
     ClaimKind.WITHDRAW: True,
+    ClaimKind.FAVOURITE_SET: False,
+    ClaimKind.HIDDEN_SET: False,
+    ClaimKind.ARCHIVED_SET: False,
+    ClaimKind.PICK_SET: False,
+    ClaimKind.TRASHED: False,
+    ClaimKind.UNTRASHED: False,
+    ClaimKind.CAPTURE_CORRECTED: False,
+    ClaimKind.TEXT_SET: False,
+    ClaimKind.ENTITY_CREATED: False,
+    ClaimKind.ENTITY_NAMED: False,
+    ClaimKind.ENTITY_MERGED: False,
+    ClaimKind.ENTITY_HIDDEN: False,
+    ClaimKind.ENTITY_DESCRIBED: False,
+    ClaimKind.ENTITY_COVER_SET: False,
+    ClaimKind.ENTITY_SORT_SET: False,
+    ClaimKind.MEMBER_ADDED: False,
+    ClaimKind.MEMBER_REMOVED: False,
+    ClaimKind.FACE_CONFIRMED: False,
+    ClaimKind.FACE_REJECTED: False,
 }
 RANK_CHANGING_KINDS = frozenset(k for k, changes in RANK_EFFECT.items() if changes)
 

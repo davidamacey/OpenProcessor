@@ -288,3 +288,31 @@ _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a
 _.LIBRARY_SOURCE_SCAN  # src/config/advisory_locks.py advisory lock class of the source scan: first caller lane L-N10 (chapter 4); entry removed by that lane
 _.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state write: first caller lane GF (chapter 4); entry removed by that lane
 _.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane
+_.run_gallery_act  # src/services/record/human.py bulk library act: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.run_gallery_one  # src/services/record/human.py one-subject library act: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.keyword_key_by_name  # src/db/repos/entities.py keyword lookup by name: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.create_entity  # src/db/repos/entities.py identity row of a new entity: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_keys_by_id  # src/db/repos/entities.py entity wire ids to keys: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.refresh_membership  # src/db/repos/gallery_state.py refold after machine edges: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.create_machine_entity  # src/db/repos/gallery_state.py entity a machine made: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_created  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_named  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.member_added  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.member_removed  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_described  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_cover_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_sort_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_merged  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.load_photo_claims  # src/db/repos/claims.py loader of fold_photo: first caller lane GF step 3 (chapter 4); entry removed by that step
+_.fold_photo  # src/domain/fold_photo.py the photo fold: first caller lane GF step 3 (chapter 4); entry removed by that step
+_.delete_photo_states  # src/db/repos/photo_state.py erasure path: first caller lane GF step 3 (chapter 4); entry removed by that step
+_.load_entity_claims  # src/db/repos/claims.py loader of fold_entity: first caller lane GF step 4 (chapter 4); entry removed by that step
+_.load_member_claims  # src/db/repos/claims.py member loader: first caller lane GF step 4 (chapter 4); entry removed by that step
+_.fold_entity  # src/domain/fold_entity.py the entity fold: first caller lane GF step 4 (chapter 4); entry removed by that step
+_.MembershipRow  # src/domain/fold_gallery_state.py membership fold output: first caller lane GF step 4 (chapter 4); entry removed by that step
+_.load_face_claims  # src/db/repos/claims.py loader of fold_face: first caller lane GF step 5 (chapter 4); entry removed by that step
+_.fold_face  # src/domain/fold_face.py the face fold: first caller lane GF step 5 (chapter 4); entry removed by that step

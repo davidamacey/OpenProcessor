@@ -27,7 +27,8 @@ if TYPE_CHECKING:
 CLAIM_COLUMNS = (
     'claim_id', 'at', 'actor_kind', 'actor', 'op_id', 'kind', 'subject_kind', 'photo_key',
     'subject_crop_id', 'subject_box_id', 'subject_pair_id', 'subject_bbox', 'subject_machine_bbox',
-    'subject_frame', 'withdraws_claim_id', 'payload', 'carried_actor_kind',
+    'subject_frame', 'withdraws_claim_id', 'payload', 'carried_actor_kind', 'subject_face_id',
+    'subject_video_key', 'subject_entity_key',
 )  # fmt: skip
 
 
@@ -56,6 +57,9 @@ def draft_row(project_id: uuid.UUID, draft: ClaimDraft) -> dict[str, Any]:
         'subject_bbox': None if s.bbox is None else list(s.bbox),
         'subject_machine_bbox': None if s.machine_bbox is None else list(s.machine_bbox),
         'subject_frame': s.frame,
+        'subject_face_id': None if s.face_id is None else to_uuid(s.face_id),
+        'subject_video_key': s.video_key,
+        'subject_entity_key': s.entity_key,
         'withdraws_claim_id': draft.withdraws_claim_id,
         'payload': payload_json(draft.payload),
         'carried_actor_kind': None
@@ -70,6 +74,7 @@ def claim_from_row(row: Mapping[str, Any] | Any) -> Claim:
 
     kind = ClaimKind(get('kind'))
     crop, pair, op = get('subject_crop_id'), get('subject_pair_id'), get('op_id')
+    face = get('subject_face_id')
     carried = get('carried_actor_kind')
     subject = Subject(
         SubjectKind(get('subject_kind')),
@@ -80,6 +85,9 @@ def claim_from_row(row: Mapping[str, Any] | Any) -> Claim:
         machine_bbox=_box(get('subject_machine_bbox')),
         frame=get('subject_frame'),
         pair_id=None if pair is None else to_wire(pair),
+        video_key=get('subject_video_key'),
+        entity_key=get('subject_entity_key'),
+        face_id=None if face is None else to_wire(face),
     )
     return Claim(
         claim_id=get('claim_id'),

@@ -40,6 +40,27 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
+LIBRARY_OPERATION_KINDS = (
+    'capture_edit',
+    'location_edit',
+    'text_edit',
+    'keyword_edit',
+    'keyword_tag',
+    'gpx_geotag',
+    'annotate',
+    'trash',
+    'restore',
+    'album_edit',
+    'album_add',
+    'album_remove',
+    'person_edit',
+    'person_merge',
+    'person_split',
+    'face_confirm',
+)
+"""The operations of a library's gallery acts (INTERFACE 3.3): undone by
+``undo_gallery_operation``, never by the item undo walk."""
+
 LABEL_OPERATION_KINDS = (
     'label',
     'batch_label',
@@ -67,6 +88,7 @@ LABEL_OPERATION_KINDS = (
     'import',
     'combine',
     'undo',
+    *LIBRARY_OPERATION_KINDS,
 )
 """The kinds of ``label_operations.kind`` (a free-text column; this tuple is the one vocabulary)."""
 
