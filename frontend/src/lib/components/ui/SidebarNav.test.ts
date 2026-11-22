@@ -46,4 +46,23 @@ describe('SidebarNav', () => {
     expect(select.querySelectorAll('optgroup').length).toBe(2);
     expect(el.querySelector('nav')!.className).toContain('hidden');
   });
+
+  it('shows a visible label tied to the select, the given one or the nav label', () => {
+    const plain = mountUi(SidebarNav, {
+      groups,
+      current: 'keys',
+      label: 'Settings sections',
+    });
+    const label = plain.querySelector('label')!;
+    expect(label.textContent).toBe('Settings sections');
+    expect(label.getAttribute('for')).toBe(plain.querySelector('select')!.id);
+    const named = mountUi(SidebarNav, {
+      groups,
+      current: 'keys',
+      label: 'Library',
+      selectLabel: 'Library section',
+    });
+    expect(named.querySelector('label')!.textContent).toBe('Library section');
+    expect(named.querySelector('nav')!.getAttribute('aria-label')).toBe('Library');
+  });
 });
