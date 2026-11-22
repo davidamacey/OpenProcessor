@@ -288,8 +288,9 @@ class PickSet(Payload):
 
 class CaptureCorrected(Payload):
     """A person's correction of a photo's time or position. A field left ``None`` is not corrected
-    by this claim: the time (``taken_local`` with ``offset_minutes``), the position (``lat`` with
-    ``lon``) and ``altitude_m`` each take the newest live claim that sets them."""
+    by this claim: the time (``taken_local`` with ``offset_minutes``) and the position (``lat`` with
+    ``lon``) each take the newest live claim that sets them. ``altitude_m`` rides with a position
+    and is kept in the record only: ``photo_state`` holds no altitude."""
 
     taken_local: dt.datetime | None = None
     offset_minutes: int | None = Field(default=None, ge=-12 * 60, le=14 * 60)
@@ -310,8 +311,11 @@ class CaptureCorrected(Payload):
         if self.offset_minutes is not None and self.taken_local is None:
             msg = 'an offset corrects a time: name taken_local with it'
             raise ValueError(msg)
-        if (self.taken_local, self.lat, self.altitude_m) == (None, None, None):
-            msg = 'a correction sets a time, a position or an altitude'
+        if self.altitude_m is not None and self.lat is None:
+            msg = 'an altitude rides with a position: name lat and lon with it'
+            raise ValueError(msg)
+        if (self.taken_local, self.lat) == (None, None):
+            msg = 'a correction sets a time or a position'
             raise ValueError(msg)
         return self
 

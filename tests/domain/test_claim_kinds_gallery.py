@@ -128,8 +128,12 @@ def test_a_corrected_position_names_both_coordinates_and_a_correction_sets_somet
     assert CaptureCorrected(lat=38.7, lon=-9.1, location_source='user').lat == 38.7
     with pytest.raises(ValidationError, match='both lat and lon'):
         CaptureCorrected(lat=38.7, location_source='user')
-    with pytest.raises(ValidationError, match='sets a time, a position or an altitude'):
+    with pytest.raises(ValidationError, match='sets a time or a position'):
         CaptureCorrected(location_source='user')
+    # photo_state keeps no altitude: alone it would fold to nothing yet bump the revision
+    with pytest.raises(ValidationError, match='an altitude rides with a position'):
+        CaptureCorrected(altitude_m=12.0, location_source='user')
+    assert CaptureCorrected(lat=1.0, lon=2.0, altitude_m=12.0, location_source='user').altitude_m
     with pytest.raises(ValidationError, match='name taken_local'):
         CaptureCorrected(offset_minutes=60, location_source='user')
     with pytest.raises(ValidationError):
