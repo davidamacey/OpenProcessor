@@ -143,7 +143,8 @@
 
   <div class="flex flex-wrap items-center gap-4">
     <Segmented
-      label="What to make"
+      label="Kind"
+      showLabel
       value={kind}
       onchange={(v) => (kind = v as SmartAlbumKind)}
       options={[

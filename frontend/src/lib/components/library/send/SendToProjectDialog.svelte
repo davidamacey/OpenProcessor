@@ -195,7 +195,8 @@
   {#if phase.name === 'form'}
     <div class="flex flex-col gap-3">
       <Segmented
-        label="Where to send the photos"
+        label="Send to"
+        showLabel
         size="sm"
         value={target}
         options={[
