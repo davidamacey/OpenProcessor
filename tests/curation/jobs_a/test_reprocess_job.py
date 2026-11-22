@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -183,7 +182,6 @@ async def test_the_registered_task_runs_the_coroutine_once_through_the_wrapper(
 ):
     from contextlib import asynccontextmanager
 
-    from src.services.projects import guard
     from src.tasks import jobs_a_support
 
     project = make_project(pg, 'rp-task')
@@ -196,17 +194,13 @@ async def test_the_registered_task_runs_the_coroutine_once_through_the_wrapper(
         yield
 
     class Ingest:
-        async def service(self, _os):
+        async def service(self):
             return object()
-
-    def fake_client(*_a, **_k):
-        return SimpleNamespace(close=lambda: None)
 
     async def fake_ingest():
         return Ingest()
 
     monkeypatch.setattr(jobs_a_support, 'bound_project', no_bind)
-    monkeypatch.setattr(guard, 'make_script_opensearch', fake_client)
     monkeypatch.setattr(jobs_a_support, 'worker_ingest', fake_ingest)
 
     outcome = await asyncio.to_thread(

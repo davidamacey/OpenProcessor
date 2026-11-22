@@ -49,7 +49,7 @@ def test_the_registered_task_drains_every_pending_image_once(
     # ingest resolves the bound project's row (the content key), so seed it before ingesting
     record = asyncio.run(seed_default_project())
     with bind_project(record):
-        fake, service, ids = asyncio.run(ingested_world(tmp_path, monkeypatch, n=3))
+        _fake, service, ids = asyncio.run(ingested_world(tmp_path, monkeypatch, n=3))
     with bind_project(record):
         asyncio.run(mark_open_vocab_pending(ids, make_set(run_on_ingest=True), 2))
     seg = FakeSegmenter()
@@ -59,16 +59,13 @@ def test_the_registered_task_drains_every_pending_image_once(
         return make_set(run_on_ingest=True), 2
 
     class _Ingest:
-        async def service(self, _opensearch: Any) -> Any:
+        async def service(self) -> Any:
             return service
 
     async def worker_ingest() -> Any:
         return _Ingest()
 
     monkeypatch.setattr(open_vocab_ingest, 'current_active_set', active)
-    monkeypatch.setattr(
-        'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: fake
-    )
     monkeypatch.setattr('src.tasks.jobs_a_support.worker_ingest', worker_ingest)
     monkeypatch.setattr('src.services.detection.segmenter_http.segment_image_http', seg)
 
