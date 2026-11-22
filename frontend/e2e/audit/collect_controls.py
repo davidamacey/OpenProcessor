@@ -175,12 +175,14 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
 
 class PageLog:
     """Console errors and failed requests of one page; `stub_gaps` are the requests the audit's
-    stub did not serve (501), kept apart because they are not findings about the product."""
+    stub did not serve (501) or could not answer (its handler raised), kept apart because they are
+    not findings about the product. Set `stub` to the page's stub to know the second kind."""
 
     def __init__(self, page: Any) -> None:
         self.console_errors: list[str] = []
         self.failed_requests: list[str] = []
         self.stub_gaps: list[str] = []
+        self.stub: Any = None
         page.on('console', self._console)
         page.on('pageerror', lambda e: self.console_errors.append(f'pageerror: {e}'))
         page.on('requestfailed', self._request_failed)
@@ -191,16 +193,23 @@ class PageLog:
             self.failed_requests.append(f'{request.method} {request.url} failed')
 
     def _console(self, message: Any) -> None:
-        # The browser's own line for a 501 names no address; the response handler has it.
-        if message.type == 'error' and f'status of {STUB_GAP_STATUS}' not in message.text:
+        # The browser's line for a failed load names no address; the response and
+        # request-failed handlers have it, and classify it.
+        if message.type == 'error' and not message.text.startswith('Failed to load resource'):
             self.console_errors.append(message.text)
 
     def _response(self, response: Any) -> None:
         line = f'{response.request.method} {response.url} {response.status}'
-        if response.status == STUB_GAP_STATUS:
+        if response.status == STUB_GAP_STATUS or self._stub_raised(response):
             self.stub_gaps.append(line)
         elif response.status >= 400:
             self.failed_requests.append(line)
+
+    def _stub_raised(self, response: Any) -> bool:
+        if response.status < 500 or self.stub is None:
+            return False
+        prefix = f'{response.request.method} {response.url}: '
+        return any(e.startswith(prefix) for e in self.stub.handler_errors)
 
     def failures(self) -> list[str]:
         return [f'console: {m}' for m in self.console_errors] + [
@@ -335,6 +344,7 @@ class Session:
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)
         self.stub = states.open_state(self.page, self.app_url, self.view, self.state)
+        self.log.stub = self.stub
 
     def close(self) -> None:
         if self.context is not None:

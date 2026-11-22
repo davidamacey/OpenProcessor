@@ -234,6 +234,23 @@ def test_a_request_the_stub_does_not_serve_is_a_stub_gap_not_a_failure(page):
     assert any('/curation/unserved' in g for g in log.stub_gaps)
 
 
+def test_a_request_the_stub_could_not_answer_is_a_stub_gap_too(page):
+    class RaisingStub:
+        handler_errors = [f'GET {SITE}/curation/broken: ValueError()']
+
+    serve_site(page, {'/a': '<main><p>x</p></main>'})
+    page.route(f'{SITE}/curation/**', lambda route: route.fulfill(status=500, body='{}'))
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+    log.stub = RaisingStub()
+    page.evaluate("Promise.all([fetch('/curation/broken'), fetch('/curation/down')])")
+    page.wait_for_timeout(200)
+    assert any('/curation/broken' in g for g in log.stub_gaps)
+    assert [f for f in log.failures() if '/curation/down 500' in f]
+    assert not [f for f in log.failures() if '/curation/broken' in f]
+    assert not [f for f in log.failures() if f.startswith('console: Failed to load')]
+
+
 def test_a_request_the_page_cancels_itself_is_not_a_failure(page):
     # A map drops the tiles of the zoom level it just left; that is the page working.
     serve_site(page, {'/a': '<main><p>x</p></main>'})
