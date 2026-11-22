@@ -127,6 +127,25 @@ async def test_a_dropped_state_comes_back_identical(world: World) -> None:
     assert await rebuild(world.project) == 0  # a state that is right is not written again
 
 
+async def test_two_key_ranges_rebuild_the_whole_project_and_the_bound_is_inclusive(
+    world: World,
+) -> None:
+    bound = world.items[5]  # the last item of the third photo
+    low = await rebuild_states(
+        lambda: _session(world.project), world.project, CONTEXT, through_key=bound
+    )
+    assert (low.items_seen, low.last_key) == (6, bound)
+    async with _session(world.project) as s:
+        held = [r[0] for r in await s.execute(text('SELECT item_key FROM item_state ORDER BY 1'))]
+    assert held == world.items[:6]
+    high = await rebuild_states(
+        lambda: _session(world.project), world.project, CONTEXT, after_key=bound
+    )
+    assert high.items_seen == len(world.items) - 6
+    assert len((await _state(world.project))['item_state']) == len(world.items)
+    assert await rebuild(world.project) == 0
+
+
 async def test_a_dropped_detector_column_is_filled_again(world: World) -> None:
     await rebuild(world.project)
     async with _session(world.project) as s:
