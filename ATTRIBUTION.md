@@ -213,6 +213,24 @@ used only for code, ids, hashes and paths.
 
 ---
 
+## Video.js and hls.js (Cropwright frontend)
+
+Cropwright (`frontend/`) plays library videos in one shared player, `frontend/src/lib/components/ui/VideoPlayer.svelte`,
+built from the Video.js 10 HTML custom elements. A video the browser cannot play directly is served as an HLS playlist
+and played through `<hlsjs-video>`, which runs hls.js.
+
+### Repository Information
+- **Packages:** `@videojs/html` 10.6.0 and `@videojs/hlsjs-video` 10.6.0 (npm dependencies, exact pins); `hls.js` 1.7.4
+  comes pinned exactly by `@videojs/hlsjs-video`
+- **Sources:** https://github.com/videojs/video.js and https://github.com/video-dev/hls.js
+- **License:** Apache License 2.0, for both. Each package's `LICENSE` file carries the text.
+
+### Usage in This Project
+- The player is themed through the skin's documented CSS custom properties; no Video.js or hls.js file is vendored or
+  modified.
+
+---
+
 ## Native frame engine (`native/gpu_frame`)
 
 ### nvJPEG bindings

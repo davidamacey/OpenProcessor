@@ -1,0 +1,180 @@
+import { describe, expect, it, vi } from 'vitest';
+import { flushSync, mount, unmount } from 'svelte';
+import { afterEach } from 'vitest';
+import { mountUi } from '$lib/test/mountUi';
+import VideoPlayer from './VideoPlayer.svelte';
+
+interface Parts {
+  root: HTMLElement;
+  player: HTMLElement & { store: Record<string, unknown> };
+  skin: HTMLElement;
+  video: HTMLVideoElement;
+}
+
+/** Mounts the real Video.js elements under jsdom and waits for the player to attach. */
+async function mountPlayer(props: Record<string, unknown>): Promise<Parts> {
+  const root = mountUi(VideoPlayer, {
+    src: null,
+    media: 'video',
+    label: 'Clip from the walk',
+    ...props,
+  });
+  const player = root.querySelector('video-player') as Parts['player'];
+  const video = root.querySelector('video') as HTMLVideoElement;
+  await vi.waitFor(() => expect(player.store.target).toBeTruthy());
+  flushSync();
+  return { root, player, skin: root.querySelector('video-skin')!, video };
+}
+
+/** Gives the jsdom element what a loaded video has, and records every write of its playhead. */
+function loadedVideo(video: HTMLVideoElement, duration = 100): number[] {
+  const writes: number[] = [];
+  let t = 0;
+  Object.defineProperty(video, 'readyState', { value: 4, configurable: true });
+  Object.defineProperty(video, 'duration', { value: duration, configurable: true });
+  Object.defineProperty(video, 'currentTime', {
+    configurable: true,
+    get: () => t,
+    set: (v: number) => {
+      t = v;
+      writes.push(v);
+    },
+  });
+  return writes;
+}
+
+function setCurrentTime(video: HTMLVideoElement, t: number): void {
+  Object.defineProperty(video, 'currentTime', { value: t, configurable: true });
+}
+
+const mounted: Array<{ instance: ReturnType<typeof mount>; target: HTMLElement }> = [];
+afterEach(() => {
+  while (mounted.length) {
+    const { instance, target } = mounted.pop()!;
+    unmount(instance);
+    target.remove();
+  }
+});
+
+describe('VideoPlayer', () => {
+  it('names the player group with the label', async () => {
+    const { skin } = await mountPlayer({});
+    const group = skin.shadowRoot!.querySelector('media-container')!;
+    expect(group.getAttribute('aria-label')).toBe('Clip from the walk');
+  });
+
+  it('sets the skin colours from the app tokens, white on the accent fill', async () => {
+    const { skin } = await mountPlayer({});
+    const style = (name: string) => skin.style.getPropertyValue(name);
+    expect(style('--media-accent-color')).toBe('var(--color-accent-fill)');
+    expect(style('--media-accent-text-color')).toBe('white');
+    expect(style('--media-font-family')).toBe('var(--font-sans)');
+    expect(style('--media-border-radius')).toBe('var(--radius-card)');
+    expect(style('--media-scale-unit')).toBe('1rem');
+  });
+
+  it('applies the source only after the player has attached, and shows a skeleton until metadata', async () => {
+    const root = mountUi(VideoPlayer, {
+      src: '/curation/projects/p/library/videos/v1/file',
+      media: 'video',
+      label: 'Clip',
+    });
+    const video = root.querySelector('video')!;
+    expect(video.getAttribute('src')).toBeNull();
+    await vi.waitFor(() =>
+      expect(video.getAttribute('src')).toBe(
+        '/curation/projects/p/library/videos/v1/file',
+      ),
+    );
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).not.toBeNull();
+    video.dispatchEvent(new Event('loadedmetadata'));
+    flushSync();
+    expect(root.querySelector('[role="status"][aria-label="Loading"]')).toBeNull();
+  });
+
+  it('reports the duration and the picture width when metadata loads', async () => {
+    const onmetadata = vi.fn();
+    const { video } = await mountPlayer({ src: '/f', onmetadata });
+    Object.defineProperty(video, 'duration', { value: 61.5, configurable: true });
+    Object.defineProperty(video, 'videoWidth', { value: 1920, configurable: true });
+    video.dispatchEvent(new Event('loadedmetadata'));
+    expect(onmetadata).toHaveBeenCalledWith({ duration: 61.5, videoWidth: 1920 });
+  });
+
+  it('seeks through the player store, held at the ready part', async () => {
+    const target = document.createElement('div');
+    document.body.append(target);
+    const instance = mount(VideoPlayer, {
+      target,
+      props: { src: null, media: 'video', label: 'Clip', clampTo: 30 },
+    });
+    mounted.push({ instance, target });
+    flushSync();
+    const player = target.querySelector('video-player') as Parts['player'];
+    await vi.waitFor(() => expect(player.store.target).toBeTruthy());
+    const writes = loadedVideo(target.querySelector('video')!);
+    const handle = instance as unknown as { seek: (t: number) => Promise<number> };
+    void handle.seek(12);
+    void handle.seek(50);
+    await vi.waitFor(() => expect(writes).toEqual([12, 30]));
+  });
+
+  it('follows the store for the playhead', async () => {
+    const ontime = vi.fn();
+    const { player, video } = await mountPlayer({ src: '/f', ontime });
+    setCurrentTime(video, 7.25);
+    video.dispatchEvent(new Event('seeked'));
+    expect(ontime).toHaveBeenLastCalledWith(7.25);
+    expect(player.store.target).toBeTruthy();
+  });
+
+  it('returns a seek past the part that is ready to that part', async () => {
+    const ontime = vi.fn();
+    const { video } = await mountPlayer({ src: '/f', clampTo: 30, ontime });
+    const writes = loadedVideo(video);
+    video.currentTime = 50;
+    video.dispatchEvent(new Event('seeked'));
+    await vi.waitFor(() => expect(writes).toEqual([50, 30]));
+    expect(ontime).not.toHaveBeenCalledWith(50);
+  });
+
+  it('reports a media error from the element', async () => {
+    const onfailed = vi.fn();
+    const { video } = await mountPlayer({ src: '/f', onfailed });
+    Object.defineProperty(video, 'error', { value: { code: 4 }, configurable: true });
+    video.dispatchEvent(new Event('error'));
+    expect(onfailed).toHaveBeenCalledWith(4);
+  });
+
+  it('reads an error already on the element once after attach', async () => {
+    const onfailed = vi.fn();
+    Object.defineProperty(HTMLMediaElement.prototype, 'error', {
+      configurable: true,
+      get: () => ({ code: 3 }),
+    });
+    try {
+      const { video } = await mountPlayer({ src: null, onfailed });
+      expect(video.error).not.toBeNull();
+      await vi.waitFor(() => expect(onfailed).toHaveBeenCalledWith(3));
+      expect(onfailed).toHaveBeenCalledTimes(1);
+    } finally {
+      delete (HTMLMediaElement.prototype as { error?: unknown }).error;
+    }
+  });
+
+  it('mounts an HLS playlist through hlsjs-video as an on-demand stream', async () => {
+    const root = mountUi(VideoPlayer, {
+      src: '/hls/index.m3u8',
+      media: 'hls',
+      label: 'Clip',
+    });
+    const hls = root.querySelector('hlsjs-video')!;
+    expect(hls.getAttribute('stream-type')).toBe('on-demand');
+    expect(root.querySelector('video')).toBeNull();
+    const player = root.querySelector('video-player') as Parts['player'];
+    await vi.waitFor(() => expect(player.store.target).toBeTruthy());
+    await vi.waitFor(() =>
+      expect((hls as unknown as { src: string }).src).toContain('index.m3u8'),
+    );
+  });
+});
