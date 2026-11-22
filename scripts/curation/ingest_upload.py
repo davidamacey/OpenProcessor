@@ -71,6 +71,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from src.config import get_curation_config
+from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
 from src.services.curation.bulk_ingest.walk import iter_image_paths
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
@@ -81,7 +82,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger('ingest_upload')
 
-DEFAULT_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png'})
 PATH_LOOKUP_CHUNK = 2000
 MAX_BATCH = 128  # the server's upload_max_images_per_request default
 
