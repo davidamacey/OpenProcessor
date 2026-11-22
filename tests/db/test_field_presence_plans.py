@@ -27,7 +27,7 @@ from _research_seed import make_partition
 from _vector_world import ROWS, _More, _space, new_project, service_env
 
 from src.db.repos.field_presence import fields_present
-from src.db.repos.review_counts import has_probe_predictions
+from src.db.repos.review_counts import has_item_scores, has_probe_predictions
 from src.domain.embedding_spaces import Target
 
 
@@ -253,4 +253,23 @@ def test_has_probe_predictions_reads_one_index_row(planner: Any) -> None:
         assert 'Seq Scan on probe_predictions' not in plan, plan
         assert 'ix_probe_predictions_entropy' in plan or (
             not ctx.carries and 'ix_probe_predictions_project_id' in plan
+        ), plan
+
+
+def test_has_item_scores_reads_one_index_row(planner: Any) -> None:
+    """The review rail's scores question is the ordered read of ``ix_item_scores_score`` (a project
+    that carries none is read through the table's project index), not a plain ``EXISTS``."""
+    conn, contexts = planner
+    for ctx in contexts:
+        session = _Session(conn)
+        try:
+            found = asyncio.run(has_item_scores(session, ctx.project, 'mistakenness'))
+        finally:
+            conn.execute('ROLLBACK')
+        if not SEED_PROJECT:
+            assert found is ctx.carries
+        plan = session.plans[0]
+        assert 'Seq Scan on item_scores' not in plan, plan
+        assert 'ix_item_scores_score' in plan or (
+            not ctx.carries and 'ix_item_scores_project_id' in plan
         ), plan
