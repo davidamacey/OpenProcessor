@@ -51,11 +51,17 @@ def planner(pg):
         project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
         library(conn, project)
         detections_and_results(conn, project)
-        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS, spread=True)
         conn.execute(
             'INSERT INTO sum_photos (project_id, source, located, n) '
             'SELECT project_id, source, false, count(*) FROM photos GROUP BY 1, 2'
         )
+        # an append-only table lies in the order the rows arrived, which is what a BRIN needs to narrow
+        # a time range; the seed wrote one project after another, so put the heap in time order
+        conn.execute('CREATE INDEX tmp_photos_created ON photos (created_at)')
+        conn.execute('CLUSTER photos USING tmp_photos_created')
+        conn.execute('DROP INDEX tmp_photos_created')
+        conn.execute('VACUUM ANALYZE photos')  # summarises the BRIN ranges of the rewritten rows
         conn.execute('ANALYZE')
         yield conn, project
 
