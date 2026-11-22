@@ -226,7 +226,7 @@
       {/if}
       {#if reasonsOpen}
         <div
-          class="absolute right-0 top-full z-20 mt-1 w-44 rounded border border-line-strong bg-surface-1 py-1 shadow-lg"
+          class="absolute right-0 top-full z-20 mt-1 w-44 rounded border max-md:right-auto max-md:left-0 border-line-strong bg-surface-1 py-1 shadow-lg"
           data-testid="ignore-reasons"
         >
           {#each excludeReasonsStore.reasons as r (r.id)}

@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * One applied filter as a chip: it names its kind and value ("Object: car", "Camera: Canon
-   * EOS R5") and has a remove button with a tooltip. The remove target is 24px (44px of hit
+   * One applied filter as a chip: it names its kind and value ("Object: widget", "Camera:
+   * Model A") and has a remove button with a tooltip. The remove target is 24px (44px of hit
    * area below md).
    */
   import Icon from '$components/ui/Icon.svelte';

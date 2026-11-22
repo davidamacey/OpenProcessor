@@ -85,7 +85,7 @@ export interface FilterTerm {
   without: LibraryFilter;
 }
 
-/** The chip text of a term: "Object: car", "Camera: Canon EOS R5", "Map area". */
+/** The chip text of a term: "Object: widget", "Camera: Model A", "Map area". */
 export function termText(term: Pick<FilterTerm, 'kindLabel' | 'label'>): string {
   return term.kindLabel ? `${term.kindLabel}: ${term.label}` : term.label;
 }

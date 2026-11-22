@@ -1,6 +1,6 @@
 <script lang="ts">
   /**
-   * An object class as a chip (a filter, a recognised object). A filter chip ("Object: car",
+   * An object class as a chip (a filter, a recognised object). A filter chip ("Object: widget",
    * `onremove`) is a `FilterChip` with its own remove button; the items of the `class.chip.menu`
    * mount point turn it into a menu with "Remove filter" among them. A recognised object
    * without any item is a plain chip. Class identity is the name.
