@@ -17,7 +17,6 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import socket
 import subprocess  # nosec B404 - drives the harness's own compose project
 import time
 import uuid
@@ -32,6 +31,11 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMPOSE_FILE = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
+
+
+def compose_overlay_names(env: Mapping[str, str]) -> list[str]:
+    """The overlay file names ``VERIFY_COMPOSE_OVERLAYS`` lists (comma separated)."""
+    return [n for n in (n.strip() for n in env.get('VERIFY_COMPOSE_OVERLAYS', '').split(',')) if n]
 
 
 def compose_file_args(env: Mapping[str, str]) -> list[str]:
@@ -363,19 +367,17 @@ def _is_internal_index(name: str) -> bool:
 
 
 S3_OVERLAY_MISSING = (
-    'needs the S3 overlay: no MinIO listens on the S3TEST_PORT; bring it up with '
-    '-f docker/test/compose.s3.yml --profile s3test (docker/test/README.md, "The S3 overlay")'
+    'needs the S3 overlay: VERIFY_COMPOSE_OVERLAYS does not name compose.s3.yml, so this stack '
+    'carries no S3 settings; start it with -f docker/test/compose.s3.yml --profile s3test and set '
+    'the variable (docker/test/README.md, "The S3 overlay")'
 )
 
 
-def _s3_overlay_listening() -> bool:
-    """Whether the overlay's MinIO accepts connections on its loopback port."""
-    port = int(os.environ.get('S3TEST_PORT', '5392'))
-    try:
-        with socket.create_connection(('127.0.0.1', port), timeout=2.0):
-            return True
-    except OSError:
-        return False
+def s3_overlay_named(env: Mapping[str, str]) -> bool:
+    """Whether the stack under test carries the S3 overlay, as the harness says (the same variable
+    every compose call takes its files from). A port probe would answer for any stack on the host
+    that happens to run a MinIO."""
+    return 'compose.s3.yml' in compose_overlay_names(env)
 
 
 @pytest.hookimpl(tryfirst=True)
@@ -391,7 +393,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
         if Path(str(item.path)).parent == Path(__file__).parent and item.path.stem not in ISOLATED:
             item.add_marker(pytest.mark.live_serial)
-        if item.path.stem in NEEDS_S3_OVERLAY and not _s3_overlay_listening():
+        if item.path.stem in NEEDS_S3_OVERLAY and not s3_overlay_named(os.environ):
             item.add_marker(no_s3)
 
 
