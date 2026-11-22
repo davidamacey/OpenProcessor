@@ -183,6 +183,22 @@ def test_not_ready_and_names_the_model_when_a_required_model_is_not_ready(
     assert 'pe_image_encoder' in payload['services']['models']['detail']
 
 
+def test_ready_counts_the_required_models_so_a_waiter_can_show_n_of_m(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`./openprocessor start` prints "models READY n of m" from `required` and `not_ready`."""
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'a,b,c,d')
+    _patch_probes(
+        monkeypatch,
+        triton=(True, 'is_server_live OK'),
+        opensearch=(True, 'HTTP 200'),
+        models=(False, 'not READY: a', [{'name': 'a', 'state': 'LOADING', 'reason': ''}]),
+    )
+    models = client.get('/ready').json()['services']['models']
+    assert models['required'] == 4
+    assert [m['name'] for m in models['not_ready']] == ['a']
+
+
 def test_live_and_root_stay_200_when_a_model_is_not_ready(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

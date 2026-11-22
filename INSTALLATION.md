@@ -151,7 +151,7 @@ Consent variables for unattended runs:
 Other variables: `OP_GH_REPO` (the GitHub `org/repo` to install from),
 `OP_IMAGE_NAMESPACE` (Docker Hub namespace, default `davidamacey`),
 `OP_ARTIFACT_BASE_URL` / `OP_RAW_BASE_URL` (https mirrors), `OP_DOCS_URL`,
-`OP_HEALTH_TIMEOUT` (cap in seconds on each health wait). The header of
+`OP_HEALTH_TIMEOUT` (cap in seconds on each health wait), `OP_READY_TIMEOUT` (seconds the installer and `./openprocessor start` wait for the models to load, default 3600). The header of
 `setup-openprocessor.sh` lists them all.
 
 ### Network access
@@ -341,7 +341,7 @@ directory created. Run `./openprocessor help` for the list.
 
 | Command | What it does |
 |---|---|
-| `start` / `stop` | `docker compose up -d` / `down` for this install |
+| `start` / `stop` | `docker compose up -d` / `down` for this install. `start` then waits until the Triton models are loaded and `/ready` answers 200, printing `models READY n of m` while it waits. The wait is bounded by `OP_READY_TIMEOUT` seconds (default 3600); when the models are still loading at the bound it says so and exits 2 (the services keep loading; `./openprocessor status` shows them), and a model that cannot load (missing engine, failed load) exits 1 naming it |
 | `restart [service]` | restart one service or all |
 | `logs [service] [-f]` | last 100 lines of a service (50 of all), or follow with `-f` |
 | `status` | containers, then API, Triton, OpenSearch and Grafana health on this install's ports, then GPU memory |

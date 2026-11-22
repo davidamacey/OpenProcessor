@@ -32,6 +32,7 @@ source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
 source "${SCRIPT_DIR}/lib/vlm_switch.sh"
 source "${SCRIPT_DIR}/lib/retired_env.sh"
 source "${SCRIPT_DIR}/lib/cropwright_auth.sh"
+source "${SCRIPT_DIR}/lib/api_ready.sh"
 
 # Installer plan section 5.1: every compose call goes through dc(), which
 # always passes -p, --env-file and --project-directory. Section 5.5:
@@ -250,8 +251,13 @@ cmd_start() {
     data_dir_prepare "$PROJECT_DIR" "$OP_PROJECT" || exit 1
     dc up -d --remove-orphans
     log_success "Services started"
+    # The containers are up once they answer /live; the Triton models load after that. Waiting for
+    # them is bounded (OP_READY_TIMEOUT) and ends in "still loading", never in "unhealthy".
+    local ready_rc=0
+    api_ready_wait "localhost:${API_PORT}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || ready_rc=$?
     echo ""
     cmd_status
+    return "$ready_rc"
 }
 
 cmd_stop() {
@@ -366,6 +372,10 @@ cmd_status() {
     active="$(dc config --services 2>/dev/null || true)"
 
     status_probe "API (${API_PORT}):       " "$active" api "localhost:${API_PORT}/health" "$RED"
+    # While the API is not ready, say how far the models are (a 503 above is "loading", not "broken").
+    if [[ -z "$active" ]] || grep -qx -- api <<<"$active"; then
+        api_ready_status_line "localhost:${API_PORT}"
+    fi
     status_probe "Triton (${TRITON_HTTP_PORT}):    " "$active" triton-server \
         "localhost:${TRITON_HTTP_PORT}/v2/health/ready" "$RED"
     status_probe "OpenSearch (${OPENSEARCH_PORT}): " "$active" opensearch "localhost:${OPENSEARCH_PORT}" "$RED"

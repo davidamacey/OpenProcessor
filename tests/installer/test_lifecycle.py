@@ -656,6 +656,41 @@ def test_second_installer_run_in_the_same_dir_is_refused(shimmed: Shimmed) -> No
     assert shimmed.run(['--repair', '--unattended', '--dir', 'inst']).returncode == 0
 
 
+def test_models_still_loading_at_the_bound_fail_the_install_as_loading_not_unhealthy(
+    shimmed: Shimmed,
+) -> None:
+    # A slow engine load is a wait with progress that ends in a clear message and the health
+    # exit code (the services keep loading), never a compose "unhealthy".
+    shimmed.flag('api_not_ready')
+    shimmed.flag(
+        'ready_503_body',
+        '{"status":"not_ready","services":{"models":{"ok":false,"not_ready":'
+        '[{"name":"yolo","state":"LOADING","reason":""}],"required":7}}}',
+    )
+    result = install(shimmed)
+    assert result.returncode == 8, result.stderr[-2000:]
+    out = result.stdout + result.stderr
+    assert 'models READY 6 of 7' in out
+    assert 'still loading its models' in result.stderr
+    assert 'unhealthy' not in out
+    assert 'installed and healthy' not in result.stdout
+
+
+def test_models_that_cannot_load_fail_the_install_with_the_repair_command(
+    shimmed: Shimmed,
+) -> None:
+    shimmed.flag('api_not_ready')
+    shimmed.flag(
+        'ready_503_body',
+        '{"status":"not_ready","services":{"models":{"ok":false,"not_ready":'
+        '[{"name":"yolo","state":"MISSING","reason":"not in the Triton repository"}],"required":7}}}',
+    )
+    result = install(shimmed, OP_HEALTH_TIMEOUT='600')
+    assert result.returncode == 8, result.stderr[-2000:]
+    assert 'not in the Triton repository' in result.stdout + result.stderr
+    assert 'a model cannot load' in result.stderr
+
+
 def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
     # Without models the API answers 503 by design: a deliberate skip must still exit 0,
     # start the stack without gating dependents on the API, and say so.
