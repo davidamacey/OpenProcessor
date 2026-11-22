@@ -59,7 +59,8 @@ def test_a_listed_test_that_passes_fails_the_run() -> None:
             self.marks.append(marker)
 
     item = Item()
-    marked = pending_rust.mark_pending([item], _pending())
+    # its own entry, so the test outlives the list (lane S9a deletes it when the chapter ends)
+    marked = pending_rust.mark_pending([item], {Item.nodeid: 'S7b-i'})
     assert marked
     assert item.marks[0].kwargs['strict'] is True
     assert item.marks[0].kwargs['reason'] == 'pending S7b-i'
