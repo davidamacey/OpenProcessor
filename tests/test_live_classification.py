@@ -85,3 +85,27 @@ def test_the_guard_sees_a_stack_acting_helper() -> None:
     assert 'kill' in stack_acting_uses(src)
     assert stack_acting_uses('compose("up", "-d")') == ["compose('up')"]
     assert stack_acting_uses('compose("logs", "x")\nstop = 1\nstart = 2') == []
+
+
+def test_the_s3_overlay_modules_exist_and_the_missing_overlay_skips_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.live import conftest
+
+    assert live_modules() >= classes.NEEDS_S3_OVERLAY
+
+    class Item:
+        def __init__(self, stem: str) -> None:
+            self.path = LIVE_DIR / f'{stem}.py'
+            self.marks: list[pytest.MarkDecorator] = []
+
+        def add_marker(self, marker: pytest.MarkDecorator) -> None:
+            self.marks.append(marker)
+
+    needs, other = Item('test_live_s3_sources'), Item('test_live_ingest')
+    monkeypatch.setattr(conftest, '_s3_overlay_listening', lambda: False)
+    conftest.pytest_collection_modifyitems([needs, other])  # type: ignore[list-item]
+    assert [m.kwargs['reason'] for m in needs.marks if m.name == 'skip'] == [
+        conftest.S3_OVERLAY_MISSING
+    ]
+    assert [m for m in other.marks if m.name == 'skip'] == []

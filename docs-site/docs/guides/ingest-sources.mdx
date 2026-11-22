@@ -179,8 +179,8 @@ already in the bucket.
 ## Try it against a throwaway MinIO
 
 `docker/test/compose.s3.yml` adds a MinIO server (loopback port 5392) to the live-test harness and points the
-front (`front`) and the Python API (`api`) of the harness at it. Use it only under its own project name, with credentials
-in a gitignored file:
+front (`front`) and the Python API (`api`) of the harness at it. Use it only under its own project name (its credentials are fixed
+throwaway values of that disposable stack, so there is no file to create):
 
 ```bash
 C="docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.s3.yml --profile s3test"

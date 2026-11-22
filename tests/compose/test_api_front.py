@@ -141,11 +141,12 @@ def test_the_s3_tryout_overlay_configures_the_container_that_reads_s3() -> None:
     Python API (service ``api`` there) lists and checks them, and its jobs worker runs a bulk
     ingest over a bucket prefix."""
     overlay = _load_yaml(REPO_ROOT / 'docker/test/compose.s3.yml')['services']
-    readers = [name for name, spec in overlay.items() if 'environment' in spec]
+    readers = [name for name in overlay if name != 'minio']
     assert readers == ['api', 'front', 'jobs-worker']
     for name in readers:
         assert any('OP_S3_ENDPOINT_URL' in entry for entry in overlay[name]['environment'])
-        assert overlay[name]['env_file'] == ['../../artifacts_local/minio-live.env']
+        assert 'env_file' not in overlay[name]  # no secret file: the credentials are fixed literals
+        assert any(e.startswith('AWS_SECRET_ACCESS_KEY=') for e in overlay[name]['environment'])
     harness = _load_yaml(REPO_ROOT / 'docker/test/compose.yml')['services']
     assert set(overlay) - {'minio'} <= set(harness)
 
