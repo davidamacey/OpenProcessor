@@ -30,6 +30,7 @@ EXPECTED = {
     'near_dup_full_build',
     'sum_compact',
     'sum_drift_check',
+    'video_cache',
 }
 
 

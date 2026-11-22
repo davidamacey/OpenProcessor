@@ -18,4 +18,17 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='library_video_remux',
         exclusive_scope='video_id',
     ),
+    # Deployment-wide, on the remux queue because it removes files and only the media workers
+    # mount the store read-write; the periodic tick starts it every 10 minutes.
+    JobKind(
+        name='library_video_cache',
+        task_name='op.library_video.cache',
+        queue=TaskQueues.MEDIA_REMUX,
+        project_scope='deployment',
+        soft_limit_s=10 * 60,
+        hard_limit_s=12 * 60,
+        max_queue_wait_s=10 * 60,
+        exclusive_group='library_video_cache',
+        maintenance=True,
+    ),
 )

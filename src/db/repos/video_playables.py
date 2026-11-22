@@ -17,6 +17,7 @@ from src.domain.video_codec import VideoFacts
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,6 +42,18 @@ class PlayableRow:
     failure: str | None
     dead: bool
     since_update_s: float
+
+
+@dataclass(frozen=True)
+class FolderRow:
+    """A row with what names its folder, for the cache's removals."""
+
+    playable_key: int
+    project_key: int
+    video_id: uuid.UUID
+    mode: str
+    bytes: int
+    last_played_at: dt.datetime
 
 
 @dataclass(frozen=True)
@@ -170,6 +183,30 @@ _TOUCH = text(
     'UPDATE video_playables SET last_played_at = now() '
     'WHERE project_id = :project AND video_key = :video_key AND mode = :mode RETURNING playable_key'
 )
+_TOTAL = text('SELECT COALESCE(sum(bytes), 0) FROM video_playables')
+_FOLDER_ROW = (
+    'SELECT p.playable_key, pr.lock_key AS project_key, v.video_id, p.mode, p.bytes, p.last_played_at '
+    'FROM video_playables p JOIN library_videos v ON v.video_key = p.video_key '
+    'JOIN projects pr ON pr.id = p.project_id '
+)
+# The unplayed-for-an-hour rows, least recently played first, from ix_video_playables_lru; the
+# lock keeps a viewer's touch from landing between the read and the removal.
+_LRU_FIRST = text(
+    _FOLDER_ROW + "WHERE p.state = 'ready' AND p.last_played_at < :cutoff "
+    'ORDER BY p.last_played_at, p.playable_key LIMIT :limit FOR UPDATE OF p SKIP LOCKED'
+)
+_LRU_NEXT = text(
+    _FOLDER_ROW + "WHERE p.state = 'ready' AND p.last_played_at < :cutoff "
+    'AND (p.last_played_at, p.playable_key) > (:after_at, :after_key) '
+    'ORDER BY p.last_played_at, p.playable_key LIMIT :limit FOR UPDATE OF p SKIP LOCKED'
+)
+_DEAD_ROWS = text(
+    _FOLDER_ROW + 'LEFT JOIN jobs j ON j.id = p.job_id '
+    f'WHERE {_DEAD} ORDER BY p.playable_key LIMIT :limit'
+)
+_DELETE_BY_KEY = text(
+    'DELETE FROM video_playables WHERE playable_key = :key RETURNING playable_key'
+)
 
 
 def _row(row: Any) -> PlayableRow:
@@ -249,3 +286,40 @@ async def touch(session: AsyncSession, project: uuid.UUID, video_key: int, mode:
         _TOUCH, {'project': project, 'video_key': video_key, 'mode': mode}
     )
     return result.first() is not None
+
+
+async def total_bytes(session: AsyncSession) -> int:
+    """Bytes of every row of every project, preparing and ready alike (a deployment transaction)."""
+    return int((await session.execute(_TOTAL)).scalar_one())
+
+
+async def lru_page(
+    session: AsyncSession,
+    cutoff: dt.datetime,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[FolderRow]:
+    """``limit`` ``ready`` rows not played since ``cutoff``, least recently played first, locked.
+
+    ``after`` is the last row of the previous page (keyset). A row another transaction holds is skipped.
+    """
+    params: dict[str, Any] = {'cutoff': cutoff, 'limit': limit}
+    if after is None:
+        result = await session.execute(_LRU_FIRST, params)
+    else:
+        params.update(after_at=after[0], after_key=after[1])
+        result = await session.execute(_LRU_NEXT, params)
+    return [FolderRow(*row) for row in result]
+
+
+async def dead_rows(session: AsyncSession, grace_s: float, limit: int) -> list[FolderRow]:
+    """Up to ``limit`` preparing rows whose job cannot finish, across projects."""
+    result = await session.execute(
+        _DEAD_ROWS, {'grace': grace_s, 'dead': list(DEAD_JOB_STATUSES), 'limit': limit}
+    )
+    return [FolderRow(*row) for row in result]
+
+
+async def delete(session: AsyncSession, playable_key: int) -> bool:
+    """Remove the row (its folder is already gone); ``False``: it was removed already."""
+    return (await session.execute(_DELETE_BY_KEY, {'key': playable_key})).first() is not None

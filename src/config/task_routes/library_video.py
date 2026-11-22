@@ -7,4 +7,5 @@ from src.config.queue import TaskQueues
 
 ROUTES: dict[str, str] = {
     'op.library_video.remux': TaskQueues.MEDIA_REMUX,
+    'op.library_video.cache': TaskQueues.MEDIA_REMUX,
 }

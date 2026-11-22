@@ -440,6 +440,22 @@ request tells the tile server which area is on screen**: use a self-hosted tile 
 locations on your network. The OpenStreetMap server's
 [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) applies to the default.
 
+### Videos a browser cannot open as they are
+
+A clip whose wrapper or sound a browser refuses (an iPhone clip tagged `hev1`, a QuickTime file, uncompressed PCM
+sound) is **remuxed**: the picture is copied untouched into an MP4 a browser opens and the sound is copied, or
+encoded to AAC when a browser cannot decode it. It takes seconds, not a re-encode, and runs as a job on the
+`media_remux` queue in the media worker, never in a request. A clip that is damaged or in a form the server will not
+convert fails with a plain reason, and a failed preparation is asked again at once when the cause was transient
+(a timeout, a cancel, no room, a lost worker) and after 10 minutes otherwise. A preparation whose job died is shown as
+failed and replaced by the next ask.
+
+Prepared versions never fill the disk: they live in the store and together stay within `OP_MEDIA_CACHE_MAX_GB`
+(default 50). A tick every 10 minutes removes the versions played least recently first until the cache is at most 90
+percent of the bound; a version played in the last hour is kept, and a version that is still being prepared is never
+removed. A version that alone would take more than half of the bound is not started. The gauge `op_media_cache_bytes`
+reports the bytes in use.
+
 ### Test data for the map
 
 COCO images carry no GPS, so a COCO project has an empty map. For a map worth judging, fetch real
