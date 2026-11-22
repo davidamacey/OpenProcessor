@@ -62,14 +62,14 @@ impl Dir {
 }
 
 #[tokio::test]
-async fn a_read_sends_the_arguments_of_the_python_client_framed_with_execute() {
+async fn a_read_sends_group_family_one_and_fast_framed_with_execute() {
     let dir = Dir::new();
     let pool = pool(&[("OP_EXIFTOOL_POOL_SIZE", "1")]).await;
     let path = dir.file("a.jpg");
     let tags = pool.read(&path, &TAGS).await.unwrap();
     assert_eq!(
         args(&tags),
-        ["-j", "-fast", "-EXIF:Orientation", "-ExifTool:Error"]
+        ["-j", "-G1", "-fast", "-EXIF:Orientation", "-ExifTool:Error"]
             .into_iter()
             .map(String::from)
             .chain([path.display().to_string()])
@@ -94,9 +94,32 @@ async fn the_capture_tags_go_out_in_order_each_with_a_dash() {
     let dir = Dir::new();
     let pool = pool(&[("OP_EXIFTOOL_POOL_SIZE", "1")]).await;
     let sent = args(&pool.read(&dir.file("a.jpg"), &READ_TAGS).await.unwrap());
-    assert_eq!(sent.len(), 2 + 21 + 1);
-    assert_eq!(&sent[..3], ["-j", "-fast", "-EXIF:DateTimeOriginal"]);
-    assert_eq!(sent[22], "-ExifTool:Error");
+    assert_eq!(sent.len(), 3 + 51 + 1);
+    assert_eq!(
+        &sent[..4],
+        ["-j", "-G1", "-fast", "-ExifIFD:DateTimeOriginal"]
+    );
+    assert_eq!(sent[53], "-ExifTool:Error");
+}
+
+#[tokio::test]
+async fn a_quicktime_container_is_read_without_fast_and_other_files_with_it() {
+    let dir = Dir::new();
+    let pool = pool(&[("OP_EXIFTOOL_POOL_SIZE", "1")]).await;
+    for (name, fast) in [
+        ("a.mov", false),
+        ("a.MP4", false),
+        ("a.m4v", false),
+        ("a.3gp", false),
+        ("a.jpg", true),
+        ("a.heic", true),
+        ("mp4", true),
+        ("a.mp4.xmp", true),
+    ] {
+        let sent = args(&pool.read(&dir.file(name), &TAGS).await.unwrap());
+        assert_eq!(sent[..2], ["-j", "-G1"], "{name}");
+        assert_eq!(sent.iter().any(|a| a == "-fast"), fast, "{name}");
+    }
 }
 
 #[tokio::test]

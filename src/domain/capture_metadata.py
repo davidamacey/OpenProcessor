@@ -1,10 +1,12 @@
 """Capture metadata of one photo: when and with what it was taken, and where.
 
 ``parse_capture`` is pure: it takes the tag dictionary ExifTool prints for one file and returns a
-:class:`CaptureMetadata`. The ExifTool call itself lives in ``src/clients/exiftool_client.py``.
-The tags are requested with ``-json -n -G``: numeric values (GPS as signed decimals), each key
-prefixed by its group (``EXIF:DateTimeOriginal``, ``Composite:GPSLatitude``); see
-https://exiftool.org/exiftool_pod.html (``-n``, ``-G``, ``-json``).
+:class:`CaptureMetadata`. The ExifTool call itself is the Rust front's (``native/op_media``, the
+``capture`` call); Python never starts a reader.
+The tags are requested with ``-json -n -G1``: numeric values (GPS as signed decimals), each key
+prefixed by its family 1 group (``ExifIFD:DateTimeOriginal``, ``XMP-dc:Subject``,
+``Composite:GPSLatitude``), so the EXIF, XMP, IPTC and QuickTime copies of a tag are told apart;
+see https://exiftool.org/exiftool_pod.html (``-n``, ``-G``, ``-json``).
 
 Rules (EXIF 3.0, CIPA DC-008, tag meanings in the research spatial plan 5.1):
 
@@ -27,48 +29,118 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
 
-PARSER_VERSION: Final = 'capture@1'
+PARSER_VERSION: Final = 'capture@2'
 
-#: The tags requested from ExifTool, in the keys ``-G`` prints them under.
+#: The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
+#: specification calls BodySerialNumber; ExifTool names it ``SerialNumber``), then the maker-note
+#: body serials, then the maker notes that keep the body serial only in an internal field.
+SERIAL_TAGS: Final[tuple[str, ...]] = (
+    'ExifIFD:SerialNumber',
+    'Canon:SerialNumber',
+    'Nikon:SerialNumber',
+    'Sony:SerialNumber',
+    'Olympus:SerialNumber',
+    'Pentax:SerialNumber',
+    'Samsung:SerialNumber',
+    'Sigma:SerialNumber',
+    'Leica:SerialNumber',
+    'Kodak:SerialNumber',
+    'Ricoh:BodySerialNumber',
+    'Panasonic:InternalSerialNumber',
+    'FujiFilm:InternalSerialNumber',
+    'Minolta:InternalSerialNumber',
+)
+_TITLE_TAGS: Final = ('XMP-dc:Title', 'IPTC:ObjectName', 'Keys:Title')
+_CAPTION_TAGS: Final = ('XMP-dc:Description', 'IPTC:Caption-Abstract', 'IFD0:ImageDescription')
+_SOFTWARE_TAGS: Final = ('IFD0:Software', 'Keys:Software')
+_FLAT_KEYWORD_TAGS: Final = ('XMP-dc:Subject', 'IPTC:Keywords')
+_HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
+
+#: The tags requested from ExifTool, in the keys ``-G1`` prints them under.
 EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
-    'EXIF:DateTimeOriginal',
-    'EXIF:OffsetTimeOriginal',
-    'EXIF:SubSecTimeOriginal',
-    'EXIF:CreateDate',
-    'EXIF:OffsetTimeDigitized',
-    'EXIF:SubSecTimeDigitized',
-    'EXIF:Make',
-    'EXIF:Model',
-    'EXIF:LensModel',
-    'EXIF:FocalLength',
-    'EXIF:FocalLengthIn35mmFormat',
-    'EXIF:Orientation',
-    'EXIF:GPSDateStamp',
-    'EXIF:GPSTimeStamp',
-    'EXIF:GPSStatus',
-    'EXIF:GPSHPositioningError',
-    'EXIF:GPSImgDirection',
+    'ExifIFD:DateTimeOriginal',
+    'ExifIFD:OffsetTimeOriginal',
+    'ExifIFD:SubSecTimeOriginal',
+    'ExifIFD:CreateDate',
+    'ExifIFD:OffsetTimeDigitized',
+    'ExifIFD:SubSecTimeDigitized',
+    'IFD0:Make',
+    'IFD0:Model',
+    'ExifIFD:LensModel',
+    'ExifIFD:FocalLength',
+    'ExifIFD:FocalLengthIn35mmFormat',
+    'IFD0:Orientation',
+    'GPS:GPSDateStamp',
+    'GPS:GPSTimeStamp',
+    'GPS:GPSStatus',
+    'GPS:GPSHPositioningError',
+    'GPS:GPSImgDirection',
+    'GPS:GPSImgDirectionRef',
+    'GPS:GPSSpeed',
+    'GPS:GPSSpeedRef',
+    'GPS:GPSMapDatum',
     'Composite:GPSLatitude',
     'Composite:GPSLongitude',
     'Composite:GPSAltitude',
+    'Composite:GPSDateTime',
+    *SERIAL_TAGS,
+    *_SOFTWARE_TAGS,
+    *_TITLE_TAGS,
+    *_CAPTION_TAGS,
+    *_FLAT_KEYWORD_TAGS,
+    _HIERARCHY_TAG,
 )
 
 #: Set by the reader when ExifTool reports an error for the file itself (unreadable or corrupt).
 FILE_ERROR_KEY: Final = 'ExifTool:Error'
 
 ExifStatus = Literal['ok', 'absent', 'malformed', 'unknown']
-TimeSource = Literal['exif_original', 'exif_digitized', 'gps_utc', 'none']
-OffsetSource = Literal['exif_offset', 'gps_utc_delta', 'none']
+TimeSource = Literal[
+    'exif_original', 'exif_digitized', 'gps_utc', 'container', 'sidecar', 'user', 'none'
+]  # fmt: skip
+"""``user`` is written only by the fold of a ``capture_corrected`` claim, never by the reader."""
+OffsetSource = Literal[
+    'exif_offset', 'gps_utc_delta', 'container_offset', 'make_table', 'track_utc_delta', 'user', 'none'
+]  # fmt: skip
+"""``track_utc_delta`` is written by the video track scan, ``user`` by the claim fold."""
+
+#: The plain words the metadata report serves for each time source, one per value (the words of
+#: the report page for the values it had before ``capture@2``).
+TIME_SOURCE_LABELS: Final[dict[str, str]] = {
+    'exif_original': 'Camera clock',
+    'exif_digitized': 'Scan or import time',
+    'gps_utc': 'GPS time',
+    'container': 'Video file date',
+    'sidecar': 'XMP sidecar file',
+    'user': 'Set by you',
+    'none': 'No time found',
+}
+#: The plain words for each offset source, one per value.
+OFFSET_SOURCE_LABELS: Final[dict[str, str]] = {
+    'exif_offset': 'Written by the camera',
+    'gps_utc_delta': 'Worked out from GPS time',
+    'container_offset': 'Written in the video file',
+    'make_table': 'Rule for the camera maker',
+    'track_utc_delta': 'Worked out from the video GPS track',
+    'user': 'Set by you',
+    'none': 'Not recorded',
+}
 TimePrecision = Literal['subsecond', 'second']
 
 _MIN_OFFSET_MIN: Final = -12 * 60
 _MAX_OFFSET_MIN: Final = 14 * 60
 _TEXT_MAX: Final = 128
+_TITLE_MAX: Final = 256
+_CAPTION_MAX: Final = 2000
+_KEYWORDS_MAX: Final = 200
+_SERIAL_SUFFIX: Final = 4
+_SPEED_TO_MPS: Final = {'K': 1 / 3.6, 'M': 0.44704, 'N': 1852 / 3600}
 _EXIF_DATETIME: Final = re.compile(r'^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$')
 _OFFSET: Final = re.compile(r'^([+-])(\d{2}):(\d{2})$')
 _GPS_DATE: Final = re.compile(r'^(\d{4}):(\d{2}):(\d{2})$')
 _GPS_TIME: Final = re.compile(r'^(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$')
 _SUBSEC: Final = re.compile(r'^\d{1,9}$')
+_GPS_DATETIME: Final = re.compile(r'^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z?$')
 
 
 @dataclass(frozen=True)
@@ -81,6 +153,10 @@ class CaptureLocation:
     accuracy_m: float | None = None
     heading_deg: float | None = None
     precision: Literal['exact', 'coarse'] = 'exact'
+    speed_mps: float | None = None
+    direction_ref: Literal['T', 'M'] | None = None
+    """``'T'`` true or ``'M'`` magnetic north: what ``heading_deg`` is measured from."""
+    datum: str | None = None
 
 
 @dataclass(frozen=True)
@@ -110,6 +186,16 @@ class CaptureMetadata:
     has_location: bool = False
     """A valid GPS fix was in the file; unchanged by the location policy, which only decides
     whether ``location`` is kept."""
+    camera_serial: str | None = None
+    software: str | None = None
+    title: str | None = None
+    caption: str | None = None
+    keywords_read: tuple[str, ...] = ()
+
+
+def serial_suffix(serial: str | None) -> str | None:
+    """The last four characters of a camera serial, the only form that is ever served."""
+    return serial[-_SERIAL_SUFFIX:] if serial else None
 
 
 def unknown_capture() -> CaptureMetadata:
@@ -128,11 +214,46 @@ def _number(value: Any) -> float | None:
     return out if math.isfinite(out) else None
 
 
-def _text(value: Any) -> str | None:
+def _text(value: Any, limit: int = _TEXT_MAX, *, lines: bool = False) -> str | None:
+    """A printable, trimmed text of at most ``limit`` characters; ``lines`` keeps line breaks
+    (a caption), turning ``\\r\\n`` into ``\\n``."""
     if not isinstance(value, str | int | float) or isinstance(value, bool):
         return None
-    cleaned = ''.join(ch for ch in str(value) if ch.isprintable()).strip()
-    return cleaned[:_TEXT_MAX] or None
+    raw = str(value).replace('\r\n', '\n') if lines else str(value)
+    cleaned = ''.join(ch for ch in raw if ch.isprintable() or (lines and ch == '\n')).strip()
+    return cleaned[:limit].strip() or None if lines else cleaned[:limit] or None
+
+
+def _first_text(
+    tags: dict[str, Any], keys: tuple[str, ...], limit: int, *, lines: bool = False
+) -> str | None:
+    for key in keys:
+        if (text := _text(tags.get(key), limit, lines=lines)) is not None:
+            return text
+    return None
+
+
+def _keyword_items(value: Any) -> list[Any]:
+    return list(value) if isinstance(value, list) else [value]
+
+
+def _keywords(tags: dict[str, Any]) -> tuple[str, ...]:
+    """The flat keyword lists, then the leaf of each hierarchical keyword, without repeats
+    (ignoring case), at most ``_KEYWORDS_MAX``."""
+    items = [i for key in _FLAT_KEYWORD_TAGS for i in _keyword_items(tags.get(key))]
+    items.extend(
+        path.rsplit('|', 1)[-1]
+        for path in _keyword_items(tags.get(_HIERARCHY_TAG))
+        if isinstance(path, str)
+    )
+    seen: set[str] = set()
+    kept: list[str] = []
+    for item in items:
+        text = _text(item)
+        if text is not None and text.lower() not in seen and len(kept) < _KEYWORDS_MAX:
+            seen.add(text.lower())
+            kept.append(text)
+    return tuple(kept)
 
 
 def _utc_datetime(
@@ -177,11 +298,14 @@ def _subsecond(value: Any) -> str | None:
 
 
 def _gps_utc(tags: dict[str, Any]) -> datetime | None:
-    date_m = _GPS_DATE.match(str(tags.get('EXIF:GPSDateStamp', '')).strip())
-    time_m = _GPS_TIME.match(str(tags.get('EXIF:GPSTimeStamp', '')).strip())
-    if date_m is None or time_m is None:
+    date_m = _GPS_DATE.match(str(tags.get('GPS:GPSDateStamp', '')).strip())
+    time_m = _GPS_TIME.match(str(tags.get('GPS:GPSTimeStamp', '')).strip())
+    if date_m is not None and time_m is not None:
+        return _utc_datetime(*(int(g) for g in date_m.groups()), *(int(g) for g in time_m.groups()))
+    composite = _GPS_DATETIME.match(str(tags.get('Composite:GPSDateTime', '')).strip())
+    if composite is None:
         return None
-    return _utc_datetime(*(int(g) for g in date_m.groups()), *(int(g) for g in time_m.groups()))
+    return _utc_datetime(*(int(g) for g in composite.groups()))
 
 
 def _iso(moment: datetime, subsec: str | None) -> str:
@@ -208,15 +332,15 @@ class _Time:
 _CLOCKS: Final[tuple[tuple[TimeSource, str, str, str], ...]] = (
     (
         'exif_original',
-        'EXIF:DateTimeOriginal',
-        'EXIF:OffsetTimeOriginal',
-        'EXIF:SubSecTimeOriginal',
+        'ExifIFD:DateTimeOriginal',
+        'ExifIFD:OffsetTimeOriginal',
+        'ExifIFD:SubSecTimeOriginal',
     ),
     (
         'exif_digitized',
-        'EXIF:CreateDate',
-        'EXIF:OffsetTimeDigitized',
-        'EXIF:SubSecTimeDigitized',
+        'ExifIFD:CreateDate',
+        'ExifIFD:OffsetTimeDigitized',
+        'ExifIFD:SubSecTimeDigitized',
     ),
 )
 
@@ -251,8 +375,24 @@ def _parse_time(tags: dict[str, Any]) -> _Time:
     return _Time()
 
 
+def _speed_mps(tags: dict[str, Any]) -> float | None:
+    """``GPSSpeed`` in metres per second; with ``-n`` it is in the unit ``GPSSpeedRef`` names
+    (K km/h, M mph, N knots), so a speed without a known unit is none."""
+    speed = _number(tags.get('GPS:GPSSpeed'))
+    ref = tags.get('GPS:GPSSpeedRef')
+    factor = _SPEED_TO_MPS.get(ref.strip().upper()) if isinstance(ref, str) else None
+    if speed is None or speed < 0 or factor is None:
+        return None
+    return speed * factor
+
+
+def _direction_ref(value: Any) -> Literal['T', 'M'] | None:
+    ref = value.strip().upper() if isinstance(value, str) else None
+    return 'T' if ref == 'T' else 'M' if ref == 'M' else None
+
+
 def _parse_location(tags: dict[str, Any]) -> CaptureLocation | None:
-    if str(tags.get('EXIF:GPSStatus', '')).strip().upper() == 'V':
+    if str(tags.get('GPS:GPSStatus', '')).strip().upper() == 'V':
         return None
     lat = _number(tags.get('Composite:GPSLatitude'))
     lon = _number(tags.get('Composite:GPSLongitude'))
@@ -260,14 +400,17 @@ def _parse_location(tags: dict[str, Any]) -> CaptureLocation | None:
         return None
     if lat == 0 and lon == 0:
         return None
-    accuracy = _number(tags.get('EXIF:GPSHPositioningError'))
-    heading = _number(tags.get('EXIF:GPSImgDirection'))
+    accuracy = _number(tags.get('GPS:GPSHPositioningError'))
+    heading = _number(tags.get('GPS:GPSImgDirection'))
     return CaptureLocation(
         latitude=lat,
         longitude=lon,
         altitude_m=_number(tags.get('Composite:GPSAltitude')),
         accuracy_m=accuracy if accuracy is not None and accuracy >= 0 else None,
         heading_deg=heading if heading is not None and 0 <= heading < 360 else None,
+        speed_mps=_speed_mps(tags),
+        direction_ref=_direction_ref(tags.get('GPS:GPSImgDirectionRef')),
+        datum=_text(tags.get('GPS:GPSMapDatum')),
     )
 
 
@@ -297,23 +440,32 @@ def parse_capture(tags: dict[str, Any]) -> CaptureMetadata:
         time_source=when.source,
         offset_source=when.offset_source,
         time_precision=when.precision,
-        camera_make=_text(wanted.get('EXIF:Make')),
-        camera_model=_text(wanted.get('EXIF:Model')),
-        lens_model=_text(wanted.get('EXIF:LensModel')),
-        focal_length_mm=_positive(wanted.get('EXIF:FocalLength')),
-        focal_length_35mm=_positive(wanted.get('EXIF:FocalLengthIn35mmFormat')),
-        orientation=_orientation(wanted.get('EXIF:Orientation')),
+        camera_make=_text(wanted.get('IFD0:Make')),
+        camera_model=_text(wanted.get('IFD0:Model')),
+        lens_model=_text(wanted.get('ExifIFD:LensModel')),
+        focal_length_mm=_positive(wanted.get('ExifIFD:FocalLength')),
+        focal_length_35mm=_positive(wanted.get('ExifIFD:FocalLengthIn35mmFormat')),
+        orientation=_orientation(wanted.get('IFD0:Orientation')),
         location=location,
         has_location=location is not None,
+        camera_serial=_first_text(wanted, SERIAL_TAGS, _TEXT_MAX),
+        software=_first_text(wanted, _SOFTWARE_TAGS, _TEXT_MAX),
+        title=_first_text(wanted, _TITLE_TAGS, _TITLE_MAX),
+        caption=_first_text(wanted, _CAPTION_TAGS, _CAPTION_MAX, lines=True),
+        keywords_read=_keywords(wanted),
     )
 
 
 __all__ = [
     'EXIFTOOL_TAGS',
     'FILE_ERROR_KEY',
+    'OFFSET_SOURCE_LABELS',
     'PARSER_VERSION',
+    'SERIAL_TAGS',
+    'TIME_SOURCE_LABELS',
     'CaptureLocation',
     'CaptureMetadata',
     'parse_capture',
+    'serial_suffix',
     'unknown_capture',
 ]

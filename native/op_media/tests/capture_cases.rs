@@ -115,8 +115,8 @@ fn a_utc_time_outside_the_calendar_is_dropped_and_not_an_error() {
         ("9999:12:31 23:30:00", "-01:00"),
     ] {
         let tags: Map<String, Value> = serde_json::from_value(serde_json::json!({
-            "EXIF:DateTimeOriginal": local,
-            "EXIF:OffsetTimeOriginal": offset,
+            "ExifIFD:DateTimeOriginal": local,
+            "ExifIFD:OffsetTimeOriginal": offset,
         }))
         .unwrap();
         let meta = parse_capture(&tags);

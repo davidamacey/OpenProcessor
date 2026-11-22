@@ -2,7 +2,7 @@
 """Cases for the Rust capture mapping (plan 18a, slice R1x, module ``capture``).
 
 Writes ``contracts/json/capture_cases.json``: tag sets (the dictionary one ExifTool read returns,
-``-j -G -n``) and what ``src.domain.capture_metadata.parse_capture`` and
+``-j -G1 -n``) and what ``src.domain.capture_metadata.parse_capture`` and
 ``src.domain.location_policy.apply_location_policy`` answered. The expectations are never typed
 here: the Python functions are the definition and ``native/op_media`` is held to them case by case.
 
@@ -50,24 +50,24 @@ def _domain() -> tuple[Any, Any]:
 OUT = ROOT / 'contracts' / 'json' / 'capture_cases.json'
 RECORDED = ROOT / 'native' / 'op_media' / 'tests' / 'fixtures' / 'exiftool' / 'recorded.json'
 
-OT = 'EXIF:DateTimeOriginal'
-OFF = 'EXIF:OffsetTimeOriginal'
-SUB = 'EXIF:SubSecTimeOriginal'
-CD = 'EXIF:CreateDate'
-GPSD = 'EXIF:GPSDateStamp'
-GPST = 'EXIF:GPSTimeStamp'
+OT = 'ExifIFD:DateTimeOriginal'
+OFF = 'ExifIFD:OffsetTimeOriginal'
+SUB = 'ExifIFD:SubSecTimeOriginal'
+CD = 'ExifIFD:CreateDate'
+GPSD = 'GPS:GPSDateStamp'
+GPST = 'GPS:GPSTimeStamp'
 LAT = 'Composite:GPSLatitude'
 LON = 'Composite:GPSLongitude'
 ALT = 'Composite:GPSAltitude'
-STATUS = 'EXIF:GPSStatus'
-ACC = 'EXIF:GPSHPositioningError'
-DIR = 'EXIF:GPSImgDirection'
-MAKE = 'EXIF:Make'
-MODEL = 'EXIF:Model'
-LENS = 'EXIF:LensModel'
-FL = 'EXIF:FocalLength'
-FL35 = 'EXIF:FocalLengthIn35mmFormat'
-ORI = 'EXIF:Orientation'
+STATUS = 'GPS:GPSStatus'
+ACC = 'GPS:GPSHPositioningError'
+DIR = 'GPS:GPSImgDirection'
+MAKE = 'IFD0:Make'
+MODEL = 'IFD0:Model'
+LENS = 'ExifIFD:LensModel'
+FL = 'ExifIFD:FocalLength'
+FL35 = 'ExifIFD:FocalLengthIn35mmFormat'
+ORI = 'IFD0:Orientation'
 
 BASE_TIME = {OT: '2024:03:05 14:22:11'}
 FIX = {LAT: 47.5, LON: 8.25}
@@ -84,10 +84,13 @@ def _time_cases() -> list[tuple[str, dict[str, Any]]]:
         ('time_original_no_offset', BASE_TIME),
         ('time_original_t_separator', {OT: '2024:03:05T14:22:11'}),
         ('time_original_padded_with_spaces', {OT: '  2024:03:05 14:22:11  ', OFF: ' -05:30 '}),
-        ('time_createdate_only', {CD: '2023:12:31 23:59:59', 'EXIF:OffsetTimeDigitized': '+14:00'}),
+        (
+            'time_createdate_only',
+            {CD: '2023:12:31 23:59:59', 'ExifIFD:OffsetTimeDigitized': '+14:00'},
+        ),
         (
             'time_createdate_digitized_subsec',
-            {CD: '2023:12:31 23:59:59', 'EXIF:SubSecTimeDigitized': '123'},
+            {CD: '2023:12:31 23:59:59', 'ExifIFD:SubSecTimeDigitized': '123'},
         ),
         (
             'time_original_wins_over_createdate',
@@ -316,16 +319,155 @@ def _status_cases() -> list[tuple[str, dict[str, Any]]]:
         ('status_one_tag_ok', {MAKE: 'X'}),
         ('status_null_tag_counts_as_present', {MAKE: None}),
         ('status_keys_without_group_are_ignored', {'DateTimeOriginal': '2024:03:05 14:22:11', 'Make': 'X'}),
-        ('status_keys_other_group_are_ignored', {'XMP:DateTimeOriginal': '2024:03:05 14:22:11', 'IFD0:Make': 'X'}),
+        ('status_keys_other_group_are_ignored', {'XMP-exif:DateTimeOriginal': '2024:03:05 14:22:11', 'EXIF:Make': 'X'}),
         (
             'status_realistic_phone_photo',
             {
                 'SourceFile': 'IMG_0001.jpg', OT: '2024:07:14 18:03:27', OFF: '+02:00', SUB: '412', CD: '2024:07:14 18:03:27',
-                'EXIF:OffsetTimeDigitized': '+02:00', 'EXIF:SubSecTimeDigitized': '412', MAKE: 'Apple', MODEL: 'iPhone 15 Pro',
+                'ExifIFD:OffsetTimeDigitized': '+02:00', 'ExifIFD:SubSecTimeDigitized': '412', MAKE: 'Apple', MODEL: 'iPhone 15 Pro',
                 LENS: 'iPhone 15 Pro back triple camera 6.765mm f/1.78', FL: 6.765, FL35: 24, ORI: 6, GPSD: '2024:07:14',
                 GPST: '16:03:20', STATUS: 'A', ACC: 4.7, DIR: 211.4, LAT: 47.6205, LON: -122.3493, ALT: 56.1,
             },
         ),
+    ]  # fmt: skip
+
+
+def _gps_extra_cases() -> list[tuple[str, dict[str, Any]]]:
+    spd, spd_ref, dir_ref, datum = (
+        'GPS:GPSSpeed',
+        'GPS:GPSSpeedRef',
+        'GPS:GPSImgDirectionRef',
+        'GPS:GPSMapDatum',
+    )
+    cases: list[tuple[str, dict[str, Any]]] = []
+    for label, speed in [
+        ('zero', 0), ('int', 36), ('float', 12.5), ('negative', -1), ('text', '36'), ('junk', 'fast'),
+        ('null', None), ('bool', True), ('inf_text', 'inf'), ('big', 1e300),
+    ]:  # fmt: skip
+        cases.append((f'speed_kmh_{label}', {**FIX, spd: speed, spd_ref: 'K'}))
+    for label, ref in [
+        ('k', 'K'), ('lower_k', 'k'), ('mph', 'M'), ('knots', 'N'), ('padded', ' n '), ('unknown', 'X'),
+        ('empty', ''), ('number', 5), ('null', None), ('long', 'KM'),
+    ]:  # fmt: skip
+        cases.append((f'speed_ref_{label}', {**FIX, spd: 10, spd_ref: ref}))
+    cases.append(('speed_without_ref', {**FIX, spd: 10}))
+    cases.append(('speed_without_fix', {spd: 10, spd_ref: 'K'}))
+    for label, ref in [
+        ('true', 'T'), ('magnetic', 'M'), ('lower', 'm'), ('padded', ' t '), ('other', 'X'),
+        ('empty', ''), ('number', 3), ('null', None), ('word', 'True'),
+    ]:  # fmt: skip
+        cases.append((f'direction_ref_{label}', {**FIX, DIR: 45, dir_ref: ref}))
+    for label, value in [
+        ('wgs84', 'WGS-84'), ('padded', ' WGS-84 '), ('empty', ''), ('long', LONG), ('number', 84),
+        ('null', None), ('control', 'WG\x00S'), ('list', ['WGS-84']),
+    ]:  # fmt: skip
+        cases.append((f'datum_{label}', {**FIX, datum: value}))
+    cases.append(
+        (
+            'all_gps_extras',
+            {**FIX, ALT: -3.5, spd: 36, spd_ref: 'K', DIR: 10, dir_ref: 'M', datum: 'WGS-84'},
+        )
+    )
+    cases.extend(
+        [
+            ('gps_datetime_composite_only', {'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_datetime_composite_fraction', {'Composite:GPSDateTime': '2024:03:05 13:22:11.5Z'}),
+            ('gps_datetime_composite_no_z', {'Composite:GPSDateTime': '2024:03:05 13:22:11'}),
+            ('gps_datetime_composite_dot_only', {'Composite:GPSDateTime': '2024:03:05 13:22:11.Z'}),
+            ('gps_datetime_composite_bad', {'Composite:GPSDateTime': '2024:13:05 13:22:11Z'}),
+            ('gps_datetime_composite_shape', {'Composite:GPSDateTime': '2024-03-05T13:22:11Z'}),
+            ('gps_datetime_composite_with_clock', {OT: '2024:03:05 14:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_win_over_composite', {OT: '2024:03:05 14:22:11', GPSD: '2024:03:05', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_bad_value_no_composite_fallback', {OT: '2024:03:05 14:22:11', GPSD: '2024:13:05', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_wrong_shape_composite_used', {OT: '2024:03:05 14:22:11', GPSD: '20240305', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+        ]
+    )  # fmt: skip
+    return cases
+
+
+def _serial_cases() -> list[tuple[str, dict[str, Any]]]:
+    capture_metadata, _ = _domain()
+    cases: list[tuple[str, dict[str, Any]]] = [
+        (f'serial_{tag.replace(":", "_")}', {tag: 'SN-0042'})
+        for tag in capture_metadata.SERIAL_TAGS
+    ]
+    cases += [
+        ('serial_exif_wins', {'ExifIFD:SerialNumber': 'E1', 'Canon:SerialNumber': 'C1', 'Nikon:SerialNumber': 'N1'}),
+        ('serial_canon_before_nikon', {'Nikon:SerialNumber': 'N1', 'Canon:SerialNumber': 'C1'}),
+        ('serial_internal_last', {'Panasonic:InternalSerialNumber': 'P1', 'Minolta:InternalSerialNumber': 'M1'}),
+        ('serial_empty_falls_through', {'ExifIFD:SerialNumber': '', 'Sony:SerialNumber': 'S1'}),
+        ('serial_spaces_fall_through', {'ExifIFD:SerialNumber': '   ', 'Sony:SerialNumber': 'S1'}),
+        ('serial_number', {'ExifIFD:SerialNumber': 123456}),
+        ('serial_float', {'ExifIFD:SerialNumber': 1.5}),
+        ('serial_null_falls_through', {'ExifIFD:SerialNumber': None, 'Kodak:SerialNumber': 'K1'}),
+        ('serial_long', {'ExifIFD:SerialNumber': LONG}),
+        ('serial_control_characters', {'ExifIFD:SerialNumber': 'S\x00N\x07'}),
+        ('serial_list', {'ExifIFD:SerialNumber': ['a']}),
+        ('serial_lens_serial_is_not_requested', {'ExifIFD:LensSerialNumber': 'L1'}),
+    ]  # fmt: skip
+    return cases
+
+
+def _text_cases() -> list[tuple[str, dict[str, Any]]]:
+    caption = 'XMP-dc:Description'
+    cases: list[tuple[str, dict[str, Any]]] = []
+    for tag in ('IFD0:Software', 'Keys:Software'):
+        cases += [(f'software_{tag}_{label}', {tag: v}) for label, v in [('plain', ' Editor 1.0 '), ('long', LONG), ('number', 12), ('empty', ''), ('null', None)]]  # fmt: skip
+    cases += [
+        ('software_ifd0_wins', {'IFD0:Software': 'A', 'Keys:Software': 'B'}),
+        ('software_falls_through', {'IFD0:Software': '', 'Keys:Software': 'B'}),
+        ('title_xmp_wins', {'XMP-dc:Title': 'X', 'IPTC:ObjectName': 'I', 'Keys:Title': 'K'}),
+        ('title_iptc_second', {'XMP-dc:Title': ' ', 'IPTC:ObjectName': 'I', 'Keys:Title': 'K'}),
+        ('title_keys_third', {'Keys:Title': 'K'}),
+        ('title_256', {'XMP-dc:Title': 'T' * 256}),
+        ('title_257', {'XMP-dc:Title': 'T' * 257}),
+        ('title_control', {'XMP-dc:Title': 'A\tB\nC'}),
+        ('title_number', {'XMP-dc:Title': 2024}),
+        ('title_emoji_at_limit', {'XMP-dc:Title': 'a' * 255 + '\U0001f4f7b'}),
+        ('caption_xmp_wins', {caption: 'X', 'IPTC:Caption-Abstract': 'I', 'IFD0:ImageDescription': 'D'}),
+        ('caption_iptc_second', {caption: '', 'IPTC:Caption-Abstract': 'I', 'IFD0:ImageDescription': 'D'}),
+        ('caption_description_third', {'IFD0:ImageDescription': 'D'}),
+        ('caption_line_breaks_kept', {caption: 'One\nTwo\n\nThree'}),
+        ('caption_crlf_to_lf', {caption: 'One\r\nTwo\rThree'}),
+        ('caption_other_controls_dropped', {caption: 'A\x00B\x07C\tD\x1bE'}),
+        ('caption_trimmed', {caption: '  \n lead and trail \n  '}),
+        ('caption_only_breaks', {caption: '\n\n'}),
+        ('caption_2000', {caption: 'c' * 2000}),
+        ('caption_2001', {caption: 'c' * 2001}),
+        ('caption_cut_leaves_trailing_break', {caption: 'c' * 1999 + '\n' + 'd' * 10}),
+        ('caption_unicode_line_separator', {caption: 'A\u2028B'}),
+        ('caption_number', {caption: 5}),
+        ('caption_null', {caption: None}),
+        ('caption_list', {caption: ['a']}),
+    ]  # fmt: skip
+    return cases
+
+
+def _keyword_cases() -> list[tuple[str, dict[str, Any]]]:
+    sub, kw, hier = 'XMP-dc:Subject', 'IPTC:Keywords', 'XMP-lr:HierarchicalSubject'
+    return [
+        ('keywords_flat_list', {sub: ['cat', 'dog']}),
+        ('keywords_single_string', {sub: 'cat'}),
+        ('keywords_iptc_single', {kw: 'bird'}),
+        ('keywords_two_sources_in_order', {kw: ['bird'], sub: ['cat']}),
+        ('keywords_hierarchy_leaf', {hier: 'Animals|Cat'}),
+        ('keywords_hierarchy_list', {hier: ['Animals|Cat', 'Animals|Pets|Fish', 'plain']}),
+        ('keywords_hierarchy_trailing_bar', {hier: 'Animals|'}),
+        ('keywords_hierarchy_number', {hier: 5}),
+        ('keywords_all_three', {sub: ['cat'], kw: ['Dog'], hier: ['Animals|Fish']}),
+        ('keywords_repeat_ignoring_case', {sub: ['Cat', 'cat', 'CAT'], hier: 'x|cAt'}),
+        ('keywords_repeat_non_ascii_case', {sub: ['\u00c9cole', '\u00e9cole', 'STRASSE', 'Stra\u00dfe']}),
+        ('keywords_trimmed_and_empty_dropped', {sub: [' a ', '', '   ', None, 'b']}),
+        ('keywords_numbers', {kw: [2024, 1.5, 'trip']}),
+        ('keywords_bool_and_object_dropped', {sub: [True, {'a': 1}, [1], 'ok']}),
+        ('keywords_long_word_cut', {sub: ['k' * 300]}),
+        ('keywords_control_characters', {sub: ['a\x00b']}),
+        ('keywords_200', {sub: [f'k{i}' for i in range(200)]}),
+        ('keywords_201', {sub: [f'k{i}' for i in range(201)]}),
+        ('keywords_500_over_three_sources', {sub: [f'a{i}' for i in range(150)], kw: [f'b{i}' for i in range(150)], hier: [f'x|c{i}' for i in range(150)]}),
+        ('keywords_null', {sub: None}),
+        ('keywords_empty_list', {sub: []}),
+        ('rating_is_ignored', {'XMP-xmp:Rating': 5, 'IFD0:Rating': 4, 'IFD0:RatingPercent': 99}),
     ]  # fmt: skip
 
 
@@ -338,6 +480,10 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_orientation_cases(),
         *_camera_cases(),
         *_focal_cases(),
+        *_gps_extra_cases(),
+        *_serial_cases(),
+        *_text_cases(),
+        *_keyword_cases(),
     ]
     names = [name for name, _ in cases]
     if len(names) != len(set(names)):
@@ -374,6 +520,19 @@ SCENARIOS: dict[str, list[str]] = {
     ],
     'tagged_camera_only': ['-Make=Another Maker', '-Model=Z 9'],
     'tagged_orientation_3': ['-Orientation#=3'],
+    'tagged_gps_extras': [
+        '-GPSLatitude=47.5', '-GPSLatitudeRef=N', '-GPSLongitude=8.25', '-GPSLongitudeRef=E',
+        '-GPSAltitude=12', '-GPSAltitudeRef#=0', '-GPSSpeed=36', '-GPSSpeedRef#=K',
+        '-GPSImgDirection=90.5', '-GPSImgDirectionRef#=M', '-GPSMapDatum=WGS-84',
+        '-GPSDateStamp=2024:03:05', '-GPSTimeStamp=13:22:11',
+    ],
+    'tagged_serial_and_software': ['-SerialNumber=SN-0042', '-Software=Test Editor 2.1'],
+    'tagged_text': [
+        '-XMP-dc:Title=A made-up title', '-XMP-dc:Description=First line', '-XMP-dc:Subject=cat',
+        '-XMP-dc:Subject=dog', '-IPTC:Keywords=bird', '-XMP-lr:HierarchicalSubject=Animals|Cat',
+        '-IPTC:ObjectName=Object name', '-IPTC:Caption-Abstract=Caption abstract',
+        '-IFD0:ImageDescription=Image description', '-XMP-xmp:Rating=5',
+    ],
 }  # fmt: skip
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp'}
 
@@ -381,7 +540,7 @@ IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp'}
 def _tag_args() -> list[str]:
     capture_metadata, _ = _domain()
     wanted = (*capture_metadata.EXIFTOOL_TAGS, ERROR_KEY)
-    return ['-j', '-fast', '-G', '-n', *(f'-{tag}' for tag in wanted)]
+    return ['-j', '-G1', '-fast', '-n', *(f'-{tag}' for tag in wanted)]
 
 
 def _exiftool(*args: str, cwd: Path | None = None) -> str:

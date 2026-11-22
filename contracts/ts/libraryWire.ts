@@ -84,6 +84,9 @@ export interface CaptureLocationWire {
   accuracy_m: number | null;
   heading_deg: number | null;
   precision: string;
+  speed_mps: number | null;
+  direction_ref: string | null;
+  datum: string | null;
 }
 
 export interface CaptureTimeRequest {
@@ -111,6 +114,11 @@ export interface CaptureWire {
   orientation: number | null;
   location: CaptureLocationWire | null;
   has_location: boolean;
+  serial_suffix: string | null;
+  software: string | null;
+  title: string | null;
+  caption: string | null;
+  keywords_read: string[];
 }
 
 export interface CoverageCount {

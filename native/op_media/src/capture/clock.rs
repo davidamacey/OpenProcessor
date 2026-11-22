@@ -14,19 +14,19 @@ const DAYS_TO_UNIX_EPOCH: i64 = 719_468;
 const QUARTER_HOUR_S: f64 = 15.0 * 60.0;
 
 /// The clocks, in the order the capture time is taken from: the original time, else the digitised
-/// time (`EXIF:CreateDate`), each with the tags of its own offset and sub-seconds.
+/// time (`ExifIFD:CreateDate`), each with the tags of its own offset and sub-seconds.
 const CLOCKS: [(TimeSource, &str, &str, &str); 2] = [
     (
         TimeSource::ExifOriginal,
-        "EXIF:DateTimeOriginal",
-        "EXIF:OffsetTimeOriginal",
-        "EXIF:SubSecTimeOriginal",
+        "ExifIFD:DateTimeOriginal",
+        "ExifIFD:OffsetTimeOriginal",
+        "ExifIFD:SubSecTimeOriginal",
     ),
     (
         TimeSource::ExifDigitized,
-        "EXIF:CreateDate",
-        "EXIF:OffsetTimeDigitized",
-        "EXIF:SubSecTimeDigitized",
+        "ExifIFD:CreateDate",
+        "ExifIFD:OffsetTimeDigitized",
+        "ExifIFD:SubSecTimeDigitized",
     ),
 ];
 
@@ -164,6 +164,19 @@ impl Scan {
         self.at == self.chars.len()
     }
 
+    /// One or more digits.
+    fn skip_digits(&mut self) -> Option<()> {
+        let start = self.at;
+        while self
+            .chars
+            .get(self.at)
+            .is_some_and(|c| digit_value(*c).is_some())
+        {
+            self.at += 1;
+        }
+        (self.at > start).then_some(())
+    }
+
     fn rest_is_digits(&self) -> bool {
         let rest = &self.chars[self.at..];
         !rest.is_empty() && rest.iter().all(|c| digit_value(*c).is_some())
@@ -221,16 +234,27 @@ fn subsecond(value: &Value) -> Option<SubSec> {
         .then_some(SubSec(text))
 }
 
-/// The GPS date and time stamps (`YYYY:MM:DD`, `HH:MM:SS` with optional fraction) as UTC.
+/// The GPS clock: the date and time stamps (`YYYY:MM:DD`, `HH:MM:SS` with optional fraction) when
+/// both have that shape, else `Composite:GPSDateTime` (`YYYY:MM:DD HH:MM:SS`, optional fraction,
+/// optional `Z`), as UTC. A stamp pair of the right shape with an impossible value is no clock.
 fn gps_utc(tags: &Map<String, Value>) -> Option<Moment> {
-    let mut date = Scan::new(tags.get("EXIF:GPSDateStamp")?.as_str()?);
+    match gps_stamps(tags) {
+        Some(fields) => Moment::new(
+            fields[0], fields[1], fields[2], fields[3], fields[4], fields[5],
+        ),
+        None => gps_composite(tags),
+    }
+}
+
+fn gps_stamps(tags: &Map<String, Value>) -> Option<[i64; 6]> {
+    let mut date = Scan::new(tags.get("GPS:GPSDateStamp")?.as_str()?);
     let year = date.digits(4)?;
     date.take(&[':'])?;
     let month = date.digits(2)?;
     date.take(&[':'])?;
     let day = date.digits(2)?;
     date.at_end().then_some(())?;
-    let mut time = Scan::new(tags.get("EXIF:GPSTimeStamp")?.as_str()?);
+    let mut time = Scan::new(tags.get("GPS:GPSTimeStamp")?.as_str()?);
     let hour = time.digits(2)?;
     time.take(&[':'])?;
     let minute = time.digits(2)?;
@@ -240,6 +264,27 @@ fn gps_utc(tags: &Map<String, Value>) -> Option<Moment> {
         time.take(&['.'])?;
         time.rest_is_digits().then_some(())?;
     }
+    Some([year, month, day, hour, minute, second])
+}
+
+fn gps_composite(tags: &Map<String, Value>) -> Option<Moment> {
+    let mut scan = Scan::new(tags.get("Composite:GPSDateTime")?.as_str()?);
+    let year = scan.digits(4)?;
+    scan.take(&[':'])?;
+    let month = scan.digits(2)?;
+    scan.take(&[':'])?;
+    let day = scan.digits(2)?;
+    scan.take(&[' '])?;
+    let hour = scan.digits(2)?;
+    scan.take(&[':'])?;
+    let minute = scan.digits(2)?;
+    scan.take(&[':'])?;
+    let second = scan.digits(2)?;
+    if scan.take(&['.']).is_some() {
+        scan.skip_digits()?;
+    }
+    scan.take(&['Z']);
+    scan.at_end().then_some(())?;
     Moment::new(year, month, day, hour, minute, second)
 }
 

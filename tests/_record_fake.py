@@ -171,7 +171,7 @@ class Record:
 
     async def capture_analyser(self, s: Any) -> int:
         return await self.get_or_create_analyser(
-            s, kind='capture_parser', name='capture', version='1', params={}
+            s, kind='capture_parser', name='capture', version='2', params={}
         )
 
     async def lock_imohashes(self, _s: Any, _p: Any, imohashes: Sequence[str]) -> None:

@@ -3,9 +3,9 @@
 //! Each process is `exiftool -stay_open True -@ -`, the documented way to avoid paying ExifTool's
 //! start-up per file (<https://exiftool.org/exiftool_pod.html>, `-stay_open`). One read is one
 //! request on one process, framed with `-execute<n>` and answered up to `{ready<n>}` (see
-//! [`ExifToolPool::read`]). The arguments are the ones `src/clients/exiftool_client.py` sends:
-//! `-j -fast` and one `-<tag>` per wanted tag, with `-G -n` given once at start-up as
-//! `-common_args`.
+//! [`ExifToolPool::read`]). A request is `-j`, `-G1` (the family 1 group of each key, so the EXIF,
+//! XMP, IPTC and QuickTime copies of a tag are told apart), `-fast` unless the file is a QuickTime
+//! container, and one `-<tag>` per wanted tag; `-n` is given once at start-up as `-common_args`.
 //!
 //! A process that fails or exceeds the read bound is killed and reaped, and the next read starts a
 //! replacement. A read that finds every process busy waits, but only up to a bound and only behind
@@ -29,7 +29,7 @@ pub use settings::{
     BIN_KEY, ExifToolSettings, MAX_WAITING_KEY, POOL_SIZE_KEY, QUEUE_WAIT_KEY, READ_TIMEOUT_KEY,
 };
 
-/// The tags of one file as ExifTool printed them (`-j -G -n`), the first row of its answer.
+/// The tags of one file as ExifTool printed them (`-j -G1 -n`), the first row of its answer.
 pub type Tags = Map<String, Value>;
 
 /// Why a read did not give tags. The messages never carry ExifTool's own text: it can hold a
@@ -145,8 +145,8 @@ impl ExifToolPool {
 
     /// Read the tags `tags` (for example `EXIF:Orientation`) of the file at `path`.
     ///
-    /// The request is `-j`, `-fast`, one `-<tag>` per tag and the path, then `-execute<n>`; the
-    /// answer is the first object of the JSON list ExifTool prints, an empty map for an empty list.
+    /// The request is `-j`, `-G1`, `-fast` (not for a QuickTime container), one `-<tag>` per tag
+    /// and the path, then `-execute<n>`; the answer is the first object of the JSON list ExifTool prints, an empty map for an empty list.
     /// A process that dies or garbles its answer is replaced and the read tried once more on the
     /// fresh process; a timeout is not retried. If the future is dropped while a read runs, the
     /// process of that read is killed with it.
@@ -238,14 +238,29 @@ impl ExifToolPool {
     }
 }
 
-/// The lines of one read: the arguments of `src/clients/exiftool_client.py`.
+/// Containers whose date and location tags can sit after the media data: `-fast` stops ExifTool
+/// before them (<https://exiftool.org/exiftool_pod.html>, `-fast`), so a read of one leaves it out.
+const QUICKTIME_EXTENSIONS: [&str; 4] = ["mov", "mp4", "m4v", "3gp"];
+
+fn is_quicktime(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        QUICKTIME_EXTENSIONS
+            .iter()
+            .any(|q| e.eq_ignore_ascii_case(q))
+    })
+}
+
+/// The lines of one read.
 fn request_lines(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
     let bytes = path.as_os_str().as_bytes();
     let unsafe_start = matches!(bytes.first(), Some(b'-' | b'#'));
     if bytes.is_empty() || unsafe_start || bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) {
         return Err(ExifToolError::InvalidPath);
     }
-    let mut lines: Vec<Vec<u8>> = vec![b"-j".to_vec(), b"-fast".to_vec()];
+    let mut lines: Vec<Vec<u8>> = vec![b"-j".to_vec(), b"-G1".to_vec()];
+    if !is_quicktime(path) {
+        lines.push(b"-fast".to_vec());
+    }
     lines.extend(tags.iter().map(|tag| format!("-{tag}").into_bytes()));
     lines.push(bytes.to_vec());
     Ok(lines)

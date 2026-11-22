@@ -204,3 +204,50 @@ async def test_the_start_route_passes_the_chosen_steps_as_job_params(
     for gone in ('frobnicate', 'content'):
         with pytest.raises(ValueError, match='steps'):
             SourceBackfillRequest(steps=[gone])
+
+
+def _v2_doc() -> CaptureMetadata:
+    return CaptureMetadata(
+        exif_status='ok',
+        has_location=True,
+        location=CaptureLocation(
+            47.5, 8.25, speed_mps=3.5, direction_ref='T', datum='WGS-84', heading_deg=10.0
+        ),
+        camera_serial='SN-0042',
+        software='Editor 2',
+        title='A title',
+        caption='Two\nlines',
+        keywords_read=('cat', 'dog'),
+    )
+
+
+def test_capture_row_carries_the_eight_version_two_columns() -> None:
+    row = capture.capture_row(_v2_doc(), 'store', photo_key=1, analyser_id=9)
+    assert (row['camera_serial'], row['software'], row['title'], row['caption']) == (
+        'SN-0042',
+        'Editor 2',
+        'A title',
+        'Two\nlines',
+    )
+    assert row['keywords_read'] == ['cat', 'dog']
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (
+        3.5,
+        'T',
+        'WGS-84',
+    )
+
+
+def test_a_file_without_keywords_stores_null_not_an_empty_array() -> None:
+    row = capture.capture_row(
+        CaptureMetadata(exif_status='absent'), 'store', photo_key=1, analyser_id=9
+    )
+    assert row['keywords_read'] is None
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (None,) * 3
+
+
+@pytest.mark.parametrize('policy', ['drop', 'store_coarse'])
+def test_the_policy_keeps_no_speed_direction_reference_or_datum(policy: str) -> None:
+    row = capture.capture_row(_v2_doc(), policy, photo_key=1, analyser_id=9)
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (None,) * 3
+    assert row['camera_serial'] == 'SN-0042'
+    assert row['has_location'] is True

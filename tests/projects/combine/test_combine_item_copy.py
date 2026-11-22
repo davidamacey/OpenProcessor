@@ -140,6 +140,12 @@ def test_notes_lose_their_import() -> None:
     ]
 
 
+_V2_COLUMNS = (
+    'camera_serial', 'software', 'title', 'caption', 'keywords_read', 'gps_speed_mps',
+    'gps_direction_ref', 'gps_datum',
+)  # fmt: skip
+
+
 def _capture(**extra: object) -> dict[str, object]:
     return {
         'photo_key': 1, 'analyser_id': 8, 'taken_local': TAKEN,
@@ -148,7 +154,10 @@ def _capture(**extra: object) -> dict[str, object]:
         'camera_make': 'M', 'camera_model': 'X', 'lens_model': None, 'focal_length_mm': 4.0,
         'focal_length_35mm': None, 'orientation': 1, 'exif_status': 'ok', 'has_location': True,
         'lat': 40.12345, 'lon': -75.98765, 'altitude_m': 12.0, 'location_accuracy_m': 5.0,
-        'heading_deg': 90.0, 'location_precision': 'exact', 'burst_id': None, **extra,
+        'heading_deg': 90.0, 'location_precision': 'exact', 'burst_id': None,
+        'camera_serial': 'SN-0042', 'software': 'Editor 2', 'title': 'A title',
+        'caption': 'Two\nlines', 'keywords_read': ['cat', 'dog'], 'gps_speed_mps': 3.5,
+        'gps_direction_ref': 'M', 'gps_datum': 'WGS-84', **extra,
     }  # fmt: skip
 
 
@@ -167,6 +176,17 @@ def test_a_capture_row_is_rebuilt_under_the_targets_policy() -> None:
     dropped = capture_of(_capture(), 'drop', photo_key=44)
     assert (dropped['lat'], dropped['lon']) == (None, None)
     assert dropped['has_location'] is True  # the file had a fix; the policy keeps none of it
+
+
+def test_a_stored_row_with_every_version_two_field_is_rebuilt_with_every_field() -> None:
+    kept = capture_of(_capture(), 'store', photo_key=44)
+    assert {k: kept[k] for k in _V2_COLUMNS} == {k: _capture()[k] for k in _V2_COLUMNS}
+    dropped = capture_of(_capture(), 'drop', photo_key=44)
+    assert (dropped['gps_speed_mps'], dropped['gps_direction_ref'], dropped['gps_datum']) == (
+        None,
+    ) * 3
+    assert dropped['camera_serial'] == 'SN-0042'
+    assert dropped['keywords_read'] == ['cat', 'dog']
 
 
 def test_a_capture_row_without_a_position_has_none() -> None:
