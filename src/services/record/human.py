@@ -807,13 +807,15 @@ async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> None:
 class _UndoPage:
     appended: int
     faces_gone: int
+    last_claim_id: int
 
 
-async def _undo_page(project: uuid.UUID, op: str) -> _UndoPage | None:
-    """Withdraw the next page of the operation's live claims in one transaction; ``None`` when
-    none is left. A face claim whose face row is gone is withdrawn and left out of the refold."""
+async def _undo_page(project: uuid.UUID, op: str, after: int) -> _UndoPage | None:
+    """Withdraw the next page of the operation's live claims past ``after`` in one transaction;
+    ``None`` when none is left. A face claim whose face row is gone is withdrawn and left out of
+    the refold."""
     async with async_session_factory()() as session, project_tx(session, project):
-        page = await live_claims_of_operation(session, op, limit=CHUNK)
+        page = await live_claims_of_operation(session, op, after_claim_id=after, limit=CHUNK)
         if not page:
             return None
         face_ids = sorted({c.face_id for c in page if c.face_id is not None})
@@ -832,7 +834,7 @@ async def _undo_page(project: uuid.UUID, op: str) -> _UndoPage | None:
         applied = await apply_gallery(
             session, project, claims=drafts, scope=gallery_scope((), refold, face_keys=face_keys)
         )
-        return _UndoPage(len(applied.appended), len(gone))
+        return _UndoPage(len(applied.appended), len(gone), page[-1].claim_id)
 
 
 async def undo_gallery_operation(
@@ -845,16 +847,18 @@ async def undo_gallery_operation(
     live claims is one transaction: the subjects it names locked in the plan's order, a withdraw
     of each claim under the undone operation's own id (as the item undo writes them), and the
     refold. After the last page the row is ``undone``. A dead or cancelled run resumes: the walk
-    finds only the claims no withdraw names yet, and ``uq_claims_withdraws`` makes a second undo
+    finds only the claims no withdraw names yet (each page starts past the last claim id of the one
+    before, so no page rescans what is withdrawn), and ``uq_claims_withdraws`` makes a second undo
     append nothing."""
     await _start_undo(project, op_id)
-    withdrawn = faces_gone = 0
+    withdrawn = faces_gone = after = 0
     while True:
         if ctx is not None and ctx.cancelled():
             return GalleryUndoTally(op_id, withdrawn, cancelled=True, faces_gone=faces_gone)
-        page = await _undo_page(project, str(op_id))
+        page = await _undo_page(project, str(op_id), after)
         if page is None:
             break
+        after = page.last_claim_id
         withdrawn += page.appended
         faces_gone += page.faces_gone
         if ctx is not None:

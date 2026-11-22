@@ -59,6 +59,7 @@ class Recorder:
         self.entity_rev: dict[int, int] = {}
         self.appended_claims: set[tuple[object, ...]] = set()
         self.live: list[OperationClaim] = []
+        self.afters: list[int] = []
         self.withdrawn: set[int] = set()
         self.op_row: LabelOperationRow | None = None
         self.transactions = 0
@@ -165,7 +166,10 @@ class Recorder:
         self, _s: Any, _op: str, *, after_claim_id: int = 0, limit: int = 1000
     ) -> list[OperationClaim]:
         self.calls.append('live_claims')
-        live = [c for c in self.live if c.claim_id not in self.withdrawn]
+        self.afters.append(after_claim_id)
+        live = [
+            c for c in self.live if c.claim_id not in self.withdrawn and c.claim_id > after_claim_id
+        ]
         return live[:limit]
 
 
@@ -525,6 +529,7 @@ def test_the_undo_walk_withdraws_every_live_claim_page_by_page_under_the_undone_
     assert rec.saved[-1]['status'] == 'undone'
     assert rec.saved[-1]['undone_at'] is not None
     assert [len(a['claims']) for a in rec.applied] == [1000, 501]
+    assert rec.afters == [0, 1000, 1501]  # keyset: a page never rescans the withdrawn ones
     drafts = [c for a in rec.applied for c in a['claims']]
     assert {c.op_id for c in drafts} == {str(OP)}
     assert {c.kind for c in drafts} == {ClaimKind.WITHDRAW}
