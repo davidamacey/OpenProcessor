@@ -281,13 +281,10 @@ _.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter
 _.display_size  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.MediaSettings  # src/config/media.py settings class: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.require_library  # src/services/library/scope.py FastAPI dependency of every library route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.visibility  # src/domain/library_visibility.py the visibility of one photo: first caller lane GF (chapter 4); entry removed by that lane
 _.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
 _.LIBRARY_SOURCE_SCAN  # src/config/advisory_locks.py advisory lock class of the source scan: first caller lane L-N10 (chapter 4); entry removed by that lane
-_.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state write: first caller lane GF (chapter 4); entry removed by that lane
-_.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane
 _.run_gallery_act  # src/services/record/human.py bulk library act: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.run_gallery_one  # src/services/record/human.py one-subject library act: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane
@@ -307,9 +304,6 @@ _.entity_merged  # src/domain/claim_builders_entity.py builder: first caller lan
 _.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
-_.load_photo_claims  # src/db/repos/claims.py loader of fold_photo: first caller lane GF step 3 (chapter 4); entry removed by that step
-_.fold_photo  # src/domain/fold_photo.py the photo fold: first caller lane GF step 3 (chapter 4); entry removed by that step
-_.delete_photo_states  # src/db/repos/photo_state.py erasure path: first caller lane GF step 3 (chapter 4); entry removed by that step
 _.load_entity_claims  # src/db/repos/claims.py loader of fold_entity: first caller lane GF step 4 (chapter 4); entry removed by that step
 _.load_member_claims  # src/db/repos/claims.py member loader: first caller lane GF step 4 (chapter 4); entry removed by that step
 _.fold_entity  # src/domain/fold_entity.py the entity fold: first caller lane GF step 4 (chapter 4); entry removed by that step

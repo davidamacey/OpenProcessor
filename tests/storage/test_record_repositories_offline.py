@@ -407,6 +407,7 @@ def test_a_photo_insert_answers_only_the_photos_it_stored() -> None:
     )
     session = FakeSession(
         FakeResult([Row(photo_key=11, image_id=uuid.UUID(CROP))]),
+        FakeResult(['workspace']),  # the project's kind: a workspace writes no photo_state
         FakeResult(),  # the zero photo_counts row
         FakeResult([Row(photo_key=11, source='upload')]),  # the tally context
     )
@@ -415,9 +416,10 @@ def test_a_photo_insert_answers_only_the_photos_it_stored() -> None:
     sql = session.sql()
     assert 'ON CONFLICT (project_id, image_id) DO NOTHING' in sql
     assert 'RETURNING photos.photo_key, photos.image_id' in sql
-    assert 'INSERT INTO photo_counts' in session.sql(1)
-    assert 'INSERT INTO sum_deltas' in str(session.calls[3][0])  # sum_photos +1, not located
-    assert session.calls[3][1]['kind'] == [5]
+    assert 'SELECT projects.kind' in session.sql(1)
+    assert 'INSERT INTO photo_counts' in session.sql(2)
+    assert 'INSERT INTO sum_deltas' in str(session.calls[4][0])  # sum_photos +1, not located
+    assert session.calls[4][1]['kind'] == [5]
 
 
 def test_the_photo_lock_is_for_no_key_update_in_key_order() -> None:

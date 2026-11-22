@@ -6,17 +6,28 @@ the rows that differ and emits the kind-11 deltas of each change of month or vis
 ``sum_timeline_now`` always equals a ``GROUP BY`` of this table. :func:`delete_photo_states` is the
 erasure path: it removes the rows and emits the reversing deltas. Both are called from
 ``store_states`` (``src/db/repos/state.py``) for every photo insert, capture write and photo
-deletion of a library project, and from ``apply_gallery`` for the photo claims of an act.
+deletion of a library project, and from ``apply_gallery`` for the photo claims of an act. This
+module does not import ``state.py``: it inserts its own deltas, one statement per write.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import dataclasses
+from collections import Counter
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import ARRAY, BigInteger, Date, SmallInteger, bindparam, delete, select, text
+from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.models.gallery import PhotoState
-from src.db.repos.upserts import any_of
+from src.db.models.photos import PhotoCapture
+from src.db.models.projects import Project
+from src.db.repos.claims import load_photo_claims
+from src.db.repos.upserts import any_of, upsert_returning
+from src.domain import tallies
+from src.domain.fold_gallery_state import PhotoCaptureView
+from src.domain.fold_photo import fold_photo
 
 
 if TYPE_CHECKING:
@@ -25,13 +36,112 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+LIBRARY = 'library'
+
+_INSERT_TIMELINE = text(
+    """INSERT INTO sum_deltas (project_id, kind, bucket, vis, n)
+SELECT :p, u.kind, u.bucket, u.vis, u.n FROM unnest(:kind, :bucket, :vis, :n) AS u(kind, bucket, vis, n)"""
+).bindparams(
+    bindparam('p', type_=UUID(as_uuid=True)),
+    bindparam('kind', type_=ARRAY(SmallInteger())),
+    bindparam('bucket', type_=ARRAY(Date())),
+    bindparam('vis', type_=ARRAY(SmallInteger())),
+    bindparam('n', type_=ARRAY(BigInteger())),
+)
+_KEY_COLUMNS = ('taken_local', 'trashed_at', 'hidden', 'archived')
+_RETURNING = {
+    'k': 'new.photo_key',
+    'inserted': 'old.photo_key IS NULL',
+    **{f'o_{c}': f'old.{c}' for c in _KEY_COLUMNS},
+    **{f'n_{c}': f'new.{c}' for c in _KEY_COLUMNS},
+}
+_FOLDED = tuple(f.name for f in dataclasses.fields(PhotoCaptureView))
+
+
+async def is_library(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether the project is a library: one read of ``projects.kind``, which never changes."""
+    kind = (
+        await session.execute(select(Project.kind).where(Project.id == project))
+    ).scalar_one_or_none()
+    return kind == LIBRARY
+
+
+def _key(row: Any, prefix: str) -> tallies.TimelineKey:
+    return tallies.timeline_key(*(getattr(row, f'{prefix}{c}') for c in _KEY_COLUMNS))
+
+
+async def _insert_timeline(
+    session: AsyncSession, project: uuid.UUID, deltas: Iterable[tallies.Delta]
+) -> int:
+    """The deltas summed per (month, visibility), zeros dropped, in one ``INSERT ... unnest``."""
+    summed: Counter[tuple[int, tuple[tuple[str, Any], ...]]] = Counter()
+    for d in deltas:
+        summed[d.kind, d.key] += d.n
+    rows = [(kind, dict(key), n) for (kind, key), n in sorted(summed.items()) if n]
+    if not rows:
+        return 0
+    await session.execute(
+        _INSERT_TIMELINE,
+        {
+            'p': project,
+            'kind': [kind for kind, _key, _n in rows],
+            'bucket': [key['bucket'] for _kind, key, _n in rows],
+            'vis': [key['vis'] for _kind, key, _n in rows],
+            'n': [n for _kind, _key, n in rows],
+        },
+    )
+    return len(rows)
+
+
+async def _captures(session: AsyncSession, keys: Sequence[int]) -> dict[int, PhotoCaptureView]:
+    columns = [getattr(PhotoCapture, c) for c in _FOLDED]
+    rows = await session.execute(
+        select(PhotoCapture.photo_key, *columns).where(any_of(PhotoCapture.photo_key, keys))
+    )
+    return {r.photo_key: PhotoCaptureView(*(getattr(r, c) for c in _FOLDED)) for r in rows}
+
 
 async def store_photo_states(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
 ) -> int:
     """Refold the photos and write the rows that differ, with their kind-11 deltas; the rows
-    changed. The caller holds the photos (rank 5) or inserted them in this transaction."""
-    raise NotImplementedError('GF step 3')
+    changed. The caller holds the photos (rank 5) or inserted them in this transaction.
+
+    Three reads (capture rows, claims, then the upsert's own ``RETURNING`` of the old and new month
+    and visibility) and at most one delta insert, however many photos."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return 0
+    captures = await _captures(session, keys)
+    claims = await load_photo_claims(session, keys)
+    now = datetime.now(UTC)
+    rows = [
+        {
+            'photo_key': k,
+            'project_id': project,
+            **dataclasses.asdict(fold_photo(captures.get(k), claims[k])),
+            'updated_at': now,
+        }
+        for k in keys
+    ]
+    written = await upsert_returning(
+        session,
+        PhotoState,
+        rows,
+        key=('photo_key',),
+        returning=_RETURNING,
+        no_compare=('updated_at',),
+    )
+    await _insert_timeline(
+        session,
+        project,
+        (
+            d
+            for r in written
+            for d in tallies.timeline_deltas(None if r.inserted else _key(r, 'o_'), _key(r, 'n_'))
+        ),
+    )
+    return len(written)
 
 
 async def delete_photo_states(
@@ -39,7 +149,19 @@ async def delete_photo_states(
 ) -> int:
     """Delete the photos' rows and emit the deltas that reverse their counts; the rows deleted. The
     caller holds the photos ``FOR UPDATE`` (rank 5) and deletes them after."""
-    raise NotImplementedError('GF step 3')
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return 0
+    statement: Any = (
+        delete(PhotoState)
+        .where(any_of(PhotoState.photo_key, keys))
+        .returning(*(getattr(PhotoState, c).label(f'o_{c}') for c in _KEY_COLUMNS))
+    )
+    gone = list(await session.execute(statement))
+    await _insert_timeline(
+        session, project, (d for r in gone for d in tallies.timeline_deltas(_key(r, 'o_'), None))
+    )
+    return len(gone)
 
 
 async def photo_revisions(
