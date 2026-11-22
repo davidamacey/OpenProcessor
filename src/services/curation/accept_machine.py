@@ -14,20 +14,26 @@ the region class.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
-from src.domain.audit_math import AUDIT_SAMPLE
+from src.db.queries.item_filter import (
+    FilterNotMovedError,
+    FilterSql,
+    item_filter_sql,
+    refuse_pending,
+)
+from src.db.queries.label_op_where import accept_bar, accept_where, all_of, in_classes
+from src.db.repos.item_reads import resolve_scope
+from src.db.repos.label_op_reads import accept_held_back
+from src.db.repos.selection_reads import selection_class_counts, selection_crop_ids
+from src.db.session import project_tx
 from src.domain.ingest_class_sources import HUMAN_BULK_ACCEPT_LABEL_SOURCE
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses
-from src.services.curation.item_selection import MAX_BULK_SELECTION, resolve_ids
+from src.services.curation.item_selection import MAX_BULK_SELECTION, SelectionError
 from src.services.curation.label_ops import record as label_op_record
-from src.services.curation.label_ops.accept_merge import ACCEPT_WRITER, accept_clause
+from src.services.curation.label_ops.accept_merge import ACCEPT_WRITER, accept_class_sources
 from src.services.curation.label_ops.store import NewLabelOp
 from src.services.curation.region_class import item_classes
-from src.services.embedding_spaces.readers import item_write_fields
 from src.utils.class_names import normalize_class_name
 
 
@@ -35,7 +41,6 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Collection, Iterable
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.curation_opensearch import RegistryClassEntry
@@ -45,14 +50,6 @@ logger = get_logger(__name__)
 
 MAX_CLASSES = 5000
 """Distinct classes one count reads."""
-
-_EXCLUDED: list[dict[str, Any]] = [
-    {'term': {'class_excluded': True}},
-    {'exists': {'field': 'review_dismissed_at'}},
-]
-_HOLDOUT = {'term': {'test_holdout': True}}
-_AUDIT = {'term': {AUDIT_SAMPLE: True}}
-_VALIDATED = {'term': {'class_validated': True}}
 
 
 @dataclass(frozen=True)
@@ -77,8 +74,8 @@ class AcceptPlan:
     classes: dict[str, tuple[int, str]]
     """The active registry classes the items carry, by name (registry-name form), to
     ``(class_id, class_name)``: the only classes the merge may write."""
-    query: dict[str, Any]
-    """The items the operation writes, before the cap."""
+    where: FilterSql
+    """The items the operation writes, before the cap (over ``item_state s``)."""
 
     @property
     def items(self) -> int:
@@ -93,75 +90,70 @@ def active_classes(classes: Iterable[RegistryClassEntry]) -> dict[str, tuple[int
     }
 
 
-async def _base_clauses(
-    opensearch: AsyncOpenSearch,
-    *,
-    min_confidence: float,
-    sources: Collection[str],
-    item_filter: ItemFilter | None,
-) -> list[dict[str, Any]]:
-    """The bar and the caller's filter, with no protection applied (those are counted apart)."""
-    clauses = [accept_clause(min_confidence, sources)]
-    if item_filter is not None:
-        join = await resolve_filter_join(opensearch, item_filter)
-        clauses += item_filter_clauses(
-            item_filter, embedding=await item_write_fields(), image_join=join
-        )
-    return clauses
+async def _filter_where(
+    session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter | None
+) -> FilterSql:
+    """The caller's filter as SQL (call inside ``project_tx``); no filter constrains nothing. The
+    protections are not applied here: those are counted apart.
 
-
-def _bool(filter_: list[dict[str, Any]], must_not: list[dict[str, Any]]) -> dict[str, Any]:
-    return {'bool': {'filter': filter_, 'must_not': must_not}}
+    Raises:
+        SelectionError: a malformed band or id, or a filter field whose family has not moved.
+    """
+    if item_filter is None:
+        return FilterSql('', {})
+    try:
+        refuse_pending(item_filter)
+        return item_filter_sql(item_filter, await resolve_scope(session, project_id, item_filter))
+    except (FilterNotMovedError, ValueError) as exc:
+        raise SelectionError(str(exc)) from exc
 
 
 async def plan_accept(
-    opensearch: AsyncOpenSearch,
+    session: AsyncSession,
+    project_id: uuid.UUID,
     classes: Iterable[RegistryClassEntry],
     *,
     min_confidence: float,
     sources: Collection[str],
     item_filter: ItemFilter | None,
 ) -> AcceptPlan:
-    """Count what the bar would accept and what it holds back, by one search and four counts."""
+    """Count what the bar would accept and what it holds back, by class (one read) and by
+    protection (one read).
+
+    Raises:
+        SelectionError: the filter is malformed (a 422 for the caller).
+    """
     active = active_classes(classes)
-    base = await _base_clauses(
-        opensearch, min_confidence=min_confidence, sources=sources, item_filter=item_filter
-    )
-    # The protections in the order they are reported, so no item is counted twice.
-    excluded = {'bool': {'should': _EXCLUDED, 'minimum_should_match': 1}}
-    writable = _bool(base, [excluded, _HOLDOUT, _AUDIT, _VALIDATED])
-    resp = await opensearch.search(
-        index=items_index(),
-        body={
-            'size': 0,
-            'query': writable,
-            'aggs': {'by_class': {'terms': {'field': 'class_name', 'size': MAX_CLASSES}}},
-        },
-    )
-    buckets = ((resp.get('aggregations') or {}).get('by_class') or {}).get('buckets') or []
-    counts = {str(b['key']): int(b['doc_count']) for b in buckets}
-    if (resp.get('aggregations') or {}).get('by_class', {}).get('sum_other_doc_count'):
+    class_sources = accept_class_sources(sources)
+    async with project_tx(session, project_id):
+        flt = await _filter_where(session, project_id, item_filter)
+        writable = all_of(accept_where(min_confidence, class_sources), flt)
+        counts = dict(await selection_class_counts(session, project_id, writable, top=MAX_CLASSES))
+        held = await accept_held_back(
+            session, project_id, all_of(accept_bar(min_confidence, class_sources), flt)
+        )
+    if len(counts) >= MAX_CLASSES:
         logger.warning('accept_machine_truncated', classes=MAX_CLASSES)
-    named = {name: active[name] for name in counts if name in active}
+    named = {key: active[key] for name in counts if (key := normalize_class_name(name)) in active}
     by_class = sorted(
-        ((class_name, counts[name]) for name, (_id, class_name) in named.items()),
+        (
+            (named[key][1], n)
+            for name, n in counts.items()
+            if (key := normalize_class_name(name)) in named
+        ),
         key=lambda kv: (-kv[1], kv[0]),
     )
-    deprecated = sum(n for name, n in counts.items() if name not in active)
-
-    async def held(clauses: list[dict[str, Any]], not_yet: list[dict[str, Any]]) -> int:
-        query = _bool([*base, *clauses], not_yet)
-        return int((await opensearch.count(index=items_index(), body={'query': query}))['count'])
-
     held_back = HeldBack(
-        excluded=await held([excluded], []),
-        holdout=await held([_HOLDOUT], [excluded]),
-        audit_sample=await held([_AUDIT], [excluded, _HOLDOUT]),
-        locked=await held([_VALIDATED], [excluded, _HOLDOUT, _AUDIT]),
-        deprecated_class=deprecated,
+        excluded=held.excluded,
+        holdout=held.holdout,
+        audit_sample=held.audit_sample,
+        locked=held.locked,
+        deprecated_class=sum(
+            n for name, n in counts.items() if normalize_class_name(name) not in active
+        ),
     )
-    query = {'bool': {'filter': [writable, {'terms': {'class_name': sorted(named)}}]}}
-    return AcceptPlan(tuple(by_class), held_back, named, query)
+    where = all_of(writable, in_classes([class_id for class_id, _name in named.values()]))
+    return AcceptPlan(tuple(by_class), held_back, named, where)
 
 
 @dataclass(frozen=True)
@@ -179,7 +171,6 @@ class AcceptStart:
 async def start_accept(
     session: AsyncSession,
     project: uuid.UUID,
-    opensearch: AsyncOpenSearch,
     classes: Iterable[RegistryClassEntry],
     *,
     min_confidence: float,
@@ -188,13 +179,17 @@ async def start_accept(
 ) -> AcceptStart:
     """Queue the recorded operation that accepts the labels :func:`plan_accept` counted."""
     plan = await plan_accept(
-        opensearch, classes, min_confidence=min_confidence, sources=sources, item_filter=item_filter
+        session,
+        project,
+        classes,
+        min_confidence=min_confidence,
+        sources=sources,
+        item_filter=item_filter,
     )
     ids: list[str] = []
     if plan.items:
-        ids = await resolve_ids(
-            opensearch, plan.query, index=items_index(), limit=MAX_BULK_SELECTION
-        )
+        async with project_tx(session, project):
+            ids = await selection_crop_ids(session, project, plan.where, limit=MAX_BULK_SELECTION)
     if not ids:
         return AcceptStart(plan, None, None, 0)
     op_id, job = await label_op_record.start(

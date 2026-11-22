@@ -194,6 +194,8 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     "item.class_source or ''": None,
     # The audit draw's lock check passes the folded state's source to is_locked_class: a read.
     'state.class_source': None,
+    # The ingest-policy preview hands a stored item's source to the same lock predicate: a read.
+    'row.class_source': None,
     # The crop gate's lock check builds a read-only doc from the task.
     't.class_source': None,
     'class_source': None,

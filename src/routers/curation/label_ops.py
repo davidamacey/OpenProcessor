@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Query
+from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.db.session import project_tx
 from src.routers.curation._accept_machine_models import AcceptMachineRequest
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._selection_write_models import LabelOpAccepted
 from src.schemas.curation.label_ops import (
     AcceptedClassCount,
@@ -24,6 +25,7 @@ from src.schemas.curation.label_ops import (
 )
 from src.services.curation.accept_machine import AcceptPlan, plan_accept, start_accept
 from src.services.curation.detector_adoption import detector_census, plan_adoption, start_adoption
+from src.services.curation.item_selection import SelectionError
 from src.services.curation.label_ops.undo import start as undo_start, undo_dry_run
 from src.services.curation.label_ops.views import list_label_ops
 
@@ -90,7 +92,6 @@ async def undo_op(
 )
 async def adopt_detector(
     payload: AdoptDetectorRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
     session: DbSessionDep,
 ) -> Any:
@@ -108,7 +109,10 @@ async def adopt_detector(
     """
     doc = await registry.snapshot()
     if payload.dry_run:
-        plan = plan_adoption(await detector_census(opensearch), doc.classes)
+        project = current_project_id()
+        async with project_tx(session, project):
+            census = await detector_census(session, project)
+        plan = plan_adoption(census, doc.classes)
         return AdoptDetectorResponse(
             dry_run=True,
             items=plan.items,
@@ -117,7 +121,7 @@ async def adopt_detector(
             blocked_items=plan.blocked_items,
             remaining=0,
         )
-    started = await start_adoption(session, current_project_id(), opensearch, doc)
+    started = await start_adoption(session, current_project_id(), doc)
     body = AdoptDetectorResponse(
         dry_run=False,
         items=started.plan.items,
@@ -154,7 +158,6 @@ def _accept_body(plan: AcceptPlan, **extra: Any) -> AcceptMachineResponse:
 )
 async def accept_machine(
     payload: AcceptMachineRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
     session: DbSessionDep,
 ) -> Any:
@@ -171,24 +174,28 @@ async def accept_machine(
     most 20,000 items: `remaining` says how many are left, accept again for them.
     """
     doc = await registry.snapshot()
-    if payload.dry_run:
-        plan = await plan_accept(
-            opensearch,
+    project = current_project_id()
+    try:
+        if payload.dry_run:
+            plan = await plan_accept(
+                session,
+                project,
+                doc.classes,
+                min_confidence=payload.min_confidence,
+                sources=payload.sources,
+                item_filter=payload.filter,
+            )
+            return _accept_body(plan, dry_run=True, remaining=0)
+        started = await start_accept(
+            session,
+            project,
             doc.classes,
             min_confidence=payload.min_confidence,
             sources=payload.sources,
             item_filter=payload.filter,
         )
-        return _accept_body(plan, dry_run=True, remaining=0)
-    started = await start_accept(
-        session,
-        current_project_id(),
-        opensearch,
-        doc.classes,
-        min_confidence=payload.min_confidence,
-        sources=payload.sources,
-        item_filter=payload.filter,
-    )
+    except SelectionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     body = _accept_body(
         started.plan,
         dry_run=False,

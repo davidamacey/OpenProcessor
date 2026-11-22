@@ -85,9 +85,15 @@ class World:
         yield object()
         self.calls.append('commit')
 
-    async def item_keys_after(self, _s: Any, after: int, limit: int) -> list[int]:
+    async def item_keys_after(
+        self, _s: Any, after: int, limit: int, through_key: int | None = None
+    ) -> list[int]:
         self.after.append(after)
-        return [k for k in sorted(self.inputs) if k > after][:limit]
+        return [
+            k
+            for k in sorted(self.inputs)
+            if k > after and (through_key is None or k <= through_key)
+        ][:limit]
 
     async def photo_keys_of_items(self, _s: Any, keys: Any) -> list[int]:
         return sorted({self.inputs[k].item.photo_key for k in keys})
@@ -219,6 +225,30 @@ def test_the_walk_stops_at_a_chunk_boundary_and_resumes_at_the_next_key(
     assert world.after == [1000, 2000]
     assert (rest.items_seen, rest.last_key, rest.finished) == (1500, 2500, True)
     assert len(world.state) == 2500
+
+
+def test_an_upper_key_bound_ends_the_walk_at_that_key_inclusive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    out = run(world, after_key=500, through_key=1700)
+    assert world.after == [500, 1500]
+    assert (out.items_seen, out.last_key, out.finished) == (1200, 1700, True)
+    assert sorted(world.state) == list(range(501, 1701))
+
+
+def test_two_key_ranges_rebuild_what_one_walk_does(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(monkeypatch, 2500)
+    low, high = run(world, through_key=1234), run(world, after_key=1234)
+    assert (low.items_seen, high.items_seen) == (1234, 1266)
+    assert sorted(world.state) == list(range(1, 2501))
+
+
+def test_a_bound_at_or_below_the_start_walks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(monkeypatch, 100)
+    out = run(world, after_key=50, through_key=50)
+    assert (out.items_seen, out.last_key, out.finished) == (0, 50, True)
+    assert world.state == {}
 
 
 class FakeJob:

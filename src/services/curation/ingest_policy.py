@@ -22,13 +22,13 @@ Criteria combine with AND; class names are an OR-list matched by NAME
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal, Self
+from typing import TYPE_CHECKING, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.embedding_state import DEFERRED, EMBEDDED, NOT_SELECTED
+from src.domain.fold_locks import is_locked_class
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
-from src.services.curation.class_write_guard import class_write_locked
 from src.services.curation.name_match import name_matches, normalized_names
 from src.utils.class_names import normalize_class_name
 
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from src.clients.curation_opensearch import ClassRegistryFile
+    from src.db.repos.policy_preview_reads import PreviewRow
     from src.services.curation.item_doc import DetectedItem
 
 
@@ -121,14 +122,18 @@ def candidate_from_item(item: DetectedItem, width: int, height: int) -> Candidat
     return Candidate(item.score, area, item.class_name, item.proposal_name, item.label is not None)
 
 
-def candidate_from_doc(source: dict[str, Any]) -> Candidate:
-    """A stored items document as a candidate (a human-owned or validated class counts as labeled)."""
+def candidate_from_state(row: PreviewRow) -> Candidate:
+    """A stored item as a candidate: the detector's score and the box area as stored; a class a
+    person owns, an import validated or the holdout holds, or any writer validated, counts as labeled."""
     return Candidate(
-        float(source.get('confidence') or 0.0),
-        float(source.get('crop_area_norm') or 0.0),
-        source.get('class_name'),
-        source.get('proposal_name'),
-        class_write_locked(source),
+        float(row.detector_confidence or 0.0),
+        float(row.area),
+        row.class_name,
+        row.detector_class_name,
+        row.class_validated
+        or is_locked_class(
+            class_source=row.class_source, class_validated=row.class_validated, holdout=row.holdout
+        ),
     )
 
 
@@ -283,8 +288,8 @@ __all__ = [
     'apply_detect_filter',
     'assign_classes_by_name',
     'awaits_class_by_name',
-    'candidate_from_doc',
     'candidate_from_item',
+    'candidate_from_state',
     'detect_keep_mask',
     'embedding_states',
     'registry_name_index',
