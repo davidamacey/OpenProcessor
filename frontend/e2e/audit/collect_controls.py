@@ -26,6 +26,7 @@ import os
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,10 @@ states = importlib.import_module(
 WIDTHS = (1440, 430)
 NARROW = 430
 MIN_TARGET_PX = 24
+MAIN_ACT_PX = 44  # a primary or submit button on a phone-width screen
+MAX_CAPTURE_PX = 8000  # the tallest picture of a scroll container
+IMAGE_WAIT_MS = 5000
+FOCUS_TABS = 4
 OPEN_ATTEMPTS = 2
 STUB_GAP_STATUS = 501  # the harness stub's answer to a request nobody registered
 VIEWPORT_HEIGHT = 1000
@@ -102,8 +107,12 @@ INSPECT_JS = """
     // Pressing a field's label presses the field, so the target is the larger of the two boxes.
     const wrap = el.labels && el.labels[0] && visible(el.labels[0])
       ? el.labels[0].getBoundingClientRect() : own;
-    const r = wrap.width * wrap.height > own.width * own.height ? wrap : own;
+    let r = wrap.width * wrap.height > own.width * own.height ? wrap : own;
     const cs = getComputedStyle(el);
+    // A link that is most of a list row is pressed as the whole row, not as its line of text.
+    const row = el.tagName === 'A' ? el.closest('li, tr, [role=listitem]') : null;
+    const rowBlock = !!row && text(row).length > 0 && text(el).length >= text(row).length * 0.5;
+    if (rowBlock) r = row.getBoundingClientRect();
     const label = labelOf(el);
     return {
       audit_id: index,
@@ -114,7 +123,10 @@ INSPECT_JS = """
       tooltip: (el.getAttribute('title') || ids(el, 'aria-describedby')
         || el.getAttribute('data-tooltip') || '').trim(),
       icon_only: !label && !!el.querySelector('svg, img'),
-      inline_link: el.tagName === 'A' && cs.display === 'inline',
+      inline_link: el.tagName === 'A' && cs.display === 'inline' && !rowBlock,
+      main_act: el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
+        || (el.tagName === 'BUTTON' && el.getAttribute('type') === 'submit'),
+      hover_only: !el.checkVisibility({ opacityProperty: true }),
       visually_hidden: visuallyHidden(el),
       width: Math.round(r.width * 10) / 10,
       height: Math.round(r.height * 10) / 10,
@@ -149,6 +161,59 @@ def inspect_page(page: Any) -> dict[str, Any]:
     return page.evaluate(INSPECT_JS)
 
 
+SCROLL_EXTRA_JS = """
+() => Math.max(0, ...[...document.querySelectorAll('body *')].filter((el) => {
+  const cs = getComputedStyle(el);
+  return (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.clientHeight > 200;
+}).map((el) => el.scrollHeight - el.clientHeight));
+"""
+
+
+def settle_images(page: Any) -> None:
+    """Wait until every picture on the page has loaded or failed, so a shot never shows a
+    thumbnail or avatar half way in. A picture that never settles is shot as it is."""
+    with contextlib.suppress(PlaywrightError):
+        page.wait_for_function(
+            '() => [...document.images].every((i) => i.complete)', timeout=IMAGE_WAIT_MS
+        )
+
+
+def capture_whole(page: Any, path: Path) -> None:
+    """Picture the page with its scroll containers shown in full: the app scrolls inside its own
+    box, so a plain full-page shot ends at the window. The window is made as tall as the longest
+    scroller needs, then put back."""
+    size = page.viewport_size
+    extra = int(page.evaluate(SCROLL_EXTRA_JS))
+    grown = extra > 0
+    if grown:
+        page.set_viewport_size(
+            {'width': size['width'], 'height': min(size['height'] + extra, MAX_CAPTURE_PX)}
+        )
+    settle_images(page)
+    page.screenshot(path=str(path), full_page=True)
+    if grown:
+        page.set_viewport_size(size)
+
+
+def capture_focus(page: Any, path: Path) -> str | None:
+    """Tab to the first control that shows a keyboard focus ring and picture the window; the
+    control's description, or None when no control took focus."""
+    for _ in range(FOCUS_TABS):
+        page.keyboard.press('Tab')
+        described = page.evaluate(
+            """() => {
+              const el = document.activeElement;
+              if (!el || el === document.body || !el.matches(':focus-visible')) return null;
+              const id = el.getAttribute('data-testid') || el.id || '';
+              return `${el.tagName.toLowerCase()}${id ? `[${id}]` : ''}: ${(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 40)}`;
+            }"""
+        )
+        if described:
+            page.screenshot(path=str(path))
+            return described
+    return None
+
+
 def control_failures(data: dict[str, Any], width: int) -> list[str]:
     """The failing conditions of the audit's step A that `data` (from `inspect_page`) meets."""
     found = []
@@ -163,6 +228,13 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
             found.append(f'{where} ({c["name"]}): target {c["width"]}x{c["height"]} px under 24')
         if c['clipped']:
             found.append(f'{where} ({c["name"]}): text is clipped')
+        if c.get('hover_only'):
+            found.append(f'{where} ({c["name"]}): visible only on hover')
+        if width <= NARROW and c.get('main_act') and min(c['width'], c['height']) < MAIN_ACT_PX:
+            found.append(
+                f'{where} ({c["name"]}): main act {c["width"]}x{c["height"]} px under '
+                f'{MAIN_ACT_PX} at {width} px'
+            )
     found += [
         f'{t["element"]}: text "{t["text"]}" is wider than its box' for t in data['clipped_text']
     ]
@@ -268,11 +340,15 @@ def run_audit(
     fail_on_log: bool = True,
     views: list[Any] | None = None,
     widths: tuple[int, ...] = WIDTHS,
+    light: bool = False,
 ) -> int:
     """Open every selected view state at every width, picture it, run `analyse`, write `<name>.json`.
 
     `analyse(session)` returns a dict with a `failures` list. Returns the exit code:
-    1 when any failure, an uncovered route or a state that would not open was recorded.
+    1 when any failure, an uncovered route or a state that would not open was recorded. With
+    `light`, each state is also pictured once with the browser asking for a light colour scheme
+    (the widest width only; a picture, no analysis), and the first state of each view gets one
+    picture with a control focused.
     """
     args = parse_args(__doc__ or name, argv)
     views = views if views is not None else states.all_views()
@@ -281,12 +357,30 @@ def run_audit(
     results: list[dict[str, Any]] = []
     with serve_app(args.app_url) as app_url, sync_playwright() as pw:
         browser = pw.chromium.launch(args=['--use-gl=angle', '--use-angle=gl-egl'])
-        results.extend(
-            _audit_one(browser, app_url, view, state, width, args.out, analyse, fail_on_log)
-            for view in selected
-            for state in view.states
-            for width in widths
-        )
+        for view in selected:
+            for state in view.states:
+                for width in widths:
+                    shot = Shot(
+                        width, focus=light and width == widths[0] and state is view.states[0]
+                    )
+                    results.append(
+                        _audit_one(
+                            browser, app_url, view, state, shot, args.out, analyse, fail_on_log
+                        )
+                    )
+                if light:
+                    results.append(
+                        _audit_one(
+                            browser,
+                            app_url,
+                            view,
+                            state,
+                            Shot(widths[0], 'light'),
+                            args.out,
+                            None,
+                            False,
+                        )
+                    )
         browser.close()
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
     gaps = len({g for r in results for g in r.get('stub_gaps', [])})
@@ -299,18 +393,35 @@ def run_audit(
     return 1 if failures else 0
 
 
-def audit_context(browser: Any, width: int) -> Any:
+def audit_context(browser: Any, width: int, scheme: str = 'dark') -> Any:
     """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work."""
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],
+        color_scheme=scheme,
     )
+
+
+@dataclass(frozen=True)
+class Shot:
+    """How one view state is pictured: at `width`, under a colour `scheme`, and whether the
+    focus-ring picture is taken as well."""
+
+    width: int
+    scheme: str = 'dark'
+    focus: bool = False
+
+    @property
+    def suffix(self) -> str:
+        return f'{self.width}' + ('' if self.scheme == 'dark' else f'-{self.scheme}')
 
 
 class Session:
     """One view state open on a page of its own; `reopen` starts it again on a fresh page."""
 
-    def __init__(self, browser: Any, app_url: str, view: Any, state: Any, width: int) -> None:
+    def __init__(
+        self, browser: Any, app_url: str, view: Any, state: Any, width: int, scheme: str = 'dark'
+    ) -> None:
         self.browser, self.app_url, self.view, self.state, self.width = (
             browser,
             app_url,
@@ -318,6 +429,7 @@ class Session:
             state,
             width,
         )
+        self.scheme = scheme
         self.context: Any = None
         self.page: Any = None
         self.stub: Any = None
@@ -339,7 +451,7 @@ class Session:
 
     def _open(self) -> None:
         self.close()
-        self.context = audit_context(self.browser, self.width)
+        self.context = audit_context(self.browser, self.width, self.scheme)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)
@@ -360,23 +472,39 @@ def _audit_one(
     app_url: str,
     view: Any,
     state: Any,
-    width: int,
+    shot: Shot,
     out: Path,
-    analyse: Analyse,
+    analyse: Analyse | None,
     fail_on_log: bool,
 ) -> dict[str, Any]:
-    entry: dict[str, Any] = {'view': view.id, 'state': state.name, 'width': width, 'failures': []}
-    session = Session(browser, app_url, view, state, width)
+    width = shot.width
+    entry: dict[str, Any] = {
+        'view': view.id,
+        'state': state.name,
+        'width': width,
+        'scheme': shot.scheme,
+        'failures': [],
+    }
+    session = Session(browser, app_url, view, state, width, shot.scheme)
     try:
         session.reopen()
         folder = out / view.id
         folder.mkdir(parents=True, exist_ok=True)
-        picture = folder / f'{state.name}-{width}.png'
-        session.page.screenshot(path=str(picture), full_page=True)
+        picture = folder / f'{state.name}-{shot.suffix}.png'
+        capture_whole(session.page, picture)
         entry['picture'] = str(picture.relative_to(out))
-        entry.update(analyse(session))
+        if analyse is not None:
+            entry.update(analyse(session))
         if fail_on_log and not state.quiet:
             entry['failures'] += session.log.failures()
+        if shot.focus:
+            focus_picture = folder / f'{state.name}-{width}-focus.png'
+            focused = capture_focus(session.page, focus_picture)
+            entry['focus'] = (
+                {'picture': str(focus_picture.relative_to(out)), 'control': focused}
+                if focused
+                else None
+            )
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests
         entry['stub_gaps'] = sorted(set(session.stub_gaps + session.log.stub_gaps))
@@ -393,7 +521,7 @@ def analyse_controls(session: Session) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None, views: list[Any] | None = None) -> int:
-    return run_audit('controls', analyse_controls, argv, views=views)
+    return run_audit('controls', analyse_controls, argv, views=views, light=True)
 
 
 if __name__ == '__main__':

@@ -531,9 +531,14 @@ def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
         lambda: collect_controls.main([str(out), '--app-url', fixture_site], [view])
     )
     report = json.loads((out / 'controls.json').read_text())
-    assert [r['failures'] for r in report['results']] == [[], []]
+    assert [r['failures'] for r in report['results']] == [[], [], []]
+    assert [r['scheme'] for r in report['results']] == ['dark', 'dark', 'light']
     assert (out / 'fixture' / 'full-1440.png').stat().st_size > 0
     assert (out / 'fixture' / 'full-430.png').stat().st_size > 0
+    assert (out / 'fixture' / 'full-1440-light.png').stat().st_size > 0
+    focus = report['results'][0]['focus']
+    assert (out / focus['picture']).stat().st_size > 0
+    assert 'button' in focus['control']
     assert code == 0
 
 
@@ -775,3 +780,101 @@ def test_the_library_stubs_serve_what_a_press_on_a_photo_album_person_or_track_o
     assert answer_of(page, f'{base}/jobs/job-sidecars')[0] == 200
     assert stub.handler_errors == []
     assert stub.unhandled == []
+
+
+# ---- what the pictures and checks show (A8, A9, A10, A12)
+
+
+def png_height(path: Path) -> int:
+    import struct
+
+    return struct.unpack('>I', path.read_bytes()[20:24])[0]
+
+
+def test_a_picture_shows_the_whole_of_a_scroll_container_not_only_the_window(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<div style="height:600px;overflow-y:auto"><div style="height:3000px">tall</div></div>'
+    )
+    out = tmp_path / 'tall.png'
+    collect_controls.capture_whole(page, out)
+    assert png_height(out) >= 3000
+    assert page.viewport_size == {'width': 800, 'height': 600}
+
+
+def test_a_page_with_no_scroll_container_is_pictured_at_the_window(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content('<p>short</p>')
+    out = tmp_path / 'short.png'
+    collect_controls.capture_whole(page, out)
+    assert png_height(out) == 600
+
+
+def test_the_picture_waits_for_slow_images(page):
+    held = []
+    serve_site(page, {'/': '<img src="/img.svg" width="4" height="4">'})
+
+    def hold(route):
+        held.append(route)
+
+    page.route(f'{SITE}/img.svg', hold)  # later routes win
+    page.goto(f'{SITE}/', wait_until='commit')
+    page.wait_for_function('() => document.images.length === 1')
+    assert page.evaluate('() => document.images[0].complete') is False
+    held[0].fulfill(
+        status=200,
+        content_type='image/svg+xml',
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+    )
+    collect_controls.settle_images(page)
+    assert page.evaluate('() => document.images[0].complete') is True
+
+
+def test_a_light_pass_asks_the_browser_for_a_light_scheme(page):
+    context = collect_controls.audit_context(page.context.browser, 800, 'light')
+    light = context.new_page()
+    assert light.evaluate('() => matchMedia("(prefers-color-scheme: light)").matches') is True
+    context.close()
+
+
+def test_a_keyboard_focus_picture_names_the_control_that_took_focus(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content('<main><button style="width:80px;height:32px">First</button></main>')
+    out = tmp_path / 'focus.png'
+    described = collect_controls.capture_focus(page, out)
+    assert described is not None and 'First' in described
+    assert out.stat().st_size > 0
+
+
+def test_a_page_with_nothing_to_focus_has_no_focus_picture(page, tmp_path):
+    page.set_content('<p>text</p>')
+    assert collect_controls.capture_focus(page, tmp_path / 'none.png') is None
+
+
+def test_a_primary_button_under_44_px_is_reported_at_430_only(page):
+    small = '<button class="btn-primary" style="width:90px;height:32px">Save</button>'
+    assert any('main act' in f for f in failures_of(page, small, 430))
+    assert not any('main act' in f for f in failures_of(page, small, 1440))
+    big = '<button class="btn-primary" style="width:90px;height:44px">Save</button>'
+    assert not any('main act' in f for f in failures_of(page, big, 430))
+    plain = '<button style="width:90px;height:32px">Cancel</button>'
+    assert not any('main act' in f for f in failures_of(page, plain, 430))
+
+
+def test_a_link_that_is_most_of_a_row_is_judged_as_the_row(page):
+    row = '<ul><li style="box-sizing:border-box;height:48px;padding:12px"><a href="/x" style="display:inline">Holiday 2019</a></li></ul>'
+    page.set_viewport_size({'width': 430, 'height': 800})
+    page.set_content(row)
+    (link,) = collect_controls.inspect_page(page)['controls']
+    assert link['inline_link'] is False
+    assert link['height'] == 48
+    prose = '<p>A long sentence that mentions <a href="/x">one thing</a> among many other words in it.</p>'
+    page.set_content(prose)
+    (link,) = collect_controls.inspect_page(page)['controls']
+    assert link['inline_link'] is True
+
+
+def test_a_control_that_shows_only_on_hover_is_reported(page):
+    html = '<button style="width:80px;height:32px;opacity:0">Delete</button>'
+    assert any('visible only on hover' in f for f in failures_of(page, html))
+    assert not any('visible only on hover' in f for f in failures_of(page, CLEAN))
