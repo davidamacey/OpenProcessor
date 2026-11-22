@@ -21,13 +21,15 @@ from sqlalchemy import text
 
 from src.config import DetectionProfile
 from src.config.project_context import bind_project
+from src.db.repos.classes import ensure_class
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.photos import lock_original_hashes
-from src.db.session import async_session_factory, deployment_tx
+from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED
 from src.domain.fold_state import FoldSettings
+from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.domain.results import DEFAULT_PRECEDENCE
 from src.services.curation import ingest_index
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
@@ -160,6 +162,49 @@ def test_ingest_then_crops_show_the_items_as_detector_proposals_with_boxes(world
     assert {c['detector_class_name'] for c in listed} == {'car'}
     boxes = sorted(tuple(round(v, 3) for v in c['bbox_norm']) for c in listed)
     assert boxes == sorted(tuple(round(v, 3) for v in b) for b in photo.bnorms)
+
+
+def _proposed(seed_name: str, dims: dict[Target, int]) -> PreparedImage:
+    """One photo with one detection the proposer labelled ``traffic light`` and nobody classed
+    (``class_resolution`` ``proposal``)."""
+    photo = _prepared(seed_name, dims, n_items=1)
+    [item] = photo.items
+    item.class_id = item.class_name = None
+    item.class_source = 'primary_proposal'
+    item.proposal_name = 'traffic light'
+    item.detector_class_name = 'traffic_light'
+    return photo
+
+
+def test_a_proposal_resolution_item_keeps_the_detectors_label_and_has_no_class(world: Any) -> None:
+    [outcome] = asyncio.run(commit_group(_service(), [_proposed('proposal', world.dims)]))
+    assert outcome.result.status == 'success', outcome.result
+
+    [crop] = _get(world.record.slug, 'crops').json()['crops']
+    assert (crop['class_name'], crop['detector_class_name']) == ('', 'traffic_light')
+    assert crop['proposal_name'] == 'traffic light'
+
+
+def test_a_by_name_item_shows_the_registry_class_as_the_detectors_machine_label(
+    world: Any,
+) -> None:
+    async def _class() -> int:
+        async with async_session_factory()() as session, project_tx(session, world.record.id):
+            return (await ensure_class(session, world.record.id, 'traffic_light'))[0].class_id
+
+    class_id = asyncio.run(_class())
+    photo = _proposed('by-name', world.dims)
+    [item] = photo.items
+    item.class_id, item.class_name = class_id, 'traffic_light'
+    item.detector_class_id = class_id
+    item.class_source = DETECTOR_CLASS_SOURCE
+    [outcome] = asyncio.run(commit_group(_service(), [photo]))
+    assert outcome.result.status == 'success', outcome.result
+
+    [crop] = _get(world.record.slug, 'crops').json()['crops']
+    assert (crop['class_name'], crop['class_id']) == ('traffic_light', class_id)
+    assert (crop['class_source'], crop['class_validated']) == (DETECTOR_CLASS_SOURCE, False)
+    assert crop['detector_class_name'] == 'traffic_light'
 
 
 def test_ingest_then_images_show_the_photo_with_its_boxes(world: Any) -> None:

@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.analysers import get_or_create_analyser
+from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.services.curation.ingest_detector_items import detector_identity
 from src.services.detection.crop_quality import blur_ratio
 from src.services.record.attach import FoundObject
@@ -165,11 +166,14 @@ def detection_row(
     import_id = item.extra_fields.get('proposed_by_import')
     if imported and p.import_origin:
         import_id = p.import_origin.import_id
+    # A detector's row names what the detector itself said (``detector_class_name``): the item's
+    # class is a separate decision, written below as an opinion when the policy gave one.
+    own = item.detector_class_name is not None
     return {
         'analyser_id': analyser_id,
         'bbox': list(p.bnorms[idx]),
-        'class_name': item.class_name,
-        'class_id': item.class_id,
+        'class_name': item.detector_class_name if own else item.class_name,
+        'class_id': item.detector_class_id if own else item.class_id,
         'confidence': item.score,
         'proposal_name': item.proposal_name,
         'blur_lap_var': box_var,
@@ -195,6 +199,34 @@ def _target_opinions(item: DetectedItem, analyser: int) -> list[dict[str, Any]]:
             'class_id_hint': item.class_id,
             'outcome': 'matched',
             'confidence': item.score,
+            'op_id': None,  # the columns of a call's rows are one set (``FoundObject``)
+        }
+    ]
+
+
+INGEST_CLASS_OP_NAMESPACE = uuid.UUID('9b2f6a0e-5d0c-5a3e-8f5e-3c1d7a4b6e21')
+"""Names the pseudo operation of the classes ingest gives by name (:func:`_detector_opinions`)."""
+
+
+def _detector_opinions(p: PreparedImage, item: DetectedItem, analyser: int) -> list[dict[str, Any]]:
+    """The class opinion of a detection ``class_resolution`` ``by_name`` gave a registry class:
+    source ``adopted_detector`` (shown as the detector's own machine label, ranked below every
+    other opinion), the one source that shows ``detector`` and never validates.
+
+    The table's check asks every such row for an ``op_id``. Ingest has no label operation, so the
+    photo's id names a pseudo one (a uuid5 of it: the same photo gives the same value). No
+    ``label_operations`` row has it, so no undo reaches it."""
+    if item.class_source != DETECTOR_CLASS_SOURCE or item.class_name is None:
+        return []
+    return [
+        {
+            'analyser_id': analyser,
+            'source': 'adopted_detector',
+            'class_name': item.class_name,
+            'class_id_hint': item.class_id,
+            'outcome': 'matched',
+            'confidence': item.score,
+            'op_id': uuid.uuid5(INGEST_CLASS_OP_NAMESPACE, p.ctx.image_id),
         }
     ]
 
@@ -211,7 +243,11 @@ def found_objects(
         row = detection_row(
             p, n, analyser, open_vocab=analyser == open_vocab, imported=analyser == imported
         )
-        opinions = _target_opinions(item, analyser) if analyser == open_vocab else ()
+        opinions = (
+            _target_opinions(item, analyser)
+            if analyser == open_vocab
+            else _detector_opinions(p, item, analyser)
+        )
         out.append(
             FoundObject(
                 cid, (x1, y1, x2, y2), row, {'class_opinions': opinions} if opinions else {}
