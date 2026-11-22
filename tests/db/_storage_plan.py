@@ -343,6 +343,8 @@ PARTIAL_INDEXES_0017 = {'ix_photo_provenance_import_walk'}
 PARTIAL_INDEXES_0017E = {'ix_item_state_excluded_reason'}
 # revision 0017f (FX-HB): the held-back count, the items a protection clause keeps from an accept
 PARTIAL_INDEXES_0017F = {'ix_item_state_held_back'}
+# revision 0018b (FX-P1M2): the adopt census, unclassed items by the detector's label
+PARTIAL_INDEXES_0018B = {'ix_item_state_adoptable'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -385,6 +387,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0017A
     | PARTIAL_INDEXES_0017E
     | PARTIAL_INDEXES_0017F
+    | PARTIAL_INDEXES_0018B
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES

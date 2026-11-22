@@ -4,7 +4,8 @@ At library size (``_vector_world``'s project of 100,000 items beside another pro
 option set):
 
 * the census of detector names is a loose index scan of ``ix_detections_class_name`` (one probe per name);
-* the adoptable counts and ids read ``ix_item_state_class_updated`` (the range ``class_id IS NULL``);
+* the adoptable counts read ``ix_item_state_adoptable`` (0018b: the unclassed items keyed by the detector's
+  label, an index-only range read), the ids ``ix_item_state_adoptable`` or ``ix_item_state_class_updated``;
 * the accept's writable counts and ids read ``ix_item_state_review_confidence`` (its partial predicate is the
   protections' conjunction);
 * the held-back counts (items the bar matches that a protection holds back) read
@@ -138,7 +139,8 @@ def test_the_adoptable_counts_and_ids_read_the_class_index(planner: Any) -> None
     )
     for plan in (plans[0], id_plans[0]):
         assert 'Seq Scan on item_state' not in plan, plan
-        assert 'ix_item_state_class_updated' in plan, plan
+    assert 'ix_item_state_adoptable' in plans[0], plans[0]
+    assert 'ix_item_state_adoptable' in id_plans[0] or 'ix_item_state_class_updated' in id_plans[0]
 
 
 def test_the_accept_counts_and_ids_read_the_review_confidence_index(planner: Any) -> None:
