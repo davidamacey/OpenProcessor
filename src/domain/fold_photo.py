@@ -11,17 +11,88 @@ blocked it) folds from ``None``: no time, so the undated bucket.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING
+
+from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_layers import deciding, split_claims
+from src.domain.claim_payloads import CaptureCorrected, FlagSet, Payload, PickSet, TextSet
+from src.domain.fold_gallery_state import PhotoCaptureView, PhotoStateRow
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from src.domain.claims import Claim
-    from src.domain.fold_gallery_state import PhotoCaptureView, PhotoStateRow
+
+CORRECTED_TIME_SOURCE = 'user'
+"""``time_source`` of a time a person corrected (the file's are the capture reader's)."""
+READ_LOCATION_SOURCE = 'exif'
+"""``location_source`` of a position read from the file."""
+
+
+def _newest[P: Payload](
+    live: Sequence[Claim], kind: ClaimKind, model: type[P], has: Callable[[P], bool]
+) -> P | None:
+    """The payload of the newest live claim of ``kind`` that sets what ``has`` asks for."""
+    claim = deciding(
+        c for c in live if c.kind is kind and isinstance(c.payload, model) and has(c.payload)
+    )
+    payload = None if claim is None else claim.payload
+    return payload if isinstance(payload, model) else None
+
+
+def _flag(live: Sequence[Claim], kind: ClaimKind) -> bool:
+    found = _newest(live, kind, FlagSet, lambda _p: True)
+    return False if found is None else found.value
+
+
+def _trashed_at(live: Sequence[Claim]) -> Claim | None:
+    newest = deciding(c for c in live if c.kind in (ClaimKind.TRASHED, ClaimKind.UNTRASHED))
+    return newest if newest is not None and newest.kind is ClaimKind.TRASHED else None
+
+
+def _text(stored: str | None) -> str | None:
+    return stored or None
 
 
 def fold_photo(capture: PhotoCaptureView | None, claims: Sequence[Claim]) -> PhotoStateRow:
     """The ``photo_state`` values of one photo from its capture row and its claims (withdraws
     included, as :func:`src.db.repos.claims.load_photo_claims` loads them)."""
-    raise NotImplementedError('GF step 2')
+    base = capture or PhotoCaptureView()
+    live = split_claims(claims).live
+    taken_local, taken_utc, time_source = base.taken_local, base.taken_utc, base.time_source
+    time = _newest(
+        live, ClaimKind.CAPTURE_CORRECTED, CaptureCorrected, lambda p: p.taken_local is not None
+    )
+    if time is not None and time.taken_local is not None:
+        offset = time.offset_minutes if time.offset_minutes is not None else base.offset_minutes
+        taken_local, time_source = time.taken_local, CORRECTED_TIME_SOURCE
+        taken_utc = None if offset is None else taken_local - timedelta(minutes=offset)
+    lat, lon = base.lat, base.lon
+    location_source = None if lat is None else READ_LOCATION_SOURCE
+    place = _newest(
+        live, ClaimKind.CAPTURE_CORRECTED, CaptureCorrected, lambda p: p.lat is not None
+    )
+    if place is not None:
+        lat, lon, location_source = place.lat, place.lon, place.location_source
+    title = _newest(live, ClaimKind.TEXT_SET, TextSet, lambda p: p.title is not None)
+    caption = _newest(live, ClaimKind.TEXT_SET, TextSet, lambda p: p.caption is not None)
+    pick = _newest(live, ClaimKind.PICK_SET, PickSet, lambda _p: True)
+    trashed = _trashed_at(live)
+    return PhotoStateRow(
+        taken_local=taken_local,
+        taken_utc=taken_utc,
+        time_source=time_source,
+        lat=lat,
+        lon=lon,
+        location_source=location_source,
+        favourite=_flag(live, ClaimKind.FAVOURITE_SET),
+        pick='none' if pick is None else pick.value,
+        hidden=_flag(live, ClaimKind.HIDDEN_SET),
+        archived=_flag(live, ClaimKind.ARCHIVED_SET),
+        trashed_at=None if trashed is None else trashed.at,
+        title=base.title if title is None else _text(title.title),
+        caption=base.caption if caption is None else _text(caption.caption),
+        revision=len(claims),
+    )
