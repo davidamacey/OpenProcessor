@@ -57,6 +57,7 @@ from src.db.repos.records import (
 from src.db.repos.state import load_ranks
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import ItemView, withdraw_claim
+from src.domain.claim_kinds import SubjectKind
 from src.domain.fold import fold_item
 from src.domain.fold_class import chosen_detection, present_opinions
 from src.services.record.apply import (
@@ -581,6 +582,9 @@ class GalleryUndoTally:
     """Withdraws appended by this pass (a resumed pass counts only the rest)."""
     cancelled: bool = False
     """The job was cancelled between pages; the operation stays ``undoing``."""
+    faces_gone: int = 0
+    """Face claims withdrawn whose face row is gone (a detector re-run dropped it): nothing to
+    refold for them."""
 
 
 def _absent(wanted: Iterable[int], held: Iterable[int]) -> tuple[int, ...]:
@@ -799,15 +803,24 @@ async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> None:
         await save_label_operation(session, project, op_id, status='undoing', params=row.params)
 
 
-async def _undo_page(project: uuid.UUID, op: str) -> int | None:
+@dataclass(frozen=True)
+class _UndoPage:
+    appended: int
+    faces_gone: int
+
+
+async def _undo_page(project: uuid.UUID, op: str) -> _UndoPage | None:
     """Withdraw the next page of the operation's live claims in one transaction; ``None`` when
-    none is left."""
+    none is left. A face claim whose face row is gone is withdrawn and left out of the refold."""
     async with async_session_factory()() as session, project_tx(session, project):
         page = await live_claims_of_operation(session, op, limit=CHUNK)
         if not page:
             return None
         face_ids = sorted({c.face_id for c in page if c.face_id is not None})
         face_keys = await face_keys_by_id(session, project, face_ids) if face_ids else {}
+        gone = [
+            c for c in page if c.subject_kind == SubjectKind.FACE and c.face_id not in face_keys
+        ]
         subjects = GallerySubjects(
             tuple(sorted({c.photo_key for c in page if c.photo_key is not None})),
             tuple(sorted({c.entity_key for c in page if c.entity_key is not None})),
@@ -815,10 +828,11 @@ async def _undo_page(project: uuid.UUID, op: str) -> int | None:
         )
         await lock_gallery(session, project, subjects)
         drafts = [withdraw_claim(c.claim_id, op_id=op) for c in page]
+        refold = [c for c in page if c not in gone]
         applied = await apply_gallery(
-            session, project, claims=drafts, scope=gallery_scope((), page, face_keys=face_keys)
+            session, project, claims=drafts, scope=gallery_scope((), refold, face_keys=face_keys)
         )
-        return len(applied.appended)
+        return _UndoPage(len(applied.appended), len(gone))
 
 
 async def undo_gallery_operation(
@@ -834,14 +848,15 @@ async def undo_gallery_operation(
     finds only the claims no withdraw names yet, and ``uq_claims_withdraws`` makes a second undo
     append nothing."""
     await _start_undo(project, op_id)
-    withdrawn = 0
+    withdrawn = faces_gone = 0
     while True:
         if ctx is not None and ctx.cancelled():
-            return GalleryUndoTally(op_id, withdrawn, cancelled=True)
-        appended = await _undo_page(project, str(op_id))
-        if appended is None:
+            return GalleryUndoTally(op_id, withdrawn, cancelled=True, faces_gone=faces_gone)
+        page = await _undo_page(project, str(op_id))
+        if page is None:
             break
-        withdrawn += appended
+        withdrawn += page.appended
+        faces_gone += page.faces_gone
         if ctx is not None:
             await ctx.progress(withdrawn, None, 'undoing')
     async with async_session_factory()() as session, project_tx(session, project):
@@ -854,4 +869,4 @@ async def undo_gallery_operation(
             params={} if row is None else row.params,
             undone_at=datetime.now(UTC),
         )
-    return GalleryUndoTally(op_id, withdrawn)
+    return GalleryUndoTally(op_id, withdrawn, faces_gone=faces_gone)

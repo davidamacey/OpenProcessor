@@ -567,6 +567,20 @@ def test_an_undo_killed_after_a_page_resumes_with_only_what_is_left(
     assert again.withdrawn == 0
 
 
+def test_an_undo_withdraws_the_claims_of_a_face_that_is_gone_and_refolds_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(monkeypatch, faces=(71,))  # face 70 was dropped by a detector re-run
+    rec.op_row = _op_row('annotate')
+    rec.live = _live(3)
+    tally = run(human.undo_gallery_operation(PROJECT, OP))
+    assert tally == human.GalleryUndoTally(OP, 4, faces_gone=1)
+    assert sorted(c.withdraws_claim_id for c in rec.applied[0]['claims']) == [1, 2, 3, 4]
+    assert rec.applied[0]['scope'].faces == ()
+    assert rec.applied[0]['scope'].photos == (1, 2, 3)
+    assert rec.saved[-1]['status'] == 'undone'
+
+
 def test_an_unknown_or_item_operation_is_refused_before_anything_is_written(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
