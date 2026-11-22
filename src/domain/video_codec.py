@@ -35,7 +35,7 @@ TRANSCODE_VIDEO_STRING = 'avc1.640028'
 TRANSCODE_MIME = f'video/mp4; codecs="{TRANSCODE_VIDEO_STRING}, {REMUX_AUDIO}"'
 HLS_MIME = 'application/vnd.apple.mpegurl'
 TRANSCODE_BITRATE = 12_000_000
-TRANSCODE_MAX_LINES = 1080
+TRANSCODE_MAX_LINES = 1080  # the shorter side: 1080p, portrait or landscape
 DEFAULT_FRAME_RATE = 30.0
 
 _TRANSFER_FUNCTIONS = {'sdr': 'srgb', 'hlg': 'hlg', 'pq': 'pq'}
@@ -200,9 +200,11 @@ def _transcode_size(facts: VideoFacts) -> tuple[int, int] | None:
     if size is None:
         return None
     width, height = size
-    if height <= TRANSCODE_MAX_LINES:
+    short = min(width, height)
+    if short <= TRANSCODE_MAX_LINES:
         return width, height
-    return _even(width * TRANSCODE_MAX_LINES / height), TRANSCODE_MAX_LINES
+    scale = TRANSCODE_MAX_LINES / short
+    return _even(width * scale), _even(height * scale)
 
 
 def _transcode(facts: VideoFacts) -> ProbeSpec:

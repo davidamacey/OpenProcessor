@@ -245,7 +245,12 @@ def test_the_transcode_is_h264_hls_through_media_source() -> None:
 
 def test_the_transcode_keeps_the_display_aspect_and_an_even_size() -> None:
     portrait = _spec(_facts(rotation_deg=90), 'transcode').video
-    assert (portrait.width, portrait.height) == (608, 1080)
+    assert (portrait.width, portrait.height) == (1080, 1920)
+    odd = _spec(_facts(width=3000, height=1999), 'transcode').video
+    assert (odd.width, odd.height) == (1620, 1080)
+    assert odd.width % 2 == 0
+    small_portrait = _spec(_facts(width=720, height=1280), 'transcode').video
+    assert (small_portrait.width, small_portrait.height) == (720, 1280)
     small = _spec(_facts(width=640, height=360), 'transcode').video
     assert (small.width, small.height) == (640, 360)
 
