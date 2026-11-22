@@ -244,10 +244,10 @@
             variant="ghost"
             icon={on ? 'circle-check' : 'circle'}
             aria-pressed={on}
-            aria-label="{on ? 'Deselect' : 'Select'} all of {bucket.label}"
+            aria-label="{on ? 'Deselect' : 'Select'} month, all of {bucket.label}"
             data-testid="select-month"
             onclick={() => selection.toggleMonth(bucket.key)}
-            >{on ? 'Deselect' : 'Select'}</Button
+            >{on ? 'Deselect month' : 'Select month'}</Button
           >
         {/snippet}
       </PhotoGrid>
