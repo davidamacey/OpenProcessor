@@ -25,6 +25,9 @@ def test_one_statement_moves_a_batch_by_delete_returning_into_every_base_table()
     assert 'DELETE FROM sum_deltas d USING batch b' in sql
     assert 'RETURNING d.*' in sql
     assert 'FOR UPDATE SKIP LOCKED' in sql  # a second compactor takes another batch
+    assert (
+        'ORDER BY kind, delta_id LIMIT :batch' in sql
+    )  # the oldest deltas first, by the primary key
     assert 'OFFSET' not in sql
     for table in (
         'sum_items', 'sum_review', 'sum_region', 'sum_box', 'sum_photos', 'photo_counts',

@@ -188,6 +188,23 @@ def test_the_compactors_batch_read_uses_the_delta_primary_key(planner) -> None:
     assert_indexed(plan, 'pk_sum_deltas')
 
 
+@pytest.mark.skipif(bool(SEED_PROJECT), reason='the gate seed is the backlog this test builds')
+def test_a_backlog_that_is_most_of_the_delta_log_is_still_read_by_the_primary_key(planner) -> None:
+    # a rebuild, a bulk import or a stopped compactor leaves one project holding most of the log: a
+    # scan of the heap would then start at its head, where the batches the compactor already deleted
+    # leave dead rows, and every batch would read past them; the index skips them
+    conn, _ = planner
+    backlog = new_project(conn)
+    conn.execute(
+        'INSERT INTO sum_deltas (project_id, kind, n) SELECT %s, 1 + g %% 10, 1 '
+        'FROM generate_series(1, 200000) g',
+        (backlog,),
+    )
+    conn.execute('ANALYZE sum_deltas')
+    plan = explain(conn, sum_compact_batch_read(), {'p': backlog, 'batch': 10_000})
+    assert_indexed(plan, 'pk_sum_deltas')
+
+
 def sum_compact_batch_read() -> Any:
     """The ``batch`` CTE of the compactor, on its own: the statement's first read of ``sum_deltas``."""
     from sqlalchemy import bindparam, text

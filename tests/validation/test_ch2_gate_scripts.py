@@ -67,6 +67,30 @@ def test_the_plan_marks_half_the_detectors_and_one_percent_excluded() -> None:
     assert seed.read_plan_tests  # the list parser is the same module
 
 
+def test_photos_are_stored_in_time_order_and_the_last_one_is_newest() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    newest = datetime(2026, 11, 22, tzinfo=UTC)
+    stamps = [seed.photo_created_at(newest, 1_000, i) for i in range(1_000)]
+    assert stamps == sorted(stamps)
+    assert stamps[-1] == newest
+    assert (newest - stamps[0]) == 999 * seed.PHOTO_SPACING
+    assert (
+        timedelta(days=14) / seed.PHOTO_SPACING < 0.01 * 1_000_000
+    )  # the last 14 days: under 1 % of 1M
+
+
+def test_one_item_in_ten_shares_the_photo_of_the_item_before_it() -> None:
+    photos = list(range(100, 120))
+    shared = seed.item_photos(0, photos)
+    assert [i for i, (a, b) in enumerate(zip(photos, shared, strict=True)) if a != b] == [1, 11]
+    assert shared[1] == photos[0]
+    assert shared[11] == photos[10]
+    assert (
+        seed.item_photos(20, photos)[1] == photos[0]
+    )  # a batch starts at a multiple of the period
+
+
 def test_the_shipped_plan_list_is_valid() -> None:
     names = seed.read_plan_tests()
     assert 'tests/db/test_state_plans.py' in names
