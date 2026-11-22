@@ -18,6 +18,7 @@ from typing import Any
 STEP_TIMEOUT_MS = 15_000
 EXPORT_READY = '[data-testid=export-class-count]'
 TRAINING_READY = '[data-testid=training-set-total-in]'
+CLUSTER_READ = r'/clusters$'
 CARD = '[data-testid=workspace-view] li button'
 PANEL_READY = '[data-testid=training-set-panel] li, [data-testid=training-set-panel] [data-testid=empty-state]'
 
@@ -242,8 +243,12 @@ def build() -> list[Any]:
                 states.State('full', clusters_to_review, CARD),
                 states.State('refine', clusters_to_review, CARD, open_refine),
                 states.State('empty', nothing_to_review, '[data-testid=empty-state]'),
-                states.State('loading', states.degraded(clusters_to_review, fail=False)),
-                states.State('failed', states.degraded(clusters_to_review, fail=True)),
+                states.State(
+                    'loading', states.degraded(clusters_to_review, fail=False, only=CLUSTER_READ)
+                ),
+                states.State(
+                    'failed', states.degraded(clusters_to_review, fail=True, only=CLUSTER_READ)
+                ),
             ),
         ),
     ]
