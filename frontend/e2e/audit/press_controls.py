@@ -191,6 +191,12 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     before = page.evaluate(SNAPSHOT_JS)
     own_before = own_state(target)
     log_before = len(log.failures())
+    choosers: list[Any] = []  # a file field opens the browser's chooser, which is not on the page
+
+    def on_chooser(chooser: Any) -> None:
+        choosers.append(chooser)
+
+    page.on('filechooser', on_chooser)
     target.click(timeout=CHANGE_WAIT_MS * 3)
     if control['role'] == 'link' and _opens_another_screen(page.url, href):
         # A client-side router moves the address after it has loaded the next screen.
@@ -205,6 +211,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             '() => !window.__audit || window.__audit.pending <= 0', timeout=CHANGE_WAIT_MS
         )
     after = page.evaluate(SNAPSHOT_JS)
+    page.remove_listener('filechooser', on_chooser)
     record['address_changed'] = not _same_address(before['href'], after['href'])
     record['left_screen'] = _path(before['href']) != _path(after['href'])
     if record['left_screen']:
@@ -221,6 +228,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             record['dialog_opened'],
             record['message'],
             record['own_state_changed'],
+            choosers,
         )
     )
     record['new_log_failures'] = log.failures()[log_before:]

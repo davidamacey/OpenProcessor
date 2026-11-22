@@ -289,6 +289,14 @@ def run_audit(
     return 1 if failures else 0
 
 
+def audit_context(browser: Any, width: int) -> Any:
+    """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work."""
+    return browser.new_context(
+        viewport={'width': width, 'height': VIEWPORT_HEIGHT},
+        permissions=['clipboard-read', 'clipboard-write'],
+    )
+
+
 class Session:
     """One view state open on a page of its own; `reopen` starts it again on a fresh page."""
 
@@ -310,9 +318,7 @@ class Session:
         if self.log is not None:
             self.stub_gaps += self.log.stub_gaps
         self.close()
-        self.context = self.browser.new_context(
-            viewport={'width': self.width, 'height': VIEWPORT_HEIGHT}
-        )
+        self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)

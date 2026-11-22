@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import sync_playwright
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -323,6 +324,33 @@ def test_a_link_that_moves_the_address_late_is_followed_and_the_rest_are_still_p
     assert records['Go']['destination_loaded'] is True
     assert records['Other']['skipped'] == ''
     assert records['Other']['changed'] is True
+
+
+def test_a_button_that_opens_the_file_chooser_did_something(page):
+    pages = {
+        '/a': f"""<main><input id="f" type="file" hidden>
+          <button {NAV_BUTTON} onclick="document.getElementById('f').click()">Choose files</button>
+          </main>"""
+    }
+    records = press_site(page, pages)
+    (record,) = [r for r in records if r['name'] == 'Choose files']
+    assert record['changed'] is True
+    assert press_controls.press_failures(record) == []
+
+
+def test_the_audit_context_lets_a_copy_button_reach_the_clipboard(fixture_site):
+    def copy() -> str:
+        with sync_playwright() as pw:
+            own = pw.chromium.launch()
+            context = collect_controls.audit_context(own, 1440)
+            page = context.new_page()
+            page.goto(fixture_site)
+            page.evaluate("navigator.clipboard.writeText('copied')")
+            text = page.evaluate('navigator.clipboard.readText()')
+            own.close()
+            return text
+
+    assert run_outside_the_event_loop(copy) == 'copied'
 
 
 def test_a_link_whose_screen_shows_nothing_is_reported(page):
