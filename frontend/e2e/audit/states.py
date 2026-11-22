@@ -24,6 +24,7 @@ from urllib.parse import urlparse
 
 import baseline
 import confirm_views
+import export_views
 import project_views
 
 
@@ -1398,7 +1399,9 @@ def all_views() -> list[View]:
         'workspace-clusters': _cluster_states(),
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
-    return merged + EXTRA_VIEWS + confirm_views.build() + project_views.build()
+    return (
+        merged + EXTRA_VIEWS + confirm_views.build() + project_views.build() + export_views.build()
+    )
 
 
 def select(views: list[View], route_filters: list[str] | None) -> list[View]:

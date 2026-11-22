@@ -267,6 +267,7 @@
       aria-label={thumbTries >= 2
         ? `Select crop ${crop.id}, no preview`
         : `Select crop ${crop.id}`}
+      title="Select this crop"
       onclick={(e) => onclick?.(crop, e)}
     >
       {#if thumbTries >= 2}
@@ -364,7 +365,7 @@
       {#if ondetail}
         <button
           type="button"
-          class="rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
+          class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
           onclick={(e) => {
             e.stopPropagation();
             ondetail?.(crop);
@@ -380,7 +381,7 @@
         {@const noVector = noVectorAnywhereCopy(crop.embedding_states)}
         <button
           type="button"
-          class="rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white disabled:opacity-50"
+          class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white disabled:opacity-50"
           onclick={(e) => {
             e.stopPropagation();
             onsimilar?.(crop);
@@ -399,7 +400,7 @@
       {#if activeSlot?.capabilities.subBox?.listField != null}
         <button
           type="button"
-          class="rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
+          class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
           onclick={(e) => {
             e.stopPropagation();
             editorOpen = true;
@@ -413,7 +414,7 @@
 
       <button
         type="button"
-        class="rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
+        class="inline-flex min-h-6 min-w-6 items-center justify-center rounded-sm bg-black/60 px-1.5 py-0.5 text-caption text-white"
         onclick={(e) => {
           e.stopPropagation();
           expanded = true;

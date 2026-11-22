@@ -1193,3 +1193,35 @@ def test_a_main_act_with_no_visible_focus_ring_is_a_failure_and_one_with_a_ring_
     )
     acts = collect_controls.capture_focus_acts(page, tmp_path, 'full-1440')
     assert collect_controls.focus_act_failures(acts) == ['button: Delete: focus ring not visible']
+
+
+# ---- the chapter 2 screens: export, the training set on it, the cluster list's needs-review filter
+
+
+def test_the_chapter_two_views_are_registered_once_each_with_their_states():
+    ids = [v.id for v in states.all_views()]
+    assert len(ids) == len(set(ids))
+    names = {v: [s.name for s in view_of(v).states] for v in ids if v.startswith('export-')}
+    assert {'full', 'held-out', 'empty', 'blocked', 'loading', 'failed'} <= set(
+        names['export-page']
+    )
+    assert {'full', 'detector-off', 'left-out', 'empty', 'no-detector', 'loading', 'failed'} <= set(
+        names['export-training-set-states']
+    )
+    for wanted in ('export-freeze-dialog', 'export-freeze-stale', 'export-run-complete'):
+        assert wanted in names
+    assert view_of('clusters-needs-review').path.endswith('needs_review=true')
+
+
+def test_the_training_set_without_a_detector_is_served_as_none_and_the_failure_names_the_read(
+    page,
+):
+    stub = open_served_state(page, 'export-training-set-states', 'no-detector')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects/default/training_set')
+    assert status == 200
+    assert json.loads(body)['detectors'] == []
+    page.unroute_all()
+    stub = open_served_state(page, 'export-training-set-states', 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects/default/training_set')
+    assert status == 500
+    assert 'training set could not be read' in json.loads(body)['detail']
