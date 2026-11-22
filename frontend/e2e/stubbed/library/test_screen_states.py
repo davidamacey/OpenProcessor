@@ -68,6 +68,16 @@ def test_a_long_camera_name_is_cut_in_the_middle_with_the_whole_name_as_the_tool
     assert shown.startswith('Canon') and shown.endswith(LONG_MODEL[-4:])
 
 
+def test_camera_names_stay_on_one_line_at_430(stub, page, app_url):
+    _report_at_430(stub, page, app_url)
+    names = page.get_by_test_id('data-table').locator('tbody td:first-child span[title]')
+    assert names.count() >= 3
+    heights = names.evaluate_all('(els) => els.map((e) => e.getBoundingClientRect().height)')
+    line = names.first.evaluate('(e) => parseFloat(getComputedStyle(e).lineHeight)')
+    assert max(heights) <= line + 1, (heights, line)
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+
+
 def _many_keywords(stub, n):
     c = serve_collections(stub)
     c.keywords.extend(keyword(f'k-x{i}', f'Topic {i}', None, f'Topic {i}', 1 + i) for i in range(n))

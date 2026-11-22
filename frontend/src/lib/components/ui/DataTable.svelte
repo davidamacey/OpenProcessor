@@ -76,6 +76,9 @@
     if (!frame || typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(measure);
     watch.observe(frame);
+    // Rows arriving widen the table, not the frame.
+    const grid = frame.querySelector('table');
+    if (grid) watch.observe(grid);
     return () => watch.disconnect();
   });
 

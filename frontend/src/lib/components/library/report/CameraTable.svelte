@@ -50,8 +50,8 @@
 >
   {#snippet cell(row, col)}
     {#if col.id === 'camera'}
-      <span class="font-medium text-fg-1" title={cameraName(row)}
-        >{middleTruncate(cameraName(row), 28)}</span
+      <span class="font-medium whitespace-nowrap text-fg-1" title={cameraName(row)}
+        >{middleTruncate(cameraName(row), 20)}</span
       >
     {:else if col.id === 'serial'}
       {row.serial_suffix ?? '—'}
