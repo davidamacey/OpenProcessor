@@ -7,10 +7,8 @@ table (and show which checks ran). ``POST /train/preflight`` returns the report;
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.export_counts import pending_region_items, validated_counts_per_class
@@ -86,50 +84,21 @@ def refuse_empty_val_split(report: PreflightReport) -> None:
         raise rejection(422, 'empty_val_split', row.message)
 
 
-def _refuse_export_outside_project(dataset_export_dir: str) -> None:
-    """422 ``export_outside_project`` unless the export lives under the
-    bound project's own ``export_root``.
+def _dataset_export_check(spec: TrainJobSpec) -> PreflightCheck | None:
+    """A blocking row when the run names no export and none is current (``None`` otherwise).
 
-    Runs before any check reads the export (manifest, registry, label
-    scan), so a foreign or arbitrary path is never read back into the
-    report. Not a preflight row: ``force`` must not bypass it.
+    The ref was resolved before preflight (``jobs.run_spec``): a ref outside the project is
+    refused there, so no check ever reads a foreign export.
     """
-    cfg = get_curation_config()
-    export_root = Path(cfg.export_root).resolve()
-    if not Path(dataset_export_dir).resolve().is_relative_to(export_root):
-        raise rejection(
-            422,
-            'export_outside_project',
-            f"dataset_export_dir is outside the export root of project '{cfg.project_slug}'",
-            project=cfg.project_slug,
-        )
-
-
-def _default_export_dir_check(spec: TrainJobSpec) -> PreflightCheck | None:
-    """A null ``dataset_export_dir`` resolves to the same ``current`` symlink target
-    ``GET /export/status`` reports, mutating ``spec`` in place so every later check
-    (and, on /start, the ``job.json`` write) sees the resolved path as if the caller
-    had passed it. ``None`` when the caller gave one."""
     if spec.dataset_export_dir:
         return None
-    from src.services.curation.export import resolve_current_export_dir
-
-    try:
-        spec.dataset_export_dir = str(resolve_current_export_dir())
-    except FileNotFoundError:
-        return PreflightCheck(
-            name='dataset_export_dir',
-            severity='block',
-            message=(
-                'no dataset_export_dir was given and no export exists yet '
-                '(data/exports/current). Run POST /export/yolo first, or '
-                'pass dataset_export_dir explicitly.'
-            ),
-        )
     return PreflightCheck(
-        name='dataset_export_dir',
-        severity='ok',
-        message=f'defaulted to the current export: {spec.dataset_export_dir}',
+        name='dataset_export',
+        severity='block',
+        message=(
+            'no export was named and no export exists yet. Run POST /export/yolo first, '
+            'or name an export in dataset_export.'
+        ),
     )
 
 
@@ -455,10 +424,8 @@ async def _data_checks(
 async def run_preflight(spec: TrainJobSpec, session: AsyncSession) -> PreflightReport:
     """Run every preflight check and return the bundled report."""
     checks: list[PreflightCheck] = []
-    if (default_dir := _default_export_dir_check(spec)) is not None:
-        checks.append(default_dir)
-    if spec.dataset_export_dir:
-        _refuse_export_outside_project(spec.dataset_export_dir)
+    if (missing := _dataset_export_check(spec)) is not None:
+        checks.append(missing)
 
     checks.append(_optimizer_check(spec))
     checks.append(_augmentation_check(spec))

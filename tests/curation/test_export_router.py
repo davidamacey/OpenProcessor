@@ -26,6 +26,19 @@ from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export_models import ExportPreview, ExportResult, SplitCounts
 
 
+def _assert_names_only(body: Any, *forbidden: str) -> None:
+    """No string anywhere in a wire body is a path under the exports folder or the store."""
+    if isinstance(body, dict):
+        for value in body.values():
+            _assert_names_only(value, *forbidden)
+    elif isinstance(body, list):
+        for value in body:
+            _assert_names_only(value, *forbidden)
+    elif isinstance(body, str):
+        assert not body.startswith('/'), body
+        assert not any(root in body for root in forbidden), body
+
+
 @pytest.fixture(autouse=True)
 def _bound_project(monkeypatch: pytest.MonkeyPatch) -> None:
     """The handlers read the bound project's id for the export source; the services are fakes."""
@@ -52,8 +65,6 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
         return ExportResult(
             export_dir='/tmp/fake-export',
             version_tag=kwargs.get('version_tag', ''),
-            manifest_path='/tmp/fake-export/manifest.json',
-            data_yaml_path='/tmp/fake-export/data.yaml',
             dataset_sha='deadbeef',
             split_counts=SplitCounts(),
             image_count=0,
@@ -61,7 +72,6 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
             classes_with_objects=0,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:01+00:00',
-            current_symlink='/tmp/fake-export/current',
         )
 
     monkeypatch.setattr(
@@ -76,6 +86,42 @@ async def test_export_yolo_handler_passes_version_tag_and_seed_to_service(
     assert captured.get('seed') == 1234
     assert captured.get('require_fully_labeled_images') is False
     assert response['version_tag'] == 'audit-smoke-v1'
+    assert response['export_name'] == 'fake-export'
+    assert not {'export_dir', 'manifest_path', 'data_yaml_path', 'current_symlink'} & set(response)
+    _assert_names_only(response, '/tmp')
+
+
+@pytest.mark.asyncio
+async def test_export_yolo_handler_passes_the_export_name_to_the_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    async def _fake_export_dataset(self: GenericYoloExportService, **kwargs: Any) -> ExportResult:
+        captured.update(kwargs)
+        return ExportResult(
+            export_dir='/tmp/fake-export/v7',
+            version_tag='',
+            dataset_sha='deadbeef',
+            split_counts=SplitCounts(),
+            image_count=0,
+            class_count=0,
+            classes_with_objects=0,
+            started_at='2026-01-01T00:00:00+00:00',
+            finished_at='2026-01-01T00:00:01+00:00',
+        )
+
+    monkeypatch.setattr(
+        'src.services.curation.export.GenericYoloExportService.export_dataset',
+        _fake_export_dataset,
+    )
+
+    response = await export_yolo_handler(
+        ExportYoloRequest(export_name='v7'), MagicMock(), MagicMock()
+    )
+
+    assert captured['export_name'] == 'v7'
+    assert response['export_name'] == 'v7'
 
 
 @pytest.mark.asyncio
@@ -89,8 +135,6 @@ async def test_export_yolo_handler_passes_the_partial_frame_flag_and_reports_cou
         return ExportResult(
             export_dir='/tmp/fake-export',
             version_tag='',
-            manifest_path='/tmp/fake-export/manifest.json',
-            data_yaml_path='/tmp/fake-export/data.yaml',
             dataset_sha='deadbeef',
             split_counts=SplitCounts(train=8, val=1, test=1),
             image_count=10,
@@ -98,7 +142,6 @@ async def test_export_yolo_handler_passes_the_partial_frame_flag_and_reports_cou
             classes_with_objects=2,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:01+00:00',
-            current_symlink='/tmp/fake-export/current',
             object_count=17,
             split_object_counts=SplitCounts(train=13, val=2, test=2),
             unlabeled_items_on_exported_images=0,
@@ -137,8 +180,6 @@ async def test_export_yolo_response_surfaces_skipped_items(
         return ExportResult(
             export_dir='/tmp/fake-export',
             version_tag='',
-            manifest_path='/tmp/fake-export/manifest.json',
-            data_yaml_path='/tmp/fake-export/data.yaml',
             dataset_sha='deadbeef',
             split_counts=SplitCounts(),
             image_count=0,
@@ -146,7 +187,6 @@ async def test_export_yolo_response_surfaces_skipped_items(
             classes_with_objects=0,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:01+00:00',
-            current_symlink='/tmp/fake-export/current',
             skipped_items={'no_image_id': 3, 'no_usable_box_or_class': 5},
         )
 
@@ -406,8 +446,6 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
         return SingleClassExportResult(
             export_dir='/tmp/fake-single-class',
             version_tag=kwargs.get('version_tag', ''),
-            manifest_path='/tmp/fake-single-class/manifest.json',
-            data_yaml_path='/tmp/fake-single-class/data.yaml',
             dataset_sha='abc123',
             frozen_test_sha='def456',
             split_counts=SplitCounts(train=8, val=1, test=1),
@@ -417,7 +455,6 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
             background_images=0,
             started_at='2026-01-01T00:00:00+00:00',
             finished_at='2026-01-01T00:00:05+00:00',
-            current_symlink='/tmp/exports/plates/current',
         )
 
     monkeypatch.setattr(SingleClassExportService, '__init__', _fake_init)
@@ -446,6 +483,10 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
     assert response['dataset_sha'] == 'abc123'
     assert response['frozen_test_sha'] == 'def456'
     assert response['positives_zero_warning'] is False
+    assert response['profile_name'] == 'regions'
+    assert response['export_name'] == 'fake-single-class'
+    assert not {'export_dir', 'manifest_path', 'data_yaml_path', 'current_symlink'} & set(response)
+    _assert_names_only(response, '/tmp')
 
 
 @pytest.mark.asyncio
@@ -525,6 +566,9 @@ def test_single_class_status_reports_the_manifest(
 
     assert body['status'] == 'success'
     assert body['profile_name'] == 'regions'
+    assert body['export_name'] == '20260921T000000Z'
+    assert 'export_dir' not in body
+    _assert_names_only(body, str(tmp_path))
     assert body['dataset_sha'] == 'cafe1234'
     assert body['frozen_test_sha'] == 'beef5678'
     assert body['class_names'] == ['region']
@@ -547,7 +591,8 @@ def test_single_class_status_unknown_when_manifest_unreadable(
     body = app_client.get('/curation/projects/default/export/single_class/status').json()
 
     assert body['status'] == 'unknown'
-    assert body['export_dir'] == str(export_dir)
+    assert body['export_name'] == export_dir.name
+    assert 'export_dir' not in body
 
 
 @pytest.mark.asyncio

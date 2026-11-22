@@ -12,13 +12,15 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.schemas.curation.exports import ExportRef
+
 
 class _Open(BaseModel):
     model_config = ConfigDict(extra='allow')
 
 
 class ManifestLineage(_Open):
-    export_dir: str | None = None
+    export: ExportRef | None = None
     dataset_sha: str | None = None
     frozen_test_sha: str | None = None
     test_label_sha: str | None = None

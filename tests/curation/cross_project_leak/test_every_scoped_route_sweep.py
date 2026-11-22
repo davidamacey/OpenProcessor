@@ -45,7 +45,6 @@ import collections
 import hashlib
 import inspect
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -92,6 +91,8 @@ from curation.cross_project_leak._store_scope import (
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from curation.cross_project_leak._transport import LeakEnv
 
 
@@ -235,7 +236,7 @@ def _sweep(
         for name in record.resources.indexes.values()
     }
     foreign_markers = [m for other in SLUGS if other != slug for m in _markers(other)]
-    bodies = route_bodies(slug, records[slug].resources.export_root)
+    bodies = route_bodies(slug)
 
     role_of = {name: role.value for role, name in records[slug].resources.indexes.items()}
     leaks: list[str] = []
@@ -435,7 +436,7 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     assert not streaming_unmapped, f'unmapped streaming route(s): {streaming_unmapped}'
     mutating = {(m, p[len(SCOPED) :]) for m, p in routes if m != 'GET'}
     every = {(m, p[len(SCOPED) :]) for m, p in routes}
-    mapped = set(NO_WRITE) | set(route_bodies('x', Path('/unused'))) | set(CROP_FOR)
+    mapped = set(NO_WRITE) | set(route_bodies('x')) | set(CROP_FOR)
     stale = sorted(
         (mapped - mutating)
         | (set(UNSEEDED_WRITES) - every)

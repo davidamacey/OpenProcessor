@@ -160,6 +160,23 @@ Index(
     ItemStateRow.crop_id.desc(),
     postgresql_where=text('excluded'),
 )
+Index(
+    'ix_item_state_held_back',
+    ItemStateRow.project_id,
+    ItemStateRow.class_source,
+    ItemStateRow.class_confidence,
+    postgresql_include=[
+        'class_id',
+        'excluded',
+        'review_dismissed_at',
+        'holdout',
+        'audit_sample',
+        'class_validated',
+    ],
+    postgresql_where=text(
+        'excluded OR review_dismissed_at IS NOT NULL OR holdout OR audit_sample OR class_validated'
+    ),
+)
 
 
 class BoxStateRow(Base):

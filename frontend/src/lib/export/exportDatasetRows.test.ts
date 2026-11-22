@@ -14,7 +14,7 @@ import type { StatsSummary } from '$lib/types_health';
 function dataset(over: Partial<ExportDataset>): ExportDataset {
   return {
     kind: 'yolo',
-    export_dir: '/exports/x',
+    export_name: 'x',
     version_tag: 'v1',
     is_current: false,
     ...over,
@@ -136,11 +136,11 @@ describe('registryArtifactsAvailable (F-61)', () => {
     expect(
       registryArtifactsAvailable([dataset({ kind: 'yolo', is_current: false })], {
         status: 'success',
-        export_dir: '/exports/20260925T185030Z',
+        export_name: '20260925T185030Z',
       }),
     ).toBe(true);
     expect(
-      registryArtifactsAvailable(null, { status: 'success', export_dir: '/x' }),
+      registryArtifactsAvailable(null, { status: 'success', export_name: 'x' }),
     ).toBe(true);
   });
 
@@ -148,11 +148,11 @@ describe('registryArtifactsAvailable (F-61)', () => {
     expect(
       registryArtifactsAvailable([dataset({ kind: 'yolo', is_current: false })], {
         status: 'unknown',
-        export_dir: null,
+        export_name: null,
       }),
     ).toBe(false);
     expect(
-      registryArtifactsAvailable(null, { status: 'success', export_dir: null }),
+      registryArtifactsAvailable(null, { status: 'success', export_name: null }),
     ).toBe(false);
     expect(registryArtifactsAvailable([], null)).toBe(false);
   });

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
-from src.db.repos.field_presence import PROBE_RESULTS_PROBE
+from src.db.repos.field_presence import PROBE_RESULTS_PROBE, SCORE_PROBE
 from src.domain import review_tabs
 
 
@@ -49,13 +49,12 @@ async def tab_totals(
     return {tab: found.get(tab, 0) for tab in tabs}
 
 
-HAS_SCORES_SQL = text(
-    'SELECT EXISTS (SELECT 1 FROM item_scores WHERE project_id = :project AND kind = :kind)'
-)
+# The ordered read of ix_item_scores_score, as the probe-results one below.
+HAS_SCORES_SQL = text(f'SELECT {SCORE_PROBE.format(kind_name="kind")}')  # nosec B608  constant fragment
 
 
 async def has_item_scores(session: AsyncSession, project_id: uuid.UUID, kind: str) -> bool:
-    """Whether any item of the project carries a score of ``kind`` (one statement)."""
+    """Whether any item of the project carries a score of ``kind`` (one statement, one index row)."""
     return bool(
         (await session.execute(HAS_SCORES_SQL, {'project': project_id, 'kind': kind})).scalar()
     )

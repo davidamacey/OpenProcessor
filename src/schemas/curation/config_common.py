@@ -74,7 +74,7 @@ ErrorCode = Literal[
     'cursor_invalid',
     'invalid_status',
     'unknown_column',
-    'export_outside_project',
+    'export_not_found',
     'empty_val_split',
     'model_not_found',
     'project_owned_model',

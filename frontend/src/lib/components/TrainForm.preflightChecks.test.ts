@@ -25,7 +25,7 @@ function jsonResponse(body: unknown): Response {
 
 function baseProps(preflight: PreflightReport | null) {
   return {
-    datasetExportDir: '/exports/x',
+    datasetExport: { profile_name: null, export_name: 'v1' },
     profiles: [],
     presets: [],
     preflight,

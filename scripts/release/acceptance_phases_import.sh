@@ -57,30 +57,35 @@ import_dataset() {
     poll "$PHASE_TIMEOUT" _import_done || fail "import ${IMPORT_ID} did not complete in ${PHASE_TIMEOUT}s (status ${status})"
 }
 
+# The request source naming an export of this run's project (the server resolves its folder).
+export_source() {
+    jq -nc --arg p "$SLUG" --arg n "$1" '{export:{project:$p, profile_name:null, export_name:$n}, format:"auto"}'
+}
+
 ph_dataset_import() {
-    local export_dir before after fresh want got first_import
+    local export_name before after fresh want got first_import
     api GET "${PROJECT_API}/export/datasets"; expect 200
-    export_dir="$(jqb '(.datasets // []) | map(select(.kind == "yolo")) | .[0].export_dir // empty')"
-    [[ -n "$export_dir" ]] || skip "no multi-class export to import (the export phase did not run)"
+    export_name="$(jqb '(.datasets // []) | map(select(.kind == "yolo")) | .[0].export_name // empty')"
+    [[ -n "$export_name" ]] || skip "no multi-class export to import (the export phase did not run)"
     before="$(registry_state)"
 
     # 1. the run's own export imported back into the run's project: classes map by NAME, so the
     #    registry (ids and names) is exactly what it was
-    import_dataset "$SLUG" "$(jq -nc --arg p "$export_dir" '{path:$p, format:"auto"}')"
+    import_dataset "$SLUG" "$(export_source "$export_name")"
     first_import="$IMPORT_ID"
     after="$(registry_state)"
     [[ "$before" == "$after" ]] || fail "importing the project's own export changed its classes (before: ${before} after: ${after})"
     ev "own-export import ${first_import}: class ids and names unchanged"
 
     # 2. the same files again are the same job
-    import_dataset "$SLUG" "$(jq -nc --arg p "$export_dir" '{path:$p, format:"auto"}')"
+    import_dataset "$SLUG" "$(export_source "$export_name")"
     [[ "$IMPORT_ID" == "$first_import" ]] || fail "a repeat import made a new job (${first_import} then ${IMPORT_ID})"
     ev "repeat import reused ${first_import}"
 
     # 3. into an empty project every class is created, by name, once; undo gives them up again
     fresh="${SLUG}-imp"
     create_extra_project "$fresh"
-    import_dataset "$fresh" "$(jq -nc --arg p "$export_dir" '{path:$p, format:"auto"}')"
+    import_dataset "$fresh" "$(export_source "$export_name")"
     want="$(jq -c '[.[] | select(.deprecated | not) | .class_name]' <<< "$before")"
     api GET "${API_PREFIX}/projects/${fresh}/classes"; expect 200
     [[ "$(jq -c --argjson want "$want" '
@@ -104,11 +109,11 @@ ph_combine() {
     local second a b req preview sha job status want_classes
     second="${SLUG}-src2"
     api GET "${PROJECT_API}/export/datasets"; expect 200
-    local export_dir
-    export_dir="$(jqb '(.datasets // []) | map(select(.kind == "yolo")) | .[0].export_dir // empty')"
-    [[ -n "$export_dir" ]] || skip "no multi-class export to build a second source from"
+    local export_name
+    export_name="$(jqb '(.datasets // []) | map(select(.kind == "yolo")) | .[0].export_name // empty')"
+    [[ -n "$export_name" ]] || skip "no multi-class export to build a second source from"
     create_extra_project "$second"
-    import_dataset "$second" "$(jq -nc --arg p "$export_dir" '{path:$p, format:"auto"}')"
+    import_dataset "$second" "$(export_source "$export_name")"
     a="$(registry_state)"
     api GET "${API_PREFIX}/projects/${second}/classes"; expect 200
     b="$(jq -S -c '[.classes[] | {class_id, class_name, deprecated}] | sort_by(.class_id)' "$BODY")"

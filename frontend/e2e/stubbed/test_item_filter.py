@@ -301,7 +301,7 @@ def test_export_filter_sends_item_filter_and_shows_the_served_count(stub, page, 
                 {
                     'status': 'success',
                     'last_run': '2026-01-01T00:00:00Z',
-                    'export_dir': '/exports/x',
+                    'export_name': 'x',
                 },
             )
         return (200, {'status': 'idle', 'last_run': None})
@@ -327,7 +327,7 @@ def test_export_filter_sends_item_filter_and_shows_the_served_count(stub, page, 
             200,
             {
                 'status': 'success',
-                'export_dir': '/exports/x',
+                'export_name': 'x',
                 'version_tag': '',
                 'split_counts': {'train': 1, 'val': 1, 'test': 1},
             },

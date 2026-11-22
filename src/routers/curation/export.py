@@ -64,9 +64,8 @@ class ExportYoloResponse(BaseModel):
     """``POST /export/yolo``: the finished export's counts and integrity envelope."""
 
     status: Literal['success']
-    export_dir: str
+    export_name: str = Field(description="The version folder's name; the export is named by it.")
     version_tag: str
-    manifest_path: str
     dataset_sha: str
     image_count: int
     object_count: int
@@ -112,7 +111,7 @@ async def preview_export_yolo(
 
     Same selection as the export: the partial-frame policy (``require_fully_labeled_images``),
     near-duplicate collapse, the image cap and the item filter. An empty result is a ``200``
-    with zeros and a ``warning``; ``export_dir`` and ``version_tag`` are ignored.
+    with zeros and a ``warning``; ``export_name`` and ``version_tag`` are ignored.
     """
     service = GenericYoloExportService(
         DbExportSource(session, current_project_id()), location_policy=get_location_policy
@@ -163,7 +162,7 @@ async def export_yolo(
     )
     try:
         result = await service.export_dataset(
-            export_name=payload.export_dir,
+            export_name=payload.export_name,
             version_tag=payload.version_tag,
             seed=payload.seed,
             max_images=payload.max_images,
@@ -192,9 +191,8 @@ async def export_yolo(
         raise server_error(500, 'export failed', exc) from exc
     return {
         'status': 'success',
-        'export_dir': result.export_dir,
+        'export_name': result.export_name,
         'version_tag': result.version_tag,
-        'manifest_path': result.manifest_path,
         'dataset_sha': result.dataset_sha,
         'image_count': result.image_count,
         'object_count': result.object_count,
@@ -218,7 +216,9 @@ class ExportDatasetRow(BaseModel):
 
     kind: str
     profile_name: str | None
-    export_dir: str
+    export_name: str = Field(
+        description="The version folder's name; with ``profile_name`` it names the export."
+    )
     version_tag: str
     image_count: int | None
     object_count: int | None
@@ -285,7 +285,7 @@ class ExportStatusResponse(BaseModel):
 
     ``idle`` = no export yet (every other field ``null``); ``unknown`` =
     the ``current`` export exists but its manifest is missing or
-    unreadable (only ``path``/``export_dir`` set); ``success`` = every
+    unreadable (only ``export_name`` set); ``success`` = every
     field below read from that export's ``manifest.json``.
     A field the manifest doesn't record (an export written before it
     existed) is ``null``.
@@ -319,8 +319,10 @@ class ExportStatusResponse(BaseModel):
     n_objects_capped: bool | None = Field(
         default=None, description='True when `n_objects` stopped at the cap (it is at least that).'
     )
-    path: str | None = Field(default=None, description='Resolved export directory.')
-    export_dir: str | None = Field(default=None, description='Same as ``path``.')
+    export_name: str | None = Field(
+        default=None,
+        description="The current export's version folder name; ``null`` when there is none.",
+    )
     last_run: str | None = Field(default=None, description='Finish (else start) time, ISO 8601.')
     version_tag: str | None = None
     dataset_sha: str | None = None
@@ -376,8 +378,7 @@ def _status_from_manifest(target: Path, meta: dict[str, Any]) -> ExportStatusRes
     skipped_items = meta.get('skipped_items')
     return ExportStatusResponse(
         status='success',
-        path=str(target),
-        export_dir=str(target),
+        export_name=target.name,
         last_run=meta.get('finished_at') or meta.get('started_at'),
         version_tag=meta.get('version_tag'),
         dataset_sha=meta.get('dataset_sha'),
@@ -429,12 +430,12 @@ def _last_export_status() -> ExportStatusResponse:
         return ExportStatusResponse(status='idle')
     meta = read_manifest(target)
     if meta is None:
-        return ExportStatusResponse(status='unknown', path=str(target), export_dir=str(target))
+        return ExportStatusResponse(status='unknown', export_name=target.name)
     try:
         return _status_from_manifest(target, meta)
     except (TypeError, ValueError) as exc:
         logger.warning('export_manifest_malformed', dir=str(target), error=str(exc))
-        return ExportStatusResponse(status='unknown', path=str(target), export_dir=str(target))
+        return ExportStatusResponse(status='unknown', export_name=target.name)
 
 
 @router.get('/export/registry/{artifact}')
@@ -462,15 +463,15 @@ async def export_registry_artifact(artifact: str) -> FileResponse:
         raise HTTPException(status_code=404, detail=f'unknown export artifact: {artifact!r}')
 
     try:
-        export_dir = _resolve_current_export_dir()
+        folder = _resolve_current_export_dir()
     except FileNotFoundError as exc:
         raise HTTPException(
             status_code=404,
             detail='no export available — run POST /curation/export/yolo first',
         ) from exc
 
-    candidate = (export_dir / artifact).resolve()
-    if export_dir not in candidate.parents and candidate != export_dir:
+    candidate = (folder / artifact).resolve()
+    if folder not in candidate.parents and candidate != folder:
         # Defense-in-depth: even though `artifact` came from a fixed
         # whitelist above, never serve anything that resolves outside the
         # export root.
@@ -480,7 +481,7 @@ async def export_registry_artifact(artifact: str) -> FileResponse:
         logger.warning(
             'export_registry_artifact_missing',
             artifact=artifact,
-            export_dir=str(export_dir),
+            export_name=folder.name,
         )
         raise HTTPException(
             status_code=404,

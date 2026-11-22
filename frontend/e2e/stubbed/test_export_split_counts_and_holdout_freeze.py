@@ -81,8 +81,7 @@ HOLDOUT_STATS_EMPTY = {'total': 0, 'by_class': [], 'min_test_per_class': 5}
 EXPORT_STATUS_SUCCESS = {
     'status': 'success',
     'last_run': '2026-09-24T21:00:00Z',
-    'path': '/exports/current',
-    'export_dir': '/exports/current',
+    'export_name': 'current_export',
     'version_tag': 'v1',
     'dataset_sha': 'abc123',
     'seed': None,
@@ -104,7 +103,7 @@ EXPORT_STATUS_SUCCESS = {
 
 EXPORT_YOLO_RESULT = {
     'status': 'success',
-    'export_dir': '/exports/new',
+    'export_name': 'new_export',
     'image_count': 500,
     'object_count': 620,
     'split_counts': {'train': 400, 'val': 80, 'test': 20},

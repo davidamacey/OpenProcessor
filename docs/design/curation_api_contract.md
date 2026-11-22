@@ -146,7 +146,7 @@ failures of a request body are the standard FastAPI `422` list.
 | `403` | `read_only` (a non-stored pack, profile or endpoint), region-detector models in `DELETE /models/{model_name}` |
 | `409` | `crop_not_embedded`, `box_not_embedded` (`GET /search/similar`), `project_archived`, `project_read_only`, `project_building`, `project_deleting`, `project_failed`, `project_busy`, `project_protected`, `slug_taken`, `slug_retired`, `last_active_project`, `shard_budget_exceeded`, `invalid_transition`, `target_not_empty`, `clone_source_not_ready`, `in_use`, `name_conflict`, `revision_conflict`, `active_conflict`, `no_previous`, `previous_deleted`, `no_active_profile`, `preview_stale`, `assist_loop_running`, `audit_no_candidates`, `detector_in_use`, `project_owned_model`, `webhook_disabled`, `combine_not_resumable`, `import_busy`, `import_resumable`, `import_not_resumable`, `import_not_undoable`, `protected_by_model`, `dataset_changed`, `reprocess_busy`, `class_hotkey_conflict`, `hotkey_taken`, `region_conflict`, `vlm_not_configured`, `vlm_endpoint_unavailable`, `no_local_vlm`, `finish_in_progress`, `no_classes` |
 | `413` | `upload_too_large` (also `POST /search/image`: over `OP_SEARCH_IMAGE_MAX_BYTES`, or too many pixels for the engine), an upload or batch over its per-request limit |
-| `422` | `validation_failed`, `slug_invalid`, `confirm_mismatch`, `combine_invalid`, `class_mapping_incomplete`, `class_mapping_invalid`, `import_blocked`, `format_undetected`, `dataset_path_not_allowed`, `archive_invalid`, `reprocess_targets_invalid`, `region_profile_required`, `unknown_pack`, `unknown_profile`, `unknown_detector_names`, `ingest_source_invalid`, `too_few_items`, `unknown_vlm`, `vlm_external_not_acknowledged`, `unknown_catalog_id`, `vlm_catalog_does_not_fit`, `export_outside_project`, `pack_invalid`, `profile_invalid`, `no_box_to_verify`, `too_many_crops`, `too_many_crop_ids`, `too_many_boxes`, `region_text_disabled`, `box_id_in_batch`, `box_id_required` |
+| `422` | `validation_failed`, `slug_invalid`, `confirm_mismatch`, `combine_invalid`, `class_mapping_incomplete`, `class_mapping_invalid`, `import_blocked`, `format_undetected`, `dataset_path_not_allowed`, `archive_invalid`, `reprocess_targets_invalid`, `region_profile_required`, `unknown_pack`, `unknown_profile`, `unknown_detector_names`, `ingest_source_invalid`, `too_few_items`, `unknown_vlm`, `vlm_external_not_acknowledged`, `unknown_catalog_id`, `vlm_catalog_does_not_fit`, `export_not_found`, `pack_invalid`, `profile_invalid`, `no_box_to_verify`, `too_many_crops`, `too_many_crop_ids`, `too_many_boxes`, `region_text_disabled`, `box_id_in_batch`, `box_id_required` |
 | `429` | `probe_busy` (VLM endpoint probe), `test_busy` (test-on-crop) |
 | `500` | `internal_isolation_error` (a cross-project access was refused), `path_escape` |
 | `502` | `vlm_transport_error`, `segmenter_error`, `detector_error`, a Triton load refusal on promote |
@@ -2046,7 +2046,7 @@ planning and writing wins.
 |---|---|---|---|---|
 | GET | `/datasets/formats` | | `DatasetFormatsResponse`: `formats[]`, `issues[]` (the issue catalog), `mapping_actions[]`, `match_kinds[]`, `parents_modes[]`, `processing_modes[]`, `trust_levels[]`, `status_labels`, `upload_limits` | |
 | POST | `/datasets/uploads` | multipart `file` (zip or tar) | `201 {upload_id, dataset_path, bytes, files}` | `413 upload_too_large`, `422 archive_invalid` |
-| POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` (`totals.images_already_indexed` = images whose bytes a stored photo already holds, by content) | `422 dataset_path_not_allowed`, `422 format_undetected`, `503` when the photo front is down |
+| POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` (`totals.images_already_indexed` = images whose bytes a stored photo already holds, by content) | `422 dataset_path_not_allowed`, `422 export_not_found`, `422 format_undetected`, `503` when the photo front is down |
 | POST | `/datasets/imports` | `DatasetImportRequest` | `202 DatasetImportJob` (`200` with `reused: true` for a completed repeat) | `422 class_mapping_incomplete`, `422 class_mapping_invalid`, `422 import_blocked`, `409 import_busy`, `409 import_resumable`, `409 dataset_changed` |
 | GET | `/datasets/imports` | `page`, `page_size`, `status` | `DatasetImportList` | |
 | GET | `/datasets/imports/{import_id}` | | `DatasetImportJob` | `404 import_not_found` |
@@ -2070,6 +2070,15 @@ upload root or the project's export root, after symlinks are resolved
 (`422 dataset_path_not_allowed`). References inside a dataset must stay
 inside it. Archive uploads accept regular files and directories only and
 cap member count, bytes written and compression ratio.
+
+`DatasetSource` names exactly one of `path` (a server path, as above) and
+`export`: `{project, profile_name, export_name}`, an export of any `active` or
+`archived` project of this deployment (an export is importable into another
+project). The server resolves the folder (`422 export_not_found` for a ref that
+is no export there, or an owner in another status); the path guard still runs on
+the resolved folder. The import records its `source` as the typed path, or
+`export:<project>/<profile_name or ->/<export_name>`, never the resolved store
+path.
 
 `DatasetImportOptions`:
 
@@ -2207,15 +2216,27 @@ and retry path.
 | GET | `/export/datasets` | `kind` (`yolo`, `single_class`), `profile_name` | versions on disk |
 | GET | `/export/registry/{artifact}` | | a file download |
 
-`ExportYoloRequest`: `export_dir`, `version_tag`, `seed` (42),
+An export is named, never addressed by a path. `ExportRef` is
+`{profile_name, export_name}`: `profile_name` is `null` for a multi-class export
+and the single-class profile's name otherwise; `export_name` is the version
+folder's name (a UTC timestamp such as `20260924T211523Z`, or the name the
+caller gave). Two profiles can each hold the same `export_name`, so the pair is
+the identity. Both are one folder name (1 to 100 characters, no `/` or `\`, not
+`.`, `..` or `current`). The server resolves a ref under the bound project's
+exports folder in the store and refuses anything that is not an existing export
+there with `422 export_not_found`. No answer or body carries a server path.
+
+`ExportYoloRequest`: `export_name`, `version_tag`, `seed` (42),
 `max_images`, `dedup_threshold`, `require_fully_labeled_images` (false),
 `include_negative_frames` (true), `split_mode` (`keep_imported` default,
 `recompute`).
-`ExportSingleClassRequest`: `export_dir`, `version_tag`, `class_ids`,
+`ExportSingleClassRequest` (unknown fields are `422`): `export_name`, `version_tag`, `class_ids`,
 `box_source` (`item` or `region`), `region_class_name`, `profile_name`,
 `seed`, `skip_test_split`, `empty_bg_ratio`, `max_positive_images`,
 `dedup_threshold`, `image_mode` (`whole_frame` or `item_crop`),
-`img_max_side`, `copy_images`, `split_mode`.
+`img_max_side`, `copy_images`, `split_mode`. `export_name` null names the
+folder by the UTC timestamp. `POST /export/yolo` answers `export_name`;
+`POST /export/single_class` answers `profile_name` and `export_name`.
 
 Both exports refuse with `422 nothing to export: <reason>` when nothing is
 exportable, write nothing and leave `current` on the previous export. Every
@@ -2276,13 +2297,15 @@ Objects are ordered by item id so re-runs are byte-identical. An item with no
   to the parent item. The region stratum key is the first accepted (positive)
   or `false_positive` (hard negative) box's cluster.
 - `GET /export/status` serves the `current` manifest: `status` (`idle`,
-  `unknown`, `success`), `path`, `export_dir`, `last_run`, `version_tag`,
+  `unknown`, `success`), `export_name` (the current export's folder name,
+  `null` when there is none), `last_run`, `version_tag`,
   `dataset_sha`, `seed`, `group_key`, `image_count`, `object_count`,
   `class_count`, `classes_with_objects`, the split and class counts and the
   unlabeled-frame counters. A field the manifest does not record is `null`.
-  `idle` nulls everything; `unknown` (manifest unreadable) sets only the
-  path fields.
-- `GET /export/datasets` rows: `kind`, `profile_name`, `export_dir`,
+  `idle` nulls everything; `unknown` (manifest unreadable) sets only
+  `export_name`. `GET /export/single_class/status` answers `profile_name` and
+  `export_name` the same way.
+- `GET /export/datasets` rows: `kind`, `profile_name`, `export_name`,
   `version_tag`, `image_count`, `object_count`, `split_counts`,
   `dataset_sha`, `exported_at`, `class_count`, `is_current`.
 - `GET /export/registry/{artifact}` serves a frozen artifact of the current
@@ -2331,16 +2354,21 @@ trained it.
 
 ### Start
 
-- `TrainJobSpec` fields: `dataset_export_dir` (defaults to the current export;
-  it must be under the project's export root, `422 export_outside_project`,
-  not bypassable by `force`), `profile` (`probe`, `nano`, `small`, `medium`,
+- `TrainStartRequest` (`/train/start` and `/train/preflight`; unknown fields are
+  `422`, so a path or lineage field in the body is refused) fields:
+  `dataset_export` (an `ExportRef`; null is the current export; a ref the
+  project does not have is `422 export_not_found`, not bypassable by `force`),
+  `profile` (`probe`, `nano`, `small`, `medium`,
   `large`, `xlarge`, `custom`), `model_family` (`yolo26`), `model_size`,
   `hyperparameters`, `include_classes`, `single_cls`, `augmentation`,
-  `stop_when`, `auto_promote_best`, `auto_quantize_bakeoff`,
-  `cuda_visible_devices`, `mlflow_experiment`, `mlflow_run_name`,
-  `submitted_by`. Provenance fields (`project`, `dataset_sha`,
-  `frozen_test_sha`, `registry_snapshot_path`, image revision) are filled by
-  the server.
+  `auto_quantize_bakeoff`, `cuda_visible_devices`, `mlflow_run_name`,
+  `submitted_by`. `POST /train/start_campaign` takes `TrainCampaignSpec`
+  (`dataset_export`, `runs[]`, `stop_when`, `auto_promote_best` and the shared
+  fields). The server builds the run spec (`job.json`) from the request: it adds
+  the resolved export folder, the project, `dataset_sha`, `frozen_test_sha`,
+  `registry_snapshot_path` and the image revision. The trainer's run manifest
+  records the export as `lineage.export` (`{profile_name, export_name}`); runs
+  and manifests written before this change are not read.
 - A blocked preflight is `422 {message: "preflight blocked", preflight}`
   unless `force=true` bypasses a bypassable check. An unknown augmentation
   preset is `422` with `field: augmentation.preset` and `valid_presets`,

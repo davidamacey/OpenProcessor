@@ -17,16 +17,12 @@ from .conftest import EXPORTS_DIR
 
 pytestmark = pytest.mark.live
 
-# Container-side export root, as configured in docker/test/compose.yml. The
-# API reports paths in its own namespace; the test reads the same bytes
-# through the host side of the bind mount.
-CONTAINER_EXPORT_ROOT = '/verify-data/projects/default/exports'
+# The API names an export by its folder; the test reads the same bytes through the host side of the
+# bind mount (``EXPORTS_DIR``, as configured in docker/test/compose.yml).
 
 
-def _host_path(container_path: str) -> Any:
-    assert container_path.startswith(CONTAINER_EXPORT_ROOT), container_path
-    relative = container_path[len(CONTAINER_EXPORT_ROOT) :].lstrip('/')
-    return EXPORTS_DIR / relative if relative else EXPORTS_DIR
+def _host_path(export_name: str) -> Any:
+    return EXPORTS_DIR / export_name
 
 
 @pytest.fixture(scope='module')
@@ -47,7 +43,7 @@ def test_export_writes_labels_artifacts_and_flips_the_current_symlink(
     assert total > 0, body
     assert len(body['dataset_sha']) == 64
 
-    export_dir = _host_path(body['export_dir'])
+    export_dir = _host_path(body['export_name'])
     assert export_dir.is_dir(), export_dir
 
     # One YOLO label file per exported image; each holds one well-formed row
@@ -94,23 +90,24 @@ def test_export_is_deterministic_across_two_tags(
     assert resp.status_code == 200, resp.text
     second = resp.json()
 
-    assert second['export_dir'] != first_export['export_dir']
+    assert second['export_name'] != first_export['export_name']
+    assert 'export_dir' not in second
     assert second['version_tag'] == 'live-b'
     # Same data + same seed => identical checksum and identical split sizes.
     assert second['dataset_sha'] == first_export['dataset_sha']
     assert second['split_counts'] == first_export['split_counts']
 
     first_labels = {
-        p.relative_to(_host_path(first_export['export_dir']))
-        for p in _host_path(first_export['export_dir']).glob('labels/*/*.txt')
+        p.relative_to(_host_path(first_export['export_name']))
+        for p in _host_path(first_export['export_name']).glob('labels/*/*.txt')
     }
     second_labels = {
-        p.relative_to(_host_path(second['export_dir']))
-        for p in _host_path(second['export_dir']).glob('labels/*/*.txt')
+        p.relative_to(_host_path(second['export_name']))
+        for p in _host_path(second['export_name']).glob('labels/*/*.txt')
     }
     assert first_labels == second_labels
 
-    assert (EXPORTS_DIR / 'current').readlink().as_posix() == _host_path(second['export_dir']).name
+    assert (EXPORTS_DIR / 'current').readlink().as_posix() == _host_path(second['export_name']).name
 
 
 def test_export_status_and_dataset_listing_see_both_runs(api_client: Any) -> None:
@@ -138,7 +135,7 @@ def test_export_status_and_dataset_listing_see_both_runs(api_client: Any) -> Non
 def test_registry_artifact_is_served_byte_for_byte(
     api_client: Any, artifact: str, content_type: str
 ) -> None:
-    current_dir = api_client.get('/export/status').json()['export_dir']
+    current_dir = api_client.get('/export/status').json()['export_name']
     resp = api_client.get(f'/export/registry/{artifact}')
     assert resp.status_code == 200, resp.text
     assert resp.headers['content-type'].startswith(content_type)

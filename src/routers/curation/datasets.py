@@ -49,6 +49,7 @@ from src.services.curation.dataset_import.scan import FormatUndetectedError
 from src.services.curation.dataset_import.status import COMPLETED_STATUSES, RESUMABLE_STATUSES
 from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.dataset_import.upload import UploadTooLargeError
+from src.services.curation.export_support import ExportNotFoundError
 from src.services.curation.training_protection import refuse_protected_undo
 
 
@@ -78,6 +79,10 @@ async def _prepare(request: DatasetPreviewRequest, registry: ClassRegistry) -> P
             'dataset_path_not_allowed',
             f'{exc} is outside the configured source roots',
             project=_slug(),
+        ) from None
+    except ExportNotFoundError as exc:
+        raise api_error(
+            422, 'export_not_found', f'no export {exc} to import', project=_slug()
         ) from None
     except FormatUndetectedError:
         raise api_error(

@@ -7831,7 +7831,7 @@
               "cursor_invalid",
               "invalid_status",
               "unknown_column",
-              "export_outside_project",
+              "export_not_found",
               "empty_val_split",
               "model_not_found",
               "project_owned_model",
@@ -10713,6 +10713,7 @@
       },
       "DatasetSource": {
         "additionalProperties": false,
+        "description": "Where the dataset is: a server ``path``, or an ``export`` of a project of this deployment\nnamed by ``{project, profile_name, export_name}`` (the server resolves its folder).",
         "properties": {
           "coco_annotations": {
             "items": {
@@ -10720,6 +10721,16 @@
             },
             "title": "Coco Annotations",
             "type": "array"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportSourceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "format": {
             "default": "auto",
@@ -10740,13 +10751,17 @@
             "type": "string"
           },
           "path": {
-            "title": "Path",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
           }
         },
-        "required": [
-          "path"
-        ],
         "title": "DatasetSource",
         "type": "object"
       },
@@ -12847,8 +12862,9 @@
             ],
             "title": "Dataset Sha"
           },
-          "export_dir": {
-            "title": "Export Dir",
+          "export_name": {
+            "description": "The version folder's name; with ``profile_name`` it names the export.",
+            "title": "Export Name",
             "type": "string"
           },
           "exported_at": {
@@ -12923,7 +12939,7 @@
         "required": [
           "kind",
           "profile_name",
-          "export_dir",
+          "export_name",
           "version_tag",
           "image_count",
           "object_count",
@@ -12937,7 +12953,34 @@
         "title": "ExportDatasetRow",
         "type": "object"
       },
+      "ExportRef": {
+        "additionalProperties": false,
+        "description": "One export version of the bound project.\n\n``profile_name`` is ``null`` for a multi-class export (``<exports>/<export_name>``) and the\nsingle-class profile's name otherwise (``<exports>/<profile_name>/<export_name>``); two\nprofiles can hold the same ``export_name``, so the pair is the identity.",
+        "properties": {
+          "export_name": {
+            "title": "Export Name",
+            "type": "string"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          }
+        },
+        "required": [
+          "export_name"
+        ],
+        "title": "ExportRef",
+        "type": "object"
+      },
       "ExportSingleClassRequest": {
+        "additionalProperties": false,
         "description": "Body for the narrowed single-class / class-subset dataset export.\n\nPositives come from either the items' own class-labeled boxes\n(``box_source='item'``) or their region-of-interest sub-annotation\n(``box_source='region'``). All ``detected`` positives and all human\n``false_positive`` hard negatives are kept in full; ``empty_bg_ratio``\nadds a small sample of genuinely empty frames as a fraction of\npositives so the detector still sees some no-target images.",
         "properties": {
           "box_source": {
@@ -12985,7 +13028,7 @@
             ],
             "title": "Excluded Detectors"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -12994,7 +13037,7 @@
                 "type": "null"
               }
             ],
-            "title": "Export Dir"
+            "title": "Export Name"
           },
           "image_mode": {
             "default": "whole_frame",
@@ -13070,20 +13113,12 @@
             "title": "Class Count",
             "type": "integer"
           },
-          "current_symlink": {
-            "title": "Current Symlink",
-            "type": "string"
-          },
-          "data_yaml_path": {
-            "title": "Data Yaml Path",
-            "type": "string"
-          },
           "dataset_sha": {
             "title": "Dataset Sha",
             "type": "string"
           },
-          "export_dir": {
-            "title": "Export Dir",
+          "export_name": {
+            "title": "Export Name",
             "type": "string"
           },
           "finished_at": {
@@ -13105,10 +13140,6 @@
             "title": "Image Count",
             "type": "integer"
           },
-          "manifest_path": {
-            "title": "Manifest Path",
-            "type": "string"
-          },
           "positive_images": {
             "title": "Positive Images",
             "type": "integer"
@@ -13117,6 +13148,10 @@
             "description": "True when the dataset has no positives and cannot train a detector.",
             "title": "Positives Zero Warning",
             "type": "boolean"
+          },
+          "profile_name": {
+            "title": "Profile Name",
+            "type": "string"
           },
           "split_counts": {
             "$ref": "#/components/schemas/SingleClassSplitCounts"
@@ -13144,10 +13179,9 @@
         },
         "required": [
           "status",
-          "export_dir",
+          "profile_name",
+          "export_name",
           "version_tag",
-          "manifest_path",
-          "data_yaml_path",
           "dataset_sha",
           "frozen_test_sha",
           "split_counts",
@@ -13156,7 +13190,6 @@
           "positive_images",
           "background_images",
           "positives_zero_warning",
-          "current_symlink",
           "started_at",
           "finished_at"
         ],
@@ -13164,7 +13197,7 @@
         "type": "object"
       },
       "ExportSingleClassStatus": {
-        "description": "``GET /export/single_class/status``.\n\n``idle`` carries only ``status``, ``last_run`` and ``profile_name``; ``unknown`` adds\n``export_dir``; ``success`` adds the manifest fields (``null`` when the manifest lacks\none). Served with ``response_model_exclude_unset`` so a branch never gains keys.",
+        "description": "``GET /export/single_class/status``.\n\n``idle`` carries only ``status``, ``last_run`` and ``profile_name``; ``unknown`` adds\n``export_name``; ``success`` adds the manifest fields (``null`` when the manifest lacks\none). Served with ``response_model_exclude_unset`` so a branch never gains keys.",
         "properties": {
           "background_images": {
             "anyOf": [
@@ -13224,7 +13257,7 @@
             ],
             "title": "Dataset Sha"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -13233,7 +13266,7 @@
                 "type": "null"
               }
             ],
-            "title": "Export Dir"
+            "title": "Export Name"
           },
           "false_positive_background_images": {
             "anyOf": [
@@ -13353,6 +13386,37 @@
         "title": "ExportSkippedItems",
         "type": "object"
       },
+      "ExportSourceRef": {
+        "additionalProperties": false,
+        "description": "An export of any project the caller may read: ``project`` is the slug of its owner.",
+        "properties": {
+          "export_name": {
+            "title": "Export Name",
+            "type": "string"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_name",
+          "project"
+        ],
+        "title": "ExportSourceRef",
+        "type": "object"
+      },
       "ExportSplitCounts": {
         "description": "Counts per split (images or objects — see the field using it).",
         "properties": {
@@ -13376,7 +13440,7 @@
         "type": "object"
       },
       "ExportStatusResponse": {
-        "description": "``GET /export/status``: the last completed multi-class export.\n\n``idle`` = no export yet (every other field ``null``); ``unknown`` =\nthe ``current`` export exists but its manifest is missing or\nunreadable (only ``path``/``export_dir`` set); ``success`` = every\nfield below read from that export's ``manifest.json``.\nA field the manifest doesn't record (an export written before it\nexisted) is ``null``.\n\nThe export has one image file + one label file per source image:\n``image_count`` / ``split_counts`` count images, ``object_count`` /\n``split_object_counts`` count objects (label lines), and\n``class_split_counts`` counts objects per class per split.",
+        "description": "``GET /export/status``: the last completed multi-class export.\n\n``idle`` = no export yet (every other field ``null``); ``unknown`` =\nthe ``current`` export exists but its manifest is missing or\nunreadable (only ``export_name`` set); ``success`` = every\nfield below read from that export's ``manifest.json``.\nA field the manifest doesn't record (an export written before it\nexisted) is ``null``.\n\nThe export has one image file + one label file per source image:\n``image_count`` / ``split_counts`` count images, ``object_count`` /\n``split_object_counts`` count objects (label lines), and\n``class_split_counts`` counts objects per class per split.",
         "properties": {
           "blocking_reasons": {
             "description": "Why not, in the words the export route's 422 uses; empty when exportable.",
@@ -13447,7 +13511,7 @@
             ],
             "title": "Dataset Sha"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -13456,8 +13520,8 @@
                 "type": "null"
               }
             ],
-            "description": "Same as ``path``.",
-            "title": "Export Dir"
+            "description": "The current export's version folder name; ``null`` when there is none.",
+            "title": "Export Name"
           },
           "group_key": {
             "anyOf": [
@@ -13554,18 +13618,6 @@
             ],
             "description": "Exported objects (label lines) across all images.",
             "title": "Object Count"
-          },
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Resolved export directory.",
-            "title": "Path"
           },
           "require_fully_labeled_images": {
             "anyOf": [
@@ -13734,7 +13786,7 @@
             ],
             "title": "Excluded Detectors"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -13743,7 +13795,7 @@
                 "type": "null"
               }
             ],
-            "title": "Export Dir"
+            "title": "Export Name"
           },
           "include_negative_frames": {
             "default": true,
@@ -13818,8 +13870,9 @@
             "title": "Dataset Sha",
             "type": "string"
           },
-          "export_dir": {
-            "title": "Export Dir",
+          "export_name": {
+            "description": "The version folder's name; the export is named by it.",
+            "title": "Export Name",
             "type": "string"
           },
           "finished_at": {
@@ -13844,10 +13897,6 @@
           "images_with_unlabeled_items": {
             "title": "Images With Unlabeled Items",
             "type": "integer"
-          },
-          "manifest_path": {
-            "title": "Manifest Path",
-            "type": "string"
           },
           "object_count": {
             "title": "Object Count",
@@ -13893,9 +13942,8 @@
         },
         "required": [
           "status",
-          "export_dir",
+          "export_name",
           "version_tag",
-          "manifest_path",
           "dataset_sha",
           "image_count",
           "object_count",
@@ -21958,16 +22006,15 @@
             ],
             "title": "Deterministic"
           },
-          "export_dir": {
+          "export": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ExportRef"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Export Dir"
+            ]
           },
           "frozen_test_sha": {
             "anyOf": [
@@ -40614,9 +40661,15 @@
             "title": "Cuda Visible Devices",
             "type": "string"
           },
-          "dataset_export_dir": {
-            "title": "Dataset Export Dir",
-            "type": "string"
+          "dataset_export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "include_classes": {
             "anyOf": [
@@ -40665,7 +40718,6 @@
           }
         },
         "required": [
-          "dataset_export_dir",
           "runs"
         ],
         "title": "TrainCampaignSpec",
@@ -40742,263 +40794,6 @@
           "unrestricted"
         ],
         "title": "TrainGpuOptionsResponse",
-        "type": "object"
-      },
-      "TrainJobSpec": {
-        "additionalProperties": false,
-        "description": "Payload accepted by ``POST /curation/train/start``.\n\nAll fields except the dataset path are optional -- the trainer\napplies profile defaults from :mod:`src.services.training.profiles`\nfor anything not supplied.",
-        "properties": {
-          "api_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Sha"
-          },
-          "augmentation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AugmentationSpec"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "auto_promote_best": {
-            "default": false,
-            "title": "Auto Promote Best",
-            "type": "boolean"
-          },
-          "auto_quantize_bakeoff": {
-            "default": false,
-            "title": "Auto Quantize Bakeoff",
-            "type": "boolean"
-          },
-          "campaign_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Campaign Id"
-          },
-          "cuda_visible_devices": {
-            "title": "Cuda Visible Devices",
-            "type": "string"
-          },
-          "dataset_export_dir": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Absolute path (inside the trainer container) to a frozen export. Null/omitted defaults to the current export (the host's data/exports/current symlink target).",
-            "title": "Dataset Export Dir"
-          },
-          "dataset_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dataset Sha"
-          },
-          "dataset_version_tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dataset Version Tag"
-          },
-          "frozen_test_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frozen Test Sha"
-          },
-          "hyperparameters": {
-            "additionalProperties": true,
-            "title": "Hyperparameters",
-            "type": "object"
-          },
-          "include_classes": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Subset of class_ids; null/empty means all classes in the export.",
-            "title": "Include Classes"
-          },
-          "is_last_in_campaign": {
-            "default": false,
-            "title": "Is Last In Campaign",
-            "type": "boolean"
-          },
-          "mlflow_experiment": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mlflow Experiment"
-          },
-          "mlflow_run_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mlflow Run Name"
-          },
-          "model_family": {
-            "const": "yolo26",
-            "default": "yolo26",
-            "title": "Model Family",
-            "type": "string"
-          },
-          "model_size": {
-            "default": "m",
-            "enum": [
-              "n",
-              "s",
-              "m",
-              "l",
-              "x"
-            ],
-            "title": "Model Size",
-            "type": "string"
-          },
-          "profile": {
-            "default": "medium",
-            "enum": [
-              "probe",
-              "nano",
-              "small",
-              "medium",
-              "large",
-              "xlarge",
-              "custom"
-            ],
-            "title": "Profile",
-            "type": "string"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project"
-          },
-          "project_export_root": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Export Root"
-          },
-          "registry_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Registry Sha"
-          },
-          "registry_snapshot_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Registry Snapshot Path"
-          },
-          "single_cls": {
-            "default": false,
-            "title": "Single Cls",
-            "type": "boolean"
-          },
-          "stop_when": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "number"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop When"
-          },
-          "submitted_by": {
-            "default": "labeler-ui",
-            "title": "Submitted By",
-            "type": "string"
-          },
-          "test_label_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Test Label Sha"
-          }
-        },
-        "title": "TrainJobSpec",
         "type": "object"
       },
       "TrainJobStatus": {
@@ -41241,6 +41036,117 @@
           "state"
         ],
         "title": "TrainJobStatus",
+        "type": "object"
+      },
+      "TrainStartRequest": {
+        "additionalProperties": false,
+        "description": "Body of ``POST /curation/train/start`` and ``/train/preflight``: what a client may send.\n\nEvery field is optional -- the trainer applies profile defaults from\n:mod:`src.services.training.profiles` for anything not supplied. The export is named by a\nref; the server resolves it (``jobs.run_spec``) into the :class:`TrainJobSpec` it queues, so\nno path, lineage field or campaign field is on the wire.",
+        "properties": {
+          "augmentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AugmentationSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_quantize_bakeoff": {
+            "default": false,
+            "title": "Auto Quantize Bakeoff",
+            "type": "boolean"
+          },
+          "cuda_visible_devices": {
+            "title": "Cuda Visible Devices",
+            "type": "string"
+          },
+          "dataset_export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The export to train on, by name. Null/omitted is the current export; with none, preflight reports one blocking check (run POST /export/yolo)."
+          },
+          "hyperparameters": {
+            "additionalProperties": true,
+            "title": "Hyperparameters",
+            "type": "object"
+          },
+          "include_classes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Subset of class_ids; null/empty means all classes in the export.",
+            "title": "Include Classes"
+          },
+          "mlflow_run_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Name"
+          },
+          "model_family": {
+            "const": "yolo26",
+            "default": "yolo26",
+            "title": "Model Family",
+            "type": "string"
+          },
+          "model_size": {
+            "default": "m",
+            "enum": [
+              "n",
+              "s",
+              "m",
+              "l",
+              "x"
+            ],
+            "title": "Model Size",
+            "type": "string"
+          },
+          "profile": {
+            "default": "medium",
+            "enum": [
+              "probe",
+              "nano",
+              "small",
+              "medium",
+              "large",
+              "xlarge",
+              "custom"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "single_cls": {
+            "default": false,
+            "title": "Single Cls",
+            "type": "boolean"
+          },
+          "submitted_by": {
+            "default": "labeler-ui",
+            "title": "Submitted By",
+            "type": "string"
+          }
+        },
+        "title": "TrainStartRequest",
         "type": "object"
       },
       "TrainTestOverlap": {
@@ -57111,7 +57017,7 @@
     },
     "/curation/projects/{project}/export/yolo/preview": {
       "post": {
-        "description": "Count what ``POST /export/yolo`` would export with the same body, without writing.\n\nSame selection as the export: the partial-frame policy (``require_fully_labeled_images``),\nnear-duplicate collapse, the image cap and the item filter. An empty result is a ``200``\nwith zeros and a ``warning``; ``export_dir`` and ``version_tag`` are ignored.",
+        "description": "Count what ``POST /export/yolo`` would export with the same body, without writing.\n\nSame selection as the export: the partial-frame policy (``require_fully_labeled_images``),\nnear-duplicate collapse, the image cap and the item filter. An empty result is a ``200``\nwith zeros and a ``warning``; ``export_name`` and ``version_tag`` are ignored.",
         "operationId": "preview_export_yolo_curation_projects__project__export_yolo_preview_post",
         "parameters": [
           {
@@ -78522,7 +78428,7 @@
     },
     "/curation/projects/{project}/train/preflight": {
       "post": {
-        "description": "Run every preflight gate and return the bundled report.\n\nThe frontend uses this for inline validation while the user is\nfilling the form (no side effects). ``/start`` calls this internally.",
+        "description": "Run every preflight gate and return the bundled report.\n\nThe frontend uses this for inline validation while the user is\nfilling the form (no side effects). ``/start`` calls this internally.\n``422 export_not_found`` when ``dataset_export`` names no export of this project.",
         "operationId": "preflight_curation_projects__project__train_preflight_post",
         "parameters": [
           {
@@ -78539,7 +78445,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TrainJobSpec"
+                "$ref": "#/components/schemas/TrainStartRequest"
               }
             }
           },
@@ -78915,7 +78821,7 @@
     },
     "/curation/projects/{project}/train/start": {
       "post": {
-        "description": "Validate, run preflight, and queue the run as a ``train`` job.\n\nReturns 422 with the full preflight report if any check is blocking\nand ``force=False``; 422 for an unknown augmentation preset and 422\n``empty_val_split`` (empty validation split) even with ``force``. The trainer consumes the\n``gpu_train`` queue.",
+        "description": "Validate, run preflight, and queue the run as a ``train`` job.\n\nReturns 422 with the full preflight report if any check is blocking\nand ``force=False``; 422 for an unknown augmentation preset and 422\n``empty_val_split`` (empty validation split) even with ``force``, and 422 ``export_not_found``\nfor a ``dataset_export`` the project does not have. The trainer consumes the ``gpu_train`` queue.",
         "operationId": "start_train_curation_projects__project__train_start_post",
         "parameters": [
           {
@@ -78944,7 +78850,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TrainJobSpec"
+                "$ref": "#/components/schemas/TrainStartRequest"
               }
             }
           },

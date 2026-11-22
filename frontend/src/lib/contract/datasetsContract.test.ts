@@ -75,8 +75,17 @@ const CASES: [string, string[]][] = [
   ],
   [
     'DatasetSource',
-    keys({ path: true, format: true, coco_annotations: true } satisfies Record<
-      keyof T.DatasetSource,
+    keys({
+      path: true,
+      export: true,
+      format: true,
+      coco_annotations: true,
+    } satisfies Record<keyof T.DatasetSource, true>),
+  ],
+  [
+    'ExportSourceRef',
+    keys({ project: true, profile_name: true, export_name: true } satisfies Record<
+      keyof T.ExportSourceRef,
       true
     >),
   ],

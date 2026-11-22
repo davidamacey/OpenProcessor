@@ -194,8 +194,8 @@ async def test_a_grouped_count_over_its_budget_answers_none_not_a_partial_matrix
 
 @pytest.fixture(scope='module')
 def plans(pg: Any) -> Any:
-    seeded = seeded_project()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seeded = seeded_project(conn)
         yield conn, (seed_plan_world(conn) if seeded is None else seeded)
 
 

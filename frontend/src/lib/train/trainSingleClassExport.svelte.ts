@@ -36,7 +36,9 @@ export function createTrainSingleClassExport(dataset: TrainDatasetController) {
     try {
       if (!datasetExportSpec) return;
       const s = await exportSingleClassStatus(datasetExportSpec);
-      dataset.singleClassExportDir = s.export_dir ?? '';
+      dataset.singleClassExport = s.export_name
+        ? { profile_name: s.profile_name, export_name: s.export_name }
+        : null;
     } catch {
       // Non-fatal — the export just hasn't run yet.
     }
@@ -72,7 +74,10 @@ export function createTrainSingleClassExport(dataset: TrainDatasetController) {
             ? singleClassMaxPositives
             : undefined,
       });
-      dataset.singleClassExportDir = r.export_dir;
+      dataset.singleClassExport = {
+        profile_name: r.profile_name,
+        export_name: r.export_name,
+      };
       // Refresh the picker so the new version shows up immediately.
       void dataset.refreshDataset();
       const pos = r.positive_images ?? '?';

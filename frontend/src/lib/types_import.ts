@@ -73,8 +73,17 @@ export interface CocoAnnotationFile {
   split: string | null;
 }
 
+/** An export of a project of this deployment, named for the server (it resolves the folder). */
+export interface ExportSourceRef {
+  project: string;
+  profile_name: string | null;
+  export_name: string;
+}
+
+/** Where a dataset is: exactly one of `path` (a server path) and `export` (an export by name). */
 export interface DatasetSource {
-  path: string;
+  path?: string | null;
+  export?: ExportSourceRef | null;
   format: DatasetFormat | string;
   coco_annotations?: CocoAnnotationFile[];
 }

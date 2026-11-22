@@ -55,6 +55,9 @@ class JobSpec:
     model_size: str
     profile: str
     dataset_export_dir: Path
+    # The export's name as the API resolved it: ``{profile_name, export_name}`` (``profile_name``
+    # null for a multi-class export). The run's lineage records it; the path above is local.
+    dataset_export: dict[str, Any] | None
     include_classes: list[int] | None
     single_cls: bool
     cuda_visible_devices: str | None
@@ -133,6 +136,15 @@ class ExportOutsideProjectError(JobValidationError):
     dataset."""
 
     code = 'export_outside_project'
+
+
+def _export_ref(raw: Any) -> dict[str, Any] | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get('export_name'), str):
+        msg = "run spec 'dataset_export' must be {profile_name, export_name}"
+        raise ValueError(msg)
+    return {'profile_name': raw.get('profile_name'), 'export_name': raw['export_name']}
 
 
 def parse_and_validate_spec(job_id: str, raw: dict[str, Any]) -> JobSpec:
@@ -217,6 +229,7 @@ def parse_and_validate_spec(job_id: str, raw: dict[str, Any]) -> JobSpec:
         model_size=size,
         profile=profile,
         dataset_export_dir=export_dir,
+        dataset_export=_export_ref(raw.get('dataset_export')),
         include_classes=include_classes,
         single_cls=bool(raw.get('single_cls', False)),
         cuda_visible_devices=str(cuda_visible) if cuda_visible else None,

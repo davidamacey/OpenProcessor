@@ -56,7 +56,7 @@ def _source(**kwargs: Any) -> FakeExportSource:
 
 
 def _manifest(result: Any) -> dict[str, Any]:
-    return json.loads(Path(result.manifest_path).read_text())
+    return json.loads((Path(result.export_dir) / 'manifest.json').read_text())
 
 
 @pytest.mark.asyncio
@@ -142,7 +142,9 @@ async def test_a_single_class_item_export_follows_the_choice(tmp_path: Path) -> 
     service.source.analysers, service.source.saved_excluded = dict(ANALYSERS), (B,)
     result = await service.export(copy_images=False)
     assert service.source.manifest_ids == [(2,)]
-    assert json.loads(Path(result.manifest_path).read_text())['excluded_detectors'] == [B]
+    assert json.loads((Path(result.export_dir) / 'manifest.json').read_text())[
+        'excluded_detectors'
+    ] == [B]
 
 
 @pytest.mark.asyncio
@@ -158,7 +160,9 @@ async def test_a_single_class_region_export_follows_the_choice_too(tmp_path: Pat
     (call,) = service.source.region_calls
     assert call['excluded_detector_ids'] == [2]
     assert result.positive_images == 1  # the profile's own choice beat the (empty) saved one
-    assert json.loads(Path(result.manifest_path).read_text())['excluded_detectors'] == [B]
+    assert json.loads((Path(result.export_dir) / 'manifest.json').read_text())[
+        'excluded_detectors'
+    ] == [B]
 
 
 def _refusing(error: Exception):

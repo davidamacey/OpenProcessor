@@ -134,14 +134,14 @@ def train_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
-def _export(tmp_path: Path, **manifest: Any) -> str:
+def _export(tmp_path: Path, **manifest: Any) -> Path:
     d = tmp_path / 'multi'
     (d / 'labels' / 'train').mkdir(parents=True)
     (d / 'manifest.json').write_text(json.dumps(manifest))
     (d / 'class_registry.json').write_text(
         json.dumps({'export_id_map': {str(i): i for i in range(3)}})
     )
-    return str(d)
+    return d
 
 
 def _check(body: dict[str, Any], name: str) -> dict[str, Any]:
@@ -159,7 +159,7 @@ def test_preflight_blocks_the_all_test_export(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium'},
+        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
     ).json()
     assert _check(body, 'export_not_empty')['severity'] == 'ok'
     splits = _check(body, 'export_splits_nonempty')
@@ -180,7 +180,11 @@ def test_preflight_blocks_a_per_class_gap_on_an_included_class(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium', 'include_classes': [1, 2]},
+        json={
+            'dataset_export': {'export_name': export_dir.name},
+            'profile': 'medium',
+            'include_classes': [1, 2],
+        },
     ).json()
     assert _check(body, 'export_splits_nonempty')['severity'] == 'ok'
     coverage = _check(body, 'export_class_split_coverage')
@@ -191,7 +195,11 @@ def test_preflight_blocks_a_per_class_gap_on_an_included_class(
 
     ok_body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium', 'include_classes': [0, 1]},
+        json={
+            'dataset_export': {'export_name': export_dir.name},
+            'profile': 'medium',
+            'include_classes': [0, 1],
+        },
     ).json()
     assert _check(ok_body, 'export_class_split_coverage')['severity'] == 'ok'
 
@@ -214,7 +222,7 @@ def test_preflight_single_class_export_skips_per_class_coverage(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(d), 'profile': 'medium'},
+        json={'dataset_export': {'export_name': d.name}, 'profile': 'medium'},
     ).json()
     assert _check(body, 'export_splits_nonempty')['severity'] == 'block'
     assert _check(body, 'export_class_split_coverage')['severity'] == 'ok'
@@ -236,7 +244,7 @@ def test_preflight_warns_about_unlabeled_objects_on_exported_images(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium'},
+        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
     ).json()
     check = _check(body, 'export_unlabeled_objects')
     assert check['severity'] == 'warn'
@@ -265,6 +273,6 @@ def test_preflight_single_class_export_skips_unlabeled_object_check(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(d), 'profile': 'medium'},
+        json={'dataset_export': {'export_name': d.name}, 'profile': 'medium'},
     ).json()
     assert _check(body, 'export_unlabeled_objects')['severity'] == 'ok'

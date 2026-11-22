@@ -27,9 +27,14 @@ PLAN_ROWS = 100_000
 CLASSES = 5
 
 
-def seeded_project() -> uuid.UUID | None:
-    raw = os.environ.get('OP_CH2_SEED_PROJECT')
-    return uuid.UUID(raw) if raw else None
+def seeded_project(conn: psycopg.Connection[Any]) -> uuid.UUID | None:
+    """The id of the project the gate seeded (``OP_CH2_SEED_PROJECT`` is its slug), or ``None``."""
+    slug = os.environ.get('OP_CH2_SEED_PROJECT')
+    if not slug:
+        return None
+    row = conn.execute('SELECT id FROM projects WHERE slug = %s', (slug,)).fetchone()
+    assert row, f'OP_CH2_SEED_PROJECT names no project: {slug}'
+    return row[0]
 
 
 def new_project(conn: psycopg.Connection[Any]) -> uuid.UUID:

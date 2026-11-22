@@ -28,6 +28,7 @@
   } from '$lib/trainResults';
   import { TRAINER_PROTOCOL_LABEL } from '$lib/bakeoff/view';
   import { formatCount } from '$lib/format/count';
+  import { refKey } from '$lib/train/exportRef';
   import ProbeControl from './ProbeControl.svelte';
   import type { TrainJobStatus, TrainManifest } from '$lib/types_train';
   import Modal from '$components/Modal.svelte';
@@ -367,9 +368,9 @@
         {:else}
           <dl class="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <dt class="text-fg-3">export_dir</dt>
+              <dt class="text-fg-3">export</dt>
               <dd class="break-all text-fg-1">
-                <code>{formatScalar(lineage?.export_dir)}</code>
+                <code>{formatScalar(refKey(lineage?.export ?? null) || null)}</code>
               </dd>
             </div>
             <div>

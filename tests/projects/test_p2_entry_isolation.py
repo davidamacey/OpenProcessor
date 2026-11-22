@@ -16,8 +16,6 @@ from fastapi.testclient import TestClient
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from curation.cross_project_leak._transport import LeakEnv
 
 
@@ -100,28 +98,35 @@ def test_pausing_one_project_leaves_the_others_running(leak_env: LeakEnv) -> Non
     assert client.post(f'{API}/beta/resume').json()['paused'] is False
 
 
-def _training_body(route: str, export_dir: Path) -> dict[str, Any]:
+def _training_body(route: str, export_name: str) -> dict[str, Any]:
+    ref = {'dataset_export': {'export_name': export_name}}
     if route == '/train/start_campaign':
-        return {'dataset_export_dir': str(export_dir), 'runs': [{'profile': 'probe'}]}
-    return {'dataset_export_dir': str(export_dir)}
+        return {**ref, 'runs': [{'profile': 'probe'}]}
+    return ref
 
 
 @pytest.mark.parametrize('route', ['/train/preflight', '/train/start', '/train/start_campaign'])
 def test_training_refuses_another_projects_export(leak_env: LeakEnv, route: str) -> None:
-    """``dataset_export_dir`` is caller-supplied. Pointing it at another
-    project's export must be refused at the API (not just by the trainer
-    later), and ``force`` must not bypass it: the preflight otherwise reads
-    that project's manifest, registry and labels into its report."""
-    alpha_export = leak_env.records['alpha'].resources.export_root / 'alpha-v1'
+    """``dataset_export`` is caller-supplied. Naming another project's export
+    must be refused at the API (``export_not_found``), and ``force`` must not
+    bypass it: the preflight otherwise reads that project's manifest, registry
+    and labels into its report."""
+    from src.schemas.curation.exports import ExportRef
+    from src.services.curation.export_support import export_path, exports_key, resolve_export
+
+    alpha_key = leak_env.records['alpha'].lock_key
+    alpha_export = export_path(exports_key('alpha-v1', project_key=alpha_key), write=True)
     (alpha_export / 'labels' / 'train').mkdir(parents=True, exist_ok=True)
     (alpha_export / 'manifest.json').write_text(
         json.dumps({'alpha_secret_marker': True}), encoding='utf-8'
     )
+    # the export is real and alpha's own; only the project it is named under differs
+    assert resolve_export(ExportRef(export_name='alpha-v1'), project_key=alpha_key) == alpha_export
     r = _client(leak_env).post(
         f'{API}/beta{route}',
         params={'force': 'true'},
-        json=_training_body(route, alpha_export),
+        json=_training_body(route, alpha_export.name),
     )
     assert r.status_code == 422, r.text
-    assert r.json()['detail']['error'] == 'export_outside_project'
+    assert r.json()['detail']['error'] == 'export_not_found'
     assert 'alpha_secret_marker' not in r.text

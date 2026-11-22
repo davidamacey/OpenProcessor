@@ -73,6 +73,22 @@ def _live_test_labels() -> dict[str, list[int]]:
     return {f'img_{eid}_{k}': [eid] for eid in (37, 38, 43, 51, 78) for k in range(5)}
 
 
+def export_ref_in(root: Path, export_dir: Path) -> dict[str, Any]:
+    """The ref a run records for ``export_dir``; a folder that is not one of ``root``'s exports
+    (outside it, or too deep) is recorded as a name the project does not have."""
+    resolved = export_dir.resolve()
+    parts = (
+        resolved.relative_to(root.resolve()).parts
+        if resolved.is_relative_to(root.resolve())
+        else ()
+    )
+    if len(parts) == 1:
+        return {'profile_name': None, 'export_name': parts[0]}
+    if len(parts) == 2:
+        return {'profile_name': parts[0], 'export_name': parts[1]}
+    return {'profile_name': None, 'export_name': 'gone'}
+
+
 def make_run(
     dirs: dict[str, Any],
     run_id: str,
@@ -91,6 +107,7 @@ def make_run(
     ckpt.parent.mkdir(parents=True)
     ckpt.write_bytes(b'pt')
     fakes = dirs['run_fakes']
+    ref = export_ref_in(dirs['exports'], export_dir)
     fakes.statuses[run_id] = TrainJobStatus(
         job_id=run_id,
         state=state,
@@ -102,7 +119,7 @@ def make_run(
         'kind': 'train',
         'job_id': run_id,
         'lineage': {
-            'export_dir': str(export_dir),
+            'export': ref,
             'dataset_sha': None,
             'frozen_test_sha': frozen_test_sha,
             'include_classes': include_classes,

@@ -62,10 +62,16 @@ async def rebuild_states(
     context: FoldContext,
     *,
     after_key: int = 0,
+    through_key: int | None = None,
     stop: Callable[[], bool] = lambda: False,
     on_chunk: Callable[[RebuildOutcome], Awaitable[None]] | None = None,
 ) -> RebuildOutcome:
-    """Refold the items above ``after_key`` and write the state rows that differ.
+    """Refold the items above ``after_key`` (and up to ``through_key`` inclusive, when given) and write
+    the state rows that differ.
+
+    ``after_key`` and ``through_key`` bound a key range, so several processes can each walk a part of
+    the project. A photo that straddles two ranges is folded by both; the photo lock serialises them
+    and the second writes nothing.
 
     ``stop`` is asked before each chunk (a pause or a cancel yields at a boundary); ``on_chunk`` gets the
     running outcome after each committed chunk (the job's checkpoint and progress).
@@ -74,7 +80,7 @@ async def rebuild_states(
     last = after_key
     while not stop():
         async with open_session() as session:
-            keys = await item_keys_after(session, last, CHUNK_ITEMS)
+            keys = await item_keys_after(session, last, CHUNK_ITEMS, through_key)
             if not keys:
                 return RebuildOutcome(written, seen, last, True)
             await lock_photos(session, await photo_keys_of_items(session, keys))

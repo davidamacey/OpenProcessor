@@ -97,7 +97,7 @@ def build_manifest(
             'campaign_id': spec.campaign_id,
             'created_at': datetime.now(tz=UTC).isoformat(),
             'lineage': {
-                'export_dir': str(spec.dataset_export_dir),
+                'export': spec.dataset_export,
                 'dataset_sha': lineage['dataset_sha'],
                 'frozen_test_sha': lineage['frozen_test_sha'],
                 'test_label_sha': lineage['test_label_sha'],

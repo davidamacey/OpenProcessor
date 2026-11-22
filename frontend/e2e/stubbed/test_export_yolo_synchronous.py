@@ -68,9 +68,8 @@ HOLDOUT_STATS = {
 
 EXPORT_RESULT = {
     'status': 'success',
-    'export_dir': '/exports/20260924T211523Z',
+    'export_name': '20260924T211523Z',
     'version_tag': '',
-    'manifest_path': '/exports/20260924T211523Z/manifest.json',
     'dataset_sha': 'ec1226a8cf92d1c60c55a30c781b95d608587da7078d58f92e6e4f970e32111a',
     'split_counts': {'train': 0, 'val': 0, 'test': 174},
     'dedup': None,
@@ -86,7 +85,7 @@ def test_export_completes_without_polling_and_refreshes_registry_buttons(stub, p
         'datasets': [
             {
                 'kind': 'yolo',
-                'export_dir': '/exports/20260924T211523Z',
+                'export_name': '20260924T211523Z',
                 'version_tag': '',
                 'is_current': True,
             }
@@ -120,7 +119,7 @@ def test_export_completes_without_polling_and_refreshes_registry_buttons(stub, p
                 {
                     'status': 'success',
                     'last_run': EXPORT_RESULT['finished_at'],
-                    'export_dir': EXPORT_RESULT['export_dir'],
+                    'export_name': EXPORT_RESULT['export_name'],
                 },
             )
         return (200, {'status': 'idle', 'last_run': None})

@@ -185,13 +185,13 @@ def op_weights():
 
 
 @pytest.fixture
-def project_export_root() -> Path:
-    """The bound ``default`` project's ``export_root`` (created). Training
-    routes refuse a ``dataset_export_dir`` outside it
-    (``export_outside_project``), so fixture exports live here."""
-    from src.config.curation_accessors import get_curation_config
+def project_export_root(export_store: Path) -> Path:
+    """The bound ``default`` project's exports folder in the test store (created). Training
+    routes resolve a named export only under it (``export_not_found`` otherwise), so fixture
+    exports live here (``_export_refs.named_export`` writes one and answers its ref)."""
+    from src.services.curation.export_support import export_path, exports_key
 
-    root = Path(get_curation_config().export_root)
+    root = export_path(exports_key())
     root.mkdir(parents=True, exist_ok=True)
     return root
 

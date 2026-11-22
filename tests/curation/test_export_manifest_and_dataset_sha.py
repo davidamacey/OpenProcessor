@@ -77,7 +77,7 @@ async def test_export_dataset_writes_manifest_and_labels(tmp_path):
     current_link = export_path(exports_key('current'))
     assert current_link.resolve() == Path(result.export_dir).resolve()
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['dataset_sha'] == result.dataset_sha
     assert manifest['image_count'] == 2
     assert manifest['classes_with_objects'] == 2
@@ -100,7 +100,7 @@ async def test_manifest_structure_and_deterministic_sha(tmp_path, monkeypatch):
     ]
     service = generic_service(tmp_path, docs, ['car'])
     result = await service.export_dataset(seed=99, copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     for key in (
         'version_tag',
         'seed',
@@ -163,7 +163,7 @@ async def test_manifest_has_frozen_test_sha_and_test_label_sha(tmp_path):
     ]
     service = generic_service(tmp_path, docs, ['car', 'truck'])
     result = await service.export_dataset(version_tag='t1', seed=7, copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     export_dir = Path(result.export_dir)
 
     assert manifest['frozen_test_sha'] == frozen_test_sha_of(export_dir)
@@ -223,7 +223,7 @@ async def test_export_is_rederivable_from_recorded_seed(tmp_path):
         FakeExportSource(rows_from_docs(docs)), config=cfg1, registry=registry1
     )
     result1 = await service1.export_dataset(seed=123, copy_images=False)
-    manifest1 = json.loads(Path(result1.manifest_path).read_text())
+    manifest1 = json.loads((Path(result1.export_dir) / 'manifest.json').read_text())
 
     cfg2 = CurationConfig(export_root=tmp_path / 'run2', export_keep_last=0)
     registry2 = make_registry(tmp_path / 'reg2', ['car', 'truck'])
@@ -408,7 +408,7 @@ async def test_manifest_dataset_sha_equals_shared_label_content_sha(tmp_path):
     service = generic_service(tmp_path, docs, ['car', 'truck'])
 
     result = await service.export_dataset(seed=1, copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     data_yaml = (Path(result.export_dir) / 'data.yaml').read_text()
     names = json.loads(data_yaml.splitlines()[-1].split('names: ', 1)[1])
 

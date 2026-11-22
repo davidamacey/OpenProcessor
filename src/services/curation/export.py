@@ -348,7 +348,7 @@ class GenericYoloExportService:
         )
         finished_at = datetime.now(UTC).isoformat()
 
-        data_yaml_path = write_data_yaml(resolved_export_dir, names)
+        write_data_yaml(resolved_export_dir, names)
         classes_with_objects = write_label_stats(resolved_export_dir, names, written.per_class)
         write_registry_snapshot(resolved_export_dir, registry_file, id_map, exported_at=finished_at)
 
@@ -419,8 +419,6 @@ class GenericYoloExportService:
         return ExportResult(
             export_dir=str(resolved_export_dir),
             version_tag=version_tag,
-            manifest_path=str(manifest_path),
-            data_yaml_path=str(data_yaml_path),
             dataset_sha=checksum,
             split_counts=written.counts,
             image_count=len(images) + negatives_written,
@@ -428,7 +426,6 @@ class GenericYoloExportService:
             classes_with_objects=classes_with_objects,
             started_at=started_at,
             finished_at=finished_at,
-            current_symlink=str(current_symlink),
             object_count=len(written.item_ids),
             split_object_counts=written.object_counts,
             unlabeled_items_on_exported_images=partial['unlabeled_items_on_exported_images'],

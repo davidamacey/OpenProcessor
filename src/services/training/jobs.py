@@ -16,7 +16,7 @@ import asyncio
 import hashlib
 import uuid
 from collections import deque
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from src.clients.storage.roots import build_rooted_store
 from src.config import get_curation_config
@@ -31,8 +31,10 @@ from src.domain.training_keys import (
     run_object_key,
     run_prefix,
 )
+from src.services.curation.export_support import export_ref_of, resolve_export
 from src.services.jobs import service as job_service
 from src.services.training import lineage
+from src.services.training.job_models import TrainJobSpec
 from src.services.training.run_wire import to_status
 
 
@@ -40,7 +42,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import JobRow
-    from src.services.training.job_models import TrainJobSpec, TrainJobStatus
+    from src.schemas.curation.exports import ExportRef
+    from src.services.training.job_models import TrainJobStatus, TrainStartRequest
 
 
 logger = get_logger(__name__)
@@ -77,6 +80,42 @@ def _class_names(registry: Any, spec: TrainJobSpec) -> list[str]:
     return [live[i] for i in ids]
 
 
+class ResolvedDataset(NamedTuple):
+    """The export a run trains on: its identity and the local folder the server resolved it to
+    (both ``None`` when no ref was given and no export is current)."""
+
+    ref: ExportRef | None
+    folder: str | None
+
+
+def _resolve_dataset(ref: ExportRef | None) -> ResolvedDataset:
+    from src.services.curation.export import resolve_current_export_dir
+
+    if ref is not None:
+        return ResolvedDataset(ref, str(resolve_export(ref)))
+    try:
+        current = resolve_current_export_dir()
+    except FileNotFoundError:
+        return ResolvedDataset(None, None)
+    return ResolvedDataset(export_ref_of(current), str(current))
+
+
+async def resolve_dataset(ref: ExportRef | None) -> ResolvedDataset:
+    """The folder of ``ref`` (the current export for ``None``).
+
+    Raises:
+        ExportNotFoundError: ``ref`` names no export of the bound project.
+    """
+    return await asyncio.to_thread(_resolve_dataset, ref)
+
+
+async def run_spec(request: TrainStartRequest) -> TrainJobSpec:
+    """The run spec of a start request: the same fields, with the export resolved once."""
+    dataset = await resolve_dataset(request.dataset_export)
+    fields = request.model_dump(exclude={'dataset_export'})
+    return TrainJobSpec(**fields, dataset_export=dataset.ref, dataset_export_dir=dataset.folder)
+
+
 async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str, uuid.UUID | None]:
     """Fill the lineage fields; returns the spec, the pinned registry, its content and the id of
     the export row the run trained on (``None`` when the export's manifest names none)."""
@@ -84,7 +123,7 @@ async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str, uuid.UUI
 
     out = spec.model_copy(deep=True)
     if not out.dataset_export_dir:
-        msg = 'dataset_export_dir is required (no current export exists to default to)'
+        msg = 'a dataset export is required (no current export exists to default to)'
         raise ValueError(msg)
     cfg = get_curation_config()
     out.project = cfg.project_slug

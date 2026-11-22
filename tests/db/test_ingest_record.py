@@ -1,39 +1,28 @@
-"""Ingest writes the record (15c S1a-ii): the group transaction on a real database, the lock that
-guards a stored original, and the plans of the statements the ingest path adds.
+"""Ingest writes the record (15c S1a-ii): the group transaction on a real database and the lock that
+guards a stored original. The plans of the statements the ingest path adds are in
+``test_ingest_record_plans.py``.
 
 Pending the wave run (needs PostgreSQL 18 with the 0012 schema and the ``op_vector`` role):
 ``.venv/bin/python -m pytest -m db tests/db/test_ingest_record.py -q --no-cov``; every test passes.
-The plan tests follow ``test_capture_record_plans.py``: against ``OP_CH2_SEED_PROJECT`` when it names
-a project, else a project of our own at the size a library holds (``_plan_seed``), no planner option set.
 """
 
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
 from types import SimpleNamespace
 from typing import Any, cast
 
 import numpy as np
-import psycopg
 import pytest
-from _plan_seed import library, neighbour
-from _research_seed import make_project
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import select, text
-from sqlalchemy.dialects import postgresql
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import text
 
 from src.config import DetectionProfile
 from src.config.project_context import bind_project
-from src.db.models.gallery import PhotoDerivative
-from src.db.models.photos import Photo
-from src.db.repos import claims
 from src.db.repos.embedding_spaces import list_spaces
-from src.db.repos.photos import NewPhoto, _values, lock_original_hashes
-from src.db.repos.upserts import any_of
+from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, deployment_tx
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_spaces import Role, Target
@@ -52,7 +41,6 @@ from tests.projects.conftest import aseed_project
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 
-SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 DETECTOR = ('det-a', '1')
 CONTEXT = FoldContext(FoldSettings(DETECTOR[0], DEFAULT_PRECEDENCE), lambda _readings: None)
 
@@ -231,94 +219,3 @@ def test_a_second_transaction_waits_for_the_first_to_commit_the_same_original_ha
             return blocked_while_held, waiting.done()
 
     assert asyncio.run(_run()) == (True, True)
-
-
-@pytest.fixture(scope='module')
-def planner(pg):
-    with psycopg.connect(
-        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
-        if SEED_PROJECT:
-            row = conn.execute(
-                'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
-            ).fetchone()
-            assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
-            yield conn, row[0]
-            return
-        project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
-        library(conn, project)
-        neighbour(conn)
-        conn.execute('ANALYZE')
-        yield conn, project
-
-
-def _explain(conn: Any, statement: Any) -> str:
-    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
-    plan = conn.execute('EXPLAIN ' + str(compiled), compiled.params)
-    return '\n'.join(r[0] for r in plan.fetchall())
-
-
-def _no_seq_scan(plan: str, *tables: str) -> None:
-    for table in tables:
-        assert f'Seq Scan on {table}' not in plan, plan
-
-
-def test_the_photo_lookup_by_image_id_uses_the_unique_index(planner) -> None:
-    conn, project = planner
-    ids = [uuid.uuid4(), uuid.uuid4()]
-    plan = _explain(
-        conn,
-        select(Photo.image_id, Photo.photo_key).where(
-            Photo.project_id == project, any_of(Photo.image_id, ids)
-        ),
-    )
-    assert 'uq_photos_image_id' in plan, plan
-    _no_seq_scan(plan, 'photos')
-
-
-def test_insert_photos_arbitrates_on_the_image_id_index(planner) -> None:
-    conn, project = planner
-    row = _values(
-        project,
-        NewPhoto(
-            image_id=uuid.uuid4().hex,
-            imohash=b'\x01' * 16,
-            content_sha256=b'\x02' * 32,
-            storage_key='up/x.jpg',
-            size_bytes=10,
-            width=4,
-            height=3,
-            frame=1,
-            decode_route='gpu',
-            source='test',
-        ),
-    )
-    plan = _explain(
-        conn,
-        pg_insert(Photo)
-        .values([row])
-        .on_conflict_do_nothing(index_elements=['project_id', 'image_id']),
-    )
-    assert 'uq_photos_image_id' in plan, plan
-
-
-def test_the_attach_read_of_an_item_set_uses_the_primary_key(planner) -> None:
-    conn, _project = planner
-    plan = '\n'.join(
-        r[0] for r in conn.execute('EXPLAIN ' + str(claims._FOR_ITEMS.compile(
-            dialect=postgresql.psycopg.dialect()
-        )).replace('%(keys)s', 'ARRAY[1,2,3]::bigint[]')).fetchall()
-    )  # fmt: skip
-    assert 'pk_items' in plan, plan
-    _no_seq_scan(plan, 'items', 'photos')
-
-
-def test_the_photo_derivatives_upsert_arbitrates_on_the_primary_key(planner) -> None:
-    conn, _project = planner
-    plan = _explain(
-        conn,
-        pg_insert(PhotoDerivative)
-        .values([{'photo_key': 1, 'project_id': uuid.uuid4(), 'analyser_id': 1, 'aspect': 1.0}])
-        .on_conflict_do_update(index_elements=['photo_key'], set_={'aspect': 1.0}),
-    )
-    assert 'pk_photo_derivatives' in plan, plan

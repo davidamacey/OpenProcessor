@@ -49,7 +49,7 @@ async def test_classes_with_objects_excludes_registry_classes_with_no_labeled_cr
 
     assert result.class_count == 3
     assert result.classes_with_objects == 1
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['class_count'] == 3
     assert manifest['classes_with_objects'] == 1
 

@@ -401,22 +401,6 @@ def _parents(d: Path, root: Path) -> list[Path]:
     return out
 
 
-def export_id_for_dir(export_dir: str | Path) -> str:
-    """The ``export:`` id of a directory under the export root (symlinks resolved).
-
-    Raises :class:`UnknownDatasetError` when it is not under the export root
-    at depth 1 or 2.
-    """
-    root = export_root().resolve()
-    resolved = Path(export_dir).resolve()
-    if not resolved.is_relative_to(root):
-        raise UnknownDatasetError(f'{export_dir} is not under the export root {export_root()}')
-    rel = resolved.relative_to(root).as_posix()
-    if not rel or rel == '.' or rel.count('/') > 1:
-        raise UnknownDatasetError(f'{export_dir} is not an export directory')
-    return f'export:{rel}'
-
-
 def train_test_overlap(train_export_dir: Path, dataset: EvalDatasetRecord) -> dict[str, Any]:
     """Eval test images whose stem is also in the training export's train/val labels.
 
@@ -438,7 +422,6 @@ __all__ = [
     'EvalDatasetRecord',
     'UnknownDatasetError',
     'clear_cache',
-    'export_id_for_dir',
     'export_root',
     'external_root',
     'list_eval_datasets',

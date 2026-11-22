@@ -10,6 +10,7 @@ real sequential scan shows.
 
 from __future__ import annotations
 
+import json
 import os
 from typing import Any
 
@@ -94,35 +95,32 @@ def assert_indexed(plan: str, index: str) -> None:
 
 def test_the_item_upsert_arbitrates_on_the_primary_key(planner) -> None:
     conn, project = planner
-    row = dict.fromkeys(('item_key', 'project_id'))
-    row.update(item_key=1, project_id=project)
-    plan = next(  # the statement upsert_returning builds for one chunk
-        explain(conn, s)
-        for s in upserts._statements(
+    plan = explain(  # the statement upsert_returning sends for every chunk of item_state rows
+        conn,
+        upserts.returning_statement(
             ItemStateRow,
-            [row],
+            ['item_key', 'project_id'],
             key=('item_key',),
             no_compare=('updated_at',),
-            set_extra=None,
-            guard=None,
-        )
+            returning={'k': 'new.item_key'},
+        ),
+        {'rows': json.dumps([{'item_key': 1, 'project_id': str(project)}])},
     )
     assert 'Conflict Arbiter Indexes: pk_item_state' in plan, plan
 
 
 def test_the_box_upsert_arbitrates_on_the_item_and_box_key(planner) -> None:
     conn, project = planner
-    row = {'item_key': 1, 'box_id': 'b1', 'project_id': project}
-    plan = next(
-        explain(conn, s)
-        for s in upserts._statements(
+    plan = explain(
+        conn,
+        upserts.returning_statement(
             BoxStateRow,
-            [row],
+            ['item_key', 'box_id', 'project_id'],
             key=('item_key', 'box_id'),
             no_compare=(),
-            set_extra=None,
-            guard=None,
-        )
+            returning={'k': 'new.item_key'},
+        ),
+        {'rows': json.dumps([{'item_key': 1, 'box_id': 'b1', 'project_id': str(project)}])},
     )
     assert 'Conflict Arbiter Indexes: uq_box_state_item_box' in plan, plan
 

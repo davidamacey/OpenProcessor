@@ -317,8 +317,6 @@ class SingleClassExportService:
         return SingleClassExportResult(
             export_dir=str(resolved_dir),
             version_tag=version_tag,
-            manifest_path=str(manifest_path),
-            data_yaml_path=str(data_yaml_path),
             dataset_sha=dataset_sha,
             frozen_test_sha=frozen_test_sha,
             split_counts=counts,
@@ -328,7 +326,6 @@ class SingleClassExportService:
             background_images=n_bg,
             started_at=started.isoformat(),
             finished_at=finished.isoformat(),
-            current_symlink=str(current_symlink),
         )
 
     # ------------------------------------------------------------- validation

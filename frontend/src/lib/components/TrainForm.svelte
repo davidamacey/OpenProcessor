@@ -33,7 +33,8 @@
     type HyperparamOverrides,
     type TrainFormValues,
   } from '$lib/train/trainSpec';
-  import type { TestHoldoutStats } from '$lib/types_export';
+  import { refKey } from '$lib/train/exportRef';
+  import type { ExportRef, TestHoldoutStats } from '$lib/types_export';
   import type {
     AugmentationSpec,
     ClassSubsetPreset,
@@ -42,11 +43,12 @@
     Profile,
     ProfileName,
     TrainCampaignSpec,
-    TrainJobSpec,
+    TrainStartRequest,
   } from '$lib/types_train';
 
   interface Props {
-    datasetExportDir: string;
+    /** The export the run trains on, by name; `null` while none exists. */
+    datasetExport: ExportRef | null;
     profiles: Profile[];
     presets: ClassSubsetPreset[];
     /** `GET {API_PREFIX}/test_holdout/stats`, or `null` while unloaded/
@@ -57,8 +59,8 @@
     preflighting: boolean;
     starting: boolean;
     /** Callback the page wires to update preflight as the user changes inputs. */
-    onPreflight: (spec: TrainJobSpec) => void;
-    onStart: (spec: TrainJobSpec, force: boolean) => void | Promise<void>;
+    onPreflight: (spec: TrainStartRequest) => void;
+    onStart: (spec: TrainStartRequest, force: boolean) => void | Promise<void>;
     onStartCampaign: (
       campaign: TrainCampaignSpec,
       force: boolean,
@@ -71,7 +73,7 @@
   }
 
   let {
-    datasetExportDir,
+    datasetExport,
     profiles,
     presets,
     holdout = null,
@@ -170,7 +172,7 @@
 
   function formValues(): TrainFormValues {
     return {
-      datasetExportDir,
+      datasetExport,
       modelSize,
       profileName,
       cudaDevices,
@@ -200,7 +202,7 @@
   $effect(() => {
     // Track the field set explicitly so Svelte knows what to invalidate
     // on. (Reading buildSpec()'s output here would be opaque.)
-    void datasetExportDir;
+    void refKey(datasetExport);
     void modelSize;
     void profileName;
     void cudaDevices;
@@ -218,7 +220,7 @@
     void hp.copy_paste;
     void hp.patience;
     void augmentation;
-    if (!datasetExportDir) return;
+    if (!datasetExport) return;
     schedulePreflight();
   });
 

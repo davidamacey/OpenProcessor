@@ -82,12 +82,16 @@ async def item_keys_of_photos(session: AsyncSession, photo_keys: Iterable[int]) 
     return [r.item_key for r in rows]
 
 
-async def item_keys_after(session: AsyncSession, after_key: int, limit: int) -> list[int]:
-    """The next ``limit`` item keys above ``after_key``, in key order (no lock): the keyset walk of
-    the state rebuild. A range scan of the primary key with the project's scope on top; never ``OFFSET``."""
-    rows = await session.execute(
-        select(Item.item_key).where(Item.item_key > after_key).order_by(Item.item_key).limit(limit)
-    )
+async def item_keys_after(
+    session: AsyncSession, after_key: int, limit: int, through_key: int | None = None
+) -> list[int]:
+    """The next ``limit`` item keys above ``after_key`` (and, when given, up to ``through_key``
+    inclusive), in key order (no lock): the keyset walk of the state rebuild. A range scan of the
+    primary key with the project's scope on top; never ``OFFSET``."""
+    query = select(Item.item_key).where(Item.item_key > after_key)
+    if through_key is not None:
+        query = query.where(Item.item_key <= through_key)
+    rows = await session.execute(query.order_by(Item.item_key).limit(limit))
     return [r.item_key for r in rows]
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from integration.ingest_fakes import jpeg_bytes
 
@@ -18,10 +18,6 @@ from curation.cross_project_leak._seeders import (
     _region_profile_body,
 )
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _dataset_zip(slug: str) -> bytes:
@@ -68,7 +64,7 @@ def route_params(slug: str) -> dict[str, str]:
     }
 
 
-def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str, Any]]:
+def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
     """A minimal valid request for every mutating route, as ``slug``.
     ``{'json': ...}`` / ``{'files': ..., 'data': ...}`` / ``{'params': ...}``
     are passed straight to ``TestClient.request``. A mutating route missing
@@ -264,7 +260,7 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
             'params': force,
             'json': {
                 'campaign_id': f'{slug}-campaign-0001',
-                'dataset_export_dir': str(export_root / f'{slug}-v1'),
+                'dataset_export': {'export_name': f'{slug}-export'},
                 'runs': [{'profile': 'probe', 'model_size': 'n'}],
             },
         },

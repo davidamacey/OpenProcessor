@@ -37,7 +37,7 @@ CHECK_LABELS: dict[str, str] = {
     'active_run': 'Another run',
     'augmentation_preset': 'Augmentation preset',
     'class_balance': 'Class balance',
-    'dataset_export_dir': 'Dataset export',
+    'dataset_export': 'Dataset export',
     'empty_labels': 'Empty labels',
     'export_class_split_coverage': 'Class coverage in the splits',
     'export_manifest': 'Export manifest',

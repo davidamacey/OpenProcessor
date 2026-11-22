@@ -5,6 +5,7 @@
   import { formatCount } from '$lib/format/count';
   import { classesStore } from '$stores/classes.svelte';
   import { datasetLabel, latestExportLabel } from '$lib/train/trainDisplay';
+  import { refKey, refOfDataset } from '$lib/train/exportRef';
   import {
     MULTI_CLASS,
     type TrainDatasetController,
@@ -57,21 +58,21 @@
         the full set)
       </span>
       <select
-        bind:value={dataset.selectedExportDir}
+        bind:value={dataset.selectedExportKey}
         class="w-full rounded-md border border-line-strong bg-surface-0 px-2 py-1.5 text-meta text-fg-1 focus:border-accent focus:outline-none"
       >
         <option value="">
           {latestExportLabel(dataset.kindDatasets.find((d) => d.is_current)?.exported_at)}
         </option>
-        {#each dataset.kindDatasets as d (d.export_dir)}
-          <option value={d.export_dir}>{datasetLabel(d)}</option>
+        {#each dataset.kindDatasets as d (refKey(refOfDataset(d)))}
+          <option value={refKey(refOfDataset(d))}>{datasetLabel(d)}</option>
         {/each}
       </select>
     </label>
   {/if}
-  {#if dataset.datasetExportDir}
+  {#if dataset.datasetExport}
     <p class="mt-1 break-all text-body text-fg-1">
-      <code>{dataset.datasetExportDir}</code>
+      <code>{refKey(dataset.datasetExport)}</code>
     </p>
     {#if dataset.datasetKind === dataset.datasetExportSpec?.datasetKind}
       <p class="mt-2 text-meta text-fg-2">
@@ -239,9 +240,9 @@
       N samples positives spread <em>evenly across clusters</em> — build a small set first,
       then a larger one from the same labeled pool for progressive training.
     </p>
-    {#if dataset.singleClassExportDir}
+    {#if dataset.singleClassExport}
       <p class="mt-1 break-all text-body text-fg-1">
-        <code>{dataset.singleClassExportDir}</code>
+        <code>{refKey(dataset.singleClassExport)}</code>
       </p>
     {/if}
     {#if exporter.singleClassExportMessage}

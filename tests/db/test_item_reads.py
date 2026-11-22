@@ -45,8 +45,8 @@ EXTRA = visibility_clauses(include_test=False, include_excluded=False)
 
 @pytest.fixture(scope='module')
 def plan_world(pg):
-    seeded = seeded_project()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seeded = seeded_project(conn)
         if seeded is not None:
             yield conn, seeded
             return
