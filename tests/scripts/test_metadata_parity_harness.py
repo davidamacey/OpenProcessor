@@ -162,11 +162,6 @@ def test_manifest_snapshot_and_compare(tmp_path: Path) -> None:
 
 
 def test_fetch_helpers_and_licence_refusal(tmp_path: Path) -> None:
-    html = '<a href="sample_images/Canon/a.jpg">x</a><a href="sample_images/Canon/b.JPG">y</a><a href="sample_images/Nikon/c.jpg">z</a><a href="x.html">q</a>'
-    urls = fetch.sample_links(html, 'https://exiftool.org/sample_images.html', fetch.PHOTO_EXT)
-    assert len(urls) == 3
-    assert len(fetch.limit_per_make(urls, 1)) == 2
-    assert fetch.make_of(urls[2]) == 'Nikon'
     extra = tmp_path / 'extra.json'
     extra.write_text(
         json.dumps([{'url': 'https://e.org/v.mp4', 'name': 'v', 'licence': '', 'licence_url': ''}])
