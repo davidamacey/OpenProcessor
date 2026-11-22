@@ -18,7 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from ._ingest_support import IngestProject, count, ingest_project, picture
+from ._ingest_support import IngestProject, ingest_project, picture
+from .conftest import all_crops
 
 
 if TYPE_CHECKING:
@@ -31,9 +32,9 @@ COLOURS = {'red': (200, 30, 30), 'green': (30, 200, 30), 'blue': (30, 30, 200)}
 
 
 @pytest.fixture(scope='module')
-def corpus(api: Any, opensearch: Any) -> Iterator[dict[str, Any]]:
+def corpus(api: Any) -> Iterator[dict[str, Any]]:
     """Three ingested pictures; ``crops`` maps a colour to the item ids made from it."""
-    with ingest_project(api, opensearch, 'search') as project:
+    with ingest_project(api, 'search') as project:
         resp = api.post(
             f'{project.prefix}/ingest/upload',
             files=[
@@ -45,18 +46,15 @@ def corpus(api: Any, opensearch: Any) -> Iterator[dict[str, Any]]:
         results = resp.json()['results']
         assert [r['status'] for r in results] == ['success'] * 3, resp.text
         image_ids = {name: r['image_id'] for name, r in zip(COLOURS, results, strict=True)}
-        assert count(opensearch, project.items_index) >= 3
-        hits = opensearch.post(
-            f'/{project.items_index}/_search',
-            json={'size': 50, '_source': ['image_id', 'bbox_norm'], 'query': {'match_all': {}}},
-        ).json()['hits']['hits']
+        stored = all_crops(api, project.prefix)
+        assert len(stored) >= 3, stored
         crops: dict[str, list[str]] = {name: [] for name in COLOURS}
         boxes: dict[str, list[list[float]]] = {name: [] for name in COLOURS}
-        for hit in hits:
+        for crop in stored:
             for name, image_id in image_ids.items():
-                if hit['_source']['image_id'] == image_id:
-                    crops[name].append(hit['_id'])
-                    boxes[name].append(hit['_source']['bbox_norm'])
+                if crop['image_id'] == image_id:
+                    crops[name].append(crop['crop_id'])
+                    boxes[name].append(crop['bbox_norm'])
         assert all(crops.values()), crops
         yield {'project': project, 'image_ids': image_ids, 'crops': crops, 'boxes': boxes}
 

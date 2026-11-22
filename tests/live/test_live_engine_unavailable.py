@@ -21,7 +21,7 @@ import pytest
 
 from . import _compose
 from ._engine import Refusal, engine_refuses
-from ._ingest_support import IngestProject, count, ingest_project, picture
+from ._ingest_support import IngestProject, ingest_project, picture
 from .conftest import wait_for_state, wait_until
 
 
@@ -33,10 +33,10 @@ RED = (200, 30, 30)
 
 
 @pytest.fixture
-def project(api: Any, opensearch: Any) -> Any:
+def project(api: Any) -> Any:
     """One project per test case: an ingest claims a photo by its content, so a photo stored by
     an earlier case would answer ``duplicate`` and need no engine."""
-    with ingest_project(api, opensearch, 'engdown') as handle:
+    with ingest_project(api, 'engdown') as handle:
         yield handle
 
 
@@ -50,9 +50,9 @@ def _upload(api: Any, project: IngestProject, colour: tuple[int, int, int]) -> A
 
 @pytest.mark.parametrize('mode', ['not_ready', 'unavailable'])
 def test_an_upload_while_the_engine_refuses_answers_503_and_stores_nothing(
-    api: Any, opensearch: Any, project: IngestProject, mode: Refusal
+    api: Any, project: IngestProject, mode: Refusal
 ) -> None:
-    before = (count(opensearch, project.images_index), count(opensearch, project.items_index))
+    before = (project.count_rows('photos'), project.count_rows('items'))
     # the photo must be new to the project, or the upload needs no engine and answers 200
     assert before == (0, 0), 'the project already holds a photo'
 
@@ -63,15 +63,15 @@ def test_an_upload_while_the_engine_refuses_answers_503_and_stores_nothing(
     assert refused.json()['code'] == 'engine_unavailable', refused.text
     assert int(refused.headers['Retry-After']) >= 1, dict(refused.headers)
     assert (
-        count(opensearch, project.images_index),
-        count(opensearch, project.items_index),
-    ) == before, 'a refused photo left documents behind'
+        project.count_rows('photos'),
+        project.count_rows('items'),
+    ) == before, 'a refused photo left rows behind'
 
     # resending is safe: the photo was not claimed, so it is stored, not a duplicate
     again = _upload(api, project, RED)
     assert again.status_code == 200, again.text
     assert [r['status'] for r in again.json()['results']] == ['success'], again.text
-    assert count(opensearch, project.images_index) == 1
+    assert project.count_rows('photos') == 1
 
 
 def _ledger(run_id: str) -> list[tuple[str, int, bool]]:
@@ -86,9 +86,9 @@ def _ledger(run_id: str) -> list[tuple[str, int, bool]]:
 
 
 def test_a_bulk_run_started_while_the_engine_refuses_waits_and_completes_when_it_is_back(
-    api: Any, opensearch: Any
+    api: Any,
 ) -> None:
-    with ingest_project(api, opensearch, 'engwait') as project:
+    with ingest_project(api, 'engwait') as project:
         folder = project.host_dir / 'wait'
         folder.mkdir(parents=True)
         for i in range(FILES):
@@ -116,12 +116,12 @@ def test_a_bulk_run_started_while_the_engine_refuses_waits_and_completes_when_it
             assert _ledger(run_id) == [('failed', 0, True)] * FILES, (
                 'a waiting file uses no attempt'
             )
-            assert count(opensearch, project.images_index) == 0
+            assert project.count_rows('photos') == 0
 
         run = wait_for_state(fetch, lambda r: r['status'] in BULK_DONE, timeout=300)
 
         assert run['status'] == 'completed', run
-        assert count(opensearch, project.images_index) == FILES
+        assert project.count_rows('photos') == FILES
         assert _ledger(run_id) == [('done', 0, False)] * FILES
         failures = api.get(f'{project.prefix}/ingest/bulk/{run_id}/failures').json()
         assert failures['total'] == 0, failures

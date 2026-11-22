@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from .conftest import crop_ids_in
+from ._record import cohort_crop_ids
 
 
 pytestmark = pytest.mark.live
@@ -21,8 +21,8 @@ WAIT_SECONDS = 60
 
 
 @pytest.fixture(scope='module')
-def cohort(opensearch: Any) -> list[str]:
-    ids = crop_ids_in(opensearch, 'rgn', limit=40)
+def cohort() -> list[str]:
+    ids = cohort_crop_ids('rgn', 40)
     assert len(ids) >= 20, f'expected the seeded rgn cohort, got {len(ids)}'
     return ids
 

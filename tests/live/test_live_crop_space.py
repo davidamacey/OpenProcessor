@@ -26,9 +26,9 @@ PICTURES = {'red': (200, 30, 30), 'green': (30, 200, 30), 'blue': (30, 30, 200)}
 
 
 def test_a_new_project_is_on_the_deployments_crop_space_and_its_vectors_are_stored_there(
-    api: Any, opensearch: Any
+    api: Any,
 ) -> None:
-    with ingest_project(api, opensearch, 'cropspace') as project:
+    with ingest_project(api, 'cropspace') as project:
         spaces = api.get(f'{project.prefix}/embedding/spaces')
         assert spaces.status_code == 200, spaces.text
         primary = {

@@ -26,8 +26,8 @@ def _api_answers(api: Any) -> bool:
         return False
 
 
-def test_a_detector_switched_off_stays_off_after_an_api_restart(api: Any, opensearch: Any) -> None:
-    with ingest_project(api, opensearch, 'trainset') as project:
+def test_a_detector_switched_off_stays_off_after_an_api_restart(api: Any) -> None:
+    with ingest_project(api, 'trainset') as project:
         _check(api, project)
 
 

@@ -22,7 +22,7 @@ import pytest
 from src.config.job_kinds import KINDS
 from src.config.queue import NON_JOB_QUEUES, TaskQueues
 from tests.live import _compose
-from tests.live._ingest_support import count, ingest_project, picture
+from tests.live._ingest_support import ingest_project, picture
 from tests.live._jobs import send_task, start_job_in_project
 from tests.live.conftest import wait_job, wait_until
 
@@ -103,25 +103,22 @@ def test_a_tick_sent_to_each_beat_queue_runs_on_its_consumer(queue: str) -> None
         assert task_id not in _compose.compose('logs', '--no-log-prefix', other).stdout
 
 
-def test_a_label_write_and_its_undo_run_on_the_interactive_worker(
-    api: Any, opensearch: Any
-) -> None:
+def test_a_label_write_and_its_undo_run_on_the_interactive_worker(api: Any) -> None:
     """``label_op`` and ``label_undo`` are routed to ``interactive``: a real bulk label, then its
     undo, each claimed by an ``interactive-worker`` container and by no other."""
     assert KINDS['label_op'].queue == TaskQueues.INTERACTIVE
     assert KINDS['label_undo'].queue == TaskQueues.INTERACTIVE
-    with ingest_project(api, opensearch, 'qdeliv') as project:
+    with ingest_project(api, 'qdeliv') as project:
         resp = api.post(
             f'{project.prefix}/ingest/upload',
             files=[('images', ('q.jpg', picture((10, 120, 200)), 'image/jpeg'))],
         )
         assert resp.status_code == 200, resp.text
-        count(opensearch, project.items_index)
-        hits = opensearch.post(
-            f'/{project.items_index}/_search', json={'size': 1, 'query': {'match_all': {}}}
-        ).json()['hits']['hits']
-        assert hits, 'the upload stored no item'
-        crop_id = hits[0]['_source']['crop_id']
+        listed = api.get(f'{project.prefix}/crops', params={'limit': 1})
+        assert listed.status_code == 200, listed.text
+        crops = listed.json()['crops']
+        assert crops, 'the upload stored no item'
+        crop_id = crops[0]['id']
         class_id = api.get(f'{project.prefix}/classes').json()['classes'][0]['class_id']
 
         labeled = api.put(

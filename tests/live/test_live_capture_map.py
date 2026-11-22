@@ -98,8 +98,8 @@ def _ingest(api: Any, prefix: str, path: str) -> str:
 
 
 @pytest.fixture(scope='module')
-def capture_project(api: Any, opensearch: Any, seeded: dict[str, Any]) -> Iterator[dict[str, Any]]:
-    with ingest_project(api, opensearch, STEM) as project:
+def capture_project(api: Any, seeded: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    with ingest_project(api, STEM) as project:
         paths = {'gps': project.host_dir / 'gps.jpg', 'plain': project.host_dir / 'plain.jpg'}
         _write_jpeg(
             paths['gps'],

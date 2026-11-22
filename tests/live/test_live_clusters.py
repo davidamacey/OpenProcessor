@@ -2,7 +2,7 @@
 false-positive centroids, and the three flag-gated overlay jobs.
 
 These are the endpoints the audit expected to need a GPU and that in fact
-need only stored embeddings — they run sklearn/UMAP over what OpenSearch
+need only stored embeddings — they run sklearn/UMAP over what the record
 already holds and call no model at all.
 """
 
@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 
-from scripts.curation.seed_live_harness import seed_crop_id
-
-from .conftest import INDEXES, cohort_cluster_uid, refresh, wait_for_state, wait_job
+from ._compose import psql
+from ._ingest_support import count_rows
+from ._record import cohort_cluster_uid
+from .conftest import PROJECT_SLUG, wait_for_state, wait_job
 
 
 pytestmark = pytest.mark.live
@@ -49,31 +50,21 @@ def _boxes_in_state(api_client: Any, state: str) -> int:
     return int(resp.json()['total_rows'])
 
 
-def _cohort_cluster_uid(api_client: Any, prefix: str) -> str:
-    """The cluster the serving partition holds the first object of a seeded cohort in, read from
-    the object's served ``cluster``."""
-    resp = api_client.get(f'/crops/{seed_crop_id(prefix, 0)}')
-    assert resp.status_code == 200, resp.text
-    cluster = resp.json().get('cluster')
-    assert cluster, f'cohort {prefix} is in no cluster: the seed partition was not served'
-    return str(cluster['uid'])
-
-
 def test_cluster_cards_report_agreement_and_unlabeled(api_client: Any) -> None:
     resp = api_client.get('/clusters', params={'per_cluster': 2, 'max_clusters': 100})
     assert resp.status_code == 200, resp.text
     by_uid = {item['cluster_uid']: item for item in resp.json()['items']}
 
-    pure = by_uid[_cohort_cluster_uid(api_client, 'cls0')]
+    pure = by_uid[cohort_cluster_uid('cls0')]
     assert pure['label_agreement'] == 1.0
     assert pure['dominant_class_name'] == 'box'
     assert pure['is_unlabeled'] is False
     assert len(pure['representatives']) == 2
 
-    mixed = by_uid[_cohort_cluster_uid(api_client, 'cls1')]
+    mixed = by_uid[cohort_cluster_uid('cls1')]
     assert 0.5 < mixed['label_agreement'] < 0.85, mixed
 
-    unlabeled = by_uid[_cohort_cluster_uid(api_client, 'cnd10000')]
+    unlabeled = by_uid[cohort_cluster_uid('cnd10000')]
     assert unlabeled['is_unlabeled'] is True
     assert unlabeled['size'] == 30
 
@@ -168,15 +159,11 @@ def _run_scorer(api_client: Any, scorer: str) -> dict[str, Any]:
     return state
 
 
-def test_scores_compute_writes_the_overlay_fields(api_client: Any, opensearch: Any) -> None:
+def test_scores_compute_writes_the_overlay_fields(api_client: Any) -> None:
     state = _run_scorer(api_client, 'mistakenness')
     assert state['status'] == 'completed', state
 
-    refresh(opensearch, INDEXES['items'])
-    scored = opensearch.post(
-        f'/{INDEXES["items"]}/_count',
-        json={'query': {'exists': {'field': 'mistakenness_score'}}},
-    ).json()['count']
+    scored = count_rows(PROJECT_SLUG, 'item_scores', "kind = 'mistakenness'")
     assert scored > 0, 'the mistakenness scorer wrote nothing'
 
     coverage = api_client.get('/scores/coverage')
@@ -213,15 +200,25 @@ def test_unknown_scorer_is_rejected(api_client: Any) -> None:
     assert 'unknown scorer' in resp.text
 
 
-def test_diverse_select_returns_an_ordering_and_mutates_nothing(
-    api_client: Any, opensearch: Any
-) -> None:
-    before = opensearch.get(f'/{INDEXES["items"]}/_stats/indexing').json()
-    before_ops = before['_all']['primaries']['indexing']['index_total']
+def _write_fingerprint() -> str:
+    """What a write to the project's items would change: their count, the newest state change and
+    the rows of the claims and score tables."""
+    slug = PROJECT_SLUG
+    project = f"(SELECT id FROM projects WHERE slug = '{slug}')"
+    return psql(
+        'SELECT (SELECT count(*) || max(updated_at)::text FROM item_state '  # nosec B608
+        f'WHERE project_id = {project}), '
+        f'(SELECT count(*) FROM claims WHERE project_id = {project}), '
+        f'(SELECT count(*) FROM item_scores WHERE project_id = {project})'
+    )
+
+
+def test_diverse_select_returns_an_ordering_and_mutates_nothing(api_client: Any) -> None:
+    before = _write_fingerprint()
 
     resp = api_client.post(
         '/select/diverse',
-        json={'k': 10, 'scope': {'cluster_uid': cohort_cluster_uid(opensearch, 'cnd10000')}},
+        json={'k': 10, 'scope': {'cluster_uid': cohort_cluster_uid('cnd10000')}},
     )
     assert resp.status_code == 200, resp.text
     body = resp.json()
@@ -230,11 +227,10 @@ def test_diverse_select_returns_an_ordering_and_mutates_nothing(
     assert len(set(body['crop_ids'])) == 10
     assert body['n_pool'] >= 10
 
-    after = opensearch.get(f'/{INDEXES["items"]}/_stats/indexing').json()
-    assert after['_all']['primaries']['indexing']['index_total'] == before_ops
+    assert _write_fingerprint() == before
 
 
-def test_viz_projection_rebuild_then_serve(api_client: Any, opensearch: Any) -> None:
+def test_viz_projection_rebuild_then_serve(api_client: Any) -> None:
     resp = api_client.post('/viz/projection/rebuild', params={'scope': 'residual'})
     assert resp.status_code == 202, resp.text
 
@@ -246,11 +242,7 @@ def test_viz_projection_rebuild_then_serve(api_client: Any, opensearch: Any) -> 
     )
     assert state['status'] == 'completed', state
 
-    refresh(opensearch, INDEXES['items'])
-    with_coords = opensearch.post(
-        f'/{INDEXES["items"]}/_count',
-        json={'query': {'exists': {'field': 'viz_x'}}},
-    ).json()['count']
+    with_coords = count_rows(PROJECT_SLUG, 'item_projections')
     assert with_coords > 0, 'the viz job wrote no coordinates'
 
     served = api_client.get('/viz/projection', params={'max_points': 1000})

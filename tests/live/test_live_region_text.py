@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from ._ingest_support import IngestProject, ingest_project, picture
-from .conftest import VERIFY_DATA_DIR, compose, wait_until
+from .conftest import VERIFY_DATA_DIR, all_crops, compose, wait_until
 
 
 if TYPE_CHECKING:
@@ -36,8 +36,8 @@ PROFILE = 'text_reading'
 
 
 @pytest.fixture(scope='module')
-def project(api: Any, opensearch: Any) -> Iterator[IngestProject]:
-    with ingest_project(api, opensearch, 'regtext') as handle:
+def project(api: Any) -> Iterator[IngestProject]:
+    with ingest_project(api, 'regtext') as handle:
         yield handle
 
 
@@ -80,9 +80,7 @@ def worker(project: IngestProject) -> Iterator[str]:
 
 
 @pytest.fixture(scope='module')
-def read_items(
-    api: Any, opensearch: Any, project: IngestProject, worker: str
-) -> list[dict[str, Any]]:
+def read_items(api: Any, project: IngestProject, worker: str) -> list[dict[str, Any]]:
     created = api.post(
         f'{project.prefix}/region_profiles',
         json={
@@ -111,12 +109,7 @@ def read_items(
     assert uploaded.json()['summary']['successful'] == 3, uploaded.text
 
     def boxes() -> list[dict[str, Any]]:
-        opensearch.post(f'/{project.items_index}/_refresh')
-        hits = opensearch.post(
-            f'/{project.items_index}/_search',
-            json={'size': 20, 'query': {'match_all': {}}},
-        ).json()['hits']['hits']
-        docs = [{'crop_id': h['_id'], **h['_source']} for h in hits]
+        docs = all_crops(api, project.prefix, include_excluded=True, include_test=True)
         read = [d for d in docs if any(b.get('text') for b in d.get('region_boxes') or [])]
         return read if len(read) == len(docs) and docs else []
 

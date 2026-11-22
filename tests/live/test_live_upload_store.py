@@ -136,11 +136,11 @@ def _combine(api: Any, source: str, target: str) -> None:
 
 
 def test_uploads_live_in_the_store_survive_a_restart_and_follow_combine_and_delete(
-    api: Any, opensearch: Any
+    api: Any,
 ) -> None:
     target = f'storecomb{uuid.uuid4().hex[:6]}'
     keys_before = _project_keys()
-    with ingest_project(api, opensearch, 'storeup') as source:
+    with ingest_project(api, 'storeup') as source:
         first = _upload(api, source.prefix)
         assert first['summary']['successful'] == 3, first
         assert first['summary']['duplicates'] == 1, first

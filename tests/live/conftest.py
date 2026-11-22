@@ -2,8 +2,8 @@
 
 Nothing in this package may run against anything but the disposable
 harness. The guard below is the first fixture every test depends on: it
-refuses to run when the OpenSearch endpoint looks like a real deployment
-or when any configured index name lacks the ``verify_`` prefix.
+refuses to run when the API or OpenSearch endpoint looks like a real
+deployment or when the cluster holds an index that is not the harness's.
 
 Run the suite with::
 
@@ -57,15 +57,14 @@ FAKE_VLM_URL = os.environ.get('VERIFY_FAKE_VLM_URL', 'http://localhost:14704')
 
 # Must match docker/test/compose.yml's OP_API_PREFIX and OP_PROJECT_INDEX_PREFIX.
 API_PREFIX = os.environ.get('VERIFY_API_PREFIX', '/curation')
-# Every curation route lives under the project prefix; the live stack's
-# env-named indexes belong to `default`.
+# Every curation route lives under the project prefix.
 PROJECT_SLUG = os.environ.get('VERIFY_PROJECT', 'default')
 PROJECT_PREFIX = f'{API_PREFIX}/projects/{PROJECT_SLUG}'
 # The only curation routes outside a project.
 _GLOBAL_PATHS = ('/projects', '/health', '/events')
-# `default`'s OpenSearch indexes: OP_PROJECT_INDEX_PREFIX=verify_prj_ in the compose file. The
-# classes, configs and settings live in PostgreSQL; the tests read them through the API.
-INDEXES = {role: f'verify_prj_default__{role}' for role in ('images', 'items')}
+# Items, boxes, classes, configs and settings live in PostgreSQL; the tests read them through the
+# API (``_record.py`` and ``_ingest_support.py`` read the record where no route serves a fact). Only
+# the deployment-wide ``visual_search_*`` indexes are left in OpenSearch (``core_opensearch``).
 
 # Ports a real deployment on this host is known to use. Hitting any of
 # them means the harness is mis-wired and must not be written to.
@@ -239,6 +238,21 @@ def worker_states_note() -> str:
         return f'worker services unknown ({type(exc).__name__}: {exc})'
 
 
+def all_crops(api: Any, prefix: str, *, page: int = 200, **params: Any) -> list[dict[str, Any]]:
+    """Every crop ``GET {prefix}/crops`` lists for ``params``, following the cursor."""
+    crops: list[dict[str, Any]] = []
+    cursor = None
+    while True:
+        query = {**params, 'limit': page, **({'cursor': cursor} if cursor else {})}
+        resp = api.get(f'{prefix}/crops', params=query)
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        crops.extend(body['crops'])
+        cursor = body['next_cursor']
+        if cursor is None:
+            return crops
+
+
 def probe_vlm_endpoint(api: Any, name: str) -> None:
     """Record a successful probe of ``name`` against the harness VLM.
 
@@ -367,13 +381,6 @@ def harness_safety_guard() -> None:
                 returncode=3,
             )
 
-    unprefixed = {k: v for k, v in INDEXES.items() if not v.startswith('verify_')}
-    if unprefixed:
-        pytest.exit(
-            f'live suite refuses index names without the verify_ prefix: {unprefixed}',
-            returncode=3,
-        )
-
     try:
         resp = httpx.get(f'{OPENSEARCH_URL}/_cat/indices?format=json', timeout=10.0)
         resp.raise_for_status()
@@ -441,7 +448,8 @@ def api(harness_safety_guard: None) -> Any:
 
 
 @pytest.fixture(scope='session')
-def opensearch(harness_safety_guard: None) -> Any:
+def core_opensearch(harness_safety_guard: None) -> Any:
+    """The harness OpenSearch, for the deployment-wide ``visual_search_*`` indexes only."""
     with httpx.Client(base_url=OPENSEARCH_URL, timeout=60.0) as client:
         yield client
 
@@ -458,7 +466,7 @@ def _seed_harness(api: Any) -> dict[str, Any]:
     """Wipe + reseed the harness, inside the API container.
 
     Running the seeder in-container (rather than from the host) keeps a
-    single source of truth for every configured path: the item docs record
+    single source of truth for every configured path: the photo rows record
     exactly the ``image_path`` the API will later resolve, and the class
     registry is written to the same file the API reads.
     """
@@ -481,12 +489,11 @@ def _seed_harness(api: Any) -> dict[str, Any]:
     from ._ingest_support import wait_for_rows
 
     count = wait_for_rows(PROJECT_SLUG, 'items', 400, timeout_s=30.0)
-    # The API caches its index bootstrap flag and registry mtime; a probe
-    # request after seeding makes sure it has re-read both before the
+    # A probe request after seeding makes sure the API has read the seeded registry before the
     # first assertion-bearing call.
     api.get(f'{PROJECT_PREFIX}/classes').raise_for_status()
     # A project calls no VLM until it activates one; the harness VLM is the `env` endpoint
-    # (OP_VLM_URL in docker/test/compose.yml). The wipe resets OpenSearch and the data mount, not
+    # (OP_VLM_URL in docker/test/compose.yml). The wipe resets the project's record and the data mount, not
     # the activation stored in PostgreSQL, so a later session sends the activation it read.
     current = api.get(f'{PROJECT_PREFIX}/vlm/endpoints/active')
     current.raise_for_status()
@@ -572,48 +579,3 @@ def own_registry(api: Any) -> Iterator[Any]:
     yield _Own()
     deleted = api.delete(f'{API_PREFIX}/projects/{slug}', params={'confirm': slug})
     assert deleted.status_code == 202, deleted.text
-
-
-@pytest.fixture
-def items_index() -> str:
-    return INDEXES['items']
-
-
-def refresh(opensearch: Any, index: str) -> None:
-    opensearch.post(f'/{index}/_refresh').raise_for_status()
-
-
-def get_doc(opensearch: Any, index: str, doc_id: str) -> dict[str, Any]:
-    resp = opensearch.get(f'/{index}/_doc/{doc_id}')
-    resp.raise_for_status()
-    return resp.json()
-
-
-def search(opensearch: Any, index: str, body: dict[str, Any]) -> dict[str, Any]:
-    resp = opensearch.post(
-        f'/{index}/_search',
-        content=json.dumps(body),
-        headers={'Content-Type': 'application/json'},
-    )
-    resp.raise_for_status()
-    return resp.json()
-
-
-def cohort_cluster_uid(opensearch: Any, prefix: str) -> str:
-    """The serving-partition cluster uid the seed projection gave a placed cohort."""
-    crop_id = crop_ids_in(opensearch, prefix, limit=1)[0]
-    uid = get_doc(opensearch, INDEXES['items'], crop_id)['_source'].get('cluster_uid')
-    assert uid, f'cohort {prefix} has no cluster_uid: the seed partition was not projected'
-    return str(uid)
-
-
-def crop_ids_in(opensearch: Any, prefix: str, limit: int = 50) -> list[str]:
-    """Deterministically ordered crop ids from one seeded cohort."""
-    body = {
-        'size': limit,
-        '_source': False,
-        'query': {'prefix': {'crop_id': f'{prefix}_'}},
-        'sort': [{'crop_id': {'order': 'asc'}}],
-    }
-    hits = search(opensearch, INDEXES['items'], body)['hits']['hits']
-    return [h['_id'] for h in hits]

@@ -28,12 +28,14 @@ timeout_s)` (also methods of the `ingest_project` handle). Both go through `_com
 the superuser inside the postgres container, so no port is published and no password is read, and
 the statement filters on the project's `project_id`. The table must have a `project_id` column.
 
-Still on the search service, until the slice that moves each file removes it (lane S9a deletes the
-helpers `opensearch`, `refresh`, `get_doc`, `search`, `crop_ids_in`, `cohort_cluster_uid`,
-`items_index`, `INDEXES`, `count` and the `images_index` / `items_index` fields of the handle):
-every `test_live_*` file that takes the `opensearch` fixture or `INDEXES`, and the cluster-serving step
-of the seed script (`_serve_partition`, lane S6a). `test_live_core_ingest` reads the core
-`visual_search_*` indexes, which the curation record does not replace.
+A test reads an item as `GET /crops/{id}` serves it (`_record.item_doc`), its decisions as
+`GET /crops/{id}/history`, and a seeded cohort's members by `_record.cohort_crop_ids(prefix)` (the seed
+names each object by cohort and member number). The few facts no route serves are read with `psql`:
+the serving partition's placement of an item (`_record.placement`, `box_placements`, `placements`), a
+claim's payload (`newest_claim_payload`), the photo rows of a project (`photo_rows`) and row counts
+with a condition (`count_rows(slug, table, where)`). No project owns a search index; the only OpenSearch
+use left is `test_live_core_ingest`, which reads the deployment-wide `visual_search_*` indexes through the
+`core_opensearch` fixture.
 
 ## Stack guard (return code 4)
 

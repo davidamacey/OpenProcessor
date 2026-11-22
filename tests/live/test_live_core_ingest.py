@@ -20,7 +20,7 @@ import pytest
 from src.services.core_encoder import core_encoder
 
 from ._ingest_support import picture
-from .conftest import refresh, wait_until
+from .conftest import wait_until
 
 
 pytestmark = pytest.mark.live
@@ -33,9 +33,13 @@ STUB_FACES = 2
 FACE_DIM = 512
 
 
-def _docs(opensearch: Any, index: str, image_id: str) -> list[dict[str, Any]]:
-    refresh(opensearch, index)
-    resp = opensearch.post(
+def _refresh(core_opensearch: Any, index: str) -> None:
+    core_opensearch.post(f'/{index}/_refresh').raise_for_status()
+
+
+def _docs(core_opensearch: Any, index: str, image_id: str) -> list[dict[str, Any]]:
+    _refresh(core_opensearch, index)
+    resp = core_opensearch.post(
         f'/{index}/_search',
         json={'size': 10, 'query': {'term': {'image_id': image_id}}},
     )
@@ -56,7 +60,7 @@ QUERIED_FIELDS = {
 OCR_RESULT_KEYS = ['image_id', 'matched_text']
 
 
-def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) -> None:
+def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, core_opensearch: Any) -> None:
     image_id = f'core-{uuid.uuid4().hex[:8]}'
     resp = api.post(
         '/ingest',
@@ -73,15 +77,15 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
     assert body['ocr']['num_texts'] == len(STUB_OCR_LINES), body
     assert body['ocr']['full_text'] == STUB_OCR_TEXT, body
 
-    faces = _docs(opensearch, 'visual_search_faces', image_id)
+    faces = _docs(core_opensearch, 'visual_search_faces', image_id)
     assert len(faces) == STUB_FACES, faces
     assert {len(f[VECTOR_FIELD['visual_search_faces']]) for f in faces} == {FACE_DIM}, faces
-    global_docs = _docs(opensearch, 'visual_search_global', image_id)
+    global_docs = _docs(core_opensearch, 'visual_search_global', image_id)
     assert len(global_docs) == 1, global_docs
     assert {len(g[VECTOR_FIELD['visual_search_global']]) for g in global_docs} == {
         core_encoder().frame.width
     }, global_docs
-    ocr_docs = _docs(opensearch, 'visual_search_ocr', image_id)
+    ocr_docs = _docs(core_opensearch, 'visual_search_ocr', image_id)
     assert ocr_docs, 'no OCR document was indexed'
     assert any(STUB_OCR_LINES[0] in d[OCR_TEXT_FIELD] for d in ocr_docs), ocr_docs
 
@@ -95,7 +99,7 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
     assert again.json()['status'] == 'duplicate', again.text
 
     def found() -> list[dict[str, Any]]:
-        refresh(opensearch, 'visual_search_ocr')
+        _refresh(core_opensearch, 'visual_search_ocr')
         r = api.post('/search/ocr', params={'text': STUB_OCR_LINES[0], 'top_k': 50})
         assert r.status_code == 200, r.text
         return [x for x in r.json()['results'] if x['image_id'] == image_id]

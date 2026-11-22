@@ -18,7 +18,7 @@ from typing import Any
 import pytest
 
 from . import _compose
-from ._ingest_support import IngestProject, count, ingest_project, picture
+from ._ingest_support import IngestProject, ingest_project, picture
 from .conftest import wait_for_state, wait_until
 
 
@@ -40,13 +40,13 @@ def _api_answers(api: Any) -> bool:
 
 
 def test_an_api_restart_in_the_middle_of_a_bulk_run_leaves_no_file_dead_and_every_file_is_stored_after_the_run_or_a_resume(
-    api: Any, opensearch: Any
+    api: Any,
 ) -> None:
-    with ingest_project(api, opensearch, 'bulkrestart') as project:
-        _run_and_restart(api, opensearch, project)
+    with ingest_project(api, 'bulkrestart') as project:
+        _run_and_restart(api, project)
 
 
-def _run_and_restart(api: Any, opensearch: Any, project: IngestProject) -> None:
+def _run_and_restart(api: Any, project: IngestProject) -> None:
     folder = project.host_dir / 'restart'
     folder.mkdir(parents=True)
     for i in range(FILES):
@@ -69,7 +69,7 @@ def _run_and_restart(api: Any, opensearch: Any, project: IngestProject) -> None:
     assert wait_until(lambda: _api_answers(api), timeout=180)
 
     run = wait_for_state(fetch, lambda r: r['status'] in BULK_DONE, timeout=600)
-    if count(opensearch, project.images_index) < FILES:
+    if project.count_rows('photos') < FILES:
         # the run gave up or ended with files failed: a resume continues the same source
         assert run['status'] != 'cancelled', run
         resumed = api.post(f'{project.prefix}/ingest/bulk', json=body)
@@ -79,6 +79,6 @@ def _run_and_restart(api: Any, opensearch: Any, project: IngestProject) -> None:
         run = wait_for_state(fetch, lambda r: r['status'] in BULK_DONE, timeout=600)
 
     assert run['status'] == 'completed', run
-    assert count(opensearch, project.images_index) == FILES  # a dead row would not be stored
+    assert project.count_rows('photos') == FILES  # a dead row would not be stored
     failures = api.get(f'{project.prefix}/ingest/bulk/{run_id}/failures').json()
     assert failures['total'] == 0, failures

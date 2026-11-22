@@ -32,7 +32,7 @@ def _function_names(path: Path) -> set[str]:
 
 
 def test_the_list_parses_and_is_not_empty() -> None:
-    assert len(_pending()) > 100  # a malformed or duplicate line raises
+    assert _pending()  # a malformed or duplicate line raises
 
 
 @pytest.mark.parametrize('node_id', sorted(_pending()))
@@ -51,8 +51,8 @@ def test_a_listed_test_that_passes_fails_the_run() -> None:
     """The marker is strict: an entry cannot outlive the slice that fixes it (pytest xfail, strict)."""
 
     class Item:
-        nodeid = 'tests/live/test_live_ingest.py::test_upload_stores_images_and_items_and_dedups_by_content'
-        path = ROOT / 'tests/live/test_live_ingest.py'
+        nodeid = 'tests/live/test_live_train.py::test_preflight_reports_checks_and_queues_no_run'
+        path = ROOT / 'tests/live/test_live_train.py'
         marks: list[pytest.MarkDecorator] = []
 
         def add_marker(self, marker: pytest.MarkDecorator) -> None:
@@ -62,4 +62,4 @@ def test_a_listed_test_that_passes_fails_the_run() -> None:
     marked = pending_rust.mark_pending([item], _pending())
     assert marked
     assert item.marks[0].kwargs['strict'] is True
-    assert item.marks[0].kwargs['reason'] == 'pending S1a-ii'
+    assert item.marks[0].kwargs['reason'] == 'pending S7b-i'

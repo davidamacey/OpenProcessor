@@ -10,6 +10,7 @@ primary-only ingest profile, so its photos take the engine stage (plan 13a, sect
 from __future__ import annotations
 
 import io
+import json
 import re
 import uuid
 from contextlib import contextmanager
@@ -37,9 +38,6 @@ CONTAINER_IMAGES_ROOT = '/verify-data/images'
 class IngestProject:
     slug: str
     prefix: str
-    # Kept only for the tests of slices that have not moved to the record; lane S9a deletes them.
-    images_index: str
-    items_index: str
 
     @property
     def host_dir(self) -> Path:
@@ -49,9 +47,13 @@ class IngestProject:
     def container_dir(self) -> str:
         return f'{CONTAINER_IMAGES_ROOT}/{self.slug}'
 
-    def count_rows(self, table: str) -> int:
+    def count_rows(self, table: str, where: str = '') -> int:
         """The rows of ``table`` this project holds in the record."""
-        return count_rows(self.slug, table)
+        return count_rows(self.slug, table, where)
+
+    def photo_rows(self) -> list[dict[str, Any]]:
+        """Every photo row of this project (``source_identifier``, ``source``, ``ingest_run_tag``)."""
+        return photo_rows(self.slug)
 
     def wait_for_rows(self, table: str, at_least: int, timeout_s: float = 60.0) -> int:
         """Wait until ``table`` holds at least ``at_least`` rows of this project; return the count."""
@@ -69,21 +71,12 @@ def picture(colour: tuple[int, int, int], *, size: tuple[int, int] = (160, 120))
 
 
 @contextmanager
-def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProject]:
+def ingest_project(api: Any, stem: str) -> Iterator[IngestProject]:
     """A fresh active project (a deleted slug is retired for good, so each run takes a new one);
-    deleted with its image folder on exit.
-
-    ``opensearch`` is not used here: the project is ready when ``create_project`` sees it active.
-    The parameter stays so the callers of slices that have not moved keep their call; each slice
-    drops it with its test and lane S9a deletes it."""
+    deleted with its image folder on exit. It is ready when ``create_project`` sees it active."""
     slug = f'{stem}{uuid.uuid4().hex[:6]}'
     create_project(api, slug, f'{stem} live')
-    project = IngestProject(
-        slug=slug,
-        prefix=f'{API_PREFIX}/projects/{slug}',
-        images_index=f'verify_prj_{slug}__images',
-        items_index=f'verify_prj_{slug}__items',
-    )
+    project = IngestProject(slug=slug, prefix=f'{API_PREFIX}/projects/{slug}')
     # Ingest answers 503 until the project has a detector; the fake Triton serves this one.
     created = api.post(
         f'{project.prefix}/ingest_profiles',
@@ -115,24 +108,41 @@ def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProje
 _TABLE_NAME = re.compile(r'[a-z_][a-z0-9_]*')
 
 
-def count_statement(project: str, table: str) -> str:
+def count_statement(project: str, table: str, where: str = '') -> str:
     """``SELECT count(*)`` of the rows ``table`` holds for the project with this slug.
 
     The table name is checked against a plain identifier; the slug is written as a quoted literal.
+    ``where`` is a condition written in the test itself (never built from a response).
     """
     if not _TABLE_NAME.fullmatch(table):
         raise ValueError(f'not a table name: {table!r}')
     slug = project.replace("'", "''")
+    extra = f' AND ({where})' if where else ''
     return (
         f'SELECT count(*) FROM {table} '  # nosec B608 - the name was checked above
-        f"WHERE project_id = (SELECT id FROM projects WHERE slug = '{slug}')"
+        f"WHERE project_id = (SELECT id FROM projects WHERE slug = '{slug}'){extra}"
     )
 
 
-def count_rows(project: str, table: str) -> int:
-    """How many rows of ``table`` the project holds, read through ``_compose.psql`` (the
-    superuser inside the postgres container: no published port, no password)."""
-    return int(psql(count_statement(project, table)))
+def count_rows(project: str, table: str, where: str = '') -> int:
+    """How many rows of ``table`` (that meet ``where``) the project holds, read through
+    ``_compose.psql`` (the superuser inside the postgres container: no published port, no
+    password)."""
+    return int(psql(count_statement(project, table, where)))
+
+
+def photo_rows(project: str) -> list[dict[str, Any]]:
+    """The ``photos`` rows of the project as dicts, in one statement (``row_to_json`` keeps a
+    value with a separator or a newline in it intact)."""
+    slug = project.replace("'", "''")
+    out = psql(
+        "SELECT coalesce(json_agg(row_to_json(p)), '[]') FROM ("
+        'SELECT source_identifier, source, ingest_run_tag FROM photos '
+        f"WHERE project_id = (SELECT id FROM projects WHERE slug = '{slug}')"  # nosec B608
+        ') p'
+    )
+    rows: list[dict[str, Any]] = json.loads(out)
+    return rows
 
 
 def wait_for_rows(
@@ -155,10 +165,3 @@ def wait_for_rows(
             f'wanted at least {at_least}'
         )
     return seen
-
-
-def count(opensearch: Any, index: str) -> int:
-    """Documents of one search index; kept for the tests of slices that have not moved (lane S9a
-    deletes it). Moved tests use ``count_rows``."""
-    opensearch.post(f'/{index}/_refresh').raise_for_status()
-    return int(opensearch.get(f'/{index}/_count').json()['count'])
