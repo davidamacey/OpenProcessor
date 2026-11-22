@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Fill a project with N synthetic photos for the chapter 2 gate (and hold the helpers its scripts share).
 
-One photo carries one item and one detection. The rows go in by ``COPY`` (psycopg 3,
+One item and one detection per photo, except that one item in ten sits on the photo of the item before it
+(:data:`SHARED_EVERY`; its own photo holds none). Photos are stored in time order (:data:`PHOTO_SPACING`), as a
+library's are. The rows go in by ``COPY`` (psycopg 3,
 https://www.psycopg.org/psycopg3/docs/basic/copy.html) as the superuser, in batches; the derived tables
 are then filled by the product's own code: ``rebuild_states`` (``src/services/record/rebuild.py``) for
 ``item_state`` and ``box_state``, ``rebuild_tallies`` (``src/db/repos/sum_compact.py``) for the summaries.
@@ -31,7 +33,7 @@ import random
 import sys
 import uuid
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
@@ -52,6 +54,13 @@ PLAN_TESTS_DIR: Final = 'tests/db/'
 NS: Final = uuid.UUID('6ba7b810-9dad-11d1-80b4-00c04fd430c8')
 BATCH: Final = 50_000
 CLASS_COUNT: Final = 20
+PHOTO_SPACING: Final = timedelta(minutes=3)
+"""Time between two photos: a library is written in time order, so ``created_at`` rises with the photo
+(1,000,000 photos span about six years and the last fourteen days are a narrow range)."""
+SHARED_EVERY: Final = 10
+"""Item ``i`` with ``i % SHARED_EVERY == 1`` sits on the photo of item ``i - 1``: a photo holding two
+objects, one of them a human-labelled one, as a multi-object library has (the photo that item's own
+number would give holds no object)."""
 VECTOR_POOL: Final = 4096
 SPACE_KEY: Final = 'pe_core_v1'
 EXCLUDE_REASON: Final = 'left_out_of_training'
@@ -164,6 +173,8 @@ class SeedContext:
     vector_dim: int
     item_keys: list[int]
     """``item_keys[i]`` is the key of item ``i``."""
+    newest: datetime = field(default_factory=lambda: datetime.now(UTC))
+    """The ``created_at`` of the last photo."""
 
 
 def connect_super() -> AbstractContextManager[Any]:
@@ -243,12 +254,26 @@ def _make_project(conn: Any, slug: str) -> uuid.UUID:
 # ---------------------------------------------------------------- the core seed
 
 
+def photo_created_at(newest: datetime, rows: int, i: int) -> datetime:
+    """When photo ``i`` (0-based) of ``rows`` was stored: oldest first, :data:`PHOTO_SPACING` apart."""
+    return newest - (rows - 1 - i) * PHOTO_SPACING
+
+
+def item_photos(start: int, photos: list[int]) -> list[int]:
+    """The photo of each item of a batch that starts at item ``start`` (a multiple of :data:`SHARED_EVERY`)
+    and whose own photos are ``photos``: see :data:`SHARED_EVERY`."""
+    return [
+        photos[offset - 1] if (start + offset) % SHARED_EVERY == 1 else photo
+        for offset, photo in enumerate(photos)
+    ]
+
+
 def _photo_rows(ctx: SeedContext, start: int, stop: int) -> Iterator[tuple[Any, ...]]:
     for i in range(start, stop):
         yield (
             ctx.project, wire_id(ctx.slug, 'photo', i), i.to_bytes(16, 'big'),
             f'ch2/{ctx.slug}/{i}.jpg', 10_000 + i % 5000, 640, 480, 1, 'gpu', 'ch2-seed',
-            f'ch2-seed-{start}',
+            f'ch2-seed-{start}', photo_created_at(ctx.newest, ctx.rows, i),
         )  # fmt: skip
 
 
@@ -258,7 +283,8 @@ def _detection_claim_rows(
     list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]
 ]:
     detections, opinions, claims, capture = [], [], [], []
-    for offset, (photo, item) in enumerate(zip(photos, items, strict=True)):
+    on_photo = item_photos(start, photos)
+    for offset, (own, photo, item) in enumerate(zip(photos, on_photo, items, strict=True)):
         i = start + offset
         plan = plan_item(i)
         detections.append(
@@ -293,7 +319,7 @@ def _detection_claim_rows(
         taken = EPOCH + timedelta(minutes=i)
         located = plan.located
         capture.append(
-            (photo, ctx.project, analysers[0], taken, taken, 'ok', located,
+            (own, ctx.project, analysers[0], taken, taken, 'ok', located,
              47.0 + (i % 1000) / 1000 if located else None, 8.0 + (i % 997) / 1000 if located else None)
         )  # fmt: skip
     return detections, opinions, claims, capture
@@ -319,14 +345,17 @@ def seed_core(ctx: SeedContext) -> None:
         copy_rows(
             conn, 'photos',
             ('project_id', 'image_id', 'imohash', 'storage_key', 'size_bytes', 'width', 'height',
-             'frame', 'decode_route', 'source', 'ingest_run_tag'),
+             'frame', 'decode_route', 'source', 'ingest_run_tag', 'created_at'),
             _photo_rows(ctx, start, stop),
         )  # fmt: skip
         photos = _keys_after(conn, 'photos', 'photo_key', ctx.project, last_photo, count)
         last_photo = photos[-1]
         copy_rows(
             conn, 'items', ('project_id', 'photo_key', 'crop_id'),
-            ((ctx.project, p, wire_id(ctx.slug, 'item', start + n)) for n, p in enumerate(photos)),
+            (
+                (ctx.project, p, wire_id(ctx.slug, 'item', start + n))
+                for n, p in enumerate(item_photos(start, photos))
+            ),
         )  # fmt: skip
         items = _keys_after(conn, 'items', 'item_key', ctx.project, last_item, count)
         last_item = items[-1]
