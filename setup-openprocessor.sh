@@ -1899,7 +1899,7 @@ wait_http() {
 _API_PROBE_PY='
 import json, sys, urllib.request, uuid
 import cv2, numpy as np
-base = "http://127.0.0.1:8000"
+base = sys.argv[4]
 img = np.full((320, 320, 3), 200, np.uint8)
 cv2.rectangle(img, (40, 40), (280, 280), (30, 30, 30), 4)
 cv2.putText(img, "OPENPROCESSOR", (20, 170), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0, 0, 0), 2)
@@ -1985,7 +1985,7 @@ run_health() {
         local cur=0 vlm_on=0 faces_on=1
         _has_tier curation && cur=1; model_setup_faces_enabled || faces_on=0
         { _has_tier vlm || [[ -n "${OP_VLM_URL:-}" ]]; } && vlm_on=1
-        if ! dc exec -T api-py python -c "$_API_PROBE_PY" "$cur" "$vlm_on" "$faces_on"; then
+        if ! dc exec -T api-py python -c "$_API_PROBE_PY" "$cur" "$vlm_on" "$faces_on" "http://api:8000"; then
             fails+=("API functional probes failed: ./openprocessor logs api-py")
         fi
     fi
