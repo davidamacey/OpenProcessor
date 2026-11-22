@@ -20,7 +20,8 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.keyset import SortKey, SortSpec, order_terms, sort_spec
-from src.db.queries.library_filter import collections, time, visibility
+from src.db.queries.library_filter import capture, collections, location, objects, time, visibility
+from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import set_fields
 
 
@@ -59,14 +60,19 @@ FAMILIES: dict[str, LibraryFamily] = {
     'collections': LibraryFamily(
         collections.FIELDS, collections.clauses, collections.condition, collections.RULE_FIELDS
     ),
+    'capture': LibraryFamily(
+        capture.FIELDS, capture.clauses, capture.condition, capture.RULE_FIELDS
+    ),
+    'location': LibraryFamily(
+        location.FIELDS, location.clauses, location.condition, location.RULE_FIELDS
+    ),
+    'objects': LibraryFamily(
+        objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS
+    ),
 }
 
 # family -> the filter fields it will answer; the lane named beside each fills it.
 PENDING: dict[str, tuple[str, ...]] = {
-    # this lane (L-A3), step 2
-    'capture': ('camera_model', 'lens_model'),
-    'location': ('has_location', 'geo_bbox'),
-    'objects': ('class_name',),
     # this lane (L-A3), steps 4 and 5: a smart album inlines its stored rule
     'smart_album': ('smart_album',),
     # lane L-A6
@@ -185,6 +191,7 @@ __all__ = [
     'PENDING',
     'FilterNotMovedError',
     'LibraryFamily',
+    'LibraryScope',
     'Order',
     'capped_count_sql',
     'exact_count_sql',

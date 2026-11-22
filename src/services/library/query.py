@@ -25,6 +25,7 @@ from src.db.queries.item_filter.scope import Binder, FilterScope
 from src.db.queries.keyset import keyset_clause
 from src.db.queries.library_filter import (
     ORDERS,
+    LibraryScope,
     capped_count_sql,
     exact_count_sql,
     filter_conjuncts,
@@ -35,7 +36,9 @@ from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
 from src.db.queries.totals import scalar_in_budget
 from src.db.repos import settings as settings_repo
+from src.db.repos.item_reads import resolve_scope
 from src.db.repos.photos import photo_keys_by_image_id
+from src.domain.item_filter import ItemFilter
 from src.domain.library_filter import (
     UNDATED,
     UNDATED_BUCKET,
@@ -148,15 +151,26 @@ def view_clauses(rules: Sequence[object] = ()) -> list[str]:
 
 
 async def library_scope(
-    session: AsyncSession, project_id: uuid.UUID, *, positions: bool = True
-) -> FilterScope:
-    """The scope of the bound library's statements: its id and, when ``positions`` (a location
-    field, a tile's badge), its ``location_policy``. The session is inside ``project_tx``."""
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    positions: bool = True,
+    class_names: Sequence[str] = (),
+) -> LibraryScope:
+    """The scope of the bound library's statements: its id; when ``positions`` (a location field,
+    a tile's badge), its ``location_policy``; and the family of each of ``class_names`` (the names a
+    filter or a rule asks), resolved by the item filter's own rule
+    (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name. The session is
+    inside ``project_tx``."""
     policy = None
     if positions:
         row = await settings_repo.get_settings(session, project_id)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
-    return FilterScope(location_policy=policy, project_id=project_id)
+    families: dict[str, tuple[int, ...]] = {}
+    for name in sorted(set(class_names)):
+        resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
+        families[name] = resolved.class_family
+    return LibraryScope(location_policy=policy, project_id=project_id, class_families=families)
 
 
 def _segments(spec: ListSpec, sort: SortSpec) -> tuple[Segment, ...]:

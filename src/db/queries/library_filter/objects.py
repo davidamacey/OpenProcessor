@@ -1,0 +1,83 @@
+"""The objects family: the classes found in a photo, by name.
+
+A class name is turned into its family (the class and every class merged into it) once per request
+by :func:`src.db.repos.item_reads.resolve_scope`, one family per name (``LibraryScope.class_families``).
+A test is an ``EXISTS`` over the photo's ``items`` (``ix_items_photo_key``) joined to their
+``item_state`` (its primary key), so it is TRUE or FALSE, never NULL. A name the project's registry
+does not know has an empty family and matches no photo.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from typing import TYPE_CHECKING, Any
+
+from src.db.queries.item_filter.scope import FilterScope
+from src.domain.library_rules_schema import RuleFieldSpecRow
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.db.queries.item_filter.scope import Binder
+    from src.domain.library_filter import LibraryFilterSpec
+
+FIELDS = frozenset({'class_name'})
+RULE_FIELDS = (
+    RuleFieldSpecRow(
+        'class_name',
+        'Objects',
+        'string_list',
+        ('contains_any', 'contains_all', 'contains_none'),
+        facet=True,
+    ),
+)
+
+
+@dataclasses.dataclass(frozen=True)
+class LibraryScope(FilterScope):
+    """The item filter's scope plus the family of each class name a library filter or rule names."""
+
+    class_families: Mapping[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
+
+
+def _names(value: Any) -> list[str]:
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+        msg = 'class_name: give a list of class names'
+        raise ValueError(msg)
+    return sorted(set(value))
+
+
+def _holds(name: str, scope: FilterScope, b: Binder) -> str:
+    families = scope.class_families if isinstance(scope, LibraryScope) else {}
+    if name not in families:
+        msg = f'class_name: {name!r} was not resolved for this request'
+        raise ValueError(msg)
+    family = families[name]
+    if not family:
+        return 'FALSE'
+    return (
+        'EXISTS (SELECT 1 FROM items i JOIN item_state st ON st.item_key = i.item_key '
+        f'WHERE i.photo_key = s.photo_key AND st.class_id = ANY({b.bind(list(family), cast="integer[]")}))'  # nosec B608  constant fragments; values are bound
+    )
+
+
+def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
+    """One null-free test of this family."""
+    if field == 'class_name':
+        tests = [_holds(n, scope, b) for n in _names(value)]
+        if op == 'contains_any':
+            return '(' + ' OR '.join(tests) + ')'
+        if op == 'contains_all':
+            return '(' + ' AND '.join(tests) + ')'
+        if op == 'contains_none':
+            return 'NOT (' + ' OR '.join(tests) + ')'
+    msg = f'{field}: the operator {op!r} is not served'
+    raise ValueError(msg)
+
+
+def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
+    """``class_name`` of ``f``: photos holding every class named."""
+    if not f.class_name:
+        return []
+    return [condition('class_name', 'contains_all', list(f.class_name), scope, b)]
