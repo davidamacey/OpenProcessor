@@ -382,9 +382,13 @@ def test_gallery_total_agrees_with_images_total(
     page.locator('[data-testid="image-card"]').first.wait_for(timeout=15_000)
     displayed = int(page.locator('[data-testid="gallery-total"]').inner_text().replace(',', ''))
     assert displayed == served, f'Gallery showed {displayed} images, GET /images total is {served}'
-    # Every visible card draws exactly the boxes the card served; the page was fetched with
-    # the same default limit, so compare the first page.
+    # A card thumbnail draws every item box the card served and no region box (a region box draws
+    # only for the selected item, BoxLayer `allRegions`); the page was fetched with the same default
+    # limit, so compare the first page.
     cards = api_get(live_url, live_project, '/images')['items']
     for card in cards:
-        drawn = page.locator(f'[data-image-id="{card["image_id"]}"] [data-testid="overlay-box"]')
-        assert drawn.count() == len(card['boxes']), card['image_id']
+        card_boxes = page.locator(
+            f'[data-image-id="{card["image_id"]}"] [data-testid="overlay-box"]'
+        )
+        served_items = [b for b in card['boxes'] if b['kind'] != 'region']
+        assert card_boxes.count() == len(served_items), card['image_id']

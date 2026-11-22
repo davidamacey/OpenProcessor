@@ -2,9 +2,6 @@
 # Whole files are listed by their function ids (a function id covers every parametrization).
 # Each slice removes its own lines; the list is empty when the chapter ends (lane S9a deletes it).
 frontend/e2e/live/test_writes.py::test_ingest_lands_in_the_project_status S1a-ii
-frontend/e2e/live/test_data_agreement.py::test_dashboard_cluster_count_agrees_with_stats_dataset S4a
-frontend/e2e/live/test_data_agreement.py::test_region_drain_agrees S4a
-frontend/e2e/live/test_data_agreement.py::test_gallery_total_agrees_with_images_total S4a
 frontend/e2e/live/test_writes.py::test_region_confirm_then_undo S4b
 frontend/e2e/live/test_writes.py::test_editor_draws_moves_deletes_and_undoes_in_the_browser S4b
 frontend/e2e/live/test_writes.py::test_draw_move_delete_survive_a_redetect S8d
