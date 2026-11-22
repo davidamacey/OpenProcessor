@@ -2780,3 +2780,30 @@ integer key never appears. Every model has one example, which the frontend stubs
 `scripts/codegen/export_api_contracts.py` writes them to `contracts/openapi/library_models.json`
 (an OpenAPI document with no paths; answers with every field required, requests with defaults
 optional). Run `make contracts` after a change.
+
+## Video on the map (models)
+
+A library video plays beside its GPS route; a marker on the route moves with playback, and a video
+the browser cannot play is played from a version the server prepares. The wire models are in
+`src/schemas/curation/library_video.py` and exported with the other library models.
+
+- `VideoDetail` is the playable video: display size (the coded size with `rotation_deg` applied),
+  `start_utc` (media time 0), `codec_label`, the `file_path` the browser requests, `has_track` and
+  `track_id`, and `probe_types`: for each way to play it (`original`, `remux`, `transcode`) the
+  `mime` the player gives `canPlayType` or `isTypeSupported` and, when every fact is known, a
+  `video` and `audio` part for `MediaCapabilities.decodingInfo` (one codec per content type;
+  the five members the W3C `VideoConfiguration` requires, plus the transfer function). A codec string
+  that is not known is never guessed: `mime` is then `video/mp4` alone and `video` is null.
+- `VideoTrack` is the position over time: `segments` of `VideoTrackPoint` (`t_s` is seconds on the
+  video's timeline, the value `currentTime` reports). The marker is interpolated only inside one
+  segment. `state` (`ok`, `no_track`, `not_stored`, `no_time`, `outside`), `alignment`
+  (`sample_time`, `utc`, `none`), `note` and `gap_note` are served sentences and words; `thinned`
+  says points were dropped to stay within the bound.
+- `TrackVideos` lists the videos along a track (`VideoAlong`, with `offset_s`), paged by
+  `TrackVideosQuery`.
+- `PlaybackQuery` carries the probe keys the browser answered yes to (`supported`) and the ones that
+  gave no picture (`failed`): each key at most once, at most three. `PlaybackRequest` names a prepared
+  mode (`remux` or `transcode`, never `direct`). `PlaybackPlan` answers the mode (`direct`, `remux`,
+  `transcode`, `none`), its `state`, the media element to mount, `url`, `ready_s` while preparing,
+  `can_retry` and a served `note`.
+- `TrackCard.video_id` is the video a track was read from; null for a GPX track.
