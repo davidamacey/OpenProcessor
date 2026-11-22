@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import psycopg
 import pytest
 from _research_seed import make_partition, make_project
-from curation.query_fakes import QueryFakeOpenSearch
 
 from src.db.session import async_session_factory
 from src.services.curation.class_counts import ClassCounts
@@ -29,7 +28,7 @@ def conn(pg: PgDatabase):
 
 async def _steps(project: uuid.UUID):
     async with async_session_factory()() as session:
-        facts = await gather_facts(session, project, QueryFakeOpenSearch({}), [], ClassCounts())
+        facts = await gather_facts(session, project, [], ClassCounts())
     return build_steps(facts)
 
 

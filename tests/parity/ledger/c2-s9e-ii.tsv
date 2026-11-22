@@ -1,0 +1,4 @@
+# Lane S9e-ii (chapter 2): the label-operation selections read the record, not the search index; the document-world test of the adoption query is replaced by the SQL parity test.
+tests/curation/test_detector_adoption.py::test_the_query_leaves_out_classed_validated_excluded_and_holdout_items	python: tests/domain/test_label_op_where_sql_python.py::test_the_adoptable_selection_is_the_rule_of_the_builder
+tests/curation/test_detector_adoption.py::test_a_dry_run_reports_the_plan_and_starts_nothing	python: tests/curation/test_detector_adoption.py::test_a_dry_run_counts_the_adoptable_items_of_the_record
+tests/curation/test_detector_adoption.py::test_a_real_run_queues_the_operation	python: tests/curation/test_detector_adoption.py::test_a_real_run_queues_the_operation_with_the_adoptable_ids

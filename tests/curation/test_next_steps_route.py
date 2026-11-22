@@ -25,7 +25,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, facts: WorkflowFacts) -> TestClient
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router, workflow_steps
+    from src.routers.curation import router as curation_router, workflow_steps
 
     registry = SimpleNamespace(snapshot=AsyncMock(return_value=SimpleNamespace(classes=[])))
     monkeypatch.setattr(workflow_steps, 'get_class_registry', lambda: registry)
@@ -39,7 +39,6 @@ def _client(monkeypatch: pytest.MonkeyPatch, facts: WorkflowFacts) -> TestClient
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 

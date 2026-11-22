@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from src.config.curation_accessors import get_curation_config
 from src.config.nested_limit import max_boxes_per_item
-from src.domain.embedding_spaces import EmbeddingSpaceError, Target
+from src.domain.embedding_spaces import Target
 from src.services.embedding_spaces.resolve import embedding_space, live_spaces
 
 
@@ -42,18 +42,6 @@ class WriteFields:
 
     vector_field: str
     state_field: str
-
-
-async def item_write_fields() -> WriteFields:
-    """Where the bound project's primary item space keeps a vector and its ``embedding_state``."""
-    space = await embedding_space(Target.ITEM)
-    if space.state_field is None:  # unreachable: an item space always has a state field
-        raise EmbeddingSpaceError(
-            'embedding_space_not_found',
-            f'item space {space.space_key} has no state field',
-            status=500,
-        )
-    return WriteFields(space.vector_field, space.state_field)
 
 
 async def item_state_fields() -> dict[str, str]:

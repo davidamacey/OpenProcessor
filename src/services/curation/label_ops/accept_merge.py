@@ -6,9 +6,8 @@ and queues the operation) so the job body can build the act without importing th
 starts it.
 
 Which machine labels are accepted is decided once on the record,
-:func:`~src.domain.claim_builders.accept_machine_eligible`; :func:`accept_clause` is the same rule
-as a query (what the dry run counts and the start route selects) until the selection reads move to
-the record.
+:func:`~src.domain.claim_builders.accept_machine_eligible`; the dry run and the start route select
+with the same rule as SQL (:func:`~src.db.queries.label_op_where.accept_where`).
 """
 
 from __future__ import annotations
@@ -21,7 +20,7 @@ from src.domain.ingest_class_sources import (
     HUMAN_CLASS_SOURCE,
     classifier_class_sources,
 )
-from src.services.curation.class_sources import VLM_CATEGORY_SCORE, VLM_SUGGESTION_CLASS_SOURCES
+from src.services.curation.class_sources import VLM_SUGGESTION_CLASS_SOURCES
 from src.services.record.human import Act
 from src.utils.class_names import normalize_class_name
 
@@ -43,47 +42,12 @@ def detector_sources() -> frozenset[str]:
     return frozenset({DETECTOR_CLASS_SOURCE, *classifier_class_sources()})
 
 
-def vlm_categories(min_confidence: float) -> list[str]:
-    """The VLM's confidence categories whose score reaches ``min_confidence``."""
-    return sorted(c for c, score in VLM_CATEGORY_SCORE.items() if score >= min_confidence)
-
-
-def accept_clause(min_confidence: float, sources: Collection[str]) -> dict[str, Any]:
-    """Items carrying a class that one of ``sources`` set with at least ``min_confidence``.
-
-    The detector's confidence is its score (``confidence``); the VLM's is its category
-    (``vlm_confidence``) mapped through the shared score table."""
-    should: list[dict[str, Any]] = []
-    if SOURCE_DETECTOR in sources:
-        should.append(
-            {
-                'bool': {
-                    'filter': [
-                        {'terms': {'class_source': sorted(detector_sources())}},
-                        {'range': {'confidence': {'gte': min_confidence}}},
-                    ]
-                }
-            }
-        )
-    categories = vlm_categories(min_confidence)
-    if SOURCE_VLM in sources and categories:
-        should.append(
-            {
-                'bool': {
-                    'filter': [
-                        {'terms': {'class_source': sorted(VLM_SUGGESTION_CLASS_SOURCES)}},
-                        {'terms': {'vlm_confidence': categories}},
-                    ]
-                }
-            }
-        )
-    return {
-        'bool': {
-            'filter': [{'exists': {'field': 'class_id'}}],
-            'should': should,
-            'minimum_should_match': 1,
-        }
-    }
+def accept_class_sources(sources: Collection[str]) -> frozenset[str]:
+    """The ``class_source`` values the chosen ``sources`` (``detector``, ``vlm``) stand for: the
+    labels an accept may take. The builder and the selection both read this."""
+    return (detector_sources() if SOURCE_DETECTOR in sources else frozenset()) | (
+        VLM_SUGGESTION_CLASS_SOURCES if SOURCE_VLM in sources else frozenset()
+    )
 
 
 def accept_builder(spec: dict[str, Any], op_id: str) -> Builder:
@@ -131,7 +95,6 @@ __all__ = [
     'SOURCE_DETECTOR',
     'SOURCE_VLM',
     'accept_builder',
-    'accept_clause',
+    'accept_class_sources',
     'detector_sources',
-    'vlm_categories',
 ]

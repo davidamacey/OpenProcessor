@@ -15,12 +15,15 @@ and reported (the rule ``seed_from_detector`` follows), never brought back or du
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
+from src.db.queries.label_op_where import adoptable_where
+from src.db.repos.label_op_reads import adoptable_by_name, detector_names
+from src.db.repos.selection_reads import selection_crop_ids
+from src.db.session import project_tx
 from src.services.curation.detector_class_map import ensure_detector_classes
-from src.services.curation.item_selection import MAX_BULK_SELECTION, resolve_ids
+from src.services.curation.item_selection import MAX_BULK_SELECTION
 from src.services.curation.label_ops import record as label_op_record
 from src.services.curation.label_ops.adopt_merge import ADOPT_WRITER
 from src.services.curation.label_ops.store import NewLabelOp
@@ -32,7 +35,6 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.curation_opensearch import ClassRegistryFile, RegistryClassEntry
@@ -43,29 +45,15 @@ MAX_DETECTOR_NAMES = 5000
 """Distinct detector labels one census reads (an LVIS-sized vocabulary is about 1,200)."""
 
 
-def adoptable_query() -> dict[str, Any]:
-    """Items the detector named that have no class and that no one has locked."""
-    return {
-        'bool': {
-            'filter': [{'exists': {'field': 'detector_class_name'}}],
-            'must_not': [
-                {'exists': {'field': 'class_id'}},
-                {'term': {'class_validated': True}},
-                {'term': {'class_excluded': True}},
-                {'term': {'test_holdout': True}},
-            ],
-        }
-    }
-
-
 @dataclass(frozen=True)
 class DetectorCensus:
     """The detector labels the items carry, by name (registry-name form)."""
 
     seen: dict[str, int]
-    """Items per detector name, every item the detector named."""
+    """Every detector name, to its adoptable items (``0`` for a name no unclassed item carries). Only
+    the names are read (:func:`plan_adoption`): the counts are in ``adoptable``."""
     adoptable: dict[str, int]
-    """Of those, the items :func:`adoptable_query` matches."""
+    """The items :func:`~src.db.queries.label_op_where.adoptable_where` matches, per name."""
 
 
 @dataclass(frozen=True)
@@ -118,30 +106,15 @@ def plan_adoption(census: DetectorCensus, classes: Iterable[RegistryClassEntry])
     return AdoptionPlan(tuple(create), existing, tuple(blocked), dict(census.adoptable))
 
 
-async def detector_census(opensearch: AsyncOpenSearch) -> DetectorCensus:
-    """Both counts per detector name, from one search."""
-    names = {'terms': {'field': 'detector_class_name', 'size': MAX_DETECTOR_NAMES}}
-    resp = await opensearch.search(
-        index=items_index(),
-        body={
-            'size': 0,
-            'query': {'exists': {'field': 'detector_class_name'}},
-            'aggs': {
-                'seen': names,
-                'adoptable': {'filter': adoptable_query(), 'aggs': {'names': names}},
-            },
-        },
-    )
-    aggs = resp.get('aggregations') or {}
-    seen = aggs.get('seen') or {}
-    adoptable = (aggs.get('adoptable') or {}).get('names') or {}
-    if seen.get('sum_other_doc_count') or adoptable.get('sum_other_doc_count'):
+async def detector_census(session: AsyncSession, project_id: uuid.UUID) -> DetectorCensus:
+    """The detector names of the project and the adoptable items per name (call inside
+    ``project_tx``). A name every item of which already has a class is in ``seen`` with ``0``, so
+    the registry still gets a class for every label the detector produced."""
+    adoptable = await adoptable_by_name(session, project_id, limit=MAX_DETECTOR_NAMES)
+    names = await detector_names(session, project_id, limit=MAX_DETECTOR_NAMES)
+    if MAX_DETECTOR_NAMES in (len(names), len(adoptable)):
         logger.warning('detector_census_truncated', names=MAX_DETECTOR_NAMES)
-
-    def counts(agg: dict[str, Any]) -> dict[str, int]:
-        return {str(b['key']): int(b['doc_count']) for b in agg.get('buckets') or []}
-
-    return DetectorCensus(counts(seen), counts(adoptable))
+    return DetectorCensus({n: adoptable.get(n, 0) for n in sorted({*names, *adoptable})}, adoptable)
 
 
 @dataclass(frozen=True)
@@ -162,21 +135,26 @@ class AdoptionStart:
 async def start_adoption(
     session: AsyncSession,
     project: uuid.UUID,
-    opensearch: AsyncOpenSearch,
     registry: ClassRegistryFile,
 ) -> AdoptionStart:
     """Add the registry classes the detector's labels need, then queue the recorded operation
     that gives the unclassed items their detector's class."""
-    plan = plan_adoption(await detector_census(opensearch), registry.classes)
+    async with project_tx(session, project):
+        census = await detector_census(session, project)
+    plan = plan_adoption(census, registry.classes)
     classes = dict(plan.existing)
     created = await ensure_detector_classes([(normalize_class_name(n), n) for n in plan.create])
     for name in plan.create:
         classes[name] = created[normalize_class_name(name)]
     ids: list[str] = []
     if classes and plan.items:
-        query = adoptable_query()
-        query['bool']['filter'].append({'terms': {'detector_class_name': sorted(classes)}})
-        ids = await resolve_ids(opensearch, query, index=items_index(), limit=MAX_BULK_SELECTION)
+        async with project_tx(session, project):
+            ids = await selection_crop_ids(
+                session,
+                project,
+                adoptable_where(sorted(classes)),
+                limit=MAX_BULK_SELECTION,
+            )
     if not ids:
         return AdoptionStart(plan, plan.create, None, None, 0)
     op_id, job = await label_op_record.start(
@@ -205,7 +183,6 @@ __all__ = [
     'AdoptionPlan',
     'AdoptionStart',
     'DetectorCensus',
-    'adoptable_query',
     'detector_census',
     'plan_adoption',
     'start_adoption',

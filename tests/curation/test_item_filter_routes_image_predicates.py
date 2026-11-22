@@ -191,6 +191,7 @@ NEEDS_DATABASE = frozenset(
         ('POST', '/pipeline/auto_label/start'),
         ('POST', '/export/yolo'),
         ('POST', '/export/yolo/preview'),
+        ('POST', '/label_ops/accept_machine'),
         ('POST', '/search/image'),
         ('POST', '/select/diverse'),
         ('POST', '/selection/summary'),

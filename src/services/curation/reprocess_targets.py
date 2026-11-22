@@ -9,7 +9,7 @@ by set and by keyset. It never writes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.config.project_context import current_project_id
 from src.db.queries.item_filter import (
@@ -37,9 +37,6 @@ from src.services.curation.reprocess_models import MAX_TARGET_IDS, ReprocessFilt
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from opensearchpy import AsyncOpenSearch
-
-_PAGE = 500
 PHOTO_PAGE = 5_000
 #: The selectors only the region scope reads; every other scope refuses a filter that sets one.
 REGION_ONLY = (
@@ -202,40 +199,6 @@ async def photos_for_filter(f: ReprocessFilter) -> list[StoredPhoto]:
         after = page[-1].photo_key
 
 
-async def scan_items(
-    opensearch: AsyncOpenSearch,
-    query: dict[str, Any],
-    *,
-    index: str,
-    includes: list[str],
-    max_docs: int = 0,
-    id_field: str = 'crop_id',
-) -> list[tuple[str, dict[str, Any]]]:
-    """Every ``(id, _source)`` the query matches (``search_after`` pages
-    sorted by ``id_field``: ``crop_id`` for items, ``image_id`` for images),
-    ``_source`` limited to ``includes``."""
-    out: list[tuple[str, dict[str, Any]]] = []
-    cursor: list[Any] | None = None
-    while True:
-        body: dict[str, Any] = {
-            'size': _PAGE,
-            '_source': includes,
-            'query': query,
-            'sort': [{id_field: 'asc'}],
-        }
-        if cursor is not None:
-            body['search_after'] = cursor
-        resp = await opensearch.search(index=index, body=body)
-        hits = (resp.get('hits') or {}).get('hits') or []
-        if not hits:
-            break
-        out.extend((h['_id'], h.get('_source') or {}) for h in hits)
-        cursor = hits[-1].get('sort')
-        if cursor is None or len(hits) < _PAGE or (max_docs and len(out) >= max_docs):
-            break
-    return out[:max_docs] if max_docs else out
-
-
 __all__ = [
     'PHOTO_PAGE',
     'REGION_ONLY',
@@ -249,6 +212,5 @@ __all__ = [
     'photos_for_image_ids',
     'photos_for_item_keys',
     'region_only_fields',
-    'scan_items',
     'validate_targets',
 ]

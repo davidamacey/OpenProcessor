@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from src.db.repos.field_presence import PROBE_RESULTS_PROBE
 from src.domain import review_tabs
 
 
@@ -60,9 +61,10 @@ async def has_item_scores(session: AsyncSession, project_id: uuid.UUID, kind: st
     )
 
 
-HAS_PROBE_SQL = text('SELECT EXISTS (SELECT 1 FROM probe_predictions WHERE project_id = :project)')
+# The ordered read of ix_probe_predictions_entropy: a plain EXISTS may scan other projects' rows first.
+HAS_PROBE_SQL = text(f'SELECT {PROBE_RESULTS_PROBE}')  # nosec B608  constant fragment
 
 
 async def has_probe_predictions(session: AsyncSession, project_id: uuid.UUID) -> bool:
-    """Whether the probe has scored any item of the project (one statement)."""
+    """Whether the probe has scored any item of the project (one statement, one index row)."""
     return bool((await session.execute(HAS_PROBE_SQL, {'project': project_id})).scalar())

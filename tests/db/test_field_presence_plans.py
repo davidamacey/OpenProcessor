@@ -1,4 +1,5 @@
-"""Plans of the field probes (lane S9e-i; pending the wave run: needs PostgreSQL 18).
+"""Plans of the field probes (lane S9e-i; pending the wave run: needs PostgreSQL 18); the last test is
+``has_probe_predictions`` (lane S9e-ii), which shares the probe-results read.
 
 Each probe of :func:`src.db.repos.field_presence.fields_present` is an ``EXISTS`` that one index
 row answers: ``ix_item_state_detector_confidence``, ``ix_item_state_review_confidence``,
@@ -26,6 +27,7 @@ from _research_seed import make_partition
 from _vector_world import ROWS, _More, _space, new_project, service_env
 
 from src.db.repos.field_presence import fields_present
+from src.db.repos.review_counts import has_probe_predictions
 from src.domain.embedding_spaces import Target
 
 
@@ -233,3 +235,22 @@ def test_a_project_without_the_fields_answers_false_from_the_same_probes(planner
     absent = contexts[1]
     found, _ = _run(conn, absent)
     assert set(found.values()) == {False}, found
+
+
+def test_has_probe_predictions_reads_one_index_row(planner: Any) -> None:
+    """The review rail's and the next-steps card's probe question is the ordered read, not a plain
+    ``EXISTS`` (which plans as a scan of ``probe_predictions`` while other projects' rows come first)."""
+    conn, contexts = planner
+    for ctx in contexts:
+        session = _Session(conn)
+        try:
+            found = asyncio.run(has_probe_predictions(session, ctx.project))
+        finally:
+            conn.execute('ROLLBACK')
+        if not SEED_PROJECT:
+            assert found is ctx.carries
+        plan = session.plans[0]
+        assert 'Seq Scan on probe_predictions' not in plan, plan
+        assert 'ix_probe_predictions_entropy' in plan or (
+            not ctx.carries and 'ix_probe_predictions_project_id' in plan
+        ), plan
