@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -23,6 +24,7 @@ from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import reindex_runs, spaces
+from src.services.models.model_wait import ModelWaitCancelledError, retry_while_models_load
 from src.services.vector_index.build import VectorIndexError
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
@@ -329,7 +331,16 @@ async def run_reindex(ctx: JobContext, index: ReindexIndex, encoder: Encoder) ->
         docs = await index.page(space, params.mode, scope, cursor.after, params.batch_size)
         if not docs:
             break
-        await _batch(space, docs, index, encoder, cursor)
+        try:
+            await retry_while_models_load(
+                partial(_batch, space, docs, index, encoder, cursor),
+                ctx,
+                done=cursor.done,
+                total=cursor.total,
+            )
+        except ModelWaitCancelledError:
+            await _clear_if_abandoned(ctx, params, index)
+            return None
         await _record(ctx, cursor)
         if ctx.slice_due():
             return Yield()

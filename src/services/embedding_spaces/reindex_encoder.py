@@ -8,7 +8,6 @@ built here (the frame encoder for a frame space, the crop encoder for an item or
 
 from __future__ import annotations
 
-import asyncio
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +17,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EncoderBuild, Target, image_input_size, require_encoder
 from src.services.curation.reprocess_embed import _target_vectors, new_image_gate
 from src.services.embedding_spaces.reindex import DocRef, Encoder
+from src.utils.task_group import run_all
 from src.utils.vectors import float_list
 
 
@@ -96,9 +96,7 @@ class ReindexEncoder(Encoder):
             for doc, row in zip(group, rows, strict=True):
                 found[doc.key] = float_list(row)
 
-        async with asyncio.TaskGroup() as tg:
-            for group in by_photo.values():
-                tg.create_task(one(group))
+        await run_all([one(group) for group in by_photo.values()])
         return found
 
 

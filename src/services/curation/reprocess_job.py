@@ -11,6 +11,7 @@ from the record as it is then.
 from __future__ import annotations
 
 import time
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import job_items
@@ -22,6 +23,7 @@ from src.services.curation.reprocess_models import (
     ReprocessScopeResult,
 )
 from src.services.jobs.service import start_job
+from src.services.models.model_wait import ModelWaitCancelledError, retry_while_models_load
 
 
 if TYPE_CHECKING:
@@ -136,13 +138,23 @@ async def run_reprocess(
             ids = await job_items.read_items(session, ctx.job_id, start=done, limit=SLICE_IMAGES)
         if not ids:
             raise RuntimeError(f'job_items holds {done} of the {total} images of this job')
-        parts, cancelled = await process_images(
-            service,
-            scopes=scopes,
-            image_ids=ids,
-            embed=embed,
-            should_cancel=ctx.cancelled,
-        )
+        try:
+            parts, cancelled = await retry_while_models_load(
+                partial(
+                    process_images,
+                    service,
+                    scopes=scopes,
+                    image_ids=ids,
+                    embed=embed,
+                    should_cancel=ctx.cancelled,
+                ),
+                ctx,
+                done=done,
+                total=total,
+            )
+        except ModelWaitCancelledError:
+            cancelled = True
+            break
         for part in parts:
             _merge(results[part.scope], part)
         if cancelled:
