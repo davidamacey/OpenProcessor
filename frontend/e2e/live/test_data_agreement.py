@@ -346,9 +346,12 @@ def test_region_drain_agrees(
 ) -> None:
     """The /ingest region-drain panel's total_unfinished agrees with GET
     {prefix}/ingest/region_drain. Uses wait_for_stable_text — the value
-    moves during a live cascade, per the plan."""
+    moves during a live cascade, per the plan. The worklog lives on the Activity tab."""
     page = guarded_page.page
-    page.goto(f'{live_url}{page_path(live_project, "/ingest")}', wait_until='domcontentloaded')
+    page.goto(
+        f'{live_url}{page_path(live_project, "/ingest?tab=activity")}',
+        wait_until='domcontentloaded',
+    )
     el = page.locator('[data-testid="region-drain-total-unfinished"]')
     el.wait_for(timeout=15_000)
     wait_for_stable_text(page, '[data-testid="region-drain-total-unfinished"]')
