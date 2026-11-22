@@ -34,12 +34,9 @@ Design notes
 - The wire keys a prompt asks the VLM to return for the
   region-of-interest sub-annotation (``region_visible``,
   ``region_bbox_correct``, ``region_text``, ``region_confidence``) are
-  read via a :class:`~src.config.RegionFields` instance rather than
-  hardcoded literals, so a deployment with existing data under
-  different field names (e.g. an overlay using ``roi_*``) is a config
-  flip, not a code change. A :class:`~src.services.labeling
-  .vlm_prompts.PromptPack`'s own templates ask the VLM for the matching
-  key names — see that module's docstring.
+  fixed names. A :class:`~src.services.labeling.vlm_prompts.PromptPack`'s
+  own templates ask the VLM for the matching key names — see that
+  module's docstring.
 
 Public surface
 --------------

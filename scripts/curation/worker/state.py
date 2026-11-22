@@ -11,7 +11,7 @@ import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import TERMINAL_STATUSES, RegionStatus, get_curation_config, get_region_fields
+from src.config import TERMINAL_STATUSES, RegionStatus, get_curation_config
 from src.core.logging import get_logger
 from src.services.curation.derived_files import (
     DerivedPhoto,
@@ -187,7 +187,7 @@ class _ItemTask:
     box_vectors: dict[str, list[float]] = field(default_factory=dict)
     # Detection trace — list of "<detector>:<tag>" strings the task
     # accumulates as it moves through the cascade, serialized as
-    # ``RegionFields.detector_chain`` on every write that produces a
+    # ``region_detector_chain`` on every write that produces a
     # region bbox.
     detection_trace: list[str] = field(default_factory=list)
     # The class and assist answers of a combined VLM call, written as ``class_opinions`` and
@@ -290,43 +290,49 @@ def unreadable_crop_update(task: _ItemTask) -> dict[str, Any]:
     found" would be a false verdict -- a missing mount once turned every
     item in a batch into one.
     """
-    F = get_region_fields()
     return {
-        F.status: RegionStatus.DETECTION_FAILED,
-        F.reason: 'image_unavailable',
-        F.detector_chain: [*task.detection_trace, 'worker:image_unavailable'],
+        'region_status': RegionStatus.DETECTION_FAILED,
+        'region_reason': 'image_unavailable',
+        'region_detector_chain': [*task.detection_trace, 'worker:image_unavailable'],
     }
 
 
-_OUTCOME_FIELDS = (
-    'status', 'reason', 'verified', 'verified_at', 'verifier', 'verifier_version', 'auto_confirmed',
-    'visible', 'skip_verify', 'gate_skip', 'detector_chain', 'count',
-)  # fmt: skip
+_OUTCOME_KEYS = {
+    'status': 'region_status',
+    'reason': 'region_reason',
+    'verified': 'region_verified',
+    'verified_at': 'region_verified_at',
+    'verifier': 'region_verifier',
+    'verifier_version': 'region_verifier_version',
+    'auto_confirmed': 'region_auto_confirmed',
+    'visible': 'region_visible',
+    'skip_verify': 'region_skip_verify',
+    'gate_skip': 'region_gate_skip',
+    'detector_chain': 'region_detector_chain',
+    'count': 'region_count',
+}
 
 
 def region_outcome(doc: dict[str, Any]) -> dict[str, Any]:
-    """The item-level outcome a stage left in ``doc`` (keyed by the storage names of
-    ``RegionFields``), under plain names: only the keys the stage set."""
-    F = get_region_fields()
-    return {n: doc[getattr(F, n)] for n in _OUTCOME_FIELDS if getattr(F, n) in doc}
+    """The item-level outcome a stage left in ``doc`` (keyed by the ``region_*`` names), under plain
+    names: only the keys the stage set."""
+    return {name: doc[key] for name, key in _OUTCOME_KEYS.items() if key in doc}
 
 
 def stamp_outcome(doc: dict[str, Any], *, status: str, count: int) -> None:
     """Put the final status and accepted count (known only after the boxes are planned) into ``doc``,
     where the event publisher reads them."""
-    F = get_region_fields()
-    doc[F.status] = status
-    doc[F.count] = count
+    doc['region_status'] = status
+    doc['region_count'] = count
 
 
 def vlm_unavailable_update(task: _ItemTask) -> dict[str, Any]:
     """Region update for an item a run asked to verify with the VLM when none is
     available: ``detection_failed``, never an unverified accept."""
-    F = get_region_fields()
     return {
-        F.status: RegionStatus.DETECTION_FAILED,
-        F.reason: 'vlm_unavailable',
-        F.detector_chain: [*task.detection_trace, 'worker:vlm_unavailable'],
+        'region_status': RegionStatus.DETECTION_FAILED,
+        'region_reason': 'vlm_unavailable',
+        'region_detector_chain': [*task.detection_trace, 'worker:vlm_unavailable'],
     }
 
 

@@ -12,14 +12,12 @@ from typing import Any
 import pytest
 
 from curation.config_test_stack import ITEMS, profile_body
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 
 
 pytest_plugins = ['curation.assist_queue']
 pytestmark = pytest.mark.db
 
-F = get_region_fields()
 RUNS = '/assist/runs'
 SCOPED = '/curation/projects/default'
 CLUSTER = '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
@@ -57,7 +55,7 @@ def _seed(stack: Any, crop_id: str, **doc: Any) -> None:
             'cluster_uid': CLUSTER,
             'class_source': 'item_model',
             'updated_at': '2026-10-01T00:00:00+00:00',
-            F.status: 'detection_failed',
+            'region_status': 'detection_failed',
             **doc,
         },
     )
@@ -94,7 +92,7 @@ def _fake_region_worker(stack: Any, stop: threading.Event) -> threading.Thread:
     def work() -> None:
         while not stop.is_set():
             for doc in stack.items.store[ITEMS].values():
-                if doc.get('region_run_id') and doc.get(F.status) == 'pending_detection':
+                if doc.get('region_run_id') and doc.get('region_status') == 'pending_detection':
                     box = RegionBox(
                         box_id=f'b-{doc["crop_id"]}',
                         bbox_norm=(0.2, 0.2, 0.4, 0.4),
@@ -102,7 +100,7 @@ def _fake_region_worker(stack: Any, stop: threading.Event) -> threading.Thread:
                         source='segmenter',
                     )
                     doc.update(boxes_write_fields([box], current_src={}))
-                    doc[F.status] = 'detected'
+                    doc['region_status'] = 'detected'
                     doc['region_run_verify'] = None
             time.sleep(0.02)
 
@@ -190,7 +188,9 @@ def test_segment_requeues_with_the_choice_waits_and_completes(world: Any) -> Non
     _seed(
         world,
         'locked',
-        **{F.validated: True, F.verifier: 'human', F.status: 'detected'},
+        region_validated=True,
+        region_verifier='human',
+        region_status='detected',
     )
     stop = threading.Event()
     with world.client:

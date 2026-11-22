@@ -708,8 +708,7 @@ it on failure), waits for the new model, probes and unpauses.
 An item is one detected object (a crop) in a source image. Every route that
 returns an item returns the same shape, built by one serializer
 (`serialize_item` in `src/services/curation/wire.py`). The wire names are
-fixed. They do not change when a deployment overrides its storage field names
-with `OP_REGION_FIELD_*`; the translation happens once at the boundary.
+fixed, and so are the stored names they map to.
 `contracts/json/item_wire.json` lists the exact key set (123 keys, all always
 present, nullable where the schema says so) and `contracts/ts/itemWire.ts` is
 the TypeScript form. `tests/curation/test_wire_contract.py` pins the key set.

@@ -30,7 +30,6 @@ from scripts.curation.worker.state import (
 )
 from scripts.curation.worker.verify import task_box_from_stored
 from scripts.curation.worker.verify_choice import dispatch_verification
-from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_DETECTOR
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
@@ -292,7 +291,6 @@ async def _route_visibility_verdict(
     ctx: PipelineContext, t: _ItemTask, is_visible: bool | None
 ) -> None:
     """Send one crop to ``sam_q``, ``out_q`` or back to pending on its verdict."""
-    F = get_region_fields()
     metrics = ctx.metrics
     visible_no_verdict = ctx.visible_no_verdict
     if is_visible is None:
@@ -326,8 +324,8 @@ async def _route_visibility_verdict(
         metrics['vlm_visible_skipped'] += 1
         t.detection_trace.append('vlm_visible:no')
         t.update_doc = {
-            F.status: RegionStatus.NO_REGION_VISIBLE,
-            F.detector_chain: list(t.detection_trace),
+            'region_status': RegionStatus.NO_REGION_VISIBLE,
+            'region_detector_chain': list(t.detection_trace),
         }
         await ctx.out_q.put(t)
 

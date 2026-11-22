@@ -31,7 +31,6 @@ from src.services.labeling.vlm_reply_parse import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import RegionFields
     from src.services.labeling.vlm_attributes import AttributeSpec
 
 
@@ -129,7 +128,7 @@ class ClassifyOps(VlmLabelerCore):
         """
         content = _strip_markdown_fences(extract_message_content(response))
         preds = self._parse_item_response(
-            content, chunk, self._fields, denylist=self._pack.proposal_denylist, specs=specs
+            content, chunk, denylist=self._pack.proposal_denylist, specs=specs
         )
         if any(p.failure is None for p in preds):
             return preds
@@ -139,7 +138,6 @@ class ClassifyOps(VlmLabelerCore):
         from_reasoning = self._parse_item_response(
             reasoning,
             chunk,
-            self._fields,
             log_failures=False,
             denylist=self._pack.proposal_denylist,
             specs=specs,
@@ -157,7 +155,6 @@ class ClassifyOps(VlmLabelerCore):
     def _parse_item_response(
         raw: str,
         chunk: list[ItemCrop],
-        fields: RegionFields,
         *,
         log_failures: bool = True,
         denylist: list[str] | tuple[str, ...] = (),
@@ -230,7 +227,7 @@ class ClassifyOps(VlmLabelerCore):
             # empty.
             per_crop_raw = class_name or proposed or raw_excerpt
             attributes, invalid = parse_attributes(entry.get('attributes'), specs)
-            visible_raw = entry.get(fields.visible)
+            visible_raw = entry.get('region_visible')
             visible = bool(visible_raw) if isinstance(visible_raw, bool) else None
             out.append(
                 VlmClassPrediction(

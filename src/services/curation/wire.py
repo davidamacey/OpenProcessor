@@ -5,21 +5,16 @@ Every endpoint that returns an item (``GET /crops``, ``GET /crops/{id}``,
 ``GET /search/text``) and the ``crop.region_verified`` SSE event emit the
 same keys for the same data, built here.
 
-Wire names are FIXED. Region attributes always go out as the stock
-``RegionFields()`` default names (``region_status``, ``region_bbox_norm``,
-…) no matter what ``OP_REGION_FIELD_*`` storage override a deployment
-sets: the storage instance only picks which OpenSearch key a value is
-read from. With stock defaults the translation is the identity.
+Wire names are FIXED: the region attributes go out as ``region_status``, ``region_reason``, …
+(:data:`REGION_WIRE_KEYS`).
 
 See ``docs/design/curation_api_contract.md``.
 """
 
 from __future__ import annotations
 
-from dataclasses import fields as dataclass_fields
 from typing import TYPE_CHECKING, Any, Final
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.domain.region_boxes import RegionBox, is_locked_box, read_boxes, region_box_display_name
 from src.services.curation.class_sources import (
     VLM_SUGGESTION_FIELDS,
@@ -34,59 +29,30 @@ if TYPE_CHECKING:
     from src.db.repos.item_records import ItemRecord
 
 
-# Stock defaults double as the wire vocabulary. Never build this from env.
-WIRE_REGION_FIELDS = RegionFields()
-
-# `prefix` is not a document key; the embedding is a 1024-d vector no client
-# needs; `*_legacy` columns are rollback-only storage.
-#
-# The per-item box-list summary fields and the list itself are excluded
-# from the GENERIC per-attribute loop below (:func:`region_to_wire`)
-# because they're served by :func:`region_boxes_to_wire` instead, with
-# their own fixed wire keys (``region_boxes``, ``region_count``, …) --
-# not the ``region_wire_key(attr)`` derivation this module uses for the
-# legacy per-box scalars. ``boxes_state`` is never a top-level document
-# key at all (it names the FIXED element key `state` inside one
-# ``region_boxes`` list entry, used only to build nested queries via
-# ``region_boxes.box_query``).
-_NON_WIRE_REGION_ATTRS = frozenset(
-    {
-        'prefix',
-        'status_before_requeue',
-        'boxes',
-        'boxes_state',
-        'box_embeddings',
-        'count',
-        'rejected_count',
-        'max_score',
-        'set_complete',
-        'revision',
-        'box_seq',
-    }
+# The region keys every item wire carries, written out once. The record serializer
+# (`wire_record`) fills exactly these, and the contract and the TypeScript types list the same.
+REGION_WIRE_KEYS: tuple[str, ...] = (
+    'region_status',
+    'region_reason',
+    'region_rejection_reason',
+    'region_validated',
+    'region_auto_confirmed',
+    'region_verified',
+    'region_verified_at',
+    'region_verifier',
+    'region_verifier_version',
+    'region_visible',
+    'region_detector_chain',
+    'region_detected_at',
+    'region_profile',
+    'region_profile_revision',
+    'region_class_id',
+    'region_label_source',
+    'region_pairing',
+    'region_skip_verify',
+    'region_gate_skip',
 )
-
-REGION_WIRE_ATTRS: tuple[str, ...] = tuple(
-    f.name for f in dataclass_fields(RegionFields) if f.name not in _NON_WIRE_REGION_ATTRS
-)
-
-
-def region_wire_key(attr: str) -> str:
-    """Wire JSON key for a ``RegionFields`` attribute (e.g. ``'status'`` ->
-    ``'region_status'``), independent of any storage override."""
-    return str(getattr(WIRE_REGION_FIELDS, attr))
-
-
-REGION_WIRE_KEYS: tuple[str, ...] = tuple(region_wire_key(a) for a in REGION_WIRE_ATTRS)
-_REGION_WIRE_PAIRS: tuple[tuple[str, str], ...] = tuple(
-    zip(REGION_WIRE_ATTRS, REGION_WIRE_KEYS, strict=True)
-)
-
-
-def region_to_wire(src: dict[str, Any], storage: RegionFields | None = None) -> dict[str, Any]:
-    """Read every wire region attribute from a stored doc, keyed by its
-    fixed wire name."""
-    f = storage or get_region_fields()
-    return {key: src.get(getattr(f, attr)) for attr, key in _REGION_WIRE_PAIRS}
+REGION_STATUS_WIRE_KEY = 'region_status'
 
 
 def parse_xyxy(value: Any) -> tuple[float, float, float, float] | None:
@@ -269,7 +235,6 @@ def region_box_to_wire(
 
 def region_boxes_to_wire(
     src: dict[str, Any],
-    storage: RegionFields | None = None,
     *,
     crop_id: str = '',
     prefix: str = '',
@@ -281,8 +246,7 @@ def region_boxes_to_wire(
     ``bbox_in_parent`` (the item-crop frame, derived; ``None`` with no
     usable item box) and ``thumbnail_url`` (``crop_id`` unset -> both
     keys omitted, e.g. a bare doc with no crop identity)."""
-    f = storage or get_region_fields()
-    stored = read_boxes(src, f) if boxes is None else boxes
+    stored = read_boxes(src) if boxes is None else boxes
     # A profile lookup only for an item with an unread box, and not at all when the caller passed it.
     if label is None and any(not b.text for b in stored):
         label = slot_label()
@@ -292,11 +256,11 @@ def region_boxes_to_wire(
     ]
     return {
         'region_boxes': wired,
-        'region_count': int(src.get(f.count) or 0),
-        'region_rejected_count': int(src.get(f.rejected_count) or 0),
-        'region_max_score': src.get(f.max_score),
-        'region_set_complete': src.get(f.set_complete),
-        'region_revision': int(src.get(f.revision) or 0),
+        'region_count': int(src.get('region_count') or 0),
+        'region_rejected_count': int(src.get('region_rejected_count') or 0),
+        'region_max_score': src.get('region_max_score'),
+        'region_set_complete': src.get('region_set_complete'),
+        'region_revision': int(src.get('region_revision') or 0),
     }
 
 
@@ -328,12 +292,11 @@ __all__ = [
     'DEFAULT_SLOT_LABEL',
     'DISPLAY_NAME_FIELDS',
     'REGION_ROW_EXTRA_KEYS',
-    'REGION_WIRE_ATTRS',
+    'REGION_STATUS_WIRE_KEY',
     'REGION_WIRE_KEYS',
     'REVIEW_EXTRA_KEYS',
     'SEARCH_EXTRA_KEYS',
     'TRAINING_CANDIDATE_EXTRA_KEYS',
-    'WIRE_REGION_FIELDS',
     'box_thumbnail_url',
     'display_name_of',
     'item_display_name',
@@ -341,8 +304,6 @@ __all__ = [
     'region_box_to_wire',
     'region_boxes_to_wire',
     'region_event_payload',
-    'region_to_wire',
-    'region_wire_key',
     'serialize_record',
     'serialize_records',
 ]

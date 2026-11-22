@@ -11,13 +11,11 @@ import pytest
 
 from curation.config_test_stack import profile_body
 from curation.conftest import ACTIVE
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-F = get_region_fields()
 URL = '/prompt_packs/test'
 MARKER = 'DRAFT-MARKER-7f3a'
 
@@ -36,7 +34,7 @@ def _boxes(*states: str) -> dict[str, Any]:
         for i, state in enumerate(states)
     ]
     return {
-        F.status: 'pending_verification',
+        'region_status': 'pending_verification',
         'region_detector_chain': ['sam3:hit'],
         **boxes_write_fields(boxes, current_src={}),
     }

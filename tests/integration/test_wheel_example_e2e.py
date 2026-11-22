@@ -39,7 +39,6 @@ from projects.combine.world import RecordWorld
 
 from integration.wheel_worker import run_region_worker
 from scripts.datasets import build_import_fixture as fx
-from src.config.region_fields import get_region_fields
 from src.db.repos.analysers import config_sha256
 from src.schemas.curation.exports import ExportRef
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
@@ -65,7 +64,6 @@ CLASS_ORDER = ('bus', 'wheel', 'truck', 'car')
 DATASET_TO_NAME = {'Car': 'car', 'automobile': 'car', 'truck': 'truck', 'bus': 'bus'}
 # The primary detector's one box on every photo the import reads (fractions of the detector canvas).
 DETECTOR_BOX = (0.1, 0.1, 0.5, 0.5)
-F = get_region_fields()
 
 
 class Stack:
@@ -455,8 +453,8 @@ def test_wheel_example_end_to_end(
     for crop, before in cars.items():
         item = after[crop]
         assert item['class_name'] == 'car'  # the region stage never rewrites the class
-        assert item[F.status] == 'detected'
-        assert item[F.verifier] == 'fake-vlm'
+        assert item['region_status'] == 'detected'
+        assert item['region_verifier'] == 'fake-vlm'
         boxes = item['region_boxes']
         assert [b['state'] for b in boxes] == ['accepted', 'accepted', 'rejected', 'accepted']
         assert [b['score'] for b in boxes] == [0.9, 0.85, 0.6, 0.5]  # the 0.2 bumper was cut
@@ -479,7 +477,7 @@ def test_wheel_example_end_to_end(
     assert untouched
     for d in untouched.values():
         assert not d.get('region_boxes')
-        assert d[F.status] is None
+        assert d['region_status'] is None
     assert (
         region_result_count(stack, set(untouched)) == 0
     )  # no item outside the parent class was queued
@@ -504,7 +502,7 @@ def test_wheel_example_end_to_end(
         'accepted'
     ] * 2
     assert Counter(b['state'] for b in edited['region_boxes']) == {'accepted': 4, 'rejected': 1}
-    assert edited[F.validated] is True
+    assert edited['region_validated'] is True
     assert edited['region_boxes'][-1]['source'] == 'human'
     assert edited['region_boxes'][2]['rejection_reason'] == 'region_visible_elsewhere'
     assert world.snapshot('default') == sibling

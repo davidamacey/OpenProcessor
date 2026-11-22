@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.curation.region_box_embeddings import (
     current_vectors,
@@ -21,7 +20,6 @@ from src.services.curation.region_box_embeddings import (
 )
 
 
-F = get_region_fields()
 INDEX = 'items'
 
 
@@ -32,7 +30,7 @@ def _box(box_id: str, state: str = 'accepted', x: float = 0.1) -> RegionBox:
 def _doc(boxes: list[RegionBox], entries: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     doc = {'crop_id': 'c1', **boxes_write_fields(boxes, current_src={})}
     if entries is not None:
-        doc[F.box_embeddings] = entries
+        doc['region_box_embeddings'] = entries
     return doc
 
 
@@ -93,5 +91,5 @@ def test_missing_boxes_are_the_embeddable_ones_without_a_valid_vector() -> None:
 
     assert [b.box_id for b in missing_boxes(doc)] == ['b1', 'b2', 'b5']
     # An _source that carries only box_id / bbox_norm (no vectors) says the same.
-    light = {**doc, F.box_embeddings: [{k: v for k, v in stale.items() if k != 'embedding'}]}
+    light = {**doc, 'region_box_embeddings': [{k: v for k, v in stale.items() if k != 'embedding'}]}
     assert [b.box_id for b in missing_boxes(light)] == ['b1', 'b2', 'b5']

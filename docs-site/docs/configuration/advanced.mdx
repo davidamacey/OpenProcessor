@@ -218,14 +218,6 @@ To run a newly activated profile over items that already exist, use
 `POST /curation/projects/{project}/reprocess` (see
 [Reprocess](../operations/health-and-stalls.mdx#reprocessing)).
 
-## Storage field-name overrides
-
-`OP_REGION_FIELD_<ATTR>` (for example `OP_REGION_FIELD_STATUS`,
-`OP_REGION_FIELD_BOXES`) maps a `RegionFields` attribute to a
-different OpenSearch field, for data that already lives under other
-names. A rename is a config flip, never a reindex, and the HTTP wire names
-never change.
-
 ## Prompt packs and new-class terms
 
 | Variable | Meaning |

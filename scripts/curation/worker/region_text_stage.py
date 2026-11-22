@@ -34,7 +34,6 @@ from scripts.curation.worker.verify import (
     chain_entry,
     item_verification_fields,
 )
-from src.config import get_region_fields
 from src.config.region_rejection import REJECT_REASON_SANITY_PREFIX
 from src.config.region_source import (
     CANDIDATE_DETECTOR,
@@ -277,7 +276,6 @@ async def accept_without_vlm(
     if not t.candidates or t.crop_jpeg is None:
         msg = f'accept_without_vlm needs at least one candidate and crop bytes (crop {t.crop_id})'
         raise ValueError(msg)
-    F = get_region_fields()
     cuts = cuts_of(t)
     if profile.reads_text:
         await cuts.load([text_region_box(profile, c.bbox_in_crop) for c in t.candidates])
@@ -330,8 +328,8 @@ async def accept_without_vlm(
     # read from ``update_doc`` before that merge (see ``pipeline._box_list_doc``).
     t.pending_boxes = boxes
     t.update_doc = {
-        F.status: status,
-        F.detector_chain: list(t.detection_trace),
+        'region_status': status,
+        'region_detector_chain': list(t.detection_trace),
         **item_verification_fields(verified=False, verifier=None),
     }
 

@@ -13,7 +13,6 @@ import re
 from pathlib import Path
 
 from scripts.curation.worker.state import _ItemTask, unreadable_crop_update
-from src.config import get_region_fields
 from src.config.region_state import RegionStatus
 
 
@@ -29,13 +28,12 @@ def _task() -> _ItemTask:
 
 
 def test_unreadable_crop_is_detection_failed_with_reason() -> None:
-    F = get_region_fields()
     t = _task()
     t.detection_trace.append('earlier:step')
     update = unreadable_crop_update(t)
-    assert update[F.status] == RegionStatus.DETECTION_FAILED
-    assert update[F.reason] == 'image_unavailable'
-    assert update[F.detector_chain] == ['earlier:step', 'worker:image_unavailable']
+    assert update['region_status'] == RegionStatus.DETECTION_FAILED
+    assert update['region_reason'] == 'image_unavailable'
+    assert update['region_detector_chain'] == ['earlier:step', 'worker:image_unavailable']
 
 
 def test_stages_never_maps_a_missing_crop_to_no_region_box() -> None:

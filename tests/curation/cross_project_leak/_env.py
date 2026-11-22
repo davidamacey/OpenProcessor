@@ -143,7 +143,6 @@ def leak_env(
     # Diverse selection over the job path (the one that writes); the
     # inline path answers from memory.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '1')
-    monkeypatch.setenv('OP_REGION_FIELD_EMBEDDING', 'pe_embedding')
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'fake_item_detector')
     # The seed-from-detector route reads the detector's label list.
     # It must live inside the model repository (OP_TRITON_MODEL_REPO above).

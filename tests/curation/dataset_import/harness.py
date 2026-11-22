@@ -25,7 +25,6 @@ from PIL import Image
 from src.clients import photo_path
 from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
-from src.config.region_fields import get_region_fields
 from src.db.models.datasets import DatasetImport
 from src.domain import claim_builders, claim_builders_region
 from src.domain.content_ref import ContentRef, PhotoFile
@@ -300,7 +299,6 @@ class Harness:
         return self._item_docs(excluded=True)
 
     def _item_docs(self, *, excluded: bool) -> dict[str, dict[str, Any]]:
-        fields = get_region_fields()
         rows = sql(
             PG,
             'SELECT i.crop_id::text, p.image_id::text, s.class_id, c.name, s.class_source, '
@@ -339,10 +337,10 @@ class Harness:
                 'test_holdout': r[7],
                 'bbox_norm': list(r[8]),
                 'import_ids': [str(u) for u in r[9] or ()],
-                fields.status: r[10],
-                fields.validated: r[11],
-                fields.verifier: r[12],
-                fields.boxes: boxes.get(r[13], []),
+                'region_status': r[10],
+                'region_validated': r[11],
+                'region_verifier': r[12],
+                'region_boxes': boxes.get(r[13], []),
                 'dataset_split': r[14],
                 'import_standalone_region': r[15],
                 'import_source_stem': r[16],

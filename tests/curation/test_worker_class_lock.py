@@ -14,7 +14,7 @@ import pytest
 
 from curation.record_stand_in import RecordStandIn
 from scripts.curation.worker import bulk_writer
-from src.config import RegionStatus, get_region_fields
+from src.config import RegionStatus
 from src.domain import claim_builders as cb
 from src.services.curation.vlm_rows import opinion_row
 from tests.domain.fold_support import VIEW, Log, folded, inputs, opinion
@@ -26,7 +26,7 @@ MACHINE_TABLES = {'item_region_results', 'region_boxes', 'box_texts', 'class_opi
 
 
 def _record(monkeypatch: pytest.MonkeyPatch, **seed: Any) -> RecordStandIn:
-    record = RecordStandIn({CROP: {get_region_fields().status: 'pending_detection', **seed}})
+    record = RecordStandIn({CROP: {'region_status': 'pending_detection', **seed}})
     record.install(monkeypatch)
     monkeypatch.setattr(bulk_writer, '_publish_region_events', _nothing)
     monkeypatch.setattr(bulk_writer, '_current_config_stamp', lambda: ('plates', 4, None))
@@ -114,8 +114,7 @@ def test_an_unmatched_vlm_answer_clears_a_machine_class_but_never_a_persons() ->
 async def test_only_tasks_with_something_to_write_reach_the_record_in_one_transaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    F = get_region_fields()
-    seeds = {c: {F.status: 'pending_detection'} for c in ('a', 'b', 'c')}
+    seeds = {c: {'region_status': 'pending_detection'} for c in ('a', 'b', 'c')}
     record = RecordStandIn(seeds)
     record.install(monkeypatch)
     monkeypatch.setattr(bulk_writer, '_publish_region_events', _nothing)
@@ -127,8 +126,8 @@ async def test_only_tasks_with_something_to_write_reach_the_record_in_one_transa
     ]
     for task, crop in zip(tasks, ('a', 'b', 'c'), strict=True):
         task.crop_id = crop
-    tasks[0].update_doc = {F.status: 'detected'}
-    tasks[2].update_doc = {F.status: 'no_region_box'}
+    tasks[0].update_doc = {'region_status': 'detected'}
+    tasks[2].update_doc = {'region_status': 'no_region_box'}
 
     written, skipped = await bulk_writer._bulk_update_one_project(tasks)
 

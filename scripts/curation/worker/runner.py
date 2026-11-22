@@ -171,7 +171,7 @@ async def run(args: argparse.Namespace) -> int:
         pool_size=args.pool_size, max_concurrent=64
     )
 
-    # LG-1: write RegionFields.embedding at flush time so a fresh install
+    # LG-1: write the box embedding at flush time so a fresh install
     # doesn't depend solely on the re-index of the box space
     # (the one-off catch-up for items ingested before this stage existed).
     # Gated: disabled entirely by OP_REGION_EMBED_ENABLED=false, or

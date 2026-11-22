@@ -7,17 +7,16 @@ Two directions:
 
 1. Every ``OP_*`` literal passed to ``os.environ.get(...)``/``os.getenv(...)`` or a ``src.config.env`` ``env_*(...)`` reader
    anywhere under :data:`_SCANNED_ROOTS`, PLUS every var implied by the
-   three ``from_env``-driven config dataclasses (``CurationConfig``,
-   ``RegionFields``, ``DetectionProfile``), must appear somewhere in
+   ``from_env``-driven config dataclasses (``CurationConfig``,
+   ``DetectionProfile``, ``BakeoffProfile``), must appear somewhere in
    ``env.template`` (commented out is fine -- this repo's convention is to
    ship every optional var pre-commented with its default).
 2. Every ``OP_*``-shaped token in ``env.template`` must correspond to a
    real var read somewhere in the code (catches documenting a var that
    was renamed/removed and never updated).
 
-``RegionFields``/``DetectionProfile`` are documented via a 2-3-example +
-"see the dataclass" pattern rather than enumerating all ~30 fields each
-(matching the pre-existing ``OP_REGION_FIELD_*`` convention) -- both
+``DetectionProfile``/``BakeoffProfile`` are documented via a 2-3-example +
+"see the dataclass" pattern rather than enumerating every field -- their
 prefixes are allowlisted for direction 1 with that reason.
 """
 
@@ -29,7 +28,6 @@ from pathlib import Path
 
 from scripts.curation.bakeoff.profile import BakeoffProfile
 from src.config.detection_profile import DetectionProfile
-from src.config.region_fields import RegionFields
 from src.config.retired_env import RETIRED_ENV
 
 
@@ -66,12 +64,11 @@ _RUST_ENV_CONSTANT_RE = re.compile(
 _RUST_SKIP_DIRS = {'target', 'tests'}
 
 # Prefixes documented via a "2-3 examples + see the dataclass" convention
-# rather than one env.template line per field (RegionFields has ~30
-# fields, DetectionProfile ~30) -- direction 1 (code -> env.template) is
+# rather than one env.template line per field (DetectionProfile has ~30
+# fields) -- direction 1 (code -> env.template) is
 # allowlisted for these; direction 2 (env.template -> code) still checks
 # every literal env.template actually spells out.
 _PATTERN_DOCUMENTED_PREFIXES = (
-    'OP_REGION_FIELD_',
     'OP_INGEST_PRIMARY_',
     'OP_INGEST_SECONDARY_',
     'OP_REGION_DETECTION_',
@@ -85,8 +82,7 @@ _CODE_SIDE_ALLOWLIST: dict[str, str] = {}
 # Tokens that look like OP_* but are prose/pattern placeholders in
 # env.template, not real env vars a user would set verbatim.
 _TEMPLATE_SIDE_ALLOWLIST = {
-    'OP_',  # pattern-prefix mentions, e.g. "Pattern: OP_REGION_FIELD_<ATTR>"
-    'OP_REGION_FIELD_',
+    'OP_',  # pattern-prefix mentions, e.g. "Pattern: OP_INGEST_PRIMARY_<ATTR>"
     'OP_DETECTION_',  # the retired prefix, named in the migration note
     'OP_INGEST_PRIMARY_',
     'OP_INGEST_SECONDARY_',
@@ -203,8 +199,6 @@ def _direct_env_vars_read_by_code() -> set[str]:
 
 def _from_env_derived_vars() -> set[str]:
     derived = set()
-    for f in fields(RegionFields):
-        derived.add(f'OP_REGION_FIELD_{f.name.upper()}')
     for f in fields(DetectionProfile):
         for prefix in ('OP_INGEST_PRIMARY_', 'OP_INGEST_SECONDARY_', 'OP_REGION_DETECTION_'):
             derived.add(f'{prefix}{f.name.upper()}')
@@ -237,8 +231,8 @@ def test_the_rust_scan_finds_the_storage_settings_and_ignores_test_fixtures() ->
 
 
 def test_a_name_inside_a_longer_name_is_not_a_token() -> None:
-    text = '# PE_CROP_MODEL=x\n# PE_CROP_SIZE=224\n# OP_REAL=1\n# Pattern: OP_REGION_FIELD_<ATTR>'
-    assert _op_tokens(text) == {'OP_REAL', 'OP_REGION_FIELD_'}
+    text = '# PE_CROP_MODEL=x\n# PE_CROP_SIZE=224\n# OP_REAL=1\n# Pattern: OP_INGEST_PRIMARY_<ATTR>'
+    assert _op_tokens(text) == {'OP_REAL', 'OP_INGEST_PRIMARY_'}
 
 
 def test_every_op_env_var_read_by_code_is_documented_in_env_template() -> None:

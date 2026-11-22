@@ -133,7 +133,7 @@ class SingleClassExportProfile:
     class_ids: tuple[int, ...] = ()
 
     # Where each label box comes from: the item's own `bbox_norm`, or the
-    # item's region-of-interest sub-annotation (`RegionFields.bbox_norm`).
+    # item's region-of-interest sub-annotation (its region box).
     box_source: BoxSource = 'item'
 
     # Class name for the region vocabulary in region mode, where the

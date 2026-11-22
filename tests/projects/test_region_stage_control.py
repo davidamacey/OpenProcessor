@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _curation_app import SCOPED, mount_curation_routers
-from curation.reprocess_fixtures import F, RegionStatus, docs, item, make_fake
+from curation.reprocess_fixtures import RegionStatus, docs, item, make_fake
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -26,7 +26,7 @@ URL = f'{SCOPED}/region_stage'
 
 def _corpus() -> list[dict[str, Any]]:
     skipped = item('skip', NO_BOX)
-    skipped[F.gate_skip] = 'tier3_hit_rate'
+    skipped['region_gate_skip'] = 'tier3_hit_rate'
     return [
         item('p1', RegionStatus.PENDING_DETECTION.value),
         item('p2', RegionStatus.PENDING_DETECTION.value),
@@ -109,7 +109,7 @@ def test_pause_and_resume_flip_the_flag_the_worker_reads_and_report_the_waiting_
     assert not flag.exists()
     assert client.post(f'{URL}/resume').status_code == 200  # idempotent
     # Pausing never touched an item.
-    assert docs(env['fake'])['p1'][F.status] == RegionStatus.PENDING_DETECTION.value
+    assert docs(env['fake'])['p1']['region_status'] == RegionStatus.PENDING_DETECTION.value
 
 
 @pytest.mark.usefixtures('not_stale_registry', 'reference_region_profile')

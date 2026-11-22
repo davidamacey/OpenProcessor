@@ -10,7 +10,6 @@ from curation.record_stand_in import RecordStandIn
 from curation.worker_hot_reload._helpers import _record
 from scripts.curation.worker.bulk_writer import _bulk_update
 from scripts.curation.worker.state import _ItemTask
-from src.config import get_region_fields
 from src.config.project_context import bind_project, current_project
 from src.services.config_store.documents import activate, save_config
 from src.services.config_store.store import get_config_store
@@ -42,11 +41,10 @@ def _make_task(*, crop_id: str, status: str | None = 'pending') -> _ItemTask:
 
 
 async def _write_one(monkeypatch: pytest.MonkeyPatch, *, vlm_called: bool) -> RecordStandIn:
-    F = get_region_fields()
-    record = RecordStandIn({'a': {F.status: 'pending_detection'}})
+    record = RecordStandIn({'a': {'region_status': 'pending_detection'}})
     record.install(monkeypatch)
     a = _make_task(crop_id='a', status='pending_detection')
-    a.update_doc = {F.status: 'detected', F.max_score: 0.9}
+    a.update_doc = {'region_status': 'detected', 'region_max_score': 0.9}
     a.vlm_called = vlm_called
     n_written, _ = await _bulk_update([a])
     assert n_written == 1

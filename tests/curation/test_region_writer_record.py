@@ -14,7 +14,7 @@ import pytest
 from curation.record_stand_in import RecordStandIn
 from scripts.curation.worker import bulk_writer
 from scripts.curation.worker.state import _ItemTask
-from src.config import RegionStatus, get_region_fields
+from src.config import RegionStatus
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.region_boxes import RegionBox
 from src.services.curation.assist.slot_write import RunMeta
@@ -50,7 +50,7 @@ async def _nothing(*_a: Any, **_k: Any) -> int:
 
 def _record(monkeypatch: pytest.MonkeyPatch, *, status: str) -> RecordStandIn:
     """One stored item at ``status``, every repository call the writer makes going to the stand-in."""
-    record = RecordStandIn({CROP: {get_region_fields().status: status, 'class_name': 'car'}})
+    record = RecordStandIn({CROP: {'region_status': status, 'class_name': 'car'}})
     record.install(monkeypatch)
     monkeypatch.setattr(bulk_writer, '_publish_region_events', _nothing)
     monkeypatch.setattr(bulk_writer, '_current_config_stamp', lambda: ('plates', 4, None))

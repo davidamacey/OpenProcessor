@@ -6,9 +6,7 @@ parse failures raise :class:`CombinedParseFailure` so the caller can fall
 back to the separate-call paths.
 
 The upstream VLM's own wire-reply keys (what the reply's JSON object is
-keyed by) are read via ``RegionFields`` in ``vlm_labeler_combined.py`` rather than
-hardcoded — these fixtures use the generic ``RegionFields``
-defaults (``region_visible``, ``region_boxes`` -- the list shape, one
+keyed by) are the fixed names ``vlm_labeler_combined.py`` reads; these fixtures use them (``region_visible``, ``region_boxes`` -- the list shape, one
 verdict object per candidate box: ``box`` (1-based), ``region_bbox_correct``,
 ``region_text``, ``region_confidence``) so the tests stay domain-neutral.
 

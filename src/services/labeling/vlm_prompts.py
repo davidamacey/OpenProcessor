@@ -13,10 +13,8 @@ carries the same field set with its own domain prose.
 Field-naming note: the *wire* keys a pack's prompts ask the VLM to
 return for the region-of-interest sub-annotation (``region_visible``,
 ``region_bbox_correct``, ``region_text``, ``region_confidence`` below)
-intentionally match ``RegionFields``' defaults — ``vlm_reply_parse.py``'s
-reply parser reads those same keys via ``RegionFields`` rather
-than hardcoding them, so a pack and the parser agree on vocabulary by
-construction.
+intentionally match the keys ``vlm_reply_parse.py``'s reply parser
+reads, so a pack and the parser agree on vocabulary.
 """
 
 from __future__ import annotations
@@ -503,13 +501,8 @@ def prompt_text_examples(pack: PromptPack) -> frozenset[str]:
 # Reply-key contract -- the wire keys each
 # pack "call" (a system+user template pair) must ask the VLM to return,
 # so ``pack_validation.py`` can check a draft pack names every key its
-# matching parser reads. Keys named here are the RegionFields *default*
-# names (``region_visible``, ``region_bbox_correct``, ``region_text``,
-# ``region_confidence``, ``region_boxes``, ``region_set_complete``) --
-# callers that need a deployment's actual (possibly overridden) field
-# names resolve them via ``get_region_fields()`` and remap this table,
-# since a pack's prose always talks about the *default* vocabulary the
-# parser reads through ``RegionFields``.
+# matching parser reads: ``region_visible``, ``region_bbox_correct``,
+# ``region_text``, ``region_confidence``, ``region_boxes``, ``region_set_complete``.
 # ---------------------------------------------------------------------------
 
 REPLY_KEY_CONTRACT: dict[str, dict[str, list[str]]] = {

@@ -30,7 +30,6 @@ from fastapi import HTTPException
 from scripts.curation.worker.pipeline import _should_classify
 from scripts.curation.worker.state import _ItemTask
 from scripts.curation.worker.verify import _combined_class_update
-from src.config import get_region_fields
 from src.config.project_context import current_project
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -164,7 +163,7 @@ class TestCombinedClassUpdateIsAnOpinion:
             region_visible=True,
         )
         parts = _combined_class_update(reply, None)
-        assert parts.update[get_region_fields().visible] is True
+        assert parts.update['region_visible'] is True
         assert 'vlm_item_make' not in parts.update
         assert 'vlm_item_model' not in parts.update
         assert 'class_source' not in parts.update

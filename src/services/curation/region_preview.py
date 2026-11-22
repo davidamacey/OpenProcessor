@@ -10,13 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import get_region_fields
 from src.domain.region_boxes import RegionBox
 from src.services.curation.wire import (
+    REGION_WIRE_KEYS,
     _api_prefix,
     region_box_to_wire,
     region_boxes_to_wire,
-    region_to_wire,
     serialize_record,
 )
 from src.services.detection.cascade_detect.candidate import RegionCandidate
@@ -32,15 +31,6 @@ if TYPE_CHECKING:
     from src.services.detection.region_candidates import SelectionResult
 
 BBox = tuple[float, float, float, float]
-_ABSENT: Any = object()
-
-
-class _Carried(dict[str, Any]):
-    """A write's fields, where a field the write does not carry reads as :data:`_ABSENT` (a stored
-    ``None`` is a value the write carries)."""
-
-    def get(self, key: str, default: Any = None) -> Any:
-        return super().get(key, _ABSENT if default is None else default)
 
 
 @dataclass(frozen=True)
@@ -149,16 +139,13 @@ def preview_item(record: ItemRecord, write_doc: Mapping[str, Any]) -> dict[str, 
     item = serialize_record(record)
     if not write_doc:
         return item
-    F = get_region_fields()
-    carried = region_to_wire(_Carried(write_doc), F)
-    stored = {key: value for key, value in carried.items() if value is not _ABSENT}
+    stored = {key: write_doc[key] for key in REGION_WIRE_KEYS if key in write_doc}
     item.update(stored)
-    if F.boxes in write_doc:
+    if 'region_boxes' in write_doc:
         crop_id = str(item['crop_id'])
         item.update(
             region_boxes_to_wire(
                 {'bbox_norm': item['bbox_norm'], **write_doc},
-                F,
                 crop_id=crop_id,
                 prefix=_api_prefix(),
             )

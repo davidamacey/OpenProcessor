@@ -18,7 +18,6 @@ from fastapi.testclient import TestClient
 
 from curation.config_test_stack import record_of
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_region_fields
 from src.db.repos import region_cluster_reads as reads
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.domain.wire_ids import to_wire
@@ -35,7 +34,6 @@ from src.services.curation.wire import serialize_record
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 
-F = get_region_fields()
 ITEMS = 'items'
 PREFIX = '/curation/projects/default'
 PART = uuid.UUID(int=500)
@@ -63,10 +61,10 @@ def _item(
         'crop_id': crop_id,
         'image_path': f'/data/{crop_id}.jpg',
         **boxes_write_fields([b for b, _v in boxes], current_src={}),
-        F.status: 'detected',
+        'region_status': 'detected',
         **extra,
     }
-    doc[F.box_embeddings] = [entry_for(b, _vec(*v)) for b, v in boxes if v is not None]
+    doc['region_box_embeddings'] = [entry_for(b, _vec(*v)) for b, v in boxes if v is not None]
     return doc
 
 

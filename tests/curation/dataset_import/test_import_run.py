@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from curation.dataset_import.harness import Harness, activate_region_profile, map_all, write_yolo
-from src.config.region_fields import get_region_fields
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 
@@ -123,10 +122,9 @@ async def test_first_validated_import_writes_region_boxes(tmp_path: Path, monkey
     assert report['boxes_written'] == 1
     assert report['label_conflicts_locked'] == 0
     parent = next(iter(h.items.values()))
-    F = get_region_fields()
-    assert parent[F.status] == 'detected'
-    assert parent[F.validated] is True
-    boxes = read_boxes(parent, F)
+    assert parent['region_status'] == 'detected'
+    assert parent['region_validated'] is True
+    boxes = read_boxes(parent)
     assert [(b.source, b.state) for b in boxes] == [('import', 'accepted')]
     # the import's operation owns the box claim (the record names it there, not in a detector
     # version); the region profile is the project's activation, not a column of the item
@@ -156,8 +154,7 @@ async def test_region_box_outside_every_parent_becomes_a_standalone_item(
     s = standalone[0]
     assert s.get('class_id') is None
     assert s['class_validated'] is False
-    F = get_region_fields()
-    assert [b.state for b in read_boxes(s, F)] == ['accepted']
+    assert [b.state for b in read_boxes(s)] == ['accepted']
     assert store.job.read()['report']['standalone_regions'] == 1
 
 

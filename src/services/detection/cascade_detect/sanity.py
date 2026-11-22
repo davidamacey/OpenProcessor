@@ -76,7 +76,7 @@ def class_provenance(
 ) -> dict[str, Any]:
     """Build the class-provenance dict for crop class label writers.
 
-    Not RegionFields-governed — ``class_*`` fields are the item's class
+    Not a region field: ``class_*`` fields are the item's class
     label provenance, orthogonal to the region-of-interest sub-annotation.
     """
     return {

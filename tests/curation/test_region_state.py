@@ -69,7 +69,7 @@ def _dict_key_ids(tree: ast.AST) -> set[int]:
     reads/writes, even when they happen to share a status's spelling
     (e.g. a JSON response key ``'pending_detection'`` alongside the
     legacy alias key ``'pending'`` in the same dict) — exempt them, same
-    scope carve-out ``RegionFields``' own guard uses for wire-response
+    scope carve-out the region-scalars guard uses for wire-response
     dict keys."""
     ids: set[int] = set()
     for node in ast.walk(tree):

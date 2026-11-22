@@ -32,7 +32,6 @@ from __future__ import annotations
 from enum import Enum
 from typing import Any
 
-from src.config import get_region_fields
 from src.utils.timeutil import now_iso
 
 
@@ -90,18 +89,22 @@ restores dropped region boxes is refused when a region write has happened since.
 def geometry_region_fields() -> tuple[str, ...]:
     """The region box list and the summaries a move that dropped boxes rewrites. Only such an edit
     snapshots them, so an undo of a plain move never reverts a later region edit."""
-    F = get_region_fields()
-    return (F.boxes, F.count, F.rejected_count, F.max_score, F.rejection_reason)
+    return (
+        'region_boxes',
+        'region_count',
+        'region_rejected_count',
+        'region_max_score',
+        'region_rejection_reason',
+    )
 
 
 def with_dropped_regions(
     history: list[dict[str, Any]], current: dict[str, Any]
 ) -> list[dict[str, Any]]:
     """``history`` whose newest entry also holds the region boxes ``current`` had."""
-    F = get_region_fields()
     newest = history[-1]
     state = {f: current.get(f) for f in geometry_region_fields()}
-    state[REGION_REVISION_BEFORE] = int(current.get(F.revision) or 0)
+    state[REGION_REVISION_BEFORE] = int(current.get('region_revision') or 0)
     return [*history[:-1], {**newest, 'state': {**newest['state'], **state}}]
 
 
@@ -114,22 +117,21 @@ def region_state_fields() -> tuple[str, ...]:
     live in their own field and are keyed by box id, so a restored box
     finds its vector again.
     """
-    F = get_region_fields()
     return (
-        F.status,
-        F.verified,
-        F.verified_at,
-        F.verifier,
-        F.verifier_version,
-        F.validated,
-        F.label_source,
-        F.detected_at,
-        F.rejection_reason,
-        F.boxes,
-        F.count,
-        F.rejected_count,
-        F.max_score,
-        F.set_complete,
+        'region_status',
+        'region_verified',
+        'region_verified_at',
+        'region_verifier',
+        'region_verifier_version',
+        'region_validated',
+        'region_label_source',
+        'region_detected_at',
+        'region_rejection_reason',
+        'region_boxes',
+        'region_count',
+        'region_rejected_count',
+        'region_max_score',
+        'region_set_complete',
     )
 
 
@@ -204,13 +206,11 @@ def restore_edit_state(
         fields = (*fields, *geometry_region_fields())
     restored = {f: state[f] for f in fields if f in state}
     if kind == EditKind.REGION:
-        F = get_region_fields()
-        restored[F.revision] = int(current.get(F.revision) or 0) + 1
+        restored['region_revision'] = int(current.get('region_revision') or 0) + 1
     elif kind == EditKind.GEOMETRY:
         restored['geometry_revision'] = int(current.get('geometry_revision') or 0) + 1
         if REGION_REVISION_BEFORE in state:
-            F = get_region_fields()
-            restored[F.revision] = int(current.get(F.revision) or 0) + 1
+            restored['region_revision'] = int(current.get('region_revision') or 0) + 1
     return restored
 
 

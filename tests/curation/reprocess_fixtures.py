@@ -13,7 +13,6 @@ from PIL import Image
 from curation.engine_fakes import DetectionsEngine
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import DetectionProfile, RegionStatus, get_curation_config
-from src.config.region_fields import get_region_fields
 from src.services.curation.ingest import CurationIngestService
 
 
@@ -22,8 +21,6 @@ if TYPE_CHECKING:
 
     import pytest
 
-
-F = get_region_fields()
 
 IMPORT = 'import'
 
@@ -89,16 +86,16 @@ def item(
         'class_source': class_source,
         'class_validated': class_validated,
         'test_holdout': test_holdout,
-        F.boxes: list(boxes),
-        F.count: sum(1 for b in boxes if b['state'] == 'accepted'),
-        F.rejected_count: sum(1 for b in boxes if b['state'] == 'rejected'),
+        'region_boxes': list(boxes),
+        'region_count': sum(1 for b in boxes if b['state'] == 'accepted'),
+        'region_rejected_count': sum(1 for b in boxes if b['state'] == 'rejected'),
     }
     if status is not None:
-        doc[F.status] = status
+        doc['region_status'] = status
     if validated is not None:
-        doc[F.validated] = validated
+        doc['region_validated'] = validated
     if verifier is not None:
-        doc[F.verifier] = verifier
+        doc['region_verifier'] = verifier
     if class_id is not None:
         doc['class_id'] = class_id
         doc['class_name'] = class_name
@@ -362,7 +359,6 @@ def make_service(
 
 __all__ = [
     'IMPORT',
-    'F',
     'FakePE',
     'FakeRegistry',
     'FakeTriton',

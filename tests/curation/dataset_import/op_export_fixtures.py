@@ -13,7 +13,6 @@ from _export_source_fake import FakeExportSource, negative_rows_from_docs, rows_
 from PIL import Image
 
 from src.config import CurationConfig
-from src.config.region_fields import RegionFields
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class import SingleClassExportService
@@ -24,7 +23,6 @@ if TYPE_CHECKING:
 
 ITEMS = 'op_test_items'
 IMAGES = 'op_test_images'
-F = RegionFields()
 
 
 def config(tmp_path: Path) -> CurationConfig:
@@ -105,8 +103,8 @@ def region_item(
     **extra: Any,
 ) -> dict[str, Any]:
     doc = item(crop_id, image_id, parent_class, 'car', [0.1, 0.1, 0.9, 0.9], **extra)
-    doc[F.status] = status.value
-    doc[F.boxes] = (
+    doc['region_status'] = status.value
+    doc['region_boxes'] = (
         [{'box_id': 'b1', 'bbox_norm': box, 'state': 'accepted'}] if box is not None else []
     )
     return doc

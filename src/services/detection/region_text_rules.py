@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from src.config import DetectionProfile
 
 
-# Why a reading is not text (``RegionFields.text_vlm_invalid``).
+# Why a reading is not text (the box's ``text_vlm_invalid``).
 INVALID_NO_READING = 'no_reading'
 INVALID_PLACEHOLDER = 'placeholder'
 INVALID_SEQUENCE = 'sequence'

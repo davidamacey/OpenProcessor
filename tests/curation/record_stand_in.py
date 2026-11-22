@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from scripts.curation.worker import bulk_writer, cascade
-from src.config import RegionStatus, get_region_fields
+from src.config import RegionStatus
 from src.db.repos.region_results import PendingRegionItem, RegionPrepared, _writes, plan_box_ids
 from src.domain.region_boxes import RegionBox, read_boxes
 
@@ -93,13 +93,16 @@ class RecordStandIn:
     """The record of a few items, seeded from item documents (their status, class, box and boxes)."""
 
     def __init__(self, seeds: Mapping[str, Mapping[str, Any]]) -> None:
-        F = get_region_fields()
         self._items: dict[int, _Stored] = {}
         for n, (crop_id, doc) in enumerate(seeds.items(), start=1):
             stored = _Stored(
-                n, crop_id, doc, doc.get(F.status), box_seq=int(doc.get(F.box_seq) or 0)
+                n,
+                crop_id,
+                doc,
+                doc.get('region_status'),
+                box_seq=int(doc.get('region_box_seq') or 0),
             )
-            for box in read_boxes(dict(doc), F):
+            for box in read_boxes(dict(doc)):
                 stored.boxes[box.box_id] = _box_row(box)
             self._items[n] = stored
         self.calls: list[str] = []

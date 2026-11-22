@@ -54,13 +54,11 @@ def _docs(slug: str) -> dict[str, dict[str, dict[str, Any]]]:
     undo, a region to verify, a high-purity candidate cluster to promote,
     a pending new-class proposal, a residual pool to refit UMAP on, and
     an ingested image whose label file can be imported."""
-    from src.config.region_fields import get_region_fields
     from src.domain.ingest_class_sources import classifier_class_sources
     from src.domain.region_boxes import RegionBox, boxes_write_fields
     from src.services.curation.class_sources import VLM_NEW_CLASS_PENDING_CLASS_SOURCE
     from src.services.curation.edit_history import EDIT_HISTORY_FIELD, EditKind, record_edit
 
-    F = get_region_fields()
     image_id = wire_image_id(slug)
     image_path = f'{_source_root()}/{slug}/{slug}-img-0001.jpg'
 
@@ -88,7 +86,7 @@ def _docs(slug: str) -> dict[str, dict[str, dict[str, Any]]]:
         'class_source': 'proposal',
         'class_validated': False,
     }
-    region_before: dict[str, Any] = {F.boxes: []}
+    region_before: dict[str, Any] = {'region_boxes': []}
 
     def boxes(state: str) -> dict[str, Any]:
         return boxes_write_fields(

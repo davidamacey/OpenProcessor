@@ -17,7 +17,6 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_DETECTOR, CANDIDATE_SEGMENTER
 from src.config.region_state import RegionStatus
 from src.domain.region_boxes import read_boxes
@@ -245,7 +244,6 @@ async def run_region_test(
     parent = _parent_box(source)
     selected = _task_boxes(producer, parent) if producer.selection is not None else []
 
-    F = get_region_fields()
     trace: list[str] = []
     if detector.status == 'ok':
         trace.append(f'{detector.detector}:{"hit" if detector.hit else "miss"}')
@@ -331,7 +329,7 @@ async def run_region_test(
         boxes,
         reverify=False,
         merge_machine_boxes=True,
-        baseline=read_boxes(source, F),
+        baseline=read_boxes(source),
         status=None,
         empty_status=status,
     )

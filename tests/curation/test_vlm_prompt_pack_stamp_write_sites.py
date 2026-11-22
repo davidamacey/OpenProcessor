@@ -2,7 +2,7 @@
 item at every VLM write site: ``/vlm/label_batch``, the assist run's verify action,
 the pipeline's inline VLM classification stage, and (the 4th site) the
 detection worker's bulk writer (``scripts/curation/worker/bulk_writer.py``),
-alongside ``RegionFields.profile``/``profile_revision``."""
+alongside ``region_profile``/``region_profile_revision``."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import Any
 
 import pytest
 
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
@@ -19,7 +18,6 @@ from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, prompt_pack_sta
 
 
 ITEMS = 'items'
-F = get_region_fields()
 
 
 pytestmark = pytest.mark.usefixtures('vlm_env_active')

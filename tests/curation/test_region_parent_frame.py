@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from curation.seen_fakes import seen
-from src.config import get_region_fields
 from src.domain.claim_kinds import ClaimKind
 from src.domain.region_boxes import RegionBoxWriteError
 from src.services.curation.region_box_edits import put_builder
@@ -30,7 +29,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 
-F = get_region_fields()
 PARENT = (0.2, 0.4, 0.6, 0.8)  # item box in the source frame
 
 

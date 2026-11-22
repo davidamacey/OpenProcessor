@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from structlog.testing import capture_logs
 
-from src.config import get_region_fields
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import CombinedCrop, RegionCrop
 
@@ -39,7 +38,7 @@ def test_verify_batch_misaligned_reply_not_logged() -> None:
 def test_visibility_unparseable_reply_not_logged() -> None:
     crops = [RegionCrop(crop_id='c1', jpeg_bytes=b'')]
     with capture_logs() as logs:
-        VlmLabeler._parse_region_visible_response(f'{CANARY} not json', crops, get_region_fields())
+        VlmLabeler._parse_region_visible_response(f'{CANARY} not json', crops)
     _assert_clean(logs)
 
 
@@ -55,5 +54,5 @@ def test_verify_single_unparseable_reply_not_logged() -> None:
 def test_combined_batch_unparseable_reply_not_logged(raw: str) -> None:
     chunk = [CombinedCrop(crop_id='c1', jpeg_bytes=b'', region_bboxes_norm=[], classify=False)]
     with capture_logs() as logs:
-        VlmLabeler._parse_combined_batch_response(raw, chunk, get_region_fields())
+        VlmLabeler._parse_combined_batch_response(raw, chunk)
     _assert_clean(logs)

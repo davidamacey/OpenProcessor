@@ -17,7 +17,6 @@ from pydantic import BaseModel
 from src.clients import photo_path
 from src.config import get_curation_config
 from src.config.project_context import current_project_id, current_project_key
-from src.config.region_fields import get_region_fields
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.rerun_reads import (
     ItemBoxes,
@@ -27,7 +26,7 @@ from src.db.repos.rerun_reads import (
 )
 from src.db.session import async_session_factory, project_tx
 from src.db.vector_ddl import qualified_of
-from src.domain.embedding_spaces import Target
+from src.domain.embedding_spaces import LEGACY_BOX_NESTED_PATH, Target
 from src.domain.region_boxes import read_boxes
 from src.services.curation.region_box_embeddings import embeddable, missing_boxes
 from src.services.curation.reprocess_embed import ALL_PARTS, EmbedTarget, target_has_work
@@ -73,11 +72,10 @@ async def _table(session: AsyncSession, target: Target) -> str | None:
 def _source(item: ItemBoxes, current: set[str]) -> dict[str, Any]:
     """The item as the ``embed`` scope reads a document: its box, its region boxes and the boxes
     whose stored vector is current (entries without the vectors, as ``current_vectors`` allows)."""
-    F = get_region_fields()
     return {
         'bbox_norm': list(item.bbox),
-        F.boxes: [dict(b) for b in item.boxes],
-        F.box_embeddings: [
+        'region_boxes': [dict(b) for b in item.boxes],
+        LEGACY_BOX_NESTED_PATH: [
             {'box_id': b['box_id'], 'bbox_norm': b['bbox_norm'], 'embedding': []}
             for b in item.boxes
             if b['box_id'] in current

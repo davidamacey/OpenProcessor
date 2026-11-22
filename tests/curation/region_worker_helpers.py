@@ -79,7 +79,7 @@ def _proposed_box_fields(bbox: tuple[float, float, float, float], score: float) 
 
 def _item_with(**over: Any) -> dict[str, Any]:
     """``_item()`` with top-level overrides (``bbox_norm``, region-field
-    overrides via ``get_region_fields()``, etc.)."""
+    overrides, etc.)."""
     doc = _item(status=over.pop('status', 'pending_detection'))
     doc.update(over)
     return doc

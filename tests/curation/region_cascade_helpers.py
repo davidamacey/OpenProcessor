@@ -15,7 +15,6 @@ from curation.derived_boundary import patch_derived_boundary
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
-from src.config import get_region_fields
 from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.profile_registry import get_active_region_profile, register_profile
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -109,12 +108,11 @@ def _capture_signal_handler(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
 
 
 def _item(status: str = 'pending_detection') -> dict[str, Any]:
-    F = get_region_fields()
     return {
         'crop_id': 'c1',
         'image_path': '/nonexistent/source.jpg',
         'bbox_norm': [0.1, 0.1, 0.9, 0.9],
-        F.status: status,
+        'region_status': status,
         'class_name': 'sedan',
         'group': 'cars',
         'class_source': 'classifier_model',

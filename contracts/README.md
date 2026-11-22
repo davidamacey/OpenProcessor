@@ -22,8 +22,7 @@ not edit by hand: change the Python source and regenerate.
 
 The generator always runs with default configuration. `OP_*` variables in
 your shell and any `.env` file are ignored, so everyone produces the same
-output. Item keys are fixed wire names: an `OP_REGION_FIELD_*` storage
-override never changes them.
+output. Item keys are fixed wire names.
 
 ## Regenerate
 

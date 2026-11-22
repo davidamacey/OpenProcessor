@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
-from src.config.region_fields import get_region_fields
 from src.db.session import async_session_factory
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.services.curation.crop_listing import crop_records_by_ids
@@ -33,7 +32,6 @@ class StoredCrop:
 def stored_source(record: ItemRecord) -> dict[str, Any]:
     """The fields of the item the test runs reason over (its class, its box and its region list),
     under the names the box-pass and verify planners read."""
-    F = get_region_fields()
     s = record.state
     boxes = [record_box(b) for b in record.boxes]
     box_numbers = [int(b.box_id[1:]) for b in boxes if b.box_id[1:].isdigit()]
@@ -48,13 +46,13 @@ def stored_source(record: ItemRecord) -> dict[str, Any]:
         'class_validated': s.class_validated,
         'confidence': float(s.class_confidence or 0.0),
         'test_holdout': s.holdout,
-        F.status: s.region_status,
-        F.validated: s.region_validated,
-        F.verifier: s.region_verifier,
-        F.label_source: s.region_label_source,
-        F.boxes: [b.to_doc() for b in boxes],
-        F.revision: s.region_revision,
-        F.box_seq: max(box_numbers, default=0),
+        'region_status': s.region_status,
+        'region_validated': s.region_validated,
+        'region_verifier': s.region_verifier,
+        'region_label_source': s.region_label_source,
+        'region_boxes': [b.to_doc() for b in boxes],
+        'region_revision': s.region_revision,
+        'region_box_seq': max(box_numbers, default=0),
     }
 
 

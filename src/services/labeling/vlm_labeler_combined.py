@@ -33,7 +33,6 @@ from src.utils.upstream_errors import describe_upstream_error
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import RegionFields
     from src.services.labeling.vlm_attributes import AttributeSpec
 
 
@@ -168,7 +167,6 @@ class CombinedOps(VlmLabelerCore):
             return _combined_reply_from_entry(
                 parsed,
                 img_id=img_id,
-                fields=self._fields,
                 class_names=class_names,
                 n_boxes=len(boxes),
                 attribute_specs=specs_for(self._pack.attributes, 'item') if class_names else (),
@@ -349,14 +347,13 @@ class CombinedOps(VlmLabelerCore):
                 raw_len=len(raw),
             )
         return self._parse_combined_batch_response(
-            raw, chunk, self._fields, class_names=class_names, pack_attributes=self._pack.attributes
+            raw, chunk, class_names=class_names, pack_attributes=self._pack.attributes
         )
 
     @staticmethod
     def _parse_combined_batch_response(
         raw: str,
         chunk: list[CombinedCrop],
-        fields: RegionFields,
         *,
         class_names: list[str] | None = None,
         pack_attributes: Sequence[AttributeSpec] = (),
@@ -406,7 +403,6 @@ class CombinedOps(VlmLabelerCore):
                 out[crop.crop_id] = _combined_reply_from_entry(
                     entry,
                     img_id=crop.crop_id,
-                    fields=fields,
                     class_names=class_names if crop.classify else None,
                     n_boxes=len(crop.region_bboxes_norm),
                     attribute_specs=(

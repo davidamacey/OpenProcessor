@@ -16,15 +16,11 @@ import pytest
 
 from curation.derived_fakes import IMAGE_ID
 from curation.picture_world import PictureWorld, picture_client
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
-
-
-F = get_region_fields()
 
 
 @pytest.fixture
@@ -39,7 +35,7 @@ def app_client(
             'image_id': IMAGE_ID,
             'image_path': path,
             'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-            F.status: status,
+            'region_status': status,
             **written,
         }
 
@@ -130,7 +126,7 @@ def test_region_thumbnail_etag_changes_when_the_box_moves(
 
     before = _get(app_client, 'detected', box_id='b1').headers['etag']
     docs = _docs_behind(app_client, curation_images)
-    docs['detected'][F.boxes][0]['bbox_norm'] = [0.25, 0.25, 0.65, 0.65]
+    docs['detected']['region_boxes'][0]['bbox_norm'] = [0.25, 0.25, 0.65, 0.65]
 
     moved = app_client.get(
         '/curation/projects/default/crops/detected/region_thumbnail',

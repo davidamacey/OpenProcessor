@@ -33,7 +33,6 @@ from scripts.curation.worker.bulk_writer import _bulk_update
 from scripts.curation.worker.fairness import FairnessScheduler, fetch_pending_multi_project
 from scripts.curation.worker.state import _ItemTask, bind_task_project, bound_class_catalog
 from scripts.curation.worker.verify import TaskBoxInput, _combined_class_update, verdicts_to_boxes
-from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project, try_current_project
 from src.config.projects import ProjectRecord, resources_for_new
@@ -218,7 +217,7 @@ def projects(tmp_path: Any) -> dict[str, ProjectRecord]:
 
 @pytest.fixture
 def world(projects: dict[str, ProjectRecord]) -> tuple[AsyncOpenSearch, _RecordingTransport]:
-    status = get_region_fields().status
+    status = 'region_status'
     docs = {
         _items_index(rec): {
             f'{slug}-{i}': {
@@ -287,7 +286,7 @@ async def test_detection_worker_keeps_every_read_and_write_in_its_project(
 
     from scripts.curation.worker import bulk_writer, cascade
 
-    status = get_region_fields().status
+    status = 'region_status'
     record = RecordStandIn(
         {
             f'{slug}-{i}': {status: 'pending_detection', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
@@ -352,9 +351,8 @@ async def test_detection_worker_keeps_every_read_and_write_in_its_project(
             [cand], reply.region_boxes, item_bbox_norm=task.item_bbox_norm
         )
         assert status is not None
-        F = get_region_fields()
         parts = _combined_class_update(reply, class_names, name_to_id=name_to_id)
-        task.update_doc = {F.status: status, **boxes_write_fields(boxes), **parts.update}
+        task.update_doc = {'region_status': status, **boxes_write_fields(boxes), **parts.update}
         task.opinion_row = parts.opinion
 
     # Interleave the two projects' items across concurrent consumers.
@@ -380,7 +378,7 @@ async def test_detection_worker_keeps_every_read_and_write_in_its_project(
 async def test_detection_writer_refuses_an_unowned_task(monkeypatch: pytest.MonkeyPatch) -> None:
     from curation.record_stand_in import RecordStandIn
 
-    record = RecordStandIn({'alpha-0': {get_region_fields().status: 'pending_detection'}})
+    record = RecordStandIn({'alpha-0': {'region_status': 'pending_detection'}})
     record.install(monkeypatch)
     task = _ItemTask(
         crop_id='alpha-0',
@@ -389,7 +387,7 @@ async def test_detection_writer_refuses_an_unowned_task(monkeypatch: pytest.Monk
         region_status='pending_detection',
         class_name='',
     )
-    task.update_doc = {get_region_fields().status: 'detected'}
+    task.update_doc = {'region_status': 'detected'}
     with pytest.raises(ValueError, match='has no project'):
         await _bulk_update([task])
     assert record.writes == []
