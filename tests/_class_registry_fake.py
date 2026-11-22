@@ -13,7 +13,6 @@ import asyncio
 import concurrent.futures
 from typing import TYPE_CHECKING, Any, cast
 
-from src.clients.curation_opensearch import RegistryClassEntry
 from src.db.repos.classes import (
     ClassNameInvalidError,
     ClassNameTakenError,
@@ -21,6 +20,7 @@ from src.db.repos.classes import (
     ClassRegistryError,
     HotkeyTakenError,
 )
+from src.domain.class_registry import RegistryClassEntry
 from src.services.classes.registry import RegistryDoc
 from src.utils.class_names import normalize_class_name, resolve_class_by_name
 

@@ -32,10 +32,10 @@ def test_a_row_written_without_detail_reads_back_an_empty_object(conn) -> None:
     slug = 'detail-default'
     conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
     project = conn.execute(
-        'INSERT INTO projects (slug, display_name, status, index_prefix, storage_prefix, '
-        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, 'active', %s, %s, %s, %s, 'test') "
+        'INSERT INTO projects (slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, 'active', %s, %s, %s, 'test') "
         'RETURNING id',
-        (slug, slug, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+        (slug, slug, f'projects/{slug}', f'{slug}__', slug),
     ).fetchone()[0]
     import_id = conn.execute(
         'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '

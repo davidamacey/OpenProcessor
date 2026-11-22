@@ -223,21 +223,12 @@ class DeleteBlockingIssue(BaseModel):
     message: str
 
 
-class DryRunIndexReport(BaseModel):
-    name: str
-    # P3F m10: null when the count genuinely could not be taken, matching
-    # ProjectCounts.validated's null-not-0 rule -- never a made-up 0.
-    docs: int | None = None
-    store_bytes: int | None = None
-
-
 class DryRunDirReport(BaseModel):
     path: str
     bytes: int
 
 
 class DeleteDryRunResponse(BaseModel):
-    indexes: list[DryRunIndexReport]
     dirs: list[DryRunDirReport]
     promoted_models: list[str] = Field(default_factory=list)
     mlflow_experiment: str
@@ -265,7 +256,6 @@ class ProjectStatsCounts(BaseModel):
 
 class ProjectStatsResponse(BaseModel):
     counts: ProjectStatsCounts
-    indexes: list[dict[str, Any]]
     disk: dict[str, Any]
     jobs: dict[str, Any]
     last_ingest_at: str | None = None

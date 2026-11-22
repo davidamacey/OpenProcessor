@@ -23,7 +23,6 @@ from src.db.repos import records as records_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.claim_builders import ItemView
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.services.curation.exclusion import exclude_items, restore_items
 from src.services.curation.item_geometry import edit_geometry, undo_geometry
 from src.services.curation.label_ops import undo
@@ -31,6 +30,7 @@ from src.services.curation.label_ops.record import builder_for, write_recorded
 from src.services.curation.label_ops.store import NewLabelOp
 from src.services.curation.label_undo import review_dismiss, review_undismiss, step_back
 from src.services.curation.new_class_resolve import flag_items, resolve_items
+from src.services.record.human import HUMAN_LABEL_WRITER
 
 
 if TYPE_CHECKING:

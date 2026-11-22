@@ -9,7 +9,6 @@ long-running worker or maintenance script holds a pool of two.
 from __future__ import annotations
 
 import importlib
-import json
 import sys
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +24,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-ENTRY_KINDS = ['migrate_step', 'verify', 'detection_worker', 'vlm_worker', 'script']
+ENTRY_KINDS = ['migrate_step', 'detection_worker', 'vlm_worker', 'script']
 # assist_loop is a Celery job handler (src/tasks/assist_loop.py) with no process entry of its own:
 # it runs on the Celery runtime's engine, which tests/tasks covers.
 
@@ -49,28 +48,6 @@ def _run_entry(kind: str, probe: Callable[..., Any], monkeypatch: pytest.MonkeyP
     if kind == 'migrate_step':
         module = importlib.import_module('scripts.opensearch.migrate')
         monkeypatch.setattr(module, 'run', probe)
-        assert module.main([]) == 0
-        return True
-    if kind == 'verify':
-        module = importlib.import_module('scripts.db.verify')
-
-        class Client:
-            async def close(self) -> None:
-                return None
-
-        class Report:
-            def to_json(self) -> dict[str, int]:
-                return {'ok': 1}
-
-        async def verify_database(session: Any, *_args: Any) -> Report:
-            await probe()
-            return Report()
-
-        monkeypatch.setattr(module, 'build_client', Client)
-        monkeypatch.setattr(module, 'ControlReader', lambda client: client)
-        monkeypatch.setattr(module, 'build_rooted_store', lambda _paths: None)
-        monkeypatch.setattr(module, 'storage_root_paths', lambda: None)
-        monkeypatch.setattr(module, 'verify_database', verify_database)
         assert module.main([]) == 0
         return True
     if kind == 'detection_worker':
@@ -103,5 +80,3 @@ def test_an_entry_point_reaches_the_database_without_an_api_worker_count(
     else:
         assert held.size() == 2
         assert held._max_overflow == 0
-    if kind == 'verify':
-        assert json.loads(capsys.readouterr().out) == {'ok': 1}

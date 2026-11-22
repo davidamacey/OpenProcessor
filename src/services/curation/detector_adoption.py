@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.clients.curation_opensearch import ClassRegistryFile, RegistryClassEntry
+    from src.domain.class_registry import ClassRegistryFile, RegistryClassEntry
 
 logger = get_logger(__name__)
 

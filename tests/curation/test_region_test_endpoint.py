@@ -8,13 +8,12 @@ import json
 from typing import Any
 
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
-from curation.config_test_stack import ITEM_BOX, profile_body
+from curation.config_test_stack import ITEM_BOX, profile_body, record_of
 from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
-from src.services.curation.wire import region_box_to_wire, serialize_item
+from src.services.curation.wire import region_box_to_wire, serialize_record
 from src.services.detection.cascade_detect import region_detector as region_detector_module
 
 
@@ -96,9 +95,7 @@ def test_candidate_boxes_use_the_stored_box_math_in_both_frames(stack, car) -> N
                 current_src={},
             ),
         }
-        served = serialize_item(stored, 'car1', state_fields=DEFAULT_STATE_FIELDS)['region_boxes'][
-            0
-        ]
+        served = serialize_record(record_of(stored, 1))['region_boxes'][0]
         assert served['bbox_in_parent'] == pytest.approx(candidate['bbox_in_parent'], abs=1e-6)
         px1, py1, px2, py2 = ITEM_BOX
         assert candidate['bbox_norm'][0] == pytest.approx(
@@ -147,7 +144,7 @@ def test_the_preview_is_the_item_the_worker_would_leave(stack, car) -> None:
     ), 'a text-free profile stores no text on any box'
     assert preview['region_profile'] is None, 'a draft carries no profile stamp'
     assert preview['region_detector_chain'] == ['sam3:hit', 'sam3:accepted_unverified']
-    # It is exactly serialize_item of the stored item with that write laid over it.
+    # It is the record's wire item with that write laid over it.
     write = {k: v for k, v in preview.items() if k.startswith('region_')}
     assert (
         write['region_boxes'][0]['bbox_norm']
@@ -168,7 +165,6 @@ def test_a_test_run_writes_nothing_anywhere(stack, car) -> None:
         stack.post(URL, crop_id='car1', **body)
 
     assert stack.snapshot() == before
-    assert stack.items.write_calls == 0
 
 
 def test_an_invalid_draft_is_a_422_with_the_report(stack, car) -> None:

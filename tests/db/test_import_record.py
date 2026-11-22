@@ -38,12 +38,12 @@ from src.db.repos.photo_provenance import (
 from src.db.repos.photos import photos_by_sha256_statement
 from src.db.repos.upserts import any_of
 from src.db.session import async_session_factory, project_tx
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.dataset_import.record_write import RegionTarget, write_image
 from src.services.curation.dataset_import.scan import LabelBox
 from src.services.curation.label_ops.record import builder_for, write_recorded
 from src.services.curation.label_ops.store import NewLabelOp
+from src.services.record.human import HUMAN_LABEL_WRITER
 
 
 pytest_plugins = ['_records_world']

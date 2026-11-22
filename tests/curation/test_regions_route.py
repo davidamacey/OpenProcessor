@@ -16,15 +16,14 @@ from curation.paging_fakes import PagingOpenSearch, crops_client
 from src.db.repos.item_records import BoxRecord
 from src.domain.list_totals import Total
 from src.domain.region_text import box_text_query
+from src.routers.curation._item_models import ItemDoc
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_box_page import BoxQuery, RegionRowPage
 from src.services.curation.training_candidates import CandidateMode, candidate_mode
-from src.services.curation.wire import (
-    ITEM_WIRE_KEYS,
-    REGION_ROW_EXTRA_KEYS,
-    SERVER_PATH_KEYS,
-    TRAINING_CANDIDATE_EXTRA_KEYS,
-)
+from src.services.curation.wire import REGION_ROW_EXTRA_KEYS, TRAINING_CANDIDATE_EXTRA_KEYS
+
+
+ITEM_WIRE_KEYS = frozenset(ItemDoc.model_fields)
 
 
 if TYPE_CHECKING:
@@ -137,7 +136,7 @@ def test_a_served_row_has_the_item_keys_and_the_row_keys_and_no_history_or_vecto
 
     [row] = client.get(f'{BASE}/regions').json()['items']
 
-    assert set(row) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | REGION_ROW_EXTRA_KEYS
+    assert set(row) == ITEM_WIRE_KEYS | REGION_ROW_EXTRA_KEYS
     assert 'class_id_history' not in row
     assert not [k for k in row if k.startswith(('vec_', 'boxvec_')) or k == 'pe_embedding']
 
@@ -270,7 +269,7 @@ def test_a_box_mode_serves_a_row_per_box_with_its_reason(
     assert body['selection_reason']
     assert {r['selection_reason'] for r in body['items']} == {body['selection_reason']}
     for row in body['items']:
-        assert set(row) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | TRAINING_CANDIDATE_EXTRA_KEYS
+        assert set(row) == ITEM_WIRE_KEYS | TRAINING_CANDIDATE_EXTRA_KEYS
         assert 'classifier_raw_confidence' not in row
 
 

@@ -14,8 +14,6 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import IndexRole, index_name
-from src.config.curation_accessors import base_curation_config
 from src.routers.curation import images_view as route
 
 
@@ -33,9 +31,8 @@ def _jpeg(size: tuple[int, int]) -> bytes:
     return out.getvalue()
 
 
-CFG = base_curation_config()
-ITEMS = CFG.items_index
-IMAGES = index_name(CFG, IndexRole.IMAGES)
+ITEMS = 'items'
+IMAGES = 'images'
 BASE = '/curation/projects/default'
 ASC = {'sort': 'indexed_at:asc'}
 

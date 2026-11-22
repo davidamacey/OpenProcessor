@@ -55,11 +55,9 @@ def _seed(records: tuple[ProjectRecord, ...]) -> dict[str, uuid.UUID]:
             new = repo.NewProject(
                 slug=r.slug,
                 display_name=r.display_name,
-                index_prefix='op_prj_',
                 storage_prefix=f'projects/{r.slug}',
                 model_prefix=f'{r.slug}__',
                 mlflow_experiment=f'openprocessor-{r.slug}',
-                indexes={'images': f'op_prj_{r.slug}__images', 'items': f'op_prj_{r.slug}__items'},
                 created_by='api',
                 status='active' if r.status in ('deleted', 'deleting') else r.status,
             )
@@ -207,7 +205,8 @@ def test_get_project_returns_resources_and_null_error(monkeypatch: pytest.Monkey
     result = _get('cars')
     assert result.slug == 'cars'
     assert result.error is None
-    assert 'items' in result.resources['indexes']
+    assert 'indexes' not in result.resources
+    assert 'class_registry_path' in result.resources
 
 
 def test_get_project_missing_raises_404(monkeypatch: pytest.MonkeyPatch) -> None:

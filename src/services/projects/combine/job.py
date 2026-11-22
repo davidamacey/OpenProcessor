@@ -37,9 +37,9 @@ async def _lookup(slug: str) -> ProjectRecord:
     return record
 
 
-def _settle_for(client: Any, target: ProjectRecord) -> Callable[[bool], Awaitable[None]]:
+def _settle_for(target: ProjectRecord) -> Callable[[bool], Awaitable[None]]:
     async def settle(ok: bool) -> None:
-        await lifecycle.finish_building(client, target, ok=ok)
+        await lifecycle.finish_building(target, ok=ok)
         if ok:
             from src.services.events.publish import apublish_global_event
 
@@ -73,6 +73,6 @@ async def run_combine_job(ctx: JobContext, client: Any) -> dict[str, Any] | None
         plan=plan,
         sources=sources,
         target=target,
-        settle=_settle_for(client, target),
+        settle=_settle_for(target),
         location_policy=await _location_policy_of(target),
     )

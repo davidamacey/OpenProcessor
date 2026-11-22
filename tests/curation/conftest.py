@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import revision_aware
@@ -133,9 +132,6 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
     monkeypatch.delenv('OP_VLM_EXTERNAL_POLICY', raising=False)
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
 
     # A reachable Triton with an empty repository: an unreachable one is a typed UpstreamError
     # (an outage is not an empty repository), and the vocabulary routes now let it through.

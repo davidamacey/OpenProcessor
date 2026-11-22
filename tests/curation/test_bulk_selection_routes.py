@@ -11,10 +11,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_curation_config
 from src.core.db_session import get_db
 from src.routers.curation import _common, crops_exclude
-from src.services.curation import index_bootstrap
 from src.services.curation.exclusion import ExclusionResult
 
 
@@ -63,7 +61,7 @@ class _Registry:
 
 @pytest.fixture
 def fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch({get_curation_config().items_index: _items()})
+    return QueryFakeOpenSearch({'items': _items()})
 
 
 class _Exclusions:
@@ -77,7 +75,7 @@ class _Exclusions:
         self.targets: list[str] = []
 
     def _flag(self, ids: Any, value: bool) -> None:
-        docs = self.fake.docs(get_curation_config().items_index)
+        docs = self.fake.docs('items')
         for crop_id in ids:
             docs[crop_id]['class_excluded'] = value
 
@@ -89,11 +87,7 @@ class _Exclusions:
 
     async def restore(self, ids: Any, *, target: str) -> ExclusionResult:
         self.targets.append(target)
-        wrote = [
-            i
-            for i in ids
-            if self.fake.docs(get_curation_config().items_index)[i].get('class_excluded')
-        ]
+        wrote = [i for i in ids if self.fake.docs('items')[i].get('class_excluded')]
         self._flag(ids, False)
         return ExclusionResult(wrote, [], 'op-restore' if wrote else None)
 
@@ -110,7 +104,6 @@ def exclusions(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> _E
 def client(
     monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch, exclusions: _Exclusions
 ) -> Any:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
     from _curation_app import mount_curation_routers
 
@@ -125,11 +118,7 @@ def client(
 
 
 def _excluded(fake: QueryFakeOpenSearch) -> set[str]:
-    return {
-        k
-        for k, d in fake.docs(get_curation_config().items_index).items()
-        if d.get('class_excluded')
-    }
+    return {k for k, d in fake.docs('items').items() if d.get('class_excluded')}
 
 
 PEOPLE = {'filter': {'class_names': ['person'], 'conf_max': 0.55}}

@@ -26,15 +26,11 @@ from src.db.repos.near_dup import PhotoGroup
 from src.domain.item_geometry import crop_revision
 from src.domain.item_origin import ItemOrigin
 from src.routers.curation._item_models import ItemDoc
-from src.services.curation.wire import (
-    ITEM_WIRE_KEYS,
-    SERVER_PATH_KEYS,
-    serialize_record,
-    serialize_records,
-)
+from src.services.curation.wire import serialize_record, serialize_records
 
 
 NOW = dt.datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=dt.UTC)
+SERVER_PATH_KEYS = frozenset({'image_path', 'source_image_path'})
 
 
 def _state(**over: Any) -> ItemStateRecord:
@@ -63,7 +59,6 @@ def _record(**over: Any) -> ItemRecord:
 
 def test_the_record_wire_has_every_key_of_the_item_wire_but_the_server_paths() -> None:
     wired = serialize_record(_record(), api_prefix='/p')
-    assert set(wired) == ITEM_WIRE_KEYS
     assert set(ItemDoc.model_fields) == set(wired)
 
 

@@ -239,7 +239,6 @@ def test_a_test_run_writes_nothing_anywhere(stack, wheels) -> None:
 
     assert stack.upstream.vlm_requests, 'the runs really reached the endpoint'
     assert stack.snapshot() == before
-    assert stack.items.write_calls == 0
 
 
 def test_no_vlm_is_a_409_before_anything_is_sent(stack, wheels) -> None:

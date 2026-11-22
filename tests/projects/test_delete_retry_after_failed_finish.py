@@ -1,4 +1,4 @@
-"""P3F item 1 (M4 retry): a failed index-delete finish leaves the record
+"""P3F item 1 (M4 retry): a failed finish (a model that did not unload) leaves the record
 'deleting' (retryable), and a re-issued ``DELETE ?confirm=<slug>`` on it
 must return 202 (not 409 invalid_transition), and the retried finish must
 actually succeed -- through the real FastAPI app / TestClient, behind the
@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod
-from src.services.projects.guard import make_curation_opensearch
 
 
 if TYPE_CHECKING:
@@ -29,38 +28,30 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo
 API = '/curation/projects'
 
 
-def test_delete_retry_after_failed_index_delete_succeeds(
-    leak_env: LeakEnv, producer: FakeProducer
+def test_delete_retry_after_failed_finish_succeeds(
+    leak_env: LeakEnv, producer: FakeProducer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client_http = TestClient(leak_env.app, raise_server_exceptions=False)
 
-    alpha = leak_env.records['alpha']
-    failing_index = sorted(set(alpha.resources.indexes.values()))[0]
-
-    real_perform = leak_env.transport.perform_request
+    real_unload = delete_mod._unload_owned_models
     state = {'failed_once': False}
 
-    async def _flaky_perform(
-        method: str, url: str, params: Any = None, body: Any = None, **kw: Any
-    ) -> Any:
-        target = url.split('?', maxsplit=1)[0].strip('/')
-        if method == 'DELETE' and target == failing_index and not state['failed_once']:
+    async def _flaky_unload(record: Any) -> list[str]:
+        if not state['failed_once']:
             state['failed_once'] = True
-            raise RuntimeError('simulated transient cluster hiccup')
-        return await real_perform(method, url, params=params, body=body, **kw)
+            return ['simulated transient unload failure']
+        return await real_unload(record)
 
-    leak_env.transport.perform_request = _flaky_perform
+    monkeypatch.setattr(delete_mod, '_unload_owned_models', _flaky_unload)
 
     resp = client_http.delete(f'{API}/alpha', params={'confirm': 'alpha'})
     assert resp.status_code == 202, resp.text
     assert resp.json()['project']['status'] == 'deleting'
 
-    guarded_client = asyncio.run(make_curation_opensearch())
-
     # First real attempt at the finish hits the fault: record stays
     # 'deleting', never tombstoned.
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(guarded_client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'project_busy'
 
     get_resp = client_http.get(f'{API}/alpha')
@@ -77,7 +68,7 @@ def test_delete_retry_after_failed_index_delete_succeeds(
     assert len(producer.sent()) == 1
 
     # The transient fault has cleared; the retried finish now succeeds.
-    finished = asyncio.run(delete_mod.delete_project_finish(guarded_client, slug='alpha')).record
+    finished = asyncio.run(delete_mod.delete_project_finish(slug='alpha')).record
     assert finished.status == 'deleted'
 
     final = client_http.get(f'{API}/alpha')

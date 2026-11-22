@@ -223,9 +223,9 @@ def _make_project(conn: Any, slug: str) -> uuid.UUID:
     project = uuid.uuid4()
     conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
     conn.execute(
-        'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
-        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, %s, 'ch2-gate')",
-        (project, slug, slug, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, 'ch2-gate')",
+        (project, slug, slug, f'projects/{slug}', f'{slug}__', slug),
     )
     conn.execute(
         'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, %s)',

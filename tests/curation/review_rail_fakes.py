@@ -103,6 +103,5 @@ def serve_review_queue(
 def review_client(monkeypatch: Any) -> Any:
     """A client of the curation routers whose sort-option reads (the search side) find an empty index."""
     from curation.paging_fakes import PagingOpenSearch, crops_client
-    from src.config.curation_accessors import base_curation_config
 
-    return crops_client(PagingOpenSearch({base_curation_config().items_index: {}}), monkeypatch)
+    return crops_client(PagingOpenSearch({'items': {}}), monkeypatch)

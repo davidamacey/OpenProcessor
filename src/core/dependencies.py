@@ -127,29 +127,6 @@ class OpenSearchClientFactory:
             logger.info('OpenSearch client closed')
 
 
-async def bootstrap_opensearch_indexes() -> None:
-    """Refuse to start unless every active project's indexes carry the current schema stamp.
-
-    Index creation, the mapping migrations and the kNN warm-up run once in the ``db-migrate``
-    step (``scripts/opensearch/migrate.py``), not in every worker: this only reads the stamps,
-    one ``_mapping`` request per project, and raises
-    :class:`~src.services.curation.index_bootstrap.MappingNotCurrentError`
-    (``opensearch_mapping_not_current``, naming the index) when one is wrong or missing.
-    A project the registry has not yet read cannot be checked here; the registry bootstrap
-    that runs first retries until it can.
-    """
-    from src.clients.curation_opensearch.lifecycle import curation_index_names
-    from src.services.curation.index_bootstrap import check_mappings_current
-    from src.services.projects.bootstrap import for_each_project
-
-    os_client: OpenSearchClient | None = None
-    for slug in for_each_project(('active', 'archived')):
-        if os_client is None:
-            os_client = await OpenSearchClientFactory.get_client()
-        await check_mappings_current(os_client.client, curation_index_names())
-        logger.info(f'curation_index_mappings_current project={slug}')
-
-
 # =============================================================================
 # VisualSearchService Factory
 # =============================================================================

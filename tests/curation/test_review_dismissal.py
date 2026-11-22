@@ -15,8 +15,6 @@ from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import IndexRole, index_name
-from src.config.curation_accessors import base_curation_config
 from src.domain.list_totals import Total
 from src.services.curation.crop_listing import CropPage
 
@@ -24,9 +22,8 @@ from src.services.curation.crop_listing import CropPage
 if TYPE_CHECKING:
     import pytest
 
-CFG = base_curation_config()
-ITEMS = CFG.items_index
-IMAGES = index_name(CFG, IndexRole.IMAGES)
+ITEMS = 'items'
+IMAGES = 'images'
 DISMISSED_AT = dt.datetime(2026, 9, 1, tzinfo=dt.UTC)
 
 

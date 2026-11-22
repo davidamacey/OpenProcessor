@@ -5,8 +5,6 @@ from __future__ import annotations
 
 import pytest
 
-from src.clients.curation_opensearch.assist_fields import ASSIST_ITEM_MAPPING
-from src.clients.curation_opensearch.bodies_core import _items_body
 from src.config.region_fields import get_region_fields
 from src.domain.embedding_spaces import Target
 from src.domain.nested_limit import (
@@ -15,11 +13,8 @@ from src.domain.nested_limit import (
     NestedLimitError,
     box_vector_paths,
     guard_write,
-    is_over_limit_bulk_error,
     max_boxes_per_item,
     nested_doc_count,
-    over_limit_ids,
-    painless_guard,
 )
 from tests._legacy_space_names import physical_names
 
@@ -50,33 +45,6 @@ def test_limit_is_the_upstream_threshold() -> None:
 def test_max_boxes_per_item_follows_the_live_box_spaces(lists: int, expected: int) -> None:
     assert max_boxes_per_item(lists) == expected
     assert (expected * (1 + lists)) < NESTED_DOCS_LIMIT <= (expected + 1) * (1 + lists)
-
-
-def test_assist_field_name_matches_the_mapping() -> None:
-    assert list(ASSIST_ITEM_MAPPING['assist']['properties']) >= ['attributes', 'boxes']
-    assert ASSIST_FIELD in ASSIST_ITEM_MAPPING
-
-
-def test_every_nested_field_of_the_items_body_is_counted() -> None:
-    """A new nested field on the items index must be added to the count, or this fails."""
-    props = _items_body()['mappings']['properties']
-
-    def nested_paths(properties: dict, prefix: str = '') -> set[str]:
-        out: set[str] = set()
-        for name, spec in properties.items():
-            path = f'{prefix}{name}'
-            if spec.get('type') == 'nested':
-                out.add(path)
-            out |= nested_paths(spec.get('properties', {}), f'{path}.')
-        return out
-
-    assert nested_paths(props) == {
-        F.boxes,
-        F.box_embeddings,
-        'assist.attributes',
-        'assist.boxes',
-        'assist.boxes.attributes',
-    }
 
 
 def test_count_covers_boxes_vectors_and_assist() -> None:
@@ -163,24 +131,3 @@ def test_an_embedding_write_on_an_item_under_the_limit_counts_the_real_list() ->
 
 def test_an_empty_update_is_a_noop() -> None:
     assert guard_write('c1', {F.boxes: _boxes(500)}, {}, excludes=EXCLUDES) == {}
-
-
-def test_over_limit_ids_lists_id_and_box_count() -> None:
-    docs = {'a': {F.boxes: _boxes(10)}, 'b': {F.boxes: _boxes(75)}}
-    assert over_limit_ids(docs, unread_box_vector_paths=[F.box_embeddings]) == {'b': (150, 75)}
-
-
-def test_painless_guard_wraps_the_body_with_the_limit() -> None:
-    noop = painless_guard('x();', on_over='noop')
-    assert 'op_nested >= 150' in noop
-    assert "ctx.op = 'noop'" in noop
-    assert 'x();' in noop
-    assert F.boxes in noop
-    assert 'boxvec_' in noop
-    assert 'IllegalStateException' in painless_guard('x();', on_over='throw')
-
-
-def test_bulk_error_recognition() -> None:
-    err = {'type': 'script_exception', 'caused_by': {'reason': 'op_nested_limit'}}
-    assert is_over_limit_bulk_error(err)
-    assert not is_over_limit_bulk_error({'type': 'script_exception', 'caused_by': {'reason': 'x'}})

@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import BigInteger, ForeignKey, Identity, Index, Integer, text
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.types import NOW, UUIDV7, check, in_list
@@ -25,7 +25,6 @@ RESERVED_SLUGS = (
     'vlm',
     'health',
 )
-PROJECT_INDEX_ROLES = ('images', 'items')
 DEPLOYMENT_SETTING_KEYS = (
     'local_vlm_desired',
     'vlm_paused_for_training',
@@ -72,7 +71,6 @@ class Project(Base):
     paused_at: Mapped[dt.datetime | None]
     paused_by: Mapped[str | None]
     origin: Mapped[Any | None] = mapped_column(JSONB)
-    index_prefix: Mapped[str]
     storage_prefix: Mapped[str]
     model_prefix: Mapped[str]
     mlflow_experiment: Mapped[str]
@@ -80,22 +78,6 @@ class Project(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     created_by: Mapped[str]
     created_by_user_id: Mapped[uuid.UUID | None]
-
-    indexes: Mapped[list['ProjectIndex']] = relationship(lazy='raise', back_populates='project')
-
-
-class ProjectIndex(Base):
-    __tablename__ = 'project_indexes'
-    __table_args__ = (check('role', in_list('role', PROJECT_INDEX_ROLES)),)
-
-    project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
-    )
-    role: Mapped[str] = mapped_column(primary_key=True)
-    index_name: Mapped[str] = mapped_column(unique=True)
-    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-
-    project: Mapped['Project'] = relationship(lazy='raise', back_populates='indexes')
 
 
 class DeploymentCounter(Base):
@@ -118,11 +100,9 @@ class DeploymentSetting(Base):
 
 __all__ = [
     'DEPLOYMENT_SETTING_KEYS',
-    'PROJECT_INDEX_ROLES',
     'PROJECT_STATUSES',
     'DeploymentCounter',
     'DeploymentSetting',
     'Project',
-    'ProjectIndex',
     'ProjectSlug',
 ]

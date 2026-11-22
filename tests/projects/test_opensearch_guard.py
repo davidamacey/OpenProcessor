@@ -1,4 +1,6 @@
-"""P1 commit 3: the OpenSearch project guard (§2.4)."""
+"""The OpenSearch project guard (§2.4): no project owns a search index, so a request that names
+any index is refused while a project is bound, and passes for unbound code (the core routes and
+scripts) when the name is concrete."""
 
 from __future__ import annotations
 
@@ -8,7 +10,7 @@ from datetime import UTC, datetime
 import pytest
 
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import ProjectNotBound, bind_project
+from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.projects.guard import ProjectGuardedTransport
 from src.services.projects.guard_errors import (
@@ -21,6 +23,8 @@ from src.services.projects.guard_policy import check_request
 
 # These tests are about binding itself: no autouse `default` binding.
 pytestmark = pytest.mark.unbound
+
+INDEX = 'visual_search_global'
 
 
 def _record(slug: str) -> ProjectRecord:
@@ -39,85 +43,84 @@ def _record(slug: str) -> ProjectRecord:
 
 
 @pytest.fixture
-def snapshot() -> dict[str, ProjectRecord]:
-    return {'alpha': _record('alpha'), 'beta': _record('beta')}
+def alpha() -> ProjectRecord:
+    return _record('alpha')
 
 
-def test_own_index_read_passes(snapshot) -> None:
-    with bind_project(snapshot['alpha']):
-        check_request('GET', '/op_prj_alpha__items/_doc/x', None, snapshot)
+def test_unbound_code_may_name_a_concrete_index() -> None:
+    check_request('GET', f'/{INDEX}/_search', None)
+    check_request('GET', '/op_projects/_doc/project:default', None)
+    check_request('GET', f'/{INDEX}/_doc/x', None)
 
 
-def test_other_project_index_raises_cross_project_access(snapshot) -> None:
+def test_a_bound_project_naming_any_index_is_refused(alpha) -> None:
     before = cross_project_access_count()
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('GET', '/op_prj_beta__items/_doc/x', None, snapshot)
+    with (
+        bind_project(alpha),
+        pytest.raises(CrossProjectAccess, match='no project owns a search index'),
+    ):
+        check_request('GET', f'/{INDEX}/_doc/x', None)
     assert cross_project_access_count() == before + 1
 
 
-def test_wildcard_rejected(snapshot) -> None:
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('GET', '/*/_search', None, snapshot)
+def test_a_bound_project_cannot_name_a_former_project_index_either(alpha) -> None:
+    with bind_project(alpha), pytest.raises(CrossProjectAccess, match='no project owns'):
+        check_request('GET', '/op_prj_alpha__items/_doc/x', None)
 
 
-def test_all_rejected(snapshot) -> None:
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('GET', '/_all/_search', None, snapshot)
+def test_wildcard_rejected(alpha) -> None:
+    with bind_project(alpha), pytest.raises(CrossProjectAccess, match='not a concrete index name'):
+        check_request('GET', '/*/_search', None)
+    with pytest.raises(CrossProjectAccess, match='not a concrete index name'):
+        check_request('GET', '/*/_search', None)
 
 
-def test_unowned_index_passes_unbound(snapshot) -> None:
-    check_request('GET', '/visual_search_global/_search', None, snapshot)
-    check_request('GET', '/op_projects/_doc/project:default', None, snapshot)
+def test_all_rejected(alpha) -> None:
+    with bind_project(alpha), pytest.raises(CrossProjectAccess):
+        check_request('GET', '/_all/_search', None)
+    with pytest.raises(CrossProjectAccess):
+        check_request('GET', '/_all/_search', None)
 
 
-def test_unbound_plus_project_index_raises_not_bound(snapshot) -> None:
-    with pytest.raises(ProjectNotBound):
-        check_request('GET', '/op_prj_alpha__items/_doc/x', None, snapshot)
+def test_read_only_binding_rejects_write(alpha) -> None:
+    with bind_project(alpha, read_only=True), pytest.raises(ProjectReadOnly):
+        check_request('PUT', f'/{INDEX}/_doc/x', b'{}')
 
 
-def test_read_only_binding_rejects_write(snapshot) -> None:
+def test_read_only_binding_read_is_still_refused_as_no_owner(alpha) -> None:
     with (
-        bind_project(snapshot['alpha'], read_only=True),
-        pytest.raises(ProjectReadOnly),
+        bind_project(alpha, read_only=True),
+        pytest.raises(CrossProjectAccess, match='no project owns'),
     ):
-        check_request('PUT', '/op_prj_alpha__items/_doc/x', b'{}', snapshot)
+        check_request('GET', f'/{INDEX}/_doc/x', None)
 
 
-def test_read_only_binding_allows_read(snapshot) -> None:
-    with bind_project(snapshot['alpha'], read_only=True):
-        check_request('GET', '/op_prj_alpha__items/_doc/x', None, snapshot)
+def test_bulk_body_index_is_checked_like_the_url(alpha) -> None:
+    body = b'{"index": {"_index": "visual_search_faces", "_id": "x"}}\n{"class_id": 0}\n'
+    check_request('POST', '/_bulk', body)
+    with bind_project(alpha), pytest.raises(CrossProjectAccess, match='no project owns'):
+        check_request('POST', '/_bulk', body)
 
 
-def test_bulk_body_cross_project_index_rejected(snapshot) -> None:
-    body = b'{"index": {"_index": "op_prj_beta__items", "_id": "x"}}\n{"class_id": 0}\n'
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_bulk', body, snapshot)
+def test_msearch_body_index_is_checked_like_the_url(alpha) -> None:
+    body = b'{"index": "visual_search_faces"}\n{"query": {"match_all": {}}}\n'
+    check_request('POST', '/_msearch', body)
+    with bind_project(alpha), pytest.raises(CrossProjectAccess, match='no project owns'):
+        check_request('POST', '/_msearch', body)
 
 
-def test_bulk_body_own_project_passes(snapshot) -> None:
-    body = b'{"index": {"_index": "op_prj_alpha__items", "_id": "x"}}\n{"class_id": 0}\n'
-    with bind_project(snapshot['alpha']):
-        check_request('POST', '/_bulk', body, snapshot)
+def test_mget_body_index_is_checked_like_the_url(alpha) -> None:
+    body = b'{"docs": [{"_index": "visual_search_faces", "_id": "x"}]}'
+    check_request('POST', '/_mget', body)
+    with bind_project(alpha), pytest.raises(CrossProjectAccess, match='no project owns'):
+        check_request('POST', '/_mget', body)
 
 
-def test_msearch_body_cross_project_rejected(snapshot) -> None:
-    body = b'{"index": "op_prj_beta__items"}\n{"query": {"match_all": {}}}\n'
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_msearch', body, snapshot)
+def test_update_by_query_on_a_concrete_index_passes_unbound() -> None:
+    check_request('POST', f'/{INDEX}/_update_by_query', b'{}')
 
 
-def test_mget_body_cross_project_rejected(snapshot) -> None:
-    body = b'{"docs": [{"_index": "op_prj_beta__items", "_id": "x"}]}'
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_mget', body, snapshot)
-
-
-def test_update_by_query_write_verb_on_own_project_passes(snapshot) -> None:
-    with bind_project(snapshot['alpha']):
-        check_request('POST', '/op_prj_alpha__items/_update_by_query', b'{}', snapshot)
-
-
-def test_guarded_transport_delegates_and_checks() -> None:
+def test_guarded_transport_delegates_and_checks(alpha) -> None:
     calls: list[tuple[str, str]] = []
 
     class _InnerTransport:
@@ -125,25 +128,15 @@ def test_guarded_transport_delegates_and_checks() -> None:
             calls.append((method, url))
             return {'ok': True}
 
-    class _Registry:
-        def __init__(self, snap):
-            self._snap = snap
-
-        def snapshot(self):
-            return self._snap
-
-    snap = {'alpha': _record('alpha')}
-    guarded = ProjectGuardedTransport(_InnerTransport(), _Registry(snap))
+    guarded = ProjectGuardedTransport(_InnerTransport())
 
     async def _run() -> None:
-        with bind_project(snap['alpha']):
-            result = await guarded.perform_request('GET', '/op_prj_alpha__items/_doc/x')
-            assert result == {'ok': True}
-        with pytest.raises(ProjectNotBound):
-            await guarded.perform_request('GET', '/op_prj_alpha__items/_doc/x')
+        assert await guarded.perform_request('GET', f'/{INDEX}/_doc/x') == {'ok': True}
+        with bind_project(alpha), pytest.raises(CrossProjectAccess):
+            await guarded.perform_request('GET', f'/{INDEX}/_doc/x')
 
     asyncio.run(_run())
-    assert calls == [('GET', '/op_prj_alpha__items/_doc/x')]
+    assert calls == [('GET', f'/{INDEX}/_doc/x')]
 
 
 def _bulk(n_items: int, index: str) -> bytes:
@@ -153,7 +146,7 @@ def _bulk(n_items: int, index: str) -> bytes:
     return ('\n'.join([action, doc] * n_items) + '\n').encode()
 
 
-def test_bulk_document_lines_are_not_parsed(snapshot, monkeypatch) -> None:
+def test_bulk_document_lines_are_not_parsed(monkeypatch) -> None:
     from src.services.projects import guard_parse
 
     parsed: list[int] = []
@@ -164,34 +157,31 @@ def test_bulk_document_lines_are_not_parsed(snapshot, monkeypatch) -> None:
         return real_loads(text, *args, **kwargs)
 
     monkeypatch.setattr(guard_parse.json, 'loads', counting_loads)
-    with bind_project(snapshot['alpha']):
-        check_request('POST', '/_bulk', _bulk(6, 'op_prj_alpha__items'), snapshot)
+    check_request('POST', '/_bulk', _bulk(6, INDEX))
     assert len(parsed) == 6  # one action line per item
     assert max(parsed) < 200  # none of the 8 KB document lines
 
 
-def test_bulk_second_action_naming_a_foreign_index_is_still_rejected(snapshot) -> None:
-    own = _bulk(1, 'op_prj_alpha__items')
-    foreign = _bulk(1, 'op_prj_beta__items')
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_bulk', own + foreign, snapshot)
+def test_bulk_second_action_naming_a_pattern_is_still_rejected() -> None:
+    with pytest.raises(CrossProjectAccess, match='not a concrete index name'):
+        check_request('POST', '/_bulk', _bulk(1, INDEX) + _bulk(1, 'visual_search_*'))
 
 
-def test_bulk_delete_has_no_document_line(snapshot) -> None:
+def test_bulk_delete_has_no_document_line() -> None:
     body = (
-        b'{"delete": {"_index": "op_prj_alpha__items", "_id": "x"}}\n'
-        b'{"delete": {"_index": "op_prj_beta__items", "_id": "y"}}\n'
+        b'{"delete": {"_index": "visual_search_global", "_id": "x"}}\n'
+        b'{"delete": {"_index": "visual_search_*", "_id": "y"}}\n'
     )
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_bulk', body, snapshot)
+    with pytest.raises(CrossProjectAccess):
+        check_request('POST', '/_bulk', body)
 
 
-def test_bulk_document_line_that_is_not_an_object_is_refused(snapshot) -> None:
-    body = b'{"index": {"_index": "op_prj_alpha__items", "_id": "x"}}\nnot json\n'
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_bulk', body, snapshot)
+def test_bulk_document_line_that_is_not_an_object_is_refused() -> None:
+    body = b'{"index": {"_index": "visual_search_global", "_id": "x"}}\nnot json\n'
+    with pytest.raises(CrossProjectAccess):
+        check_request('POST', '/_bulk', body)
 
 
-def test_bulk_action_line_that_is_not_json_is_refused(snapshot) -> None:
-    with bind_project(snapshot['alpha']), pytest.raises(CrossProjectAccess):
-        check_request('POST', '/_bulk', b'oops\n{}\n', snapshot)
+def test_bulk_action_line_that_is_not_json_is_refused() -> None:
+    with pytest.raises(CrossProjectAccess):
+        check_request('POST', '/_bulk', b'oops\n{}\n')

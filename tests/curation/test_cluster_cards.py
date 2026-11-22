@@ -23,8 +23,9 @@ from curation._cluster_cards_helpers import (
 )
 from src.db.repos import cluster_card_reads as reads
 from src.db.repos.sum_cluster_sql import CLUSTER_TABS
+from src.domain import review_tabs
 from src.schemas.curation.clusters import ClusterCard, ClusterListResponse
-from src.services.curation import cluster_cards as cc, review_tab_clauses
+from src.services.curation import cluster_cards as cc
 from src.services.curation.cluster_cards import list_cluster_cards
 
 
@@ -275,7 +276,7 @@ def test_the_counted_card_tabs_follow_the_order_the_fill_writes_review_n() -> No
     assert set(reads.CARD_TABS) <= set(reads.CLUSTER_REVIEW_TABS)
     assert set(reads.CARD_TABS) <= set(CLUSTER_TABS)
     assert 'all' not in reads.CARD_TABS  # reads the probe results: not counted per cluster
-    assert set(reads.CLUSTER_REVIEW_TABS) <= set(review_tab_clauses.SIMPLE_TABS)
+    assert set(reads.CLUSTER_REVIEW_TABS) <= set(review_tabs.TABS)
     assert reads.CLUSTER_REVIEW_TABS[0] == 'all'
 
 

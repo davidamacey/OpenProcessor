@@ -12,8 +12,8 @@ def make_project(pg, slug: str) -> uuid.UUID:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
         conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
-            "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, %s, 'test')",
-            (project, slug, slug, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+            "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, 'test')",
+            (project, slug, slug, f'projects/{slug}', f'{slug}__', slug),
         )
     return project

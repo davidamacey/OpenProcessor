@@ -9,7 +9,6 @@ covers projects that already existed when the process booted."""
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from _class_registry_fake import registry_of
@@ -18,19 +17,10 @@ from src.config import DetectionProfile
 from src.services.projects import lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from .conftest import FakeLifecycleOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 @pytest.fixture(autouse=True)
@@ -58,7 +48,7 @@ def test_create_project_seeds_the_region_class() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
 
-    record, _ = asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
+    record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
 
     assert _class_names(record) == ['wheel']
 
@@ -67,7 +57,7 @@ def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
 
-    source, _ = asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     # alpha already has 'wheel' seeded by its own create_project call;
     # add a second class so a full-classes clone would differ from a
     # settings-only clone.
@@ -75,7 +65,6 @@ def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
 
     target, _ = asyncio.run(
         lifecycle.create_project(
-            client,
             slug='beta',
             display_name='Beta',
             clone_settings_from='alpha',
@@ -93,12 +82,11 @@ def test_clone_settings_with_classes_axis_does_not_duplicate_the_region_class() 
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
 
-    source, _ = asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     assert _class_names(source) == ['wheel']
 
     target, _ = asyncio.run(
         lifecycle.create_project(
-            client,
             slug='beta',
             display_name='Beta',
             clone_settings_from='alpha',

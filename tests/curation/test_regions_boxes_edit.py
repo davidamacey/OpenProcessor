@@ -160,6 +160,31 @@ def test_a_box_in_the_parent_frame_is_projected_through_the_item_box() -> None:
     assert created.payload.bbox == pytest.approx((0.1, 0.1, 0.5, 0.5))  # type: ignore[attr-defined]
 
 
+def test_a_box_in_the_source_frame_is_kept_as_drawn() -> None:
+    act = put_builder(
+        [{'bbox_norm': (0.3, 0.5, 0.4, 0.6)}],
+        frame='source',
+        whole_set_status=None,
+        expected_revision=None,
+        op_id='op',
+    )(seen(bbox=(0.2, 0.4, 0.6, 0.8)))
+    created = next(c for c in act.claims if c.kind is ClaimKind.BOX_CREATED)
+    assert created.payload.bbox == (0.3, 0.5, 0.4, 0.6)  # type: ignore[attr-defined]
+
+
+def test_the_parent_frame_is_the_item_crop_even_when_the_item_holds_a_region_box() -> None:
+    held = _box('b1', (0.9, 0.9, 0.95, 0.95), 'accepted')
+    act = put_builder(
+        [{'box_id': 'b1'}, {'box_id': None, 'bbox_norm': (0.5, 0.5, 1.0, 1.0)}],
+        frame='parent',
+        whole_set_status=None,
+        expected_revision=None,
+        op_id='op',
+    )(seen(bbox=(0.2, 0.4, 0.6, 0.8), boxes=[held]))
+    created = next(c for c in act.claims if c.kind is ClaimKind.BOX_CREATED)
+    assert created.payload.bbox == pytest.approx((0.4, 0.6, 0.6, 0.8))  # type: ignore[attr-defined]
+
+
 @pytest.mark.parametrize('expected', [0, 5])
 def test_a_stale_revision_refuses_every_box_edit(expected: int) -> None:
     item = seen(boxes=[_box('b1', (0.2, 0.2, 0.4, 0.4))], region_revision=3, region_seen_seq=0)

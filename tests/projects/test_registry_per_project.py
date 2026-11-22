@@ -116,29 +116,6 @@ def test_the_real_registry_is_keyed_by_the_bound_slug(tmp_path: Any, monkeypatch
         assert registry_module.get_class_registry().project == 'beta'
 
 
-def test_index_bootstrap_runs_once_per_project(tmp_path: Any, monkeypatch: Any) -> None:
-    from src.config import get_curation_config
-    from src.config.project_context import bind_project
-    from src.services.curation import index_bootstrap
-
-    created: list[str] = []
-
-    async def _fake_locked(_opensearch: Any) -> None:
-        created.append(get_curation_config().project_slug)
-        index_bootstrap._INDEXES_BOOTSTRAPPED.add(get_curation_config().project_slug)
-
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', set())
-    monkeypatch.setattr(index_bootstrap, '_bootstrap_indexes', _fake_locked)
-
-    async def _run() -> None:
-        for slug in ('alpha', 'alpha', 'beta'):
-            with bind_project(_new_record(slug, tmp_path)):
-                await index_bootstrap.ensure_indexes(object())
-
-    asyncio.run(_run())
-    assert created == ['alpha', 'beta']
-
-
 @pytest.mark.db
 @_pg
 def test_default_is_an_ordinary_bootstrapped_project() -> None:
@@ -155,12 +132,6 @@ def test_default_is_an_ordinary_bootstrapped_project() -> None:
 
     record = asyncio.run(_run()).get('default')
     assert record is not None
-    # `default` is an ordinary project (D-A): the same index names as any other slug.
-    from src.config.curation_roles import IndexRole
-
-    assert set(record.resources.indexes.values()) == {
-        f'op_prj_default__{role.value}' for role in IndexRole
-    }
     assert record.resources.class_registry_path.parts[-2:] == ('default', 'class_registry.json')
     # projects_plan.md sec5.3/sec5.5 (owner D1): model_prefix is the one
     # deliberate exception to "no default special case" -- default stays

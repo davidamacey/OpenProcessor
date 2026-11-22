@@ -3,8 +3,6 @@ in the editor schema, and is applied by the labeler for a stored pack."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
@@ -31,9 +29,6 @@ def _reset_caches():
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     fake_os = object()

@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 
 from curation._ingest_profile_world import Pool, body
 from src.services.config_store.store import reset_config_stores
-from src.services.curation import index_bootstrap
 
 
 BASE = '/curation/projects/default'
@@ -32,7 +31,6 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any):
     registry = InMemoryRegistry()
     monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'env_model')
     monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.app.resources.get_async_triton_pool', Pool)

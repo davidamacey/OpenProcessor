@@ -15,7 +15,7 @@ from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.clients.curation_opensearch import RegistryClassEntry
+from src.domain.class_registry import RegistryClassEntry
 from src.services.curation.class_counts import ClassCounts
 
 

@@ -34,14 +34,10 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> Pool:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, pool: Pool) -> TestClient:
-    from unittest.mock import AsyncMock
 
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     del pool
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     fake = object()  # the OpenSearch client: the ingest-profile routes never read it

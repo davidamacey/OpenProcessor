@@ -25,7 +25,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -35,19 +34,10 @@ from src.services.projects.guard_errors import ProjectReadOnly
 from src.services.projects.guard_policy import check_request
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from .conftest import FakeLifecycleOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
@@ -65,19 +55,13 @@ def _plant_write_probe() -> None:
     isn't."""
     bound = try_current_project()
     assert bound is not None, 'probe called with no project bound'
-    index = next(iter(bound.record.resources.indexes.values()))
-    check_request(
-        'PUT',
-        f'/{index}/_doc/m1b_probe',
-        {'planted': True},
-        {bound.record.slug: bound.record},
-    )
+    check_request('PUT', '/visual_search_global/_doc/m1b_probe', {'planted': True})
 
 
 async def _seed(client: FakeLifecycleOpenSearch) -> tuple[Any, Any]:
     registry = _registry_for(client)
-    await lifecycle.create_project(client, slug='source', display_name='Source')
-    await lifecycle.create_project(client, slug='target', display_name='Target')
+    await lifecycle.create_project(slug='source', display_name='Source')
+    await lifecycle.create_project(slug='target', display_name='Target')
     await registry.ensure_fresh()
     source = registry.get('source')
     target = registry.get('target')

@@ -8,7 +8,7 @@ in the same transaction, so a second process sees the change on its next poll
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Select, delete, func, or_, select, tuple_, update
@@ -16,20 +16,14 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.classes import ClassRegistry
 from src.db.models.config import ProjectKeymap, ProjectSettings
-from src.db.models.projects import (
-    PRE_DELETE_STATUSES,
-    DeploymentCounter,
-    Project,
-    ProjectIndex,
-    ProjectSlug,
-)
+from src.db.models.projects import PRE_DELETE_STATUSES, DeploymentCounter, Project, ProjectSlug
 from src.domain.storage_keys import make_key
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Collection
 
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
@@ -78,7 +72,7 @@ class RevisionConflictError(ProjectRepoError):
 
 @dataclass(frozen=True)
 class ProjectRow:
-    """One project as stored, with its index names by role."""
+    """One project as stored."""
 
     id: uuid.UUID
     lock_key: int
@@ -92,7 +86,6 @@ class ProjectRow:
     paused_at: dt.datetime | None
     paused_by: str | None
     origin: Any | None
-    index_prefix: str
     storage_prefix: str
     model_prefix: str
     mlflow_experiment: str
@@ -100,7 +93,6 @@ class ProjectRow:
     updated_at: dt.datetime
     created_by: str
     created_by_user_id: uuid.UUID | None
-    indexes: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -109,11 +101,9 @@ class NewProject:
 
     slug: str
     display_name: str
-    index_prefix: str
     storage_prefix: str
     model_prefix: str
     mlflow_experiment: str
-    indexes: Mapping[str, str]
     created_by: str
     description: str = ''
     origin: Any | None = None
@@ -124,7 +114,7 @@ class NewProject:
 # ---------------------------------------------------------------- reads
 
 
-def _row(project: Project, indexes: Mapping[str, str]) -> ProjectRow:
+def _row(project: Project) -> ProjectRow:
     return ProjectRow(
         id=project.id,
         lock_key=project.lock_key,
@@ -138,7 +128,6 @@ def _row(project: Project, indexes: Mapping[str, str]) -> ProjectRow:
         paused_at=project.paused_at,
         paused_by=project.paused_by,
         origin=project.origin,
-        index_prefix=project.index_prefix,
         storage_prefix=make_key(*project.storage_prefix.split('/')),
         model_prefix=project.model_prefix,
         mlflow_experiment=project.mlflow_experiment,
@@ -146,27 +135,14 @@ def _row(project: Project, indexes: Mapping[str, str]) -> ProjectRow:
         updated_at=project.updated_at,
         created_by=project.created_by,
         created_by_user_id=project.created_by_user_id,
-        indexes=dict(indexes),
     )
-
-
-def _index_names_sync(
-    session: Session, project_ids: Sequence[uuid.UUID] | None
-) -> dict[uuid.UUID, dict[str, str]]:
-    stmt = select(ProjectIndex.project_id, ProjectIndex.role, ProjectIndex.index_name)
-    if project_ids is not None:
-        stmt = stmt.where(ProjectIndex.project_id.in_(project_ids))
-    by_project: dict[uuid.UUID, dict[str, str]] = {}
-    for project_id, role, name in session.execute(stmt).all():
-        by_project.setdefault(project_id, {})[role] = name
-    return by_project
 
 
 def _one_sync(session: Session, where: Any) -> ProjectRow | None:
     project = session.execute(select(Project).where(where)).scalar_one_or_none()
     if project is None:
         return None
-    return _row(project, _index_names_sync(session, [project.id]).get(project.id, {}))
+    return _row(project)
 
 
 def get_by_slug_sync(session: Session, slug: str) -> ProjectRow | None:
@@ -176,8 +152,7 @@ def get_by_slug_sync(session: Session, slug: str) -> ProjectRow | None:
 def list_projects_sync(session: Session) -> list[ProjectRow]:
     """Every existing project (a deleted one has no row), ordered by slug."""
     projects = session.execute(select(Project).order_by(Project.slug)).scalars().all()
-    names = _index_names_sync(session, None)
-    return [_row(p, names.get(p.id, {})) for p in projects]
+    return [_row(p) for p in projects]
 
 
 def _matching(statuses: Collection[str], q: str | None) -> list[Any]:
@@ -243,9 +218,7 @@ async def list_page(
         .scalars()
         .all()
     )
-    ids = [p.id for p in projects]
-    names = await session.run_sync(lambda sync: _index_names_sync(sync, ids))
-    return [_row(p, names.get(p.id, {})) for p in projects]
+    return [_row(p) for p in projects]
 
 
 def retired_slugs_sync(session: Session) -> list[str]:
@@ -312,9 +285,9 @@ async def _claim_slug(session: AsyncSession, slug: str, created_at: dt.datetime 
 
 
 async def _insert_project_rows(
-    session: AsyncSession, values: dict[str, Any], indexes: Mapping[str, str], actor: str
+    session: AsyncSession, values: dict[str, Any], actor: str
 ) -> uuid.UUID:
-    """Slug, project, indexes, class registry, settings and keymap rows, then the counter."""
+    """Slug, project, class registry, settings and keymap rows, then the counter."""
     await _claim_slug(session, values['slug'], values.get('created_at'))
     values = {
         k: v for k, v in values.items() if not (k == 'origin' and v is None)
@@ -322,8 +295,6 @@ async def _insert_project_rows(
     project_id = (
         await session.execute(pg_insert(Project).values(**values).returning(Project.id))
     ).scalar_one()
-    for role, name in indexes.items():
-        session.add(ProjectIndex(project_id=project_id, role=role, index_name=name))
     session.add(ClassRegistry(project_id=project_id))
     session.add(ProjectSettings(project_id=project_id, updated_by=actor))
     session.add(ProjectKeymap(project_id=project_id, updated_by=actor))
@@ -343,14 +314,13 @@ async def create_project(session: AsyncSession, new: NewProject) -> ProjectRow:
         'description': new.description,
         'status': new.status,
         'origin': new.origin,
-        'index_prefix': new.index_prefix,
         'storage_prefix': new.storage_prefix,
         'model_prefix': new.model_prefix,
         'mlflow_experiment': new.mlflow_experiment,
         'created_by': new.created_by,
         'created_by_user_id': new.created_by_user_id,
     }
-    project_id = await _insert_project_rows(session, values, new.indexes, new.created_by)
+    project_id = await _insert_project_rows(session, values, new.created_by)
     row = await get_by_id(session, project_id)
     assert row is not None  # just inserted in this transaction
     return row

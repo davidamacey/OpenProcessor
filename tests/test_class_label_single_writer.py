@@ -4,7 +4,7 @@ Previously ``label_import.py`` wrote a second, parallel
 ``class_validated: True`` body (raw ``opensearch.bulk`` on the items
 index, no OCC, no restorable snapshot). Every human AND dataset-import
 class-label write now goes through ``src/services/curation/class_label.py``
-(``class_label_fields`` / ``class_label_update``).
+(``class_label_fields``).
 
 Scope note: the rule is "no dict literal sets class_validated: True
 outside class_label.py". The allowlist can name a specific ``(file, function)`` pair, not

@@ -21,11 +21,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch, in_proposal_queue, proposal_ids_stand_in
-from src.config.curation_accessors import base_curation_config
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 
 
 @pytest.fixture
@@ -40,9 +39,6 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, review_resolve, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr(
         'src.services.curation.strategy_registry.resolve_effective_default',

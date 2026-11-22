@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from fixtures.job_rows import sql
-from projects.conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from projects.conftest import FakeLifecycleOpenSearch
 
 from src.db.session import async_session_factory
 from src.services.projects import delete as delete_mod, lifecycle
@@ -30,11 +29,7 @@ def _env(tmp_path, monkeypatch):
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
     set_project_registry(ProjectRegistry())
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
+    yield
     curation_mod._default_curation_config = None
     set_project_registry(None)
 
@@ -48,8 +43,8 @@ def worker_app(queue_env):
 
 
 async def _two_projects(client):
-    await lifecycle.create_project(client, slug='alpha', display_name='Alpha')
-    await lifecycle.create_project(client, slug='beta', display_name='Beta')
+    await lifecycle.create_project(slug='alpha', display_name='Alpha')
+    await lifecycle.create_project(slug='beta', display_name='Beta')
     deleting = await delete_mod.delete_project(slug='alpha', confirm='alpha')
     async with async_session_factory()() as session:
         started = await delete_mod.start_project_delete(session, 'alpha')
@@ -90,7 +85,7 @@ def test_the_registered_task_runs_the_finish_once_and_the_slug_is_retired(
         (True,)
     ]
     assert sql(pg, "SELECT 1 FROM projects WHERE slug = 'beta'") == [(1,)]
-    assert sorted(client.deleted_indexes), 'the finish removed the project indexes once'
+    assert client.deleted_indexes == [], 'no project owns an index to remove'
     deleted = sql(pg, "SELECT payload->>'target' FROM events WHERE type = 'project.deleted'")
     assert deleted == [('alpha',)]
 

@@ -19,7 +19,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
 from sqlalchemy import text
 
 from src.clients.photo_path import (
@@ -28,7 +27,7 @@ from src.clients.photo_path import (
     get_photo_path_client,
 )
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import ProjectHasNoKeyError, bind_project
+from src.config.project_context import ProjectHasNoKeyError
 from src.config.projects import DEFAULT_SLUG, new_project_record
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
@@ -101,7 +100,7 @@ def _is_stale_building(record: ProjectRecord) -> bool:
     return (datetime.now(UTC) - updated).total_seconds() > _BUILDING_STALE_SECONDS
 
 
-async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
+async def dry_run_delete(*, slug: str) -> dict[str, Any]:
     """§4 ``DELETE ?dry_run=true``: report only, writes nothing."""
     from src.services.projects.lifecycle import _require_found, _resolve_existing
     from src.services.projects.lifecycle_checks import (
@@ -126,19 +125,6 @@ async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
     await registry.ensure_fresh()
     if not _other_active_slugs(dict(registry.snapshot()), slug):
         blocking.append({'code': 'last_active_project', 'message': _LAST_ACTIVE_MESSAGE})
-
-    indexes: list[dict[str, Any]] = []
-    for name in sorted(set(record.resources.indexes.values())):
-        try:
-            with bind_project(record, read_only=True):
-                count_resp = await client.count(index=name)
-            docs: int | None = int(count_resp.get('count') or 0)
-        except OpenSearchException:
-            # m10: a genuinely uncountable index reports null, the same
-            # rule ProjectCounts.validated already follows -- never a
-            # made-up 0 that looks like "confirmed empty".
-            docs = None
-        indexes.append({'name': name, 'docs': docs, 'store_bytes': None})
 
     dirs: list[dict[str, Any]] = []
     for path, _shared_root, _name in _project_scoped_dirs(record):
@@ -176,7 +162,6 @@ async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
     )
 
     return {
-        'indexes': indexes,
         'dirs': dirs,
         'promoted_models': promoted_models,
         'mlflow_experiment': record.resources.mlflow_experiment,
@@ -185,25 +170,6 @@ async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
         'blocking': [b['code'] for b in blocking],
         'blocking_detail': blocking,
     }
-
-
-async def _delete_indexes(client: Any, record: ProjectRecord) -> list[str]:
-    """Delete every one of the project's own indexes. M4: collects (never
-    swallows) each failure and returns the names that did not delete, so
-    the caller can leave the record retryable instead of tombstoning a
-    project some of whose indexes are still there -- orphaned, owned by
-    a slug nothing can ever reach again."""
-    failed: list[str] = []
-    for name in sorted(set(record.resources.indexes.values())):
-        try:
-            with bind_project(record):
-                await client.indices.delete(index=name, ignore=[404])
-        except Exception as exc:
-            logger.warning(
-                'project_delete_index_failed', project=record.slug, index=name, error=str(exc)
-            )
-            failed.append(name)
-    return failed
 
 
 async def _wait_for_drain(record: ProjectRecord) -> bool:
@@ -246,7 +212,7 @@ async def delete_project(
     force: bool = False,
 ) -> ProjectRecord:
     """§4 guarded delete, background-completing (delta 10): the caller gets the ``deleting`` record
-    back immediately (202), and :func:`delete_project_finish` runs the rest (drain wait, index and
+    back immediately (202), and :func:`delete_project_finish` runs the rest (drain wait, file and
     dir removal, retiring the slug) as a background task so a slow delete never blocks past a proxy
     timeout. This function only validates and flips the status."""
     from src.services.projects.lifecycle_checks import (
@@ -270,7 +236,7 @@ async def delete_project(
         )
 
     if record.status == 'deleting':
-        # Retry of a failed finish (a failed index or model-unload step leaves the row
+        # Retry of a failed finish (a failed model-unload step leaves the row
         # 'deleting'): the normal transition rule below refuses re-flipping it, so a retry needs
         # its own path. Every upfront check already passed the first time; re-running them here
         # would only block a legitimate retry. confirm is still required, so a bare accidental
@@ -567,10 +533,10 @@ async def _forget_derived(record: ProjectRecord) -> None:
 
 
 async def delete_project_finish(
-    client: Any, *, slug: str, on_rows_deleted: RowsDeleted | None = None
+    *, slug: str, on_rows_deleted: RowsDeleted | None = None
 ) -> DeleteFinished:
     """Steps 3-9 of the guarded delete (§4): validate every dir path, drain the project's jobs,
-    unload its own promoted models, delete the exact indexes, remove the kept originals and the
+    unload its own promoted models, remove the kept originals and the
     derived files through the front, remove the dirs, soft-delete the
     MLflow experiment over REST (outcome reported in :class:`DeleteFinished`), delete the control
     rows table by table (:func:`purge_project_rows`), then in one transaction retire the slug and
@@ -580,13 +546,11 @@ async def delete_project_finish(
     before any irreversible step, this claims the finish with a revision-guarded UPDATE of the
     ``deleting`` row: of two finishers reading one revision, exactly one wins, in every process.
 
-    Model unload runs before index deletion: once the indexes are gone there is no cheap step back
-    if unload then fails, where retrying an unload against an already-unloaded model is a clean
-    no-op (``ModelNotPromotedError``, handled in :func:`_unload_owned_models`).
+    Retrying an unload against an already-unloaded model is a clean no-op
+    (``ModelNotPromotedError``, handled in :func:`_unload_owned_models`).
 
     Idempotent: safe to re-run after a crash between any two steps, because every step is itself
-    idempotent (model unload tolerates "already gone", index delete uses ``ignore=[404]``,
-    ``rmtree(ignore_errors=True)``, a purge finds its finished tables empty, and a finished delete
+    idempotent (model unload tolerates "already gone", ``rmtree(ignore_errors=True)``, a purge finds its finished tables empty, and a finished delete
     is a retired slug)."""
     try:
         record = record_from_row(await get_row(slug))
@@ -598,7 +562,7 @@ async def delete_project_finish(
             )
         raise
 
-    # Validate every dir BEFORE any irreversible step (index deletion, below) runs.
+    # Validate every dir BEFORE any irreversible step runs.
     _validate_delete_paths(record)
 
     drained = await _wait_for_drain(record)
@@ -628,25 +592,12 @@ async def delete_project_finish(
 
     failed_models = await _unload_owned_models(record)
     if failed_models:
-        # Same rule as the index-delete failure below: leave the row 'deleting' (retryable via
-        # the retry path in delete_project) rather than retiring past a model still live in
-        # Triton.
+        # Leave the row 'deleting' (retryable via the retry path in delete_project) rather than
+        # retiring past a model still live in Triton.
         raise rejection(
             409,
             'project_busy',
             f"'{slug}' delete failed to unload {len(failed_models)} model(s); retry the delete",
-            project=slug,
-        )
-
-    failed_indexes = await _delete_indexes(client, record)
-    if failed_indexes:
-        # Never retire past a failed index delete -- that permanently orphans the leftover
-        # indexes (the retired slug can never re-reach them). Leave the row 'deleting' so a
-        # re-issued DELETE retries; every step here is itself idempotent.
-        raise rejection(
-            409,
-            'project_busy',
-            f"'{slug}' delete failed to remove {len(failed_indexes)} index(es); retry the delete",
             project=slug,
         )
 

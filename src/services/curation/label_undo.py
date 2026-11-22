@@ -23,13 +23,14 @@ from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.claim_builders import STEP_BACK_OPERATION_KINDS, LiveOperation
 from src.domain.claim_kinds import KINDS, ClaimKind, Layer
-from src.domain.history import HUMAN_DISCARD_WRITER, HUMAN_UNLABEL_WRITER
 from src.domain.label_ops import live_claims_of
 from src.domain.wire_ids import to_uuid
 from src.services.curation.crop_listing import crop_records_by_ids
 from src.services.curation.wire import serialize_records
 from src.services.jobs.service import start_job
 from src.services.record.human import (
+    HUMAN_DISCARD_WRITER,
+    HUMAN_UNLABEL_WRITER,
     PROBE_DISMISS_WRITER,
     REVIEW_DISMISS_WRITER,
     REVIEW_UNDISMISS_WRITER,

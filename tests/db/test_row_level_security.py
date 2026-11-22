@@ -36,9 +36,9 @@ def world(pg: PgDatabase):
         c_id = uuid.uuid4()
         conn.execute("INSERT INTO project_slugs (slug) VALUES ('charlie')")
         conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
             "model_prefix, mlflow_experiment, created_by) VALUES (%s, 'charlie', 'c', 'active', "
-            "'c__', 'projects/charlie', 'c__', 'c', 'test')",
+            "'projects/charlie', 'c__', 'c', 'test')",
             (c_id,),
         )
     return {'a': a, 'b': b, 'c': c_id}
@@ -101,7 +101,6 @@ def test_a_project_cannot_insert_another_projects_row(pg, world, table: str) -> 
     statement = next(sql for t, sql in statements() if t == table)
     params = ids(world['b'], 'a')
     params.update(
-        index_name=f'idx-{params["k"]}',
         upload_key=f'up/{params["k"]}',
         triton_name=f'm-{params["k"]}',
     )
@@ -239,8 +238,8 @@ def big(pg, world):
             pid = uuid.uuid4()
             projects.append(pid)
             conn.execute(
-                'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
-                "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', 'x', 'x', 'x', 'x', 'test')",
+                'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+                "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', 'x', 'x', 'x', 'test')",
                 (pid, slug, slug),
             )
         conn.execute(

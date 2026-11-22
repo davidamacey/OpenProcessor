@@ -55,11 +55,10 @@ STAGES: tuple[str, ...] = (
     'project_create_row',
     'project_create_registry_refresh',
     'project_create_dirs',
-    'project_create_indexes',
+    'project_create_vector_tables',
     'project_create_vlm_pin',
     'project_create_clone',
     'project_create_class_seed',
-    'project_create_verify',
     'project_create_finish',
 )
 

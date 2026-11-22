@@ -2,8 +2,7 @@
 
 ``get_curation_config()`` answers global fields from the env-built base
 instance and project-scoped fields from the project bound in the current
-context; ``idx`` and the ``*_index()`` functions resolve the bound
-project's index names at call time.
+context.
 """
 
 from __future__ import annotations
@@ -11,7 +10,6 @@ from __future__ import annotations
 from typing import Any, cast
 
 from src.config.curation import CurationConfig
-from src.config.curation_roles import INDEX_ROLE_ATTR, IndexRole, index_name
 
 
 # Fields resolved from the *bound project*'s ``ProjectResources`` rather
@@ -23,8 +21,6 @@ from src.config.curation_roles import INDEX_ROLE_ATTR, IndexRole, index_name
 #
 PROJECT_SCOPED_FIELDS: frozenset[str] = frozenset(
     {
-        'images_index',
-        'items_index',
         'class_registry_path',
         'export_root',
         'upload_root',
@@ -37,15 +33,7 @@ PROJECT_SCOPED_FIELDS: frozenset[str] = frozenset(
     }
 )
 
-# Maps a PROJECT_SCOPED_FIELDS index-role field name to the IndexRole its
-# value comes from on the bound project's ``ProjectResources.indexes``.
-_PROJECT_FIELD_INDEX_ROLE: dict[str, IndexRole] = dict(
-    zip(INDEX_ROLE_ATTR.values(), INDEX_ROLE_ATTR.keys(), strict=True)
-)
-# ^ inverts {IndexRole: attr_name} -> {attr_name: IndexRole}; both sides
-# of ``INDEX_ROLE_ATTR`` are unique so this round-trips exactly.
-
-# Maps a PROJECT_SCOPED_FIELDS non-index field name to the matching
+# Maps a PROJECT_SCOPED_FIELDS field name to the matching
 # attribute on ``ProjectResources``.
 _PROJECT_FIELD_RESOURCE_ATTR: dict[str, str] = {
     'class_registry_path': 'class_registry_path',
@@ -89,8 +77,6 @@ class CurationConfigView:
         resources = bound.record.resources
         if name == 'project_slug':
             return bound.record.slug
-        if name in _PROJECT_FIELD_INDEX_ROLE:
-            return resources.indexes[_PROJECT_FIELD_INDEX_ROLE[name]]
         return getattr(resources, _PROJECT_FIELD_RESOURCE_ATTR[name])
 
     def __repr__(self) -> str:
@@ -125,20 +111,3 @@ def get_curation_config() -> CurationConfig:
     subclass) so every existing typed call site needs no edits.
     """
     return cast('CurationConfig', CurationConfigView(base_curation_config()))
-
-
-def idx(role: IndexRole) -> str:
-    """``index_name(get_curation_config(), role)`` -- the bound project's
-    index name for ``role``."""
-    return index_name(get_curation_config(), role)
-
-
-# The bound project's index name per role, resolved at call time. Use
-# these (never a module-level constant): a name captured at import would
-# pin every request to one project's index.
-def images_index() -> str:
-    return idx(IndexRole.IMAGES)
-
-
-def items_index() -> str:
-    return idx(IndexRole.ITEMS)

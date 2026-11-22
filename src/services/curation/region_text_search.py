@@ -2,44 +2,26 @@
 
 The query is folded with the active profile's confusable map (``src/domain/region_text.py``), so
 it is compared with the stored ``text_fold`` key in the same alphabet. The record resolves it
-(``resolve_box_text``, the trigram copy and ``same_text_key``); ``region_text_match_clause`` is the
-search-engine form of the same three matches (an exact ``term``, a ``fuzzy`` query, a ``wildcard``
-on the substring sub-field) that the legacy item filter still builds until lane S9a deletes it.
+(``resolve_box_text``, the trigram copy and ``same_text_key``).
 """
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.db.repos.text_search import box_text_fold, fragment_item_keys, fuzzy_candidate_folds
 from src.db.session import project_tx
-from src.domain.region_text import (
-    BoxTextQuery,
-    TextMatch,
-    box_text_query,
-    fold,
-    fragment_key,
-    kept_folds,
-)
+from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.detection_profile import DetectionProfile
     from src.db.queries.item_filter import FilterScope
     from src.domain.item_filter import ItemFilter
-
-FUZZY_FUZZINESS = 1
-FUZZY_MAX_EXPANSIONS = 50
-
-
-def _escape_wildcard(value: str) -> str:
-    return value.replace('\\', '\\\\').replace('*', '\\*').replace('?', '\\?')
 
 
 async def same_text_key(session: AsyncSession, project_id: uuid.UUID, ref: str) -> str:
@@ -119,31 +101,3 @@ async def resolve_box_text(
     key, threshold = q.trigram
     folds, capped = await fuzzy_candidate_folds(session, project_id, key, threshold)
     return ResolvedBoxText(BoxTextQuery(folds=kept_folds(key, folds)), total_unknown=capped)
-
-
-def region_text_match_clause(
-    boxes_field: str, text: str, match: TextMatch, confusables: Mapping[str, str]
-) -> dict[str, Any]:
-    """The clause for one box (to be wrapped by ``box_query``); ``boxes_field`` is the nested
-    list's path. Raises ``ValueError`` when ``text`` has no letter or digit left to match, and
-    :class:`~src.domain.region_text.TextTooShortError` for a fragment under three characters."""
-    key = fragment_key(text, confusables) if match == 'fragment' else fold(text, confusables)
-    if not key:
-        msg = 'text must contain a letter or digit'
-        raise ValueError(msg)
-    field = f'{boxes_field}.text_fold'
-    if match == 'exact':
-        return {'term': {field: key}}
-    if match == 'fuzzy':
-        return {
-            'fuzzy': {
-                field: {
-                    'value': key,
-                    'fuzziness': FUZZY_FUZZINESS,
-                    'transpositions': True,
-                    'prefix_length': 0,
-                    'max_expansions': FUZZY_MAX_EXPANSIONS,
-                }
-            }
-        }
-    return {'wildcard': {f'{field}.sub': {'value': f'*{_escape_wildcard(key)}*'}}}

@@ -49,10 +49,10 @@ def test_dry_run_reports_owned_promoted_model(tmp_path) -> None:
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
 
-        report = await delete_mod.dry_run_delete(client, slug='cars')
+        report = await delete_mod.dry_run_delete(slug='cars')
         assert report['promoted_models'] == ['cars__detector_v1']
 
     asyncio.run(_run())
@@ -70,10 +70,10 @@ def test_dry_run_reports_a_private_promoted_model_too(tmp_path) -> None:
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
 
-        report = await delete_mod.dry_run_delete(client, slug='cars')
+        report = await delete_mod.dry_run_delete(slug='cars')
         assert report['promoted_models'] == ['cars__private_v1']
 
     asyncio.run(_run())
@@ -105,13 +105,13 @@ def test_real_delete_unloads_owned_promoted_model(tmp_path, monkeypatch) -> None
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         deleting = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
         assert deleting.status == 'deleting'
-        finished = (await delete_mod.delete_project_finish(client, slug='cars')).record
+        finished = (await delete_mod.delete_project_finish(slug='cars')).record
         assert finished.status == 'deleted'
 
     asyncio.run(_run())
@@ -141,14 +141,14 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         # No force=True: a private model must never trip `in_use`.
         deleting = await delete_mod.delete_project(slug='cars', confirm='cars')
         assert deleting.status == 'deleting'
-        finished = (await delete_mod.delete_project_finish(client, slug='cars')).record
+        finished = (await delete_mod.delete_project_finish(slug='cars')).record
         assert finished.status == 'deleted'
 
     asyncio.run(_run())

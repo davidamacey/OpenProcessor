@@ -36,8 +36,8 @@ from src.utils.class_names import normalize_class_name
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from src.clients.curation_opensearch import ClassRegistryFile
     from src.db.repos.policy_preview_reads import PreviewRow
+    from src.domain.class_registry import ClassRegistryFile
     from src.services.curation.item_doc import DetectedItem
 
 

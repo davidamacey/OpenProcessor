@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from src.config import get_curation_config
 from src.core.exceptions import RequestRejectedError
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, get_class_registry, router
+from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._config_test_models import (
     PackTestCropResult,
     PackTestPackRef,
@@ -43,7 +43,7 @@ from src.services.config_store import (
 from src.services.config_store.pack_validation import validate_pack
 from src.services.config_store.profile_validation import validate_profile
 from src.services.curation.autolabel.run_vlm import labeler_unavailable, resolve_test_vlm
-from src.services.curation.config_test_crops import fetch_test_crop_docs
+from src.services.curation.config_test_crops import fetch_test_crops, stored_source
 from src.services.curation.config_test_limits import (
     MAX_TEST_CROP_IDS,
     ConfigTestBusyError,
@@ -51,8 +51,7 @@ from src.services.curation.config_test_limits import (
     bounded,
     reserve_slot,
 )
-from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto
-from src.services.curation.image_serving import resolve_crop_root, resolve_safe_path
+from src.services.curation.derived_files import DerivedBusyError
 from src.services.curation.pack_test_run import (
     CropImageUnavailableError,
     CropInput,
@@ -168,31 +167,30 @@ def _guard_errors(exc: Exception) -> Any:
     return exc
 
 
-async def _load_crops(opensearch: Any, crop_ids: list[str]) -> list[CropInput]:
+async def _load_crops(crop_ids: list[str]) -> list[CropInput]:
     """The bound project's crops, in request order. 404 ``crop_not_found``
-    naming every missing id; a crop whose stored image path is not servable
+    naming every missing id; a crop whose photo is not servable
     is 404 ``image_not_found``."""
     ids = list(dict.fromkeys(crop_ids))
-    docs = await fetch_test_crop_docs(opensearch, ids)
-    missing = [i for i in ids if i not in docs]
+    try:
+        found = await fetch_test_crops(ids)
+    except RequestRejectedError as exc:
+        raise api_error(404, 'image_not_found', exc.detail) from exc
+    missing = [i for i in ids if i not in found]
     if missing:
         raise api_error(
             404, 'crop_not_found', f'no such crop: {", ".join(missing)}', crop_ids=missing
         )
-    crops: list[CropInput] = []
-    for crop_id in ids:
-        source = docs[crop_id].get('_source') or {}
-        bbox = source.get('bbox_norm')
-        image_path = source.get('image_path') or ''
-        if not image_path or not bbox or len(bbox) != 4:
-            raise api_error(404, 'image_not_found', f'crop {crop_id!r} has no readable image')
-        try:
-            resolve_safe_path(image_path, resolve_crop_root(image_path))
-        except RequestRejectedError as exc:
-            raise api_error(404, 'image_not_found', f'crop {crop_id!r}: {exc.detail}') from exc
-        photo = DerivedPhoto(str(source.get('image_id') or ''), image_path)
-        crops.append(CropInput(crop_id, source, photo, (bbox[0], bbox[1], bbox[2], bbox[3])))
-    return crops
+    return [
+        CropInput(
+            crop_id,
+            stored_source(found[crop_id].record),
+            found[crop_id].record,
+            found[crop_id].photo,
+            found[crop_id].bbox,
+        )
+        for crop_id in ids
+    ]
 
 
 def _pack_ref(pack: PromptPack, revision: int | None, draft: bool) -> PackTestPackRef:
@@ -203,7 +201,7 @@ def _pack_ref(pack: PromptPack, revision: int | None, draft: bool) -> PackTestPa
 
 
 @router.post('/prompt_packs/test', response_model=PackTestResponse)
-async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> PackTestResponse:
+async def test_prompt_pack(body: PackTestRequest) -> PackTestResponse:
     """Run one call of a pack over stored crops and preview each item's write.
 
     ``parse_ok: false`` (the reply did not parse) is a 200 result, not an
@@ -254,7 +252,7 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
     class_names, name_to_id = await _registry()
     if body.class_names is not None:
         class_names = body.class_names
-    crops = await _load_crops(opensearch, body.crop_ids)
+    crops = await _load_crops(body.crop_ids)
     if body.call in ('classify', 'assist') and not class_names:
         raise api_error(
             422,
@@ -397,7 +395,7 @@ def _leg_wire(leg: Leg) -> RegionTestLeg:
 
 @router.post('/region_profiles/test', response_model=RegionTestResponse)
 async def test_region_profile(
-    body: RegionTestRequest, opensearch: OpenSearchDep
+    body: RegionTestRequest,
 ) -> RegionTestResponse:
     """Run a profile's detector and segmenter legs over one stored crop, show
     every raw candidate with what the worker's selection does with it, and the
@@ -440,7 +438,7 @@ async def test_region_profile(
             _pack_ref(pack, pack_revision, pack_draft),
             _vlm_ref(endpoint, draft=body.vlm_draft is not None, labeler=labeler),
         )
-    (crop,) = await _load_crops(opensearch, [body.crop_id])
+    (crop,) = await _load_crops([body.crop_id])
     try:
         jpegs = await crop_jpegs(
             [CropRequest(crop.crop_id, crop.photo, crop.bbox)],
@@ -464,6 +462,7 @@ async def test_region_profile(
             run = await bounded(
                 run_region_test(
                     source=crop.source,
+                    record=crop.record,
                     crop_id=crop.crop_id,
                     jpeg=jpeg,
                     profile=profile,

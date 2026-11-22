@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import uuid
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _curation_app import SCOPED, mount_curation_routers
@@ -46,9 +45,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path))
     monkeypatch.setattr(curation_config, '_default_curation_config', None)
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     fake = make_fake(_corpus())
     record = _Record()
     monkeypatch.setattr(region_stage_control, 'current_project_id', lambda: uuid.UUID(int=77))

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -25,7 +24,7 @@ from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.projects.store import create_with_default_spaces, run_repo
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from .conftest import FakeLifecycleOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
@@ -39,15 +38,6 @@ def _routed(route: Any) -> Any:
             return await route(*args, session=session)
 
     return call
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 @pytest.fixture(autouse=True)

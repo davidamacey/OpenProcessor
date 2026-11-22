@@ -24,13 +24,13 @@ from src.db.repos.embedding_spaces import list_spaces
 from src.db.session import async_session_factory, deployment_tx
 from src.db.vector_ddl import qualified_of
 from src.domain.embedding_spaces import Target
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.domain.item_geometry import crop_revision
 from src.services.curation.ingest_index import commit_group
 from src.services.curation.ingest_rerun import Replaces
 from src.services.curation.item_geometry import edit_geometry
 from src.services.curation.label_ops.record import builder_for, write_recorded
 from src.services.curation.label_ops.store import NewLabelOp
+from src.services.record.human import HUMAN_LABEL_WRITER
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]

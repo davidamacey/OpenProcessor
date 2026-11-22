@@ -20,9 +20,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import router as curation_router
 
     monkeypatch.setenv('OP_SCORES_ENABLED', '1')
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr('src.routers.curation.scores.current_project_id', lambda: 'project-id')
 
     app = FastAPI()

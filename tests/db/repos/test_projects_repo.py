@@ -24,11 +24,9 @@ def new(slug: str, **kw: Any) -> repo.NewProject:
     return repo.NewProject(
         slug=slug,
         display_name=slug.title(),
-        index_prefix='op_prj_',
         storage_prefix=f'projects/{slug}',
         model_prefix=f'{slug}__',
         mlflow_experiment=f'openprocessor-{slug}',
-        indexes={'images': f'op_prj_{slug}__images', 'items': f'op_prj_{slug}__items'},
         created_by='api',
         **kw,
     )
@@ -58,7 +56,6 @@ async def test_create_then_get_and_list_return_the_project(repo_env: None) -> No
     created = await create('alpha', description='first')
     assert created.status == 'building'
     assert created.revision == 1
-    assert created.indexes == {'images': 'op_prj_alpha__images', 'items': 'op_prj_alpha__items'}
     got = await read(repo.get_by_slug, 'alpha')
     assert got == created
     assert await read(repo.get_by_id, created.id) == created
@@ -78,13 +75,12 @@ async def test_create_writes_the_satellite_rows_and_bumps_the_counter(
                 text(
                     'SELECT (SELECT count(*) FROM class_registries WHERE project_id = :p),'
                     ' (SELECT count(*) FROM project_settings WHERE project_id = :p),'
-                    ' (SELECT count(*) FROM project_keymaps WHERE project_id = :p),'
-                    ' (SELECT count(*) FROM project_indexes WHERE project_id = :p)'
+                    ' (SELECT count(*) FROM project_keymaps WHERE project_id = :p)'
                 ),
                 {'p': created.id},
             )
         ).one()
-    assert tuple(counts) == (1, 1, 1, 2)
+    assert tuple(counts) == (1, 1, 1)
 
 
 async def test_a_duplicate_slug_is_slug_taken(repo_env: None) -> None:
@@ -192,9 +188,9 @@ async def test_pause_and_resume_write_paused_at(repo_env: None) -> None:
 
 async def test_finish_delete_cascades_every_control_row(repo_env: None, pg: PgDatabase) -> None:
     created = await create('cascade', status='active')
-    skip = {'project_indexes', 'class_registries', 'project_settings', 'project_keymaps'}
+    skip = {'class_registries', 'project_settings', 'project_keymaps'}
     params = ids(created.id, 'c')
-    params.update(index_name='unused', upload_key='up/c', triton_name='m-c')
+    params.update(upload_key='up/c', triton_name='m-c')
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for table, statement in statements():
             if table not in skip:
@@ -216,7 +212,6 @@ async def test_finish_delete_cascades_every_control_row(repo_env: None, pg: PgDa
             'class_registries',
             'project_settings',
             'project_keymaps',
-            'project_indexes',
             'config_documents',
             'models',
         ):

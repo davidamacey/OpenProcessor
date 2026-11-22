@@ -1,25 +1,23 @@
 """The OpenSearch project guard: a transport-level wrapper that refuses
-every request that is not one of the shapes the codebase really sends,
-aimed at the bound project's concrete index names (see
-the project-isolation design §2.4).
+every request that is not one of the shapes the codebase really sends.
 
 It fails **closed by construction**: there is no list of bad shapes to
 keep up to date. A request passes only if it matches an allowlisted shape
 (index-scoped document/search/by-query/bulk/indices calls, a handful of
 read-only cluster facts, and the scroll/task handles those calls hand
 out), and every index it names -- in the URL, in a multi-doc body line,
-or anywhere in a search body -- is a concrete name owned by the bound
-project. Everything else raises :class:`CrossProjectAccess`: index-less
-searches, wildcards and patterns, ``_all``, aliases, ``_reindex``,
-``_sql``/``_ppl``, snapshots, remote-cluster names, unknown names under
-the project index prefix, and any body that reaches another index.
+or anywhere in a search body -- is a concrete name. Everything else
+raises :class:`CrossProjectAccess`: index-less searches, wildcards and
+patterns, ``_all``, aliases, ``_reindex``, ``_sql``/``_ppl``, snapshots,
+remote-cluster names, and any body that reaches an index it did not name.
 
-Unbound code (the non-curation ``visual_search_*`` routers) may touch only
-indexes no project owns. Which index belongs to which project comes from
-``project_indexes`` through the registry snapshot.
+No project owns a search index: the per-project indexes are gone, so a
+request made while a project is bound and naming any index is refused.
+Unbound code (the non-curation ``visual_search_*`` routers and scripts)
+may name any concrete index.
 
 Installed on the shared client at construction
-(``src.core.dependencies.OpenSearchClientFactory``) and on every script
+(``src.clients.opensearch.client.OpenSearchClient``) and on every script
 client (:func:`make_script_opensearch`). A static test
 (``tests/projects/test_no_frozen_project_config.py``) forbids
 constructing ``AsyncOpenSearch(...)`` / ``OpenSearch(...)`` anywhere else.
@@ -27,8 +25,6 @@ constructing ``AsyncOpenSearch(...)`` / ``OpenSearch(...)`` anywhere else.
 
 from __future__ import annotations
 
-import asyncio
-import time
 from collections import OrderedDict
 from typing import Any
 
@@ -44,43 +40,13 @@ _HANDLE_CAPACITY = 4096
 class ProjectGuardedTransport:
     """Wraps an ``opensearchpy`` transport's ``perform_request`` with
     :func:`check_request`. Installed once per client by
-    :func:`install_project_guard`.
-
-    ``refresh`` (optional, script clients): a coroutine function that
-    refreshes the registry, run at most every ``refresh_interval`` seconds
-    on use (serialized), since a script client has no poll loop."""
+    :func:`install_project_guard`."""
 
     project_guarded = True
 
-    def __init__(
-        self,
-        inner: Any,
-        registry: Any,
-        refresh: Any = None,
-        *,
-        refresh_interval: float = 1.0,
-    ) -> None:
+    def __init__(self, inner: Any) -> None:
         self._inner = inner
-        self._registry = registry
-        self._refresh = refresh
-        self._refresh_interval = refresh_interval
-        self._refreshed_at: float | None = None
-        self._refresh_lock = asyncio.Lock()
         self._handles: OrderedDict[str, str | None] = OrderedDict()
-
-    async def _maybe_refresh(self) -> None:
-        if self._refresh is None:
-            return
-        now = time.monotonic()
-        if self._refreshed_at is not None and now - self._refreshed_at < self._refresh_interval:
-            return
-        async with self._refresh_lock:
-            if (
-                self._refreshed_at is None
-                or time.monotonic() - self._refreshed_at >= self._refresh_interval
-            ):
-                await self._refresh()
-                self._refreshed_at = time.monotonic()
 
     def _remember(self, result: Any) -> None:
         if not isinstance(result, dict):
@@ -103,10 +69,7 @@ class ProjectGuardedTransport:
         body: Any = None,
         **kwargs: Any,
     ) -> Any:
-        await self._maybe_refresh()
-        check_request(
-            method, url, body, self._registry.snapshot(), params=params, handles=self._handles
-        )
+        check_request(method, url, body, params=params, handles=self._handles)
         result = await self._inner.perform_request(method, url, params=params, body=body, **kwargs)
         self._remember(result)
         return result
@@ -115,28 +78,24 @@ class ProjectGuardedTransport:
         return getattr(self._inner, name)
 
 
-def install_project_guard(client: Any, registry: Any, *, refresh: Any = None) -> None:
+def install_project_guard(client: Any) -> None:
     """Idempotently wrap ``client.transport`` with the project guard."""
     if getattr(client.transport, 'project_guarded', False):
         return
-    client.transport = ProjectGuardedTransport(client.transport, registry, refresh)
+    client.transport = ProjectGuardedTransport(client.transport)
 
 
 def make_script_opensearch(hosts: list[str], **kwargs: Any) -> Any:
     """The one factory for script / worker OpenSearch clients: an
-    ``AsyncOpenSearch`` with the project guard installed. Its registry is
-    refreshed on use, at most once a second, so a long-running worker
-    learns about projects created after it started."""
+    ``AsyncOpenSearch`` with the project guard installed."""
     from opensearchpy import AsyncOpenSearch
 
     from src.clients.opensearch.serializer import OrjsonSerializer
-    from src.services.projects.registry import ProjectRegistry
 
     kwargs.setdefault('use_ssl', False)
     kwargs.setdefault('serializer', OrjsonSerializer())
     client = AsyncOpenSearch(hosts=hosts, **kwargs)
-    registry = ProjectRegistry()
-    install_project_guard(client, registry, refresh=registry.ensure_fresh)
+    install_project_guard(client)
     return client
 
 
@@ -149,7 +108,5 @@ async def make_curation_opensearch() -> Any:
     wrapper = await get_opensearch()
     raw: Any = getattr(wrapper, 'client', wrapper)
     if not getattr(raw.transport, 'project_guarded', False):
-        from src.services.projects.registry import get_project_registry
-
-        install_project_guard(raw, get_project_registry())
+        install_project_guard(raw)
     return raw

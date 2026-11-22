@@ -54,7 +54,6 @@ src/services/curation/clustering/backend.py	2	optional GPU probe/cleanup: a fail
 src/services/curation/clustering/embedding_reduce.py	1	tries alternate array conversion methods; any failure moves to the next
 src/services/curation/clustering/umap_state.py	1	unpickling a stored reducer can raise anything; a failed load means refit, logged
 src/services/curation/dataset_import/runner.py	1	chunk boundary: a failed chunk is recorded as a chunk_failed issue and the import continues
-src/services/curation/index_bootstrap.py	2	bootstrap boundary: any migration or index-create failure is logged and the project is reported as not bootstrapped (retried on the next request)
 src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, OpenSearch, drain start) must not fail the ingest, logged and returns False
 src/services/curation/ops_metrics_refresh.py	2	metrics refresh boundary: one bad project, chunk or tick is logged and must not stop the loop
 src/services/curation/region_dependency_health.py	2	status endpoint boundary: an unreachable Triton or a raising segmenter checker is reported as unavailable, never a 500
@@ -70,8 +69,7 @@ src/services/face_identity/person_management.py	4	service boundary: a failed Ope
 src/services/labeling/vlm_factory.py	1	cleanup: a failing close of a retired labeler client is logged and must not mask the caller
 src/services/projects/bootstrap.py	3	startup boundary: a failed region-class seed or registry bootstrap is logged and retried with backoff
 src/services/projects/combine/execute.py	1	cleanup that must not mask the original error: a failed settle after a failed combine is logged
-src/services/projects/delete.py	2	fail closed: an unreadable model-user list blocks the delete as config_store_unavailable; a failed index delete is logged and the index listed in failed
+src/services/projects/delete.py	1	fail closed: an unreadable model-user list blocks the delete as config_store_unavailable; a failed index delete is logged and the index listed in failed
 src/services/projects/delete_models.py	1	per-model boundary: a failed unload is logged and the model is listed in failed
-src/services/projects/lifecycle.py	1	cleanup that must not mask the original error: a failed orphan-index delete is logged
 src/services/projects/registry.py	2	refresh boundary: a failed registry refresh is logged and retried on the next call; a failed confirmation read keeps the cached transitional status (which blocks), logged
 src/services/visual_search/ingest_single.py	1	single-image ingest boundary: the failure is returned as status=error with the message; a failed near-duplicate check never fails the ingest, logged

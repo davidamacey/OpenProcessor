@@ -164,7 +164,6 @@ class Projects:
             return (
                 200,
                 {
-                    'indexes': [{'name': f'op_{slug}_items', 'docs': 20, 'store_bytes': None}],
                     'dirs': [{'path': f'/data/{slug}', 'bytes': 2048}],
                     'promoted_models': [],
                     'mlflow_experiment': slug,

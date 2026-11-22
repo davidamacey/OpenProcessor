@@ -19,7 +19,6 @@ from _storage_seed import analyser, detection, item, photo, wire
 
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.services.curation.assist.apply import WRITER, apply_class
 from src.services.curation.label_ops import undo
 from src.services.curation.label_ops.record import builder_for, write_recorded
@@ -27,6 +26,7 @@ from src.services.curation.label_ops.store import NewLabelOp
 from src.services.curation.vlm_rows import opinion_row
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
+from src.services.record.human import HUMAN_LABEL_WRITER
 
 
 if TYPE_CHECKING:

@@ -14,7 +14,7 @@ from src.routers.curation._region_vocabulary_models import ActiveRegionProfileSu
 
 class HealthResponse(BaseModel):
     """Scoped ``{prefix}/health``. Project-bound keys: ``project``,
-    ``opensearch.indexes``, ``registry``, ``region_profile``; the rest are
+    ``registry``, ``region_profile``; the rest are
     deployment facts (also on the global ``/health``). See
     ``src/routers/curation/health.py``."""
 

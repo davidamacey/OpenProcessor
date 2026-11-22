@@ -6,8 +6,8 @@ from typing import Any
 
 from fastapi import HTTPException, status
 
-from src.clients.curation_opensearch import RegistryClassEntry
 from src.core.db_session import DbSessionDep
+from src.domain.class_registry import RegistryClassEntry
 from src.routers.curation._api_error import api_error
 from src.routers.curation._class_hotkeys import project_keymap_overrides, validated_hotkey
 from src.routers.curation._class_models import ClassCreateRequest, ClassUpdateRequest

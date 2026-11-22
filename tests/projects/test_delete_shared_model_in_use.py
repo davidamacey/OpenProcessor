@@ -56,9 +56,9 @@ def test_delete_refuses_when_project_owns_a_shared_model(tmp_path) -> None:
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         with pytest.raises(RequestRejectedError) as exc_info:
             await delete_mod.delete_project(slug='cars', confirm='cars')
@@ -89,9 +89,9 @@ def test_delete_force_bypasses_shared_model_block_and_logs(tmp_path, monkeypatch
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         record = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
         assert record.status == 'deleting'
@@ -115,9 +115,9 @@ def test_delete_allowed_when_project_has_no_shared_models(tmp_path) -> None:
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         record = await delete_mod.delete_project(slug='cars', confirm='cars')
         assert record.status == 'deleting'
@@ -140,9 +140,9 @@ def test_delete_refusal_names_the_project_whose_active_profile_uses_the_model(
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         with pytest.raises(RequestRejectedError) as exc_info:
             await delete_mod.delete_project(slug='cars', confirm='cars')
@@ -166,9 +166,9 @@ def test_delete_fails_closed_when_another_project_cannot_be_read(tmp_path, monke
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         with pytest.raises(RequestRejectedError) as exc_info:
             await delete_mod.delete_project(slug='cars', confirm='cars')
@@ -183,9 +183,9 @@ async def _two_projects(tmp_path, *, origin: str, shared: bool = True) -> FakeLi
     client = FakeLifecycleOpenSearch()
     set_project_registry(ProjectRegistry())
     await seed_default_project(client)
-    await lifecycle.create_project(client, slug='cars', display_name='Cars')
+    await lifecycle.create_project(slug='cars', display_name='Cars')
     await promoted_seed.seed()
-    await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+    await lifecycle.create_project(slug='dogs', display_name='Dogs')
     return client
 
 
@@ -251,8 +251,8 @@ def test_the_delete_is_allowed_once_the_share_is_removed(tmp_path) -> None:
 
 def test_the_dry_run_names_a_shared_trained_model_as_blocking(tmp_path) -> None:
     async def _run() -> None:
-        client = await _two_projects(tmp_path, origin='trained')
-        report = await delete_mod.dry_run_delete(client, slug='cars')
+        await _two_projects(tmp_path, origin='trained')
+        report = await delete_mod.dry_run_delete(slug='cars')
         assert 'in_use' in report['blocking']
         found = [b for b in report['blocking_detail'] if b['code'] == 'in_use']
         assert 'cars__detector_v1' in found[0]['message']
@@ -263,8 +263,8 @@ def test_the_dry_run_names_a_shared_trained_model_as_blocking(tmp_path) -> None:
 
 def test_the_dry_run_of_a_shared_uploaded_model_does_not_block(tmp_path) -> None:
     async def _run() -> None:
-        client = await _two_projects(tmp_path, origin='uploaded')
-        report = await delete_mod.dry_run_delete(client, slug='cars')
+        await _two_projects(tmp_path, origin='uploaded')
+        report = await delete_mod.dry_run_delete(slug='cars')
         assert 'in_use' not in report['blocking']
 
     asyncio.run(_run())

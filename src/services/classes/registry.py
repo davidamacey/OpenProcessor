@@ -14,12 +14,12 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from src.clients.curation_opensearch import ClassRegistryFile, RegistryClassEntry
 from src.config.project_context import current_project
 from src.db.models.projects import Project
 from src.db.repos import classes as repo
 from src.db.repos.classes import ClassRegistryError
 from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.domain.class_registry import ClassRegistryFile, RegistryClassEntry
 
 
 if TYPE_CHECKING:

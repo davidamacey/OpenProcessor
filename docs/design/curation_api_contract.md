@@ -158,7 +158,7 @@ document. The validation issue codes are `ValidationIssue.code`.
 
 ## Projects and lifecycle
 
-A project is an isolated dataset: its own OpenSearch indexes, class
+A project is an isolated dataset: its own class
 registry, files, config documents, jobs and promoted models. Nothing is
 shared between projects except the deployment-wide VLM endpoint registry and
 models a project explicitly shares. The `default` project always exists and
@@ -198,7 +198,7 @@ projects, plus `archived` ones with `include_archived=true`.
 | POST | `/curation/projects/{project}/unarchive` | `{expected_revision}` | `ProjectLifecycleResponse` | `409 invalid_transition`, `409 revision_conflict` |
 | DELETE | `/curation/projects/{project}` | `dry_run`, `confirm`, `force` | `200 DeleteDryRunResponse` for a dry run, otherwise `202 ProjectLifecycleResponse` | `422 confirm_mismatch`, `409 project_protected`, `409 project_busy`, `409 last_active_project`, `409 in_use` |
 | POST | `/curation/projects/{project}/clone_settings` | `CloneSettingsRequest` (`from`, `axes`, `expected_revision`) | `ProjectLifecycleResponse` | `409 target_not_empty`, `409 clone_source_not_ready`, `422 validation_failed` |
-| GET | `/stats` | | `ProjectStatsResponse` (`counts`, `indexes`, `disk`, `jobs`, `last_ingest_at`) | |
+| GET | `/stats` | | `ProjectStatsResponse` (`counts`, `disk`, `jobs`, `last_ingest_at`) | |
 | GET | `/pause` | | `PipelinePauseState` (`paused`, `paused_by`, `reason`) | |
 | POST | `/pause` | | `PipelinePauseState` | |
 | POST | `/resume` | | `PipelinePauseState` | |
@@ -232,7 +232,7 @@ axis and leave the target's keymap unchanged).
 ### Create and clone
 
 Creation runs: validate, check shard capacity, write the record as
-`building`, create indexes and directories, optionally clone, then flip to
+`building`, create vector tables and directories, optionally clone, then flip to
 `active`. A failure leaves the record `failed`. Every refusal that can be
 known up front (unknown axis, clone into itself, source not ready) is raised
 before the first write, so a refused clone burns no slug.
@@ -247,11 +247,11 @@ overwrite.
 
 ### Delete
 
-`DELETE ...?dry_run=true` writes nothing and reports `indexes[]`, `dirs[]`,
+`DELETE ...?dry_run=true` writes nothing and reports `dirs[]`,
 `promoted_models[]`, `mlflow_experiment`, `running_jobs[]`, `referenced_by[]`
 and `blocking[]` with `blocking_detail[]` (a shared model trained in the project
 is an `in_use` entry). A real delete needs
-`confirm=<slug>` and answers `202` with the `deleting` record. Index and
+`confirm=<slug>` and answers `202` with the `deleting` record. File and
 directory removal, promoted-model unload and the tombstone run in the
 background. Follow the `project.deleted` event on `/curation/events`, or poll
 `GET /curation/projects/{project}` until it answers `404`.
@@ -2531,7 +2531,7 @@ classes are reported.
 | GET | `/search/text` | `q` (required), `page`, `page_size`, `cluster_uid`, `tab`, `date_from`, `date_to`, `max_rank`, `min_blur_ratio`, `hide_near_duplicates`, `min_score`, `include_test`, `target` (`item` default, or `box`). Items plus `semantic_score`; with `target=box` the query ranks the per-box vectors and each item carries `matched_box_id` and `matched_box_stale`. `400` when `OP_SEMANTIC_SEARCH_ENABLED` is set off (it is on by default), `503` while the text encoder is not ready. A `200` carries a `Server-Timing` header with the wall milliseconds of each stage (`bootstrap`, `encode`, `filter_build`, `knn_page`, `knn`, `unembedded_count`, `hydrate`, plus `encode_cache_hit` and `os_took_ms`); `knn` and `unembedded_count` run together, so `knn_page` is their wall span, not their sum. The same stages feed the `op_search_stage_seconds{route,stage}` histogram. The JSON body is unchanged |
 | GET | `/search/similar` | `crop_id` (required), `box_id` (use that box's stored vector as the query), `target`, `exclude_self` (default true; with `box_id` and `target=box` it drops only that box, so the crop's other boxes can still match), `page`, `page_size` and the `/search/text` filters. kNN over items from the stored `pe_embedding` of `crop_id`; no encode. Items plus `semantic_score`, `unembedded_in_scope`. `400` when `OP_SEMANTIC_SEARCH_ENABLED` is set off, `404 not_found` for a crop that is not in this project (`box_not_found` for a box it lacks), `409 crop_not_embedded` (`box_not_embedded`) for a crop or box without a vector. Hides validated, dismissed, excluded and holdout items, like text search. Same `Server-Timing` header (`source_vector` replaces `encode`) |
 | POST | `/search/image` | Multipart: `image` (the picture) or `image_id` (an image already in this project), exactly one; `box` (optional normalized `x1,y1,x2,y2`, search by that region). Query params as `/search/similar` minus `crop_id`/`box_id`/`exclude_self`, plus `target`. The picture is decoded once (EXIF upright), cut to `box`, encoded with the PE image tower and ranked like `/search/similar`; nothing is stored. `400` for `invalid_request`, `bad_box`, `image_unreadable` or the flag set off, `404 image_not_found`, `413 upload_too_large`, `503 image_encoder_unavailable` |
-| GET | `/stats` | project counts, indexes, disk, jobs |
+| GET | `/stats` | project counts, disk, jobs |
 | GET | `/stats/classes` | per-class counts with `thresholds`, `adequacy`, `trainable`, `trainable_gap`, `aug_target`, `aug_gap` |
 | GET | `/stats/dataset` | the dashboard roll-up |
 | POST | `/test_holdout/freeze` | `{percent}` (1 to 50, default 10), query `force` |

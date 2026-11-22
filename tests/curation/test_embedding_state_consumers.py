@@ -1,66 +1,13 @@
-"""Every consumer of "has a vector" agrees: a vectorless item is out, its embedded twin in.
-
-The clause comes from ``embedding_state`` only; a second hand-written
-``exists`` on the item embedding field is how consumers drift apart.
-"""
+"""No consumer builds its own ``exists`` clause on the item embedding field: a second hand-written
+clause is how consumers drift apart."""
 
 from __future__ import annotations
 
 import re
-import uuid
 from pathlib import Path
-from typing import Any
-
-import pytest
-
-from curation.query_fakes import matches
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-CLUSTER = uuid.uuid5(uuid.NAMESPACE_URL, 'embedding-state-cluster')
-
-
-def _proposal(crop_id: str, *, vector: bool) -> dict[str, Any]:
-    doc: dict[str, Any] = {
-        'crop_id': crop_id,
-        'class_source': 'item_proposal',
-        'class_validated': False,
-        'test_holdout': False,
-        'cluster_uid': str(CLUSTER),
-        'confidence': 0.9,
-    }
-    if vector:
-        doc['pe_embedding'] = [0.1, 0.2]
-    return doc
-
-
-EMBEDDED_TWIN = _proposal('with', vector=True)
-VECTORLESS = _proposal('without', vector=False)
-
-
-def _bool(must: list[dict[str, Any]], must_not: list[dict[str, Any]]) -> dict[str, Any]:
-    return {'bool': {'must': must, 'must_not': must_not}}
-
-
-def _review_all() -> dict[str, Any]:
-    from src.services.curation.review_queries import build_tab_query
-
-    must, must_not, _ = build_tab_query(
-        'all', vector_field='pe_embedding', include_test=True, text=None, max_rank=None
-    )
-    return _bool(must, must_not)
-
-
-@pytest.mark.parametrize(
-    'build',
-    [_review_all],
-    ids=lambda f: f.__name__,
-)
-def test_consumer_takes_the_embedded_twin_and_not_the_vectorless_item(build: Any) -> None:
-    query = build()
-    assert matches(EMBEDDED_TWIN, query)
-    assert not matches(VECTORLESS, query)
-
 
 _EXISTS_ON_ITEM_VECTOR = re.compile(
     r"""['"]exists['"]\s*:\s*\{\s*['"]field['"]\s*:\s*"""

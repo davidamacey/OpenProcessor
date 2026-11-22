@@ -1,8 +1,6 @@
 """A real-state reason for a zero-result ``GET /review/{tab}``.
 
-Split out of :mod:`review_queries` (which owns tab *selection*) to keep
-that module under the 700-LOC pre-commit ceiling -- this module owns
-*why a queue came back empty*, computed from the record's state rather than
+This module owns *why a queue came back empty*, computed from the record's state rather than
 a canned string, so the labeler can tell an operator what to actually do
 instead of a bare "Queue empty."
 """

@@ -53,10 +53,6 @@ PERMANENT_EXCEPTIONS: dict[str, str] = {
         'the guarded OpenSearch client factory wraps every client in project isolation at '
         'construction'
     ),
-    'src/clients/opensearch/client.py -> src.services.projects.registry': (
-        'the guarded OpenSearch client factory wraps every client in project isolation at '
-        'construction'
-    ),
 }
 
 # (applies to a source path prefix, forbidden module prefixes)

@@ -62,7 +62,6 @@ UNSURE = frozenset(
         'test_live_embedding_state',
         'test_live_export',
         'test_live_generic_detector',
-        'test_live_image_counts',
         'test_live_images',
         'test_live_labels',
         'test_live_ocr',
@@ -72,7 +71,6 @@ UNSURE = frozenset(
         'test_live_regions',
         'test_live_seed_from_detector',
         'test_live_served_facts',
-        'test_live_whole_photo',
     }
 )
 

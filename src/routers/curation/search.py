@@ -57,8 +57,7 @@ async def search_text(
         None,
         description=(
             'Optional review-tab cohort id (same set GET /curation/review/{tab} '
-            'accepts) to scope the search — reuses '
-            'review_queries.build_tab_query so results stay consistent '
+            'accepts) to scope the search, so results stay consistent '
             "with that tab's plain listing. Omitted searches the whole pool."
         ),
     ),

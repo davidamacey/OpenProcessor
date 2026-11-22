@@ -2,7 +2,7 @@
   /**
    * Guarded delete. Opening it runs the served dry run
    * (`DELETE /projects/{slug}?dry_run=true`, writes nothing) and shows
-   * what would go — indexes, directories, models, running jobs — plus the
+   * what would go — directories, models, running jobs — plus the
    * served `blocking` reasons (`blocking_detail`'s message, or the bare
    * code when that's all that was served). While anything blocks, there
    * is no confirm field. Otherwise the operator types the slug and the
@@ -156,9 +156,6 @@
       <div class="mb-3 max-h-56 overflow-auto rounded border border-line p-2 text-meta">
         <p class="mb-1 text-fg-2">Would delete:</p>
         <ul class="space-y-0.5 text-fg-2" data-testid="delete-project-report">
-          {#each report.indexes as ix (ix.name)}
-            <li>index <code>{ix.name}</code> · {ix.docs} docs</li>
-          {/each}
           {#each report.dirs as d (d.path)}
             <li>
               directory <code>{d.path}</code> · {formatBytes(d.bytes)}

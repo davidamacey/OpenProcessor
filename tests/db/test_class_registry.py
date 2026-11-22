@@ -9,7 +9,6 @@ import uuid
 import psycopg
 import pytest
 from _research_seed import make_project
-from sqlalchemy import text
 
 from src.db.repos import classes as repo
 from src.db.repos.classes import (
@@ -210,18 +209,6 @@ async def test_every_write_bumps_the_revision(project) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_rename_and_a_merge_write_no_outbox_row(project) -> None:
-    async def run(s):
-        a = (await repo.add_class(s, project, 'a')).class_id
-        b = (await repo.add_class(s, project, 'b')).class_id
-        await repo.update_class(s, project, a, name='alpha')
-        await repo.merge_class(s, project, a, b)
-        return (await s.execute(text('SELECT count(*) FROM search_projection_tasks'))).scalar_one()
-
-    assert await _in_tx(project, run) == 0
-
-
-@pytest.mark.asyncio
 async def test_a_rolled_back_rename_leaves_the_name(project) -> None:
     async def setup(s):
         return (await repo.add_class(s, project, 'a')).class_id
@@ -236,10 +223,9 @@ async def test_a_rolled_back_rename_leaves_the_name(project) -> None:
         await _in_tx(project, rename_then_fail)
 
     async def check(s):
-        n = (await s.execute(text('SELECT count(*) FROM search_projection_tasks'))).scalar_one()
-        return n, (await repo.get_class(s, project, a)).name  # type: ignore[union-attr]
+        return (await repo.get_class(s, project, a)).name  # type: ignore[union-attr]
 
-    assert await _in_tx(project, check) == (0, 'a')
+    assert await _in_tx(project, check) == 'a'
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,7 @@
 """Review queues: the queue registry, labels, served filters and the catalog.
 
 Owns *which queues exist and what each one advertises* (``GET {prefix}/review/tabs``);
-:mod:`~src.services.curation.review_queries` owns what a tab matches and
+:mod:`src.db.queries.item_filter.review` owns what a tab matches and
 :mod:`~src.services.curation.review_reasons` the per-item reason text.
 """
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 
 # The queues, in the order the rail shows them. Every other id in
-# ``review_tab_clauses.SIMPLE_TABS`` is a ``review_tab`` filter value only, never a path.
+# ``review_tabs.TABS`` is a ``review_tab`` filter value only, never a path.
 QUEUES: tuple[str, ...] = (
     'to_label',
     'check_machine',

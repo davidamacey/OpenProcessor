@@ -160,7 +160,7 @@ class _StopError(Exception):
     """Ends the create after the step under test."""
 
 
-def test_a_project_build_makes_its_vector_tables_before_its_search_indexes(
+def test_a_project_build_makes_its_vector_tables_after_the_registry_sees_the_project(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
     from families_b.support import record_for
@@ -176,10 +176,6 @@ def test_a_project_build_makes_its_vector_tables_before_its_search_indexes(
 
     async def tables(record: Any) -> list[str]:
         order.append(f'vector_tables:{record.lock_key}')
-        return []
-
-    async def indexes(_client: Any) -> None:
-        order.append('search_indexes')
         raise _StopError
 
     async def run_repo(*_args: Any, **_kwargs: Any) -> None:
@@ -188,7 +184,6 @@ def test_a_project_build_makes_its_vector_tables_before_its_search_indexes(
     monkeypatch.setattr(lifecycle, 'get_project_registry', _Registry)
     monkeypatch.setattr(lifecycle, 'create_vector_tables', tables)
     monkeypatch.setattr(lifecycle, 'run_repo', run_repo)
-    monkeypatch.setattr('src.services.curation.index_bootstrap.ensure_indexes', indexes)
     record = record_for(uuid.uuid4(), 'fresh', lock_key=9)
     record = dataclasses.replace(
         record,
@@ -199,5 +194,5 @@ def test_a_project_build_makes_its_vector_tables_before_its_search_indexes(
         ),
     )
     with pytest.raises(_StopError):
-        asyncio.run(lifecycle.build_project(object(), record, activate=False))
-    assert order == ['registry', 'vector_tables:9', 'search_indexes']
+        asyncio.run(lifecycle.build_project(record, activate=False))
+    assert order == ['registry', 'vector_tables:9']

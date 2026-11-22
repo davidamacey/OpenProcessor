@@ -20,7 +20,6 @@ function json(body: unknown, status = 200): Response {
 }
 
 const report = (over: Record<string, unknown> = {}) => ({
-  indexes: [],
   dirs: [],
   promoted_models: [],
   mlflow_experiment: 'alpha',

@@ -9,7 +9,6 @@ import pytest
 from _class_registry_fake import use_registry
 
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 from src.core.db_session import get_db
 
 
@@ -17,7 +16,7 @@ if TYPE_CHECKING:
     from _class_registry_fake import InMemoryRegistry
 
 BASE = '/curation/projects/default'
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 
 
 def _proposal_doc(crop_id: str) -> dict[str, object]:

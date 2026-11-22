@@ -9,10 +9,12 @@ here is the code under test: it is the boundary the routes talk to.
 from __future__ import annotations
 
 import copy
+import datetime as dt
 import hashlib
 import io
 import json
-from dataclasses import dataclass, field
+import uuid
+from dataclasses import dataclass, field, fields
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +26,9 @@ from PIL import Image
 from curation.conftest import SCOPED, VlmApi, good_probe
 from curation.derived_fakes import FakeDerivedEngine, derived_folder
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
+from src.db.repos.item_records import BoxRecord, ItemRecord, ItemStateRecord
+from src.services.curation.config_test_crops import StoredCrop
+from src.services.curation.derived_files import DerivedPhoto
 
 
 if TYPE_CHECKING:
@@ -34,7 +38,7 @@ if TYPE_CHECKING:
 
     from src.domain import frame_engine_wire as wire
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 VLM_HOST = 'a.vlm.test'
 SEGMENTER_URL = 'http://seg.test:8000'
 ITEM_BOX = [0.1, 0.1, 0.9, 0.9]
@@ -181,9 +185,49 @@ def _install_derived_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
 
 
+def record_of(doc: dict[str, Any], n: int) -> ItemRecord:
+    """The typed record of a seeded item document: what ``fetch_test_crops`` reads from the store."""
+    crop = uuid.UUID(int=n)
+    now = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    state: dict[str, Any] = {f.name: None for f in fields(ItemStateRecord)} | {
+        'photo_key': n, 'crop_id': crop, 'bbox': list(doc['bbox_norm']), 'area': 0.64, 'rank': 1,
+        'geometry_source': 'detector', 'geometry_revision': 0, 'class_unresolved': False,
+        'vlm_suggestion_dismissed': False, 'needs_new_class': False, 'excluded': False,
+        'audit_sample': False, 'combine_conflict': False, 'region_seen_seq': 0,
+        'geometry_pinned': False, 'created_at': now, 'updated_at': now, 'vlm_class_empty': False,
+        'class_id': doc.get('class_id'), 'class_source': doc.get('class_source') or None,
+        'label_source': doc.get('label_source') or None,
+        'class_validated': bool(doc.get('class_validated')),
+        'class_confidence': doc.get('confidence'), 'holdout': bool(doc.get('test_holdout')),
+        'region_status': doc.get('region_status'),
+        'region_validated': bool(doc.get('region_validated')),
+        'region_verifier': doc.get('region_verifier'),
+        'region_count': int(doc.get('region_count') or 0),
+        'region_rejected_count': int(doc.get('region_rejected_count') or 0),
+        'region_revision': int(doc.get('region_revision') or 0),
+    }  # fmt: skip
+    boxes = tuple(
+        BoxRecord(
+            box_id=b['box_id'], box_key=None, bbox=list(b['bbox_norm']), state=b['state'],
+            score=b.get('score'), detector=b.get('detector'),
+            detector_version=b.get('detector_version'), source=b.get('source'),
+            bbox_correct=b.get('bbox_correct'), confidence=b.get('confidence'),
+            rejection_reason=b.get('rejection_reason'), text=b.get('text'),
+            text_source=b.get('text_source'), text_choice=None, text_disagreement=None,
+            text_fold=None, ordinal=i, detected_at=None,
+        )
+        for i, b in enumerate(doc.get('region_boxes') or [], start=1)
+    )  # fmt: skip
+    return ItemRecord(
+        item_key=n, crop_id=crop, photo_key=n, image_id=uuid.UUID(hex=doc['image_id']),
+        photo_source=None, class_name=doc.get('class_name') or None,
+        state=ItemStateRecord(**state), boxes=boxes,
+    )  # fmt: skip
+
+
 def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Stack:
     from curation.conftest import ACTIVE
-    from src.routers.curation import _raw_opensearch_dep, config_test as config_test_mod
+    from src.routers.curation import config_test as config_test_mod
     from src.services.curation import image_serving
 
     upstream = Upstream()
@@ -216,8 +260,20 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     use_registry(registry)
 
     items = QueryFakeOpenSearch({ITEMS: {}})
-    hybrid = items
-    vlm_api.client.app.dependency_overrides[_raw_opensearch_dep] = lambda: hybrid
+
+    async def fetch_test_crops(crop_ids: list[str]) -> dict[str, StoredCrop]:
+        docs = items.store[ITEMS]
+        return {
+            crop_id: StoredCrop(
+                record_of(docs[crop_id], n),
+                DerivedPhoto(docs[crop_id]['image_id'], docs[crop_id]['image_path']),
+                tuple(docs[crop_id]['bbox_norm']),
+            )
+            for n, crop_id in enumerate(crop_ids, start=1)
+            if crop_id in docs
+        }
+
+    monkeypatch.setattr(config_test_mod, 'fetch_test_crops', fetch_test_crops)
 
     vlm_api.probe_record[0] = good_probe(root='org/a-root')
     vlm_api.ready('ua', base_url=f'http://{VLM_HOST}/v1', model='alias-a')

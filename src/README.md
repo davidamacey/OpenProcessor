@@ -25,7 +25,7 @@ src/
 │   ├── face_identity/, visual_search/, duplicate_detection/
 │   └── inference.py, embedding.py, analyze_pipeline.py, ...
 ├── clients/             # Triton clients and pool, OpenSearch (opensearch/,
-│                        #   curation_opensearch/), OCC helpers, PE encoder
+│                        #   the core indexes), OCC helpers, PE encoder
 ├── domain/              # Pure rules shared by clients and services
 ├── schemas/             # Pydantic wire models
 ├── config/              # settings.py, curation config, project context, retired-env guard

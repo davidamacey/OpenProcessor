@@ -15,9 +15,7 @@ if TYPE_CHECKING:
 
 
 _FACTORY = 'src/clients/opensearch/client.py'
-_FACTORY_SOURCE = (
-    'from src.services.projects.guard import g\nfrom src.services.projects.registry import r\n'
-)
+_FACTORY_SOURCE = 'from src.services.projects.guard import g\n'
 
 
 def run(repo: ScratchRepo) -> int:
@@ -189,7 +187,7 @@ def test_the_exception_does_not_cover_another_file(scratch_repo: ScratchRepo) ->
 
 
 def test_a_stale_exception_fails(scratch_repo: ScratchRepo) -> None:
-    scratch_repo.write(_FACTORY, 'from src.services.projects.guard import g\n')
+    scratch_repo.write(_FACTORY, 'x = 1\n')
     assert run(scratch_repo) == 1
 
 

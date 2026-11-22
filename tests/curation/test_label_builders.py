@@ -10,8 +10,8 @@ import pytest
 
 from curation.seen_fakes import seen
 from src.domain.claim_kinds import ClaimKind
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.services.curation.label_ops.record import builder_for
+from src.services.record.human import HUMAN_LABEL_WRITER
 
 
 OP = '33333333-3333-4333-8333-333333333333'

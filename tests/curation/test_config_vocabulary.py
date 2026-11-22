@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
@@ -37,9 +35,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {'name': 'my_detector', 'state': 'READY', 'version': '1'},
         ]
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr(
         TritonControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )

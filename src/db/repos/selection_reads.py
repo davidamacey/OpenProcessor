@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 
 Sample = Literal['random', 'largest']
 
-# The lock rule of ``src/clients/occ_locks.py`` as columns of the folded state, in two parts. The
+# The lock rule (``src/domain/fold_locks.py``) as columns of the folded state, in two parts. The
 # class half is the columns of ``fold_locks.is_locked_class``: a person or a validated import set the
 # class, or the item is in the test holdout. A question about the class (a machine class writer's
 # selection) asks only this half: a person's box does not lock the class. An item with no class

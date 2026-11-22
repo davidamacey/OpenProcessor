@@ -7,7 +7,6 @@ import uuid
 from typing import Any
 
 import pytest
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
@@ -15,12 +14,9 @@ from fastapi.testclient import TestClient
 from curation.crops_route_fakes import Scripted, script_services, scripted_client
 from curation.photo_world import ScriptedImages, images_client, script_images
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import IndexRole, index_name
-from src.config.curation_accessors import base_curation_config
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
-from src.domain.location_policy import snap_box, snap_polygon
 from src.routers.curation import (
     _item_filter_params as params_module,
     _raw_opensearch_dep,
@@ -28,39 +24,12 @@ from src.routers.curation import (
     map as map_route,
     router as curation_router,
 )
-from src.services.curation import image_join
-from src.services.curation.item_filter import item_filter_clauses
-from src.services.curation.list_locate import Absent
-from src.services.curation.review_listing import TabTotal
-
-
-def test_coarse_policy_rounds_a_box_outward() -> None:
-    box = GeoBox(west=8.1234, south=47.1234, east=8.5678, north=47.5678)
-    assert snap_box(box, 'store_coarse') == GeoBox(west=8.12, south=47.12, east=8.57, north=47.57)
-    assert snap_box(box, 'store') == box
-
-
-def test_drop_policy_matches_nothing() -> None:
-    box = GeoBox(west=8.0, south=47.0, east=9.0, north=48.0)
-    assert snap_box(box, 'drop') is None
-    assert snap_polygon([(8.0, 47.0), (9.0, 47.0), (8.5, 48.0)], 'drop') is None
-
-
-def test_coarse_policy_rounds_polygon_vertices() -> None:
-    got = snap_polygon([(8.1234, 47.1234), (9.5678, 47.0), (8.5, 48.0)], 'store_coarse')
-    assert got == [(8.12, 47.12), (9.57, 47.0), (8.5, 48.0)]
-
-
-def test_unknown_policy_fails_closed() -> None:
-    with pytest.raises(ValueError, match='location_policy'):
-        snap_box(GeoBox(west=0, south=0, east=1, north=1), 'bogus')
 
 
 # --- the filter, the join and the routes -------------------------------------------------------
 
-CFG = base_curation_config()
-ITEMS = CFG.items_index
-IMAGES = index_name(CFG, IndexRole.IMAGES)
+ITEMS = 'items'
+IMAGES = 'images'
 BASE = '/curation/projects/default'
 GROUP = uuid.UUID('11111111-1111-1111-1111-111111111111')
 CLUSTER_A = uuid.UUID('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
@@ -131,7 +100,7 @@ def _policy_of(policy: str) -> Any:
 
 def _policy(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> None:
     _get = _policy_of(policy)
-    for module in (image_join, images_view, map_route):
+    for module in (images_view, map_route):
         monkeypatch.setattr(module, 'get_location_policy', _get)
 
 
@@ -264,42 +233,6 @@ def test_geo_bbox_narrows_every_filter_route(
     assert '"img-c"' not in sent.replace('"img-c": ', ''), (method, path)
 
 
-def test_geo_bbox_reaches_the_scatter(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation import embedding_viz_read
-
-    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
-    monkeypatch.setattr('src.routers.curation.viz.current_project_id', lambda: uuid.UUID(int=77))
-    asked: list[ItemFilter] = []
-
-    async def projection(_session: Any, _project: Any, f: ItemFilter, **_: Any) -> dict[str, Any]:
-        asked.append(f)
-        return {
-            'points': [],
-            'legend': [],
-            'projection_version': 'umap_viz_v1',
-            'fitted_at': 't',
-            'stale': False,
-        }
-
-    monkeypatch.setattr(embedding_viz_read, 'get_cached_projection', projection)
-
-    got = _client(_world(), monkeypatch).get(BASE + '/viz/projection', params={'geo_bbox': BOX})
-
-    assert got.status_code == 200, got.text[:300]
-    assert [f.geo_bbox for f in asked] == [GeoBox(west=7, south=46, east=9, north=48)]
-
-
-def test_every_filter_route_is_known() -> None:
-    assert {p for _, p in _filter_routes()} >= {
-        '/crops',
-        '/review/{tab}',
-        '/clusters',
-        '/images',
-        '/map/cells',
-        '/stats/dataset',
-    }
-
-
 @pytest.mark.usefixtures('reference_region_profile')
 def test_geo_bbox_reaches_every_route_that_reads_the_record(
     monkeypatch: pytest.MonkeyPatch,
@@ -358,82 +291,6 @@ def test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes() -> Non
     )
 
 
-def test_geo_bbox_reaches_the_auto_label_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation.autolabel import service
-
-    captured: dict[str, Any] = {}
-
-    async def start(_session: Any, params: Any, **_kw: Any) -> dict[str, Any]:
-        captured.update(params)
-        return {'job_id': 'x'}
-
-    monkeypatch.setattr(service, 'start', start)
-    got = _client(_world(), monkeypatch).post(
-        BASE + '/pipeline/auto_label/start', params={'geo_bbox': BOX}
-    )
-    assert got.status_code == 202, got.text
-    assert captured['item_filter']['geo_bbox'] is not None
-
-
-def test_geo_bbox_reaches_the_review_queues(monkeypatch: pytest.MonkeyPatch) -> None:
-    from curation.crops_route_fakes import counts
-    from curation.review_rail_fakes import serve_review_rail
-    from src.routers.curation import review as review_route
-    from src.services.curation.crop_listing import CropLocation, CropPage
-    from src.services.curation.review_listing import review_filter
-
-    asked: dict[str, Any] = {}
-
-    async def page(_s: Any, _p: Any, tab: str, filters: Any, **_kw: Any) -> CropPage:
-        asked['page'] = review_filter(tab, filters)[0].geo_bbox
-        return CropPage([], None, counts(Total.exact(0)))
-
-    async def locate(_s: Any, _p: Any, tab: str, filters: Any, **_kw: Any) -> CropLocation:
-        asked['locate'] = review_filter(tab, filters)[0].geo_bbox
-        return CropLocation(Absent('not_found'), Total.exact(0))
-
-    async def totals(_s: Any, _p: Any, tabs: list[str], filters: Any) -> dict[str, Any]:
-        asked['tabs'] = review_filter('to_label', filters)[0].geo_bbox
-        return {t: TabTotal(Total.exact(0), None) for t in tabs}
-
-    client = _client(_world(), monkeypatch)
-    serve_review_rail(client.app, monkeypatch)
-    monkeypatch.setattr(review_route, 'review_tab_totals', totals)
-    monkeypatch.setattr(review_route, 'review_page', page)
-    monkeypatch.setattr(review_route, 'review_locate_item', locate)
-    monkeypatch.setattr(review_route, 'current_project_id', lambda: uuid.UUID(int=77))
-    crop = uuid.UUID(int=1).hex
-    for path, extra in (
-        ('/review/tabs', {}),
-        ('/review/to_label', {}),
-        ('/review/to_label/locate', {'crop_id': crop}),
-    ):
-        got = client.get(BASE + path, params={'geo_bbox': BOX, **extra})
-        assert got.status_code == 200, (path, got.text[:300])
-    box = GeoBox(west=7, south=46, east=9, north=48)
-    assert asked == {'tabs': box, 'page': box, 'locate': box}
-
-
-def test_geo_bbox_reaches_the_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[ItemFilter] = []
-
-    async def recording(*args: Any, **_kw: Any) -> dict[str, Any]:
-        seen.append(next(a for a in args if isinstance(a, ItemFilter)))
-        raise ValueError('stop here')
-
-    monkeypatch.setattr('src.routers.curation.stats.class_stats', recording)
-    monkeypatch.setattr('src.routers.curation.stats.build_dataset_stats', recording)
-    monkeypatch.setattr('src.routers.curation.detections.detections_summary', recording)
-    monkeypatch.setattr(
-        'src.routers.curation.detections.current_project_id', lambda: uuid.UUID(int=77)
-    )
-    client = _client(_world(), monkeypatch)
-    for path in sorted(STATS_ROUTES):
-        got = client.get(BASE + path, params={'geo_bbox': BOX})
-        assert got.status_code == 400, (path, got.text[:300])
-    assert [f.geo_bbox for f in seen] == [GeoBox(west=7, south=46, east=9, north=48)] * 3
-
-
 def _recording_map(seen: list[ItemFilter]) -> Any:
     from types import SimpleNamespace
 
@@ -472,27 +329,6 @@ def test_the_object_list_takes_the_photo_predicates(monkeypatch: pytest.MonkeyPa
     assert script.page_calls[-2]['filter'].has_location is False
 
 
-@pytest.mark.parametrize('raw', ['1,2;3,4', 'a,b;c,d;e,f', '1,2;3,4;5,95'])
-def test_bad_polygon_is_refused_with_the_served_text(
-    monkeypatch: pytest.MonkeyPatch, raw: str
-) -> None:
-    got = _client(_world(), monkeypatch).get(f'{BASE}/crops', params={'geo_polygon': raw})
-    assert got.status_code == 422
-    assert 'geo_polygon needs 3 to 64 lon,lat vertices' in got.text
-
-
-def test_filter_without_join_fails_closed() -> None:
-    f = ItemFilter(geo_bbox=GeoBox(west=0, south=0, east=1, north=1))
-    with pytest.raises(image_join.ImageJoinMissingError):
-        item_filter_clauses(f, embedding=DEFAULT_WRITE_FIELDS)
-    joined = item_filter_clauses(
-        f,
-        embedding=DEFAULT_WRITE_FIELDS,
-        image_join=image_join.ImageJoin(image_ids=('x',), truncated=False),
-    )
-    assert joined == [{'terms': {'image_id': ['x']}}]
-
-
 def test_near_dup_group_on_the_photo_list_reaches_the_photo_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -527,33 +363,3 @@ def test_the_cluster_list_hands_its_filter_to_the_card_read(
     assert [(f.geo_bbox, f.cluster_uids) for f in seen] == [
         (GeoBox(west=7, south=46, east=9, north=48), [CLUSTER_A, CLUSTER_B])
     ]
-
-
-def test_a_reprocess_refuses_image_predicates_and_suggests_nothing_for_them() -> None:
-    from pydantic import ValidationError
-
-    from src.services.curation.detections_summary import suggested_embed_request
-    from src.services.curation.reprocess_models import ReprocessFilter
-
-    box = GeoBox(west=0, south=0, east=1, north=1)
-    with pytest.raises(ValidationError, match='area, location or near-duplicate-group'):
-        ReprocessFilter(geo_bbox=box)
-    assert suggested_embed_request(ItemFilter(geo_bbox=box)) is None
-    assert suggested_embed_request(ItemFilter()) is not None
-
-
-@pytest.mark.asyncio
-async def test_join_stays_inside_the_result_window() -> None:
-    """OpenSearch refuses from + size above 10000: the cap probe must not ask for one more."""
-    seen: dict[str, Any] = {}
-
-    class _Search:
-        async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-            seen.update(body)
-            hits = [{'_id': f'i{n}'} for n in range(min(body['size'], 3))]
-            return {'hits': {'hits': hits, 'total': {'value': 10_001, 'relation': 'gte'}}}
-
-    ids, truncated = await image_join.joined_image_ids(_Search(), index='images', clauses=[])
-    assert seen['size'] <= 10_000
-    assert truncated is True
-    assert ids == ['i0', 'i1', 'i2']

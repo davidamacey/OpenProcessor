@@ -107,7 +107,7 @@ def test_default_binds_the_whole_process_from_the_registry(monkeypatch: pytest.M
     record = script_binding.bind_script_project('default')
     assert current_project().record.slug == 'default'
     assert not current_project().read_only
-    assert record.resources.indexes == current_project().record.resources.indexes
+    assert record.resources == current_project().record.resources
 
 
 def test_archived_default_binds_read_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,20 +127,21 @@ def test_unreadable_registry_refuses_to_bind(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_script_client_is_guarded(monkeypatch: pytest.MonkeyPatch) -> None:
-    alpha, beta = _record('alpha'), _record('beta')
-    _serve(monkeypatch, [alpha, beta])
+    """No project owns a search index: a script bound to a project cannot name one."""
+    beta = _record('beta')
+    _serve(monkeypatch, [beta])
     inner = _FakeInnerTransport()
     client = guard.make_script_opensearch(['http://127.0.0.1:9'])
     client.transport._inner = inner
-    bind_process_project(beta)
 
     async def _run() -> None:
-        await client.search(index='op_prj_beta__items', body={})
+        await client.search(index='visual_search_global', body={})
+        bind_process_project(beta)
         with pytest.raises(guard_errors.CrossProjectAccess):
-            await client.search(index='op_prj_alpha__items', body={})
+            await client.search(index='visual_search_global', body={})
 
     asyncio.run(_run())
-    assert inner.passed == ['POST /op_prj_beta__items/_search']
+    assert inner.passed == ['POST /visual_search_global/_search']
 
 
 def test_unknown_or_building_project_refuses(monkeypatch: pytest.MonkeyPatch) -> None:

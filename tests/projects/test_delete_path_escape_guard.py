@@ -64,7 +64,7 @@ def test_delete_refuses_path_escape_for_corrupted_bakeoff_results_dir(
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(registry.ensure_fresh())
 
     record = registry.get('alpha')
@@ -81,7 +81,7 @@ def test_delete_refuses_path_escape_for_corrupted_bakeoff_results_dir(
     assert deleting.status == 'deleting'
 
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'path_escape'
     assert exc_info.value.status_code == 500
     assert escaped_dir.is_dir(), 'the escaped directory must survive, untouched'
@@ -122,8 +122,8 @@ def test_delete_refuses_path_escape_when_dir_points_at_the_shared_root_itself(
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     record = registry.get('alpha')
@@ -153,7 +153,7 @@ def test_delete_refuses_path_escape_when_dir_points_at_the_shared_root_itself(
     assert deleting.status == 'deleting'
 
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'path_escape'
     assert exc_info.value.status_code == 500
 
@@ -172,7 +172,7 @@ def test_path_escape_check_runs_before_the_irreversible_index_delete(monkeypatch
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(registry.ensure_fresh())
 
     record = registry.get('alpha')
@@ -187,7 +187,7 @@ def test_path_escape_check_runs_before_the_irreversible_index_delete(monkeypatch
     assert deleting.status == 'deleting'
 
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'path_escape'
 
     assert client.deleted_indexes == [], (

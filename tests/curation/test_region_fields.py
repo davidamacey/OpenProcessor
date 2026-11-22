@@ -3,8 +3,7 @@
 See ``docs/design/curation_design_rationale.md`` §4. This file
 covers defaults + overridability only — the mapping/query agreement
 property (the index-mapping builder produces the same key set as a
-``RegionFields`` instance) is covered separately, alongside
-``curation_opensearch/bodies_core.py`` (and its mapping builder).
+``RegionFields`` instance) was proved beside the search-index package that S9a deleted.
 
 This file legitimately
 constructs a ``roi_*``-named instance to prove overridability without

@@ -1,6 +1,6 @@
 """The wire's lock flags, evaluated on folded state (15a section 4.4).
 
-``label_locked`` and a box's ``locked`` keep today's predicates (``src/clients/occ_locks.py``) so
+``label_locked`` and a box's ``locked`` keep the predicates the document store used, so
 the screens read the same answers; they are computed on the folded row, not stored. Writers do not
 consult them any more: a machine write can no longer change what a claim decides, so the lock rule
 is the shape of the data.

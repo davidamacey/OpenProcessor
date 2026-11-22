@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.clients.occ import OCCFinalConflictError
-from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.error_handlers import occ_final_conflict_response
 
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
 
 
 def items_index() -> str:
-    return get_curation_config().items_index
+    return 'items'
 
 
 def proposal(crop_id: str, **extra: Any) -> dict[str, Any]:
@@ -206,11 +205,9 @@ def build_env(
 
     import src.config.curation_accessors as accessors
     from src.routers.curation import _common, _raw_opensearch_dep, crops_write, router
-    from src.services.curation import index_bootstrap
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setattr(accessors, '_default_curation_config', None)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     registry = InMemoryRegistry()
     class_ids = {name: registry.add(name) for name in ('widget', 'gadget', 'gizmo')}
     monkeypatch.setattr(crops_write, 'get_class_registry', lambda: registry)

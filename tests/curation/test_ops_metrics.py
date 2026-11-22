@@ -50,7 +50,6 @@ SPEC: dict[str, tuple[str, tuple[str, ...], str | None]] = {
     'op_decode_route_total': ('counter', ('route', 'path'), None),
     'op_engine_probe_total': ('counter', ('outcome',), None),
     'op_ingest_batch_fallback_total': ('counter', ('stage', 'reason'), None),
-    'op_ingest_whole_total': ('counter', ('event',), None),
     'op_queue_depth': ('gauge', ('queue', 'project'), 'livemostrecent'),
     'op_worker_last_heartbeat_timestamp_seconds': ('gauge', ('worker',), 'livemostrecent'),
     'op_worker_up': ('gauge', ('worker',), 'livemostrecent'),

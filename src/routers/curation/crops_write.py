@@ -10,7 +10,6 @@ from fastapi.responses import JSONResponse
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import project_tx
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.routers.curation._common import RegistryDep, get_class_registry, router
 from src.routers.curation._crop_write_models import (
     CropBatchLabelRequest,
@@ -29,6 +28,7 @@ from src.services.curation.label_ops.record import (
 )
 from src.services.curation.label_ops.store import NewLabelOp
 from src.services.curation.new_class_resolve import flag_items
+from src.services.record.human import HUMAN_LABEL_WRITER
 
 
 @router.put('/crops/{crop_id}/label', response_model=CropLabelResponse)

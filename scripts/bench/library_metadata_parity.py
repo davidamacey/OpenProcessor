@@ -20,7 +20,7 @@ A run below its minimum sample prints the bars and then "INSUFFICIENT SAMPLE" an
 scores. Served values come from a ``--served`` JSON dump (``{relative path: {"read": {...},
 "effective": {...}, "track": [{"t_utc", "lat", "lon"}, ...]}}``) or from the API with ``--api-base``
 (see :class:`ApiSource`). Field names are those of the capture block
-(``src/clients/curation_opensearch/capture_fields.py``) and of ``Track.points``
+(the capture fields the items index carried) and of ``Track.points``
 (05_p2a0_metadata.md section 6).
 
     library_metadata_parity.py fields --root DIR --served served.json --out result.json

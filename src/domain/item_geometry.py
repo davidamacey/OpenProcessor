@@ -1,6 +1,6 @@
 """What an item's stored box means: who set it and what a person may change.
 
-Pure rules shared by the lock predicate (:mod:`src.clients.occ_locks`), the drawn-item
+Pure rules shared by the lock predicate (:mod:`src.domain.fold_locks`), the drawn-item
 create and the geometry edit. ``bbox_norm`` is the box in image coordinates
 (``x1, y1, x2, y2``, each in ``[0, 1]``); only the item geometry writers change it for a
 person, and an automated writer never changes a box a person set.
@@ -18,12 +18,6 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-
-GEOMETRY_SOURCE_HUMAN = 'human'
-
-GEOMETRY_OWNED_FIELDS = ('bbox_norm', 'crop_area_norm')
-"""The item fields that describe the box; an automated writer never overwrites them on an item
-a person drew, moved or deleted."""
 
 NOT_AN_OBJECT = 'not_an_object'
 """The exclude reason of a person's soft delete: the box was never an object. The item stays a

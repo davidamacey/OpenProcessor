@@ -66,32 +66,6 @@ async def _get_mutable_record(slug: str) -> ProjectRecord:
     return record_from_row(await get_row(slug))
 
 
-async def _cleanup_orphaned_by_concurrent_delete(
-    client: Any, record: ProjectRecord, exc: RequestRejectedError
-) -> None:
-    """A create's own ``building`` end (to ``active``, or ``failed`` after an error) can lose to a
-    concurrent DELETE that already removed this project and retired its slug. Refusing is right (a
-    retired slug must not come back), but this create may already have made its indexes, which no
-    project-bound path can reach again. Best-effort: delete them here, and log the exact names at
-    error level so an operator can find them if this cleanup fails too."""
-    detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
-    if detail.get('error') != 'project_not_found':
-        return
-    orphaned = sorted(set(record.resources.indexes.values()))
-    logger.error('project_create_orphaned_after_delete', slug=record.slug, indexes=orphaned)
-    for name in orphaned:
-        try:
-            with bind_project(record):
-                await client.indices.delete(index=name, ignore=[404])
-        except Exception as cleanup_exc:
-            logger.warning(
-                'project_create_orphan_cleanup_failed',
-                slug=record.slug,
-                index=name,
-                error=str(cleanup_exc),
-            )
-
-
 async def validate_create(
     *,
     slug: str,
@@ -142,7 +116,6 @@ async def create_vector_tables(record: ProjectRecord) -> list[str]:
 
 
 async def create_project(
-    client: Any,
     *,
     slug: str,
     display_name: str,
@@ -176,7 +149,6 @@ async def create_project(
         )
     record = record_from_row(row)
     warnings = await build_project(
-        client,
         record,
         clone_settings_from=clone_settings_from,
         clone_axes=clone_axes,
@@ -189,7 +161,6 @@ async def create_project(
 
 
 async def build_project(
-    client: Any,
     record: ProjectRecord,
     *,
     clone_settings_from: str | None = None,
@@ -197,8 +168,8 @@ async def build_project(
     activate: bool = True,
     stages: CreateStages | None = None,
 ) -> list[dict[str, Any]]:
-    """Everything after the ``building`` row: dirs, indexes, optional clone, class seed, index
-    verification, then ``active``. Each step checks what exists, so a re-run after a crash
+    """Everything after the ``building`` row: dirs, vector tables, optional clone, class seed,
+    then ``active``. Each step checks what exists, so a re-run after a crash
     finishes the same project. A failure midway leaves the row ``failed``, never partially
     ``active``. Returns the clone warnings."""
     stages = stages or CreateStages()
@@ -209,20 +180,16 @@ async def build_project(
 
     try:
         # refresh_strict() raises on any failure (unlike ensure_fresh's swallow-and-log), so a
-        # registry that cannot see this project yet aborts the create through the handler below
-        # instead of creating indexes while the guard still does not recognize the new slug.
+        # registry that cannot see this project yet aborts the create through the handler below.
         with stages.stage('project_create_registry_refresh'):
             await registry.refresh_strict()
 
         with bind_project(record):
-            from src.services.curation.index_bootstrap import ensure_indexes
-
             with stages.stage('project_create_dirs'):
                 resources.upload_root.mkdir(parents=True, exist_ok=True)
                 resources.project_state_dir.mkdir(parents=True, exist_ok=True)
-            with stages.stage('project_create_indexes'):
+            with stages.stage('project_create_vector_tables'):
                 await create_vector_tables(record)
-                await ensure_indexes(client)
             from src.services.projects.vlm_default import pin_new_project_vlm_off
 
             with stages.stage('project_create_vlm_pin'):
@@ -266,42 +233,24 @@ async def build_project(
             # The registry document exists from the first moment (new project, empty).
             await get_class_registry().snapshot()
             await ensure_region_class()
-
-        # ensure_indexes is itself fail-open (every create/migration failure inside it is logged
-        # and swallowed): verify every index this record claims to own exists before ever calling
-        # the project 'active'.
-        with bind_project(record, read_only=True), stages.stage('project_create_verify'):
-            missing_indexes = [
-                name
-                for name in sorted(set(record.resources.indexes.values()))
-                if not await client.indices.exists(index=name)
-            ]
-        if missing_indexes:
-            raise RuntimeError(
-                f"'{slug}' create verification found missing indexes: {missing_indexes}"
-            )
     except Exception as exc:
         logger.error('project_create_failed', slug=slug, error=str(exc))
         # `from_states=('building',)` refuses to write 'failed' over a status this handler never
         # validated (e.g. a delete that raced in), so a slug is never resurrected.
-        try:
-            await run_repo(
-                'fail a create',
-                repo.set_status,
-                slug,
-                to='failed',
-                from_states=('building',),
-                bump_revision=False,
-            )
-        except RequestRejectedError as refetch_exc:
-            await _cleanup_orphaned_by_concurrent_delete(client, record, refetch_exc)
-            raise
+        await run_repo(
+            'fail a create',
+            repo.set_status,
+            slug,
+            to='failed',
+            from_states=('building',),
+            bump_revision=False,
+        )
         await registry.ensure_fresh()
         raise
 
     if activate:
         with stages.stage('project_create_finish'):
-            await finish_building(client, record)
+            await finish_building(record)
     return warnings
 
 
@@ -355,26 +304,21 @@ async def start_project_create(
     return started, claimed[0] if claimed else await get_row(slug)
 
 
-async def finish_building(client: Any, record: ProjectRecord, *, ok: bool = True) -> ProjectRecord:
+async def finish_building(record: ProjectRecord, *, ok: bool = True) -> ProjectRecord:
     """The ``building`` -> ``active`` (or ``failed``) transition that ends a create, and a
     combine's fill of its target.
 
     ``from_states=('building',)`` is what stops a slow finish from resurrecting a project a
-    concurrent DELETE already removed (the row is gone: 404). A create whose indexes outlive such a
-    delete is cleaned by ``_cleanup_orphaned_by_concurrent_delete``.
+    concurrent DELETE already removed (the row is gone: 404).
     """
-    try:
-        row = await run_repo(
-            'finish building a project',
-            repo.set_status,
-            record.slug,
-            to='active' if ok else 'failed',
-            from_states=('building',),
-            bump_revision=False,
-        )
-    except RequestRejectedError as refetch_exc:
-        await _cleanup_orphaned_by_concurrent_delete(client, record, refetch_exc)
-        raise
+    row = await run_repo(
+        'finish building a project',
+        repo.set_status,
+        record.slug,
+        to='active' if ok else 'failed',
+        from_states=('building',),
+        bump_revision=False,
+    )
     await get_project_registry().ensure_fresh()
     return record_from_row(row)
 

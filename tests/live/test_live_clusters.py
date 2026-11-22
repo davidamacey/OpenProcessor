@@ -259,14 +259,3 @@ def test_viz_projection_rebuild_then_serve(api_client: Any, opensearch: Any) -> 
     assert body.get('points'), body
     first = body['points'][0]
     assert {'crop_id', 'x', 'y'} <= set(first), first
-
-
-def test_viz_state_index_honours_the_configured_index_prefix(opensearch: Any) -> None:
-    """The UMAP run-metadata index names (viz-only and the retired
-    clustering reducer's) are the bound project's, like every index:
-    ``{OP_PROJECT_INDEX_PREFIX}default__umap_*``. The harness sets the
-    prefix to ``verify_prj_``, so no ``op_*`` index should ever appear.
-    """
-    names = [i['index'] for i in opensearch.get('/_cat/indices?format=json').json()]
-    unscoped = [n for n in names if n.startswith('op_') and not n.startswith('verify_')]
-    assert unscoped == [], unscoped

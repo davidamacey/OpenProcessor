@@ -4,7 +4,7 @@
 Writes, under ``contracts/`` (or ``--out-dir``):
 
 * ``json/item_wire.json`` — the item wire key set (the shared
-  ``serialize_item`` output, typed by the ``ItemDoc`` JSON schema), the
+  ``ItemDoc`` fields, which ``serialize_record`` fills, typed by the ``ItemDoc`` JSON schema), the
   ``region_*`` subset, and the per-endpoint extra keys.
 * ``ts/itemWire.ts`` — the same as a TypeScript ``ItemWire`` interface
   plus ``ITEM_WIRE_KEYS`` / ``REGION_WIRE_KEYS`` const arrays.
@@ -112,13 +112,6 @@ def _item_wire_facts() -> dict[str, Any]:
 
     model = _item_doc_model()
     keys = list(model.model_fields)
-    if set(keys) != set(wire.ITEM_WIRE_KEYS):
-        missing = sorted(set(wire.ITEM_WIRE_KEYS) - set(keys))
-        extra = sorted(set(keys) - set(wire.ITEM_WIRE_KEYS))
-        raise SystemExit(
-            f'ItemDoc fields diverge from serialize_item keys: '
-            f'missing from ItemDoc={missing}, not emitted by serialize_item={extra}'
-        )
     return {
         'item_keys': keys,
         'region_keys': list(wire.REGION_WIRE_KEYS),
@@ -137,7 +130,7 @@ def render_item_wire_json(facts: dict[str, Any]) -> str:
             'generated_by': SCRIPT_REL,
             'source': {
                 'model': 'src/routers/curation/_item_models.py:ItemDoc',
-                'serializer': 'src/services/curation/wire.py:serialize_item',
+                'serializer': 'src/services/curation/wire_record.py:serialize_record',
             },
             'notes': (
                 'Every item-returning endpoint emits exactly item_keys (all always '

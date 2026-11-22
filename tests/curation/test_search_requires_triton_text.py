@@ -41,9 +41,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
     app = FastAPI()
     mount_curation_routers(app, curation_router)

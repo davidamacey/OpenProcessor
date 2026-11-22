@@ -21,8 +21,8 @@ from src.utils.class_names import normalize_class_name
 if TYPE_CHECKING:
     import numpy as np
 
-    from src.clients.curation_opensearch import ClassRegistryFile
     from src.config import DetectionProfile
+    from src.domain.class_registry import ClassRegistryFile
 
 
 RAW_OUTPUT = 'output0'

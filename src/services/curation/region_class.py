@@ -15,7 +15,7 @@ from src.services.detection.profile_registry import get_active_region_profile
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from src.clients.curation_opensearch import RegistryClassEntry
+    from src.domain.class_registry import RegistryClassEntry
 
 
 REGION_CLASS_GROUP = 'region'

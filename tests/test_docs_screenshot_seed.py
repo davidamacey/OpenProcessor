@@ -142,17 +142,7 @@ def test_the_stand_in_segmenter_honours_the_request_limits() -> None:
 def test_the_seed_scripts_take_a_project_defaulting_to_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.curation import seed_docs_embeddings as embeddings
-
     monkeypatch.setenv('OP_CURATION_PROJECT', 'from-env')
     run = ['--job-id', str(uuid.uuid4()), '--class', 'a=1']
-    assert embeddings.build_parser().parse_args([]).project == 'from-env'
     assert results.build_parser().parse_args(run).project == 'from-env'
     assert results.build_parser().parse_args([*run, '--project', 'p']).project == 'p'
-
-
-def test_the_embedding_seed_selects_items_through_the_embedding_state_helper() -> None:
-    from scripts.curation import seed_docs_embeddings as embeddings
-    from src.domain.embedding_state import not_embedded_clause
-
-    assert embeddings.pending_query()['query'] == not_embedded_clause('pe_embedding')

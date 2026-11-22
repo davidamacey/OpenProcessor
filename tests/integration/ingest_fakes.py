@@ -180,9 +180,8 @@ class FakeOpenSearch:
         return {k: d for k, d in docs.items() if k in self._searchable[store]}
 
     def _items_index(self) -> str:
-        from src.config import get_curation_config
 
-        return get_curation_config().items_index
+        return 'items'
 
     async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
         query = body.get('query') or {}
@@ -263,7 +262,7 @@ class FakeOpenSearch:
     ) -> dict[str, Any]:
         # Two shapes land here: the {'ids': [...]} shape used directly by
         # this module's own callers, and mget_crops' {'docs': [{'_id':...,
-        # '_index':...}, ...]} shape (used by occ_update_bulk). An ``index`` other than
+        # '_index':...}, ...]} shape (a bulk-OCC page read). An ``index`` other than
         # the items index reads the images docs, by id and so without a refresh.
         ids = body['ids'] if 'ids' in body else [d['_id'] for d in body['docs']]
         if index is not None and index != self._items_index():

@@ -82,6 +82,7 @@ from curation.cross_project_leak._route_tables import (
     UUID_JOB_ID,
     WRITES_FIRST,
 )
+from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
 from curation.cross_project_leak._store_scope import (
     added_outside_project,
@@ -224,7 +225,7 @@ def _sweep(
     Returns (leaks, routes that wrote, the OpenSearch request shapes each
     route issued, counted per index role, the status each route answered)."""
     app, records = env.app, env.records
-    own_indexes = set(records[slug].resources.indexes.values())
+    own_indexes = {fake_index(slug, role) for role in ('images', 'items')}
     project_key = records[slug].lock_key
     assert project_key is not None, f'{slug} has no lock_key'
     # An event names its project by the bound record's row id (a record without one by slug).
@@ -233,12 +234,12 @@ def _sweep(
         name: other
         for other, record in records.items()
         if other != slug
-        for name in record.resources.indexes.values()
+        for name in (fake_index(other, 'images'), fake_index(other, 'items'))
     }
     foreign_markers = [m for other in SLUGS if other != slug for m in _markers(other)]
     bodies = route_bodies(slug)
 
-    role_of = {name: role.value for role, name in records[slug].resources.indexes.items()}
+    role_of = {fake_index(slug, role): role for role in ('images', 'items')}
     leaks: list[str] = []
     wrote: set[tuple[str, str]] = set()
     roles: dict[tuple[str, str], collections.Counter[Shape]] = {}
@@ -427,7 +428,6 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     async def item_space(_target: object) -> object:  # the sweep has no embedding-space rows
         return type('Space', (), {'vector_field': 'pe_embedding'})()
 
-    monkeypatch.setattr('src.services.curation.embedding_viz_read.embedding_space', item_space)
     monkeypatch.setattr('src.routers.curation.cluster_partitions.embedding_space', item_space)
     app = leak_env.app
     routes = _scoped_routes(app)

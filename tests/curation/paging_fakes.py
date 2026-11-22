@@ -113,9 +113,7 @@ def crops_client(fake: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from fastapi.testclient import TestClient
 
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
-    from src.services.curation import index_bootstrap
 
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     app = FastAPI()
     from _curation_app import mount_curation_routers
 

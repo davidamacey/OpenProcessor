@@ -1,17 +1,12 @@
 """Generic curation/labeling subsystem configuration.
 
-Holds index names, filesystem roots and API-surface constants for the
+Holds filesystem roots and API-surface constants for the
 `curation` namespace (see
 ``docs/design/curation_design_rationale.md`` §2.1).
 
 ``CurationConfig`` replaces module-level constants and hardcoded
 enum values with typed, deployment-configurable settings.
-Index *values* are deployment data (a given operator's OpenSearch may
-already have data under different index names), so they live on this
-dataclass rather than in code. ``IndexRole`` + ``index_name()``
-(``src.config.curation_roles``) give a stable, typo-proof way to look a
-configured index name up by its logical role; the bound-project accessors
-live in ``src.config.curation_accessors``.
+The bound-project accessors live in ``src.config.curation_accessors``.
 """
 
 from __future__ import annotations
@@ -21,7 +16,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.config.curation_roles import INDEX_ROLE_ATTR
 from src.config.env import (
     env_bool,
     env_float,
@@ -39,20 +33,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-# Minimum active-learning probe entropy (nats) for the 'all' review
-# tab's catch-all clause. Before this, the tab matched on `exists
-# probe_pred_entropy`, which after one probe run matches almost every
-# non-holdout item -- a no-op filter in practice. Tune per-deployment;
-# 1.0 nats is a reasonable default for a handful-of-classes cohort.
-PROBE_ENTROPY_REVIEW_MIN = 1.0
-
-
 # Identity sentinel: "derive this path from ``state_dir``" (compared with
 # ``is`` in ``CurationConfig.__post_init__``, never by value).
 _FOLLOWS_STATE_DIR = Path('<follows state_dir>')
-# "Take this from the ``default`` project's ``resources_for_new``" (an
-# index name can never contain ``<``; the path is compared with ``is``).
-_FROM_DEFAULT_PROJECT = '<from the default project>'
+# "Take this from the ``default`` project's ``resources_for_new``" (compared with ``is``).
 _FROM_DEFAULT_PROJECT_PATH = Path('<from the default project>')
 
 
@@ -67,7 +51,7 @@ def _tile_url(url: str) -> str:
 
 @dataclass(frozen=True)
 class CurationConfig:
-    """Index names, filesystem roots and API-surface config for curation.
+    """Filesystem roots and API-surface config for curation.
 
     Defaults are the generic OSS names. A deployment with existing data
     under different names (e.g. a proprietary-dataset overlay)
@@ -76,17 +60,10 @@ class CurationConfig:
     is not part of this generic module.
     """
 
-    # Index names are never configured by env: every project's names are
-    # ``{OP_PROJECT_INDEX_PREFIX}{slug}__{role}`` (``resources_for_new``),
-    # resolved from the bound project. These fields exist so a caller can
-    # construct an explicit ``CurationConfig`` (unit tests, one-off tools);
-    # ``get_curation_config()`` always answers from the bound project. Left
-    # unset, an explicit instance takes the ``default`` project's names and
-    # data paths from ``resources_for_new`` (see __post_init__) -- there is
-    # no second naming path.
-    images_index: str = _FROM_DEFAULT_PROJECT
-    items_index: str = _FROM_DEFAULT_PROJECT
-
+    # The project-scoped paths are never configured by env: ``get_curation_config()`` answers them
+    # from the bound project. Left unset, an explicit instance (unit tests, one-off tools) takes the
+    # ``default`` project's paths from ``resources_for_new`` (see __post_init__): there is no
+    # second naming path.
     class_registry_path: Path = _FROM_DEFAULT_PROJECT_PATH
     # Optional deployment-supplied VLM PromptPack (see
     # ``src.services.labeling.vlm_prompts.PromptPack.from_json`` and
@@ -258,23 +235,15 @@ class CurationConfig:
                 'https://github.com/opensearch-project/k-NN/issues/3623'
             )
             raise ValueError(msg)
-        unset_indexes = [
-            attr
-            for attr in INDEX_ROLE_ATTR.values()
-            if getattr(self, attr) == _FROM_DEFAULT_PROJECT
-        ]
         unset_paths = [
             attr
             for attr in _DEFAULT_PROJECT_PATH_FIELDS
             if getattr(self, attr) is _FROM_DEFAULT_PROJECT_PATH
         ]
-        if unset_indexes or unset_paths:
+        if unset_paths:
             from src.config.projects import DEFAULT_SLUG, resources_for_new
 
             resources = resources_for_new(DEFAULT_SLUG, self)
-            role_of = {attr: role for role, attr in INDEX_ROLE_ATTR.items()}
-            for attr in unset_indexes:
-                object.__setattr__(self, attr, resources.indexes[role_of[attr]])
             for attr in unset_paths:
                 object.__setattr__(self, attr, getattr(resources, attr))
         if self.project_state_dir is _FOLLOWS_STATE_DIR:

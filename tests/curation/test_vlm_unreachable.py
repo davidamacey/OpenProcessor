@@ -13,7 +13,6 @@ import pytest
 
 from curation.vlm_record_world import VlmWorld, item
 from scripts.curation import vlm_cli, vlm_worker
-from src.config.curation_accessors import base_curation_config
 from src.services.curation.worker_liveness import check_heartbeat, write_heartbeat
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 
 
 async def _call_route(

@@ -162,7 +162,6 @@ _DOC = 'INSERT INTO config_documents (project_id, kind, name, current_revision, 
 _ACTIVATION = (
     'INSERT INTO config_activations (project_id, axis, kind, config_id, revision, activated_by) '
 )
-_TASK = 'INSERT INTO search_projection_tasks (project_id, kind, payload) '
 _REFUSED = [
     (_DOC + "VALUES (%(p)s, 'serving_profile', 'x', 1, 't')", 'ck_config_documents_scope'),
     (_DOC + "VALUES (NULL, 'cluster_profile', 'x', 1, 't')", 'ck_config_documents_scope'),
@@ -179,7 +178,6 @@ _REFUSED = [
         "INSERT INTO deployment_settings (key, value, updated_by) VALUES ('other', '{}', 't')",
         'ck_deployment_settings_key',
     ),
-    (_TASK + "VALUES (%(p)s, 'not_a_kind', '{}')", 'ck_search_projection_tasks_kind'),
     (
         "INSERT INTO project_state (project_id, key, value) VALUES (%(p)s, 'last_clustering', '{}')",
         'ck_project_state_key',

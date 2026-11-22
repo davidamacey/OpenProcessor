@@ -1,26 +1,20 @@
 """Seed the live write-path verification harness with deterministic data.
 
 Run against the throwaway stack in ``docker/test/compose.yml`` (never a real
-deployment — every index it touches must carry the ``verify_`` prefix, and the
-script refuses to run otherwise).
+deployment: it writes the bound project's record).
 
 What it creates
 ---------------
-1. Every curation index, through the application's own
-   :func:`src.services.curation.index_bootstrap.ensure_indexes` — that chains
-   ``create_curation_indexes`` plus the ``ensure_*`` migrations in the
-   right order. Hand-rolling the mappings here would mean testing a schema the
-   product never produces.
-2. Eight classes through :meth:`ClassRegistry.ensure_class`, recorded in
+1. Eight classes through :meth:`ClassRegistry.ensure_class`, recorded in
    PostgreSQL — before any item doc, since the label endpoints reject an
    unknown class id.
-3. ~490 objects stored as the record (the path ingest takes): a photo row per
+2. ~490 objects stored as the record (the path ingest takes): a photo row per
    image, an item per object through attach with its detection, probe
    prediction, machine class opinion and region result rows, the people's
    decisions (a settled label, an exclusion) as claims, and the item, box and
    frame vectors. One serving-partition cluster per cohort, plus unassigned
    noise and excluded items. An object's wire id is :func:`seed_crop_id`.
-4. Non-degenerate embeddings: each intended sub-cluster gets a random unit
+3. Non-degenerate embeddings: each intended sub-cluster gets a random unit
    centroid, and its members are ``centroid + N(0, sigma)`` re-normalized to
    unit length. ``sigma`` is scaled as ``0.15 / sqrt(dim)`` so the *noise
    vector* has norm ~0.15 against a unit centroid regardless of
@@ -45,7 +39,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import math
-import os
 import shutil
 import sys
 import uuid
@@ -53,8 +46,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -84,7 +76,6 @@ from src.domain.decode_route import GPU
 from src.domain.embedding_spaces import Role, Target
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.region_class import ensure_region_class
-from src.services.projects.guard import make_script_opensearch
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 from src.services.record.apply import apply
 from src.services.record.attach import FoundObject, attach
@@ -189,17 +180,19 @@ def _fail(message: str) -> None:
     raise SystemExit(2)
 
 
-def _assert_verify_scoped(cfg: Any) -> None:
-    """Refuse to touch anything that is not a `verify_`-prefixed index."""
-    names = {
-        'images_index': cfg.images_index,
-        'items_index': cfg.items_index,
-    }
-    bad = {k: v for k, v in names.items() if not v.startswith('verify_')}
-    if bad:
+#: What the harness's PostgreSQL server calls itself (``-c cluster_name=`` in
+#: ``docker/test/compose.yml``); no other stack sets it.
+HARNESS_CLUSTER_NAME = 'op-live-harness'
+
+
+async def require_harness_database(session: Any) -> None:
+    """Refuse unless the server this session is connected to is the live harness's."""
+    found = await session.scalar(text("SELECT current_setting('cluster_name')"))
+    if found != HARNESS_CLUSTER_NAME:
         _fail(
-            'refusing to seed: these configured index names lack the '
-            f'`verify_` prefix: {bad}. Set OP_PROJECT_INDEX_PREFIX=verify_prj_ first.'
+            f'this database is not the live harness (cluster_name {found!r}, expected '
+            f'{HARNESS_CLUSTER_NAME!r}): the seed writes the bound project, so it runs only '
+            'against docker/test/compose.yml'
         )
 
 
@@ -706,68 +699,49 @@ def empty_folder(folder: Path) -> None:
 async def _seed(args: argparse.Namespace) -> int:
     from src.config import get_curation_config
     from src.services.classes.registry import get_class_registry
-    from src.services.curation.index_bootstrap import ensure_indexes
 
+    async with async_session_factory()() as session:
+        await require_harness_database(session)
     cfg = get_curation_config()
-    _assert_verify_scoped(cfg)
+    if args.wipe:
+        for sub in ('projects', 'state'):
+            empty_folder(Path(args.data_root) / sub)
+        jobs_dir = Path(args.data_root) / 'jobs'
+        if jobs_dir.is_dir():
+            for stale_job in jobs_dir.iterdir():
+                if stale_job.is_file():
+                    stale_job.unlink()
+        print('wiped previous harness state')
 
-    client = make_script_opensearch([args.opensearch_url], timeout=60, max_retries=3)
-    try:
-        if args.wipe:
-            for name in (cfg.images_index, cfg.items_index):
-                try:
-                    await client.indices.delete(index=name, ignore=[404])
-                except OpenSearchException as exc:
-                    print(f'  (wipe) {name}: {exc}')
-            for sub in ('projects', 'state'):
-                empty_folder(Path(args.data_root) / sub)
-            jobs_dir = Path(args.data_root) / 'jobs'
-            if jobs_dir.is_dir():
-                for stale_job in jobs_dir.iterdir():
-                    if stale_job.is_file():
-                        stale_job.unlink()
-            print('wiped previous harness state')
+    # 1. Class registry — before any item or label write.
+    registry = get_class_registry()
+    registry_ids = {}
+    for name in CLASS_NAMES:
+        registry_ids[name], _ = await registry.ensure_class(name, group='shipping')
+    # The API adds the active region profile's class at startup; seeding
+    # it here keeps a restart from changing the registry the tests read.
+    await ensure_region_class()
+    print(f'class registry: {len(CLASS_NAMES)} classes')
 
-        # 1. Indexes, through the application's own bootstrap chain.
-        await ensure_indexes(client)
-        print(f'indexes ensured: {cfg.items_index}, {cfg.images_index}, ...')
+    # 2. Source images + image docs.
+    image_docs = _write_images(Path(args.source_root), N_IMAGES)
+    print(f'images: {len(image_docs)} jpegs')
 
-        # 2. Class registry — before any item or label write.
-        registry = get_class_registry()
-        registry_ids = {}
-        for name in CLASS_NAMES:
-            registry_ids[name], _ = await registry.ensure_class(name, group='shipping')
-        # The API adds the active region profile's class at startup; seeding
-        # it here keeps a restart from changing the registry the tests read.
-        await ensure_region_class()
-        print(f'class registry: {len(CLASS_NAMES)} classes')
+    # 3. Item docs.
+    item_docs = _build_items(cfg.encoder_embedding_dim, image_docs, registry_ids)
+    stored = await _write_record(image_docs, item_docs, registry_ids)
+    print(f'items: {len(item_docs)} objects, {stored} stored now, in the record')
 
-        # 3. Source images + image docs.
-        image_docs = _write_images(Path(args.source_root), N_IMAGES)
-        print(f'images: {len(image_docs)} jpegs')
+    # 4. Serving partition: recorded, summaries filled, then served.
+    placed = await _serve_partition(item_docs)
+    print(f'partition: {placed} items placed in {sum(c.placed for c in COHORTS)} clusters')
 
-        # 4. Item docs.
-        item_docs = _build_items(cfg.encoder_embedding_dim, image_docs, registry_ids)
-        stored = await _write_record(image_docs, item_docs, registry_ids)
-        print(f'items: {len(item_docs)} objects, {stored} stored now, in the record')
-
-        # 5. Serving partition: recorded, summaries filled, then served.
-        placed = await _serve_partition(item_docs)
-        print(f'partition: {placed} items placed in {sum(c.placed for c in COHORTS)} clusters')
-
-        print(f'done. the record now holds {await _items_in_record()} items')
-    finally:
-        await client.close()
+    print(f'done. the record now holds {await _items_in_record()} items')
     return 0
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        '--opensearch-url',
-        default=os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200'),
-        help='OpenSearch REST endpoint of the verification harness.',
-    )
     parser.add_argument(
         '--data-root',
         default='/verify-data',
@@ -785,7 +759,7 @@ def main() -> int:
     parser.add_argument(
         '--wipe',
         action='store_true',
-        help='Delete the verify_* indexes, registry and job files first.',
+        help='Delete the harness state and job files first.',
     )
     add_project_argument(parser)
     args = parser.parse_args()

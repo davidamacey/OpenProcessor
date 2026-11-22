@@ -108,37 +108,6 @@ def confidence_band(conf_min: float | None, conf_max: float | None) -> dict[str,
     return {'range': {'confidence': rng}}
 
 
-def classifier_low_confidence_clause(lt: float) -> dict[str, Any]:
-    """``classifier_conf_lt`` filter: ``classifier_raw_confidence``
-    is never written in production (only a seed/test harness writes it), so a
-    filter keyed on it was a permanent no-op. Points at the stored
-    ``confidence`` field instead, restricted to items a classifier actually
-    scored -- OR no classifier prediction at all (COCO/VLM-only blind spots),
-    not silently dropped by a plain range clause.
-    """
-    from src.domain.ingest_class_sources import (
-        classifier_class_sources,
-        unlabeled_proposal_class_sources,
-    )
-
-    return {
-        'bool': {
-            'should': [
-                {
-                    'bool': {
-                        'filter': [
-                            {'terms': {'class_source': sorted(classifier_class_sources())}},
-                            {'range': {'confidence': {'lt': lt}}},
-                        ]
-                    }
-                },
-                {'terms': {'class_source': sorted(unlabeled_proposal_class_sources())}},
-            ],
-            'minimum_should_match': 1,
-        }
-    }
-
-
 EMPTY_MESSAGES: dict[str, str] = {
     'no_items': 'No detections yet. Ingest images to create some.',
     'no_match': 'No detections match this filter.',

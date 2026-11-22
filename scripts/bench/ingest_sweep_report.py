@@ -3,9 +3,8 @@
     ingest_sweep_report.py sweep RESULT.json --gpu 2          # concurrency / Triton arm grid
     ingest_sweep_report.py stages RESULT.json                 # per-endpoint stage cost
     ingest_sweep_report.py attrib RESULT.json                 # py-spy attribution
-    ingest_sweep_report.py opensearch RESULT.json             # write ceiling arms
 
-Reads only documents written by ``ingest_sweep_suite.py`` and ``os_write_ceiling.py``; medians and
+Reads only documents written by ``ingest_sweep_suite.py``; medians and
 min-max ranges come from the per-run values in the file.
 """
 
@@ -22,13 +21,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench.os_write_ceiling import ARMS as ARM_ORDER_MAP
-from scripts.bench.suite_lib import summarize
 from scripts.bench.suite_report import fmt, table
 from src.config.settings import TritonModelConfig
-
-
-ARM_ORDER = list(ARM_ORDER_MAP)
 
 
 def point_key(point: str) -> tuple[int, int]:
@@ -189,52 +183,9 @@ def attrib_table(doc: dict[str, Any]) -> str:
     return '\n'.join(out)
 
 
-def opensearch_table(doc: dict[str, Any]) -> str:
-    rows = []
-    for arm, a in sorted(doc['arms'].items(), key=lambda kv: ARM_ORDER.index(kv[0])):
-        s, c = a['summary'], a['config']
-        cpu_per_k = summarize(
-            [
-                r['flat']['node_cpu_cores_during_load'] * 1000 / r['flat']['docs_per_s']
-                for r in a['runs']
-            ]
-        )
-        rows.append(
-            [
-                arm,
-                f'{c["bulk"]} x {c["writers"]}',
-                f'{c["refresh"]}, ef {c["ef"] or "shipped"}, {c["vectors"]}',
-                fmt(s['docs_per_s'], 0),
-                fmt(s['images_per_s_equivalent'], 0),
-                fmt(s['searchable_s'], 0),
-                fmt(s['bulk_p95_s'], 2),
-                fmt(s['bytes_per_doc'], 0),
-                fmt(s['node_cpu_cores_during_load'], 1),
-                fmt(cpu_per_k, 2),
-                fmt(s['retries_429'], 0),
-            ]
-        )
-    return table(
-        [
-            'Arm',
-            'bulk x writers',
-            'refresh / ef / vectors',
-            'docs/s',
-            'images/s equiv.',
-            'searchable s',
-            'bulk p95 s',
-            'bytes/doc',
-            'node cores',
-            'node CPU-s per 1k docs',
-            '429 retries',
-        ],
-        rows,
-    )
-
-
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('section', choices=('sweep', 'stages', 'attrib', 'opensearch'))
+    p.add_argument('section', choices=('sweep', 'stages', 'attrib'))
     p.add_argument('result', type=Path)
     p.add_argument('--gpu', default='2')
     p.add_argument('--mode', default='upload')
@@ -245,10 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         print(sweep_table(doc, args.gpu, args.mode))
     elif args.section == 'stages':
         print(stages_table(doc, args.arm))
-    elif args.section == 'attrib':
-        print(attrib_table(doc))
     else:
-        print(opensearch_table(doc))
+        print(attrib_table(doc))
     return 0
 
 

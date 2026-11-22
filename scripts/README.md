@@ -167,7 +167,6 @@ Most are dry-run by default and write only with `--apply`, under OCC; check `--h
 | `requeue_regions.py` | Re-run the region stage on items parked in a terminal failure status, through the same selection and lock rule as `POST /curation/projects/{project}/reprocess`. `--missing-status` backfills items with no region status. Never touches human- or import-owned boxes |
 | `reclassify_after_registry_growth.py` | After adding classes or synonyms, rewrite the unmatched VLM answers whose raw label now resolves to an active class (never validated) |
 | `cluster_raw_labels.py` | Cluster the VLM's free-text class labels into candidate sub-classes and write the `raw_label_clusters` rows (one per raw label) read by `GET /curation/projects/{project}/review/raw_label_clusters` (`--dry-run --report` previews) |
-| `seed_class_registry.py` | Seed or extend the project's class registry document from a detector ONNX's embedded names or a `data.yaml`, append-only; `--check` fails on class-order drift |
 | `prune_exports.py`, `prune_training_runs.py` | Keep-last retention for export directories, finished training runs and bake-off output |
 | `seed_live_harness.py` | Seeds the throwaway `docker/test/compose.yml` live stack. It refuses to run against an index without a `verify_` prefix. Never point it at a real deployment |
 

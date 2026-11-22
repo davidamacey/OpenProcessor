@@ -264,26 +264,6 @@ def run_worker(container: str, slug: str) -> None:
     raise SeedError(f'the detection worker still had work after 10 passes for {slug}')
 
 
-def embed_stand_in(container: str, slug: str) -> None:
-    """Stand-in vectors for the imported items (the encoder needs Triton); see
-    ``scripts/curation/seed_docs_embeddings.py``. They only order the cluster grid."""
-    subprocess.run(  # argv list, container name from the operator
-        [
-            'docker',
-            'exec',
-            container,
-            'python',
-            'scripts/curation/seed_docs_embeddings.py',
-            '--project',
-            slug,
-        ],
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-
-
 def seed_vehicles(call: Call, container: str, source: str) -> None:
     slug = VEHICLES_PROJECT
     create_project(call, slug, 'COCO vehicles')
@@ -311,7 +291,6 @@ def seed_import(call: Call, container: str, source: str) -> None:
     run_import(
         call, slug, {'path': source}, import_mapping(preview, ids, YOLO_TO_CLASS), 'coco_import_88'
     )
-    embed_stand_in(container, slug)
     seed_training_run(call, container, slug)
 
 
@@ -341,7 +320,6 @@ def seed_main(call: Call, container: str, coco_source: dict[str, Any]) -> None:
         'coco_sample_200',
         label_trust='suggestion',
     )
-    embed_stand_in(container, slug)
     activate_vlm(call, slug)
 
 

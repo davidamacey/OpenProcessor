@@ -138,9 +138,9 @@ fn nodes<'a>(plan: &'a Value, out: &mut Vec<&'a Value>) {
 fn seed_queue(queued_at: &str) -> String {
     format!(
         "INSERT INTO project_slugs (slug) SELECT 'p' || g FROM generate_series(1, 50) g;\n\
-         INSERT INTO projects (slug, display_name, status, index_prefix, storage_prefix, \
+         INSERT INTO projects (slug, display_name, status, storage_prefix, \
            model_prefix, mlflow_experiment, created_by) \
-           SELECT 'p' || g, 'p' || g, 'active', 'op_p' || g, 'p' || g, 'm_p' || g, 'e_p' || g, \
+           SELECT 'p' || g, 'p' || g, 'active', 'p' || g, 'm_p' || g, 'e_p' || g, \
              'test' FROM generate_series(1, 50) g;\n\
          INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, queued_at) \
            SELECT p.id, CASE WHEN g % 5 = 0 THEN 'noop' ELSE 'autolabel' END, 'jobs', 'queued', \

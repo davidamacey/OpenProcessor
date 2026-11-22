@@ -219,7 +219,7 @@ async def create_project(
     idempotency_key: IdempotencyKey = None,
 ) -> ProjectLifecycleResponse:
     """Claim the slug and queue the create: **202** with the ``building`` record and the
-    ``project_create`` job in ``job_id``. The directories, indexes and clone run in the job; the
+    ``project_create`` job in ``job_id``. The directories, vector tables and clone run in the job; the
     project is ``active`` when it completes (``project.created`` on the global stream, or poll
     ``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,
     an unknown clone source and a taken slug are refused here, before any
@@ -340,14 +340,13 @@ async def delete_project(
 ) -> DeleteDryRunResponse | ProjectLifecycleResponse:
     """Dry run (200, writes nothing) or a guarded delete. A real delete
     answers **202** with the ``deleting`` record (delta 10): the drain
-    wait, index/dir removal and tombstone run in the background so this
+    wait, file/dir removal and tombstone run in the background so this
     always returns well under a proxy read timeout, regardless of how
     long the drain takes. ``job_id`` names the ``project_delete`` job; follow
     ``project.deleted`` on the global stream, or poll ``GET /projects/{project}``
     -> 404, to know when it finished."""
-    client = await make_curation_opensearch()
     if dry_run:
-        report = await delete_mod.dry_run_delete(client, slug=project)
+        report = await delete_mod.dry_run_delete(slug=project)
         return DeleteDryRunResponse(**report)
     record = await delete_mod.delete_project(slug=project, confirm=confirm, force=force)
     # Starting is idempotent on the project row: a re-DELETE of a `deleting` project (the retry

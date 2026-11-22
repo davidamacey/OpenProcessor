@@ -17,7 +17,6 @@ from sqlalchemy.engine import Engine
 
 from curation.crops_route_fakes import BASE, Scripted, scripted_client
 from src.routers.curation import _common
-from src.services.curation import index_bootstrap
 
 
 if TYPE_CHECKING:
@@ -79,7 +78,6 @@ def fake_os() -> _RecordingOS:
 
 
 def _mounted_app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from _curation_app import mount_curation_routers
 
     from src.routers.curation import _raw_opensearch_dep, router as curation_router

@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import SCOPED
+from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak._seeders import _stored_prompt_pack, _stored_region_profile
 
 
@@ -35,7 +36,7 @@ def test_from_project_clone_reads_source_index_only_under_the_real_guard(
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     _stored_prompt_pack(leak_env, 'alpha')
     _stored_region_profile(leak_env, 'alpha')
-    source_indexes = set(leak_env.records['alpha'].resources.indexes.values())
+    source_indexes = {fake_index('alpha', 'images'), fake_index('alpha', 'items')}
 
     writes_before = list(leak_env.transport.writes)
 

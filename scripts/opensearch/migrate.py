@@ -1,12 +1,10 @@
-"""The one place that creates and migrates OpenSearch indexes (review fix R-7).
+"""The one place that creates the OpenSearch indexes (review fix R-7).
 
-Called once by ``scripts/db/migrate.py`` after Alembic, in the one-shot ``db-migrate`` step, so
-no API worker repeats it. Idempotent: an index that already carries the current schema stamp
-costs one read and no write.
+Called once by ``scripts/db/migrate.py`` after Alembic and the default-project bootstrap, in the
+one-shot ``db-migrate`` step, so no API worker repeats it. Idempotent: an index that already
+carries the current schema stamp costs one read and no write.
 
-* The deployment-wide ``visual_search_*`` indexes are always created.
-* The ``default`` project of a fresh install is created, then each project is bound in turn and its indexes are created, migrated and stamped
-  (``src.services.curation.index_bootstrap.ensure_indexes``), then its kNN graph is warmed.
+Only the deployment-wide ``visual_search_*`` indexes are created; no project owns a search index.
 """
 
 from __future__ import annotations
@@ -15,35 +13,16 @@ import argparse
 import asyncio
 import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.clients.opensearch.indexes import CoreIndexEncoderMismatchError
-from src.config.curation_roles import IndexRole
 from src.config.env import env_str
-from src.config.project_context import bind_project
 from src.core.logging import get_logger
-from src.db.engine import dispose_engines, run_with_engine
-from src.db.repos import projects as projects_repo
-from src.db.session import async_session_factory, deployment_tx
+from src.db.engine import run_with_engine
 from src.services.core_encoder import core_index_spec
-from src.services.curation.index_bootstrap import ensure_indexes, warm_knn_indexes
-from src.services.projects.bootstrap import bootstrap_default_project
-from src.services.projects.records import record_from_row
-from src.services.upgrade.from_060 import analysis_settings
-from src.services.upgrade.from_060.admin_client import build_client
 
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from src.config.projects import ProjectRecord
 
 logger = get_logger(__name__)
-
-# A project in these states owns indexes; a building one is being created by an API replica that
-# creates its indexes itself, and a deleting/deleted/failed one is not served.
-MIGRATED_STATUSES = frozenset({'active', 'archived'})
 
 
 class IndexMigrationError(RuntimeError):
@@ -53,64 +32,27 @@ class IndexMigrationError(RuntimeError):
 @dataclass
 class MigrateReport:
     global_indexes: dict[str, bool] = field(default_factory=dict)
-    projects: list[str] = field(default_factory=list)
 
 
-async def migrate(
-    client: Any,
-    global_client: Any,
-    records: Sequence[ProjectRecord],
-    *,
-    warm: bool = True,
-) -> MigrateReport:
-    """Create the global indexes and migrate each project.
-
-    ``client`` is the raw ``AsyncOpenSearch`` for the project indexes; ``global_client`` is the
-    ``OpenSearchClient`` that owns ``create_all_indexes``.
-    """
-    report = MigrateReport()
-    report.global_indexes = await global_client.create_all_indexes(force_recreate=False)
+async def migrate(global_client: OpenSearchClient) -> MigrateReport:
+    """Create the global indexes that are missing; raise when one cannot be created."""
+    report = MigrateReport(await global_client.create_all_indexes(force_recreate=False))
     failed = [name for name, ok in report.global_indexes.items() if not ok]
     if failed:
         raise IndexMigrationError(f'could not create the global indexes: {", ".join(failed)}')
-    for record in sorted(records, key=lambda r: r.slug):
-        if record.status not in MIGRATED_STATUSES:
-            continue
-        with bind_project(record):
-            if not await ensure_indexes(client):
-                raise IndexMigrationError(
-                    f"project '{record.slug}': its indexes could not be created or migrated"
-                )
-            if warm:
-                await warm_knn_indexes(client)
-        report.projects.append(record.slug)
-        logger.info('opensearch_migrate_project', project=record.slug)
+    logger.info('opensearch_migrate_global', indexes=sorted(report.global_indexes))
     return report
 
 
-async def read_records() -> list[ProjectRecord]:
-    """Every project, from the ``projects`` table."""
-    async with (
-        async_session_factory()() as session,
-        deployment_tx(session, 'opensearch migrate: read the projects'),
-    ):
-        rows = await session.run_sync(projects_repo.list_projects_sync)
-    return [record_from_row(row) for row in rows]
-
-
 async def run() -> MigrateReport:
-    """The whole step: what ``db-migrate`` runs after Alembic."""
-    url = env_str('OPENSEARCH_URL', 'http://opensearch:9200')
-    global_client = OpenSearchClient(hosts=[url], core=core_index_spec())
-    client = build_client(url)
+    """The whole step: what ``db-migrate`` runs after Alembic and the default-project bootstrap."""
+    client = OpenSearchClient(
+        hosts=[env_str('OPENSEARCH_URL', 'http://opensearch:9200')], core=core_index_spec()
+    )
     try:
-        await bootstrap_default_project()
-        records = await read_records()
-        return await migrate(client, global_client, records)
+        return await migrate(client)
     finally:
         await client.close()
-        await global_client.close()
-        await dispose_engines()
 
 
 async def run_core_indexes_step() -> dict[str, bool]:
@@ -128,44 +70,16 @@ async def run_core_indexes_step() -> dict[str, bool]:
         await client.close()
 
 
-async def run_analysis_step(*, dry_run: bool) -> analysis_settings.AnalysisReport:
-    """Step ``analysis-settings`` on its own: list (``dry_run``) or apply the compact text
-    normalizer to the items index of every active or archived project."""
-    client = build_client(env_str('OPENSEARCH_URL', 'http://opensearch:9200'))
-    try:
-        records = await read_records()
-        names = [
-            record.resources.indexes[IndexRole.ITEMS]
-            for record in records
-            if record.status in MIGRATED_STATUSES
-        ]
-
-        def say(line: str) -> None:
-            sys.stdout.write(f'{line}\n')
-
-        if dry_run:
-            return await analysis_settings.dry_run(client, names, say=say)
-        return await analysis_settings.apply(client, names, say=say)
-    finally:
-        await client.close()
-        await dispose_engines()
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        '--step',
-        choices=('analysis-settings', 'core-indexes'),
-        help='run only this step (default: the migrate)',
+        '--step', choices=('core-indexes',), help='run only this step (default: the migrate)'
     )
-    parser.add_argument('--dry-run', action='store_true', help='with --step: change nothing')
     args = parser.parse_args(argv)
-    if args.dry_run and args.step != 'analysis-settings':
-        parser.error('--dry-run needs --step analysis-settings')
     try:
         if args.step is None:
             asyncio.run(run_with_engine(run(), 'op-migrate', one_shot=True))
-        elif args.step == 'core-indexes':
+        else:
             created = asyncio.run(
                 run_with_engine(run_core_indexes_step(), 'op-migrate', one_shot=True)
             )
@@ -173,16 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             if failed:
                 sys.stderr.write(f'core indexes not recreated: {", ".join(failed)}\n')
                 return 1
-        else:
-            asyncio.run(
-                run_with_engine(
-                    run_analysis_step(dry_run=args.dry_run), 'op-migrate', one_shot=True
-                )
-            )
     except CoreIndexEncoderMismatchError as exc:
-        sys.stderr.write(f'{exc}\n')
-        return 2
-    except analysis_settings.AnalysisSettingsError as exc:
         sys.stderr.write(f'{exc}\n')
         return 2
     return 0

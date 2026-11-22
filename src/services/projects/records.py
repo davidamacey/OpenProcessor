@@ -27,7 +27,6 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
             base_curation_config(),
             model_prefix=row.model_prefix,
             mlflow_experiment=row.mlflow_experiment,
-            indexes=row.indexes,
             lock_key=row.lock_key,
         ),
         pre_delete_status=row.pre_delete_status,
@@ -54,10 +53,8 @@ def new_project_for(
         description=description,
         status=status,
         origin=origin,
-        index_prefix=names.index_prefix,
         storage_prefix=names.storage_prefix,
         model_prefix=names.model_prefix,
         mlflow_experiment=names.mlflow_experiment,
-        indexes=names.indexes,
         created_by=created_by,
     )

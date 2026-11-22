@@ -17,7 +17,7 @@ from curation import _ingest_profile_world as ingest_profile_world
 from curation.cross_project_leak._constants import CLASS_NAMES, EMBED_DIM
 from curation.cross_project_leak._pg_rows import seed_pg_rows
 from curation.cross_project_leak._pg_world import seed_world_files
-from curation.cross_project_leak._seeded_files import _docs, _seed_files, _vec
+from curation.cross_project_leak._seeded_files import _docs, _seed_files, _vec, fake_index
 from curation.cross_project_leak._seeders import _seed_vlm
 from curation.cross_project_leak._transport import (
     _FAKE_VLM_HOST,
@@ -89,9 +89,8 @@ def leak_env(
 
     import src.config.curation_accessors as curation_config_mod
     from src.clients import task_queue
-    from src.config.curation_roles import IndexRole
     from src.core.dependencies import app_state, get_async_triton
-    from src.services.curation import index_bootstrap, settings_store
+    from src.services.curation import settings_store
     from src.services.projects import guard, registry as registry_mod
     from src.services.projects.registry import ProjectRegistry
 
@@ -160,7 +159,6 @@ def leak_env(
     # those routes' bodies exercise (force=true on activate bypasses it).
     monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter-disabled-in-leak-test:8000')
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', set())
     # Keyed by index (audited), but its 5 s TTL would let wall-clock time
     # change which index roles a route reaches between the two passes: a frozen
     # clock keeps every entry fresh.
@@ -205,9 +203,9 @@ def leak_env(
     records = dict(registry.snapshot())
 
     store: dict[str, dict[str, dict[str, Any]]] = {}
-    for slug, record in records.items():
+    for slug in records:
         for role_value, docs in _docs(slug).items():
-            store[record.resources.indexes[IndexRole(role_value)]] = docs
+            store[fake_index(slug, role_value)] = docs
     for slug, record in records.items():
         registry_of(record).seed_rows(
             [
@@ -223,7 +221,7 @@ def leak_env(
     fake = _FakeTransport(store)
     raw = AsyncOpenSearch(hosts=['http://127.0.0.1:9'])
     raw.transport = fake
-    guard.install_project_guard(raw, registry)
+    guard.install_project_guard(raw)
     raw.transport = _RecordingTransport(raw.transport, accesses)
 
     from src.clients.opensearch.client import OpenSearchClient

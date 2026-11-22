@@ -16,10 +16,9 @@ from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import BASE
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 
 
 @pytest.fixture
@@ -31,7 +30,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def _noop(*_a: Any, **_k: Any) -> None:
         return None
 
-    monkeypatch.setattr('src.services.curation.index_bootstrap.ensure_indexes', _noop)
     fake = install_msearch(QueryFakeOpenSearch({ITEMS: {}}))
     app = FastAPI()
     mount_curation_routers(app, curation_router)

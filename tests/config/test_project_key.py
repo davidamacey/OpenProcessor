@@ -34,7 +34,6 @@ def _row(lock_key: int) -> ProjectRow:
         paused_at=None,
         paused_by=None,
         origin=None,
-        index_prefix='op_prj_cats__',
         storage_prefix='projects/cats',
         model_prefix='cats',
         mlflow_experiment='cats',

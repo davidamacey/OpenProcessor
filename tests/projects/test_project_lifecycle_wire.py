@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi import FastAPI
@@ -19,12 +18,7 @@ from src.services.projects.records import record_from_row
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.projects.store import get_row
 
-from .conftest import (
-    FakeLifecycleOpenSearch,
-    amutate_project,
-    fake_ensure_indexes,
-    seed_default_project,
-)
+from .conftest import FakeLifecycleOpenSearch, amutate_project, seed_default_project
 
 
 if TYPE_CHECKING:
@@ -44,15 +38,6 @@ class _CountingOpenSearch(FakeLifecycleOpenSearch):
             return {'count': len(docs)}
         ((field, value),) = term.items()
         return {'count': sum(1 for d in docs if d.get(field) == value)}
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 @pytest.fixture
@@ -80,7 +65,7 @@ def http(client: _CountingOpenSearch) -> TestClient:
 
 
 def _create(slug: str, client: _CountingOpenSearch) -> Any:
-    record, _ = asyncio.run(lifecycle.create_project(client, slug=slug, display_name=slug))
+    record, _ = asyncio.run(lifecycle.create_project(slug=slug, display_name=slug))
     return record
 
 

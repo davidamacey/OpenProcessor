@@ -1,6 +1,6 @@
 """The project registry: an in-process snapshot of every project, refreshed on a cheap poll.
 
-The source of truth is Postgres (``projects``, ``project_indexes``, ``project_slugs``). A poll reads
+The source of truth is Postgres (``projects``, ``project_slugs``). A poll reads
 one integer, ``deployment_counters('projects_revision')``, and loads every project only when it
 moved; a status that ends on its own (``building``, ``deleting``) is re-read by slug before a caller
 acts on it. The polls use the one-connection poll engine, so they never queue behind requests.

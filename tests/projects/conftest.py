@@ -140,24 +140,6 @@ def projects_state_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     set_project_registry(None)
 
 
-@pytest.fixture(autouse=True)
-def _reset_ensure_indexes_bootstrap_cache() -> Any:
-    """``index_bootstrap._INDEXES_BOOTSTRAPPED`` is a process-wide cache keyed
-    only by slug. Two test functions in this package that happen to
-    reuse the same slug (``cars``, ``zeta``, ...) in the same
-    pytest-xdist worker would otherwise have the second call skip real
-    index creation against ITS OWN brand-new fake client, silently
-    leaving it with zero indexes -- invisible until P3F item 3's
-    post-create existence check made it observable. Reset it around
-    every test here, the same way ``tests/curation``'s ``leak_env``
-    already does."""
-    from src.services.curation import index_bootstrap
-
-    index_bootstrap._INDEXES_BOOTSTRAPPED.clear()
-    yield
-    index_bootstrap._INDEXES_BOOTSTRAPPED.clear()
-
-
 @pytest.fixture
 def fake_registry_client() -> FakeRegistryOpenSearch:
     return FakeRegistryOpenSearch()
@@ -308,23 +290,6 @@ class FakeLifecycleOpenSearch(FakeRegistryOpenSearch):
 @pytest.fixture
 def fake_lifecycle_client() -> FakeLifecycleOpenSearch:
     return FakeLifecycleOpenSearch()
-
-
-async def fake_ensure_indexes(opensearch: Any) -> None:
-    """A lightweight stand-in for the real (heavy, already covered
-    elsewhere) index bootstrap: creates just the bound project's own
-    index names in the fake client, so ``create_project``'s post-create
-    index-existence check (P3F item 3, the B2(a) residual) finds real
-    entries to verify -- without pulling in every ``ensure_items_*``
-    mapping migration the tests that stub this out intentionally skip.
-    Use as ``AsyncMock(side_effect=fake_ensure_indexes)`` in place of a
-    bare ``AsyncMock()``."""
-    from src.config.curation_accessors import get_curation_config
-    from src.config.curation_roles import IndexRole, index_name
-
-    cfg = get_curation_config()
-    for role in IndexRole:
-        await opensearch.indices.create(index=index_name(cfg, role))
 
 
 async def seed_default_project(_client: Any = None) -> Any:

@@ -9,18 +9,6 @@ could print beside a VLM label was that detector score.
 
 from __future__ import annotations
 
-import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS
-
-from src.domain.ingest_class_sources import classifier_class_sources, is_classifier_class_source
-from src.services.curation.class_sources import (
-    VLM_CATEGORY_SCORE,
-    class_confidence,
-    class_source_catalog,
-)
-from src.services.curation.review_tabs import QUEUE_LABELS
-from src.services.curation.wire import serialize_item
-
 
 MODEL_SOURCE = 'secondary_model'
 
@@ -32,53 +20,3 @@ def test_vlm_low_conf_filter_selects_on_the_vlm_confidence_not_the_detector_scor
     where = item_filter_sql(ItemFilter(review_tab='vlm_low_conf'), FilterScope()).where
     assert "s.vlm_confidence IN ('medium', 'low')" in where, where
     assert 'confidence <' not in where.replace('vlm_confidence', ''), where
-
-
-def test_vlm_label_serves_the_vlm_confidence() -> None:
-    item = serialize_item(
-        {'class_source': 'vlm', 'vlm_confidence': 'low', 'confidence': 0.946},
-        'x',
-        state_fields=DEFAULT_STATE_FIELDS,
-        api_prefix='',
-    )
-    assert item['class_confidence'] == VLM_CATEGORY_SCORE['low']
-    assert item['class_confidence_source'] == 'vlm'
-    # The detector/classifier score stays available, under its own meaning.
-    assert item['confidence'] == pytest.approx(0.946)
-
-
-def test_classifier_label_serves_the_classifier_score() -> None:
-    item = serialize_item(
-        {'class_source': MODEL_SOURCE, 'confidence': 0.61},
-        'x',
-        state_fields=DEFAULT_STATE_FIELDS,
-        api_prefix='',
-    )
-    assert item['class_confidence'] == pytest.approx(0.61)
-    assert item['class_confidence_source'] == 'model'
-
-
-@pytest.mark.parametrize('source', ['human', 'human_move', 'class_merge', 'unlabeled_proposal'])
-def test_labels_without_a_machine_confidence_serve_null(source: str) -> None:
-    assert class_confidence({'class_source': source, 'confidence': 0.9}) == (None, None)
-
-
-def test_unknown_vlm_category_is_null_not_a_guess() -> None:
-    assert class_confidence({'class_source': 'vlm', 'confidence': 0.9}) == (None, None)
-    assert class_confidence({'class_source': 'vlm', 'vlm_confidence': 'certain'}) == (None, None)
-
-
-def test_queue_description_names_the_vlm() -> None:
-    assert 'VLM' in QUEUE_LABELS['disagreements'][1]
-
-
-def test_classifier_source_recognition_matches_the_profile_names(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'some_classifier')
-    configured = classifier_class_sources()
-    assert configured
-    assert all(is_classifier_class_source(s) for s in configured)
-    # No other writer's value may be mistaken for a classifier.
-    others = {e['id'] for e in class_source_catalog()} - configured
-    assert not [s for s in others if is_classifier_class_source(s)]

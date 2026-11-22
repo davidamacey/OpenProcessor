@@ -44,7 +44,6 @@ def environment(pg: PgDatabase, monkeypatch: pytest.MonkeyPatch) -> Iterator[PgD
     monkeypatch.setattr('src.services.jobs.reaper.wake', lambda _project: None)
     # the reaper acts across projects: start every test from an empty control plane
     for table in (
-        'search_projection_tasks',
         'stream_worker_claims',
         'worker_capabilities',
         'gpu_devices',
