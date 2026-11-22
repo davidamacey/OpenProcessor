@@ -235,6 +235,24 @@ def test_tab_reaches_a_face_box_that_belongs_to_a_person(stub, page, app_url):
     )
 
 
+def test_tab_reaches_every_face_box_and_an_ungrouped_face_says_why_it_has_no_act(
+    stub, page, app_url
+):
+    _photo_with_three_faces(stub, page, app_url)
+    page.get_by_test_id('viewer-faces').click()
+    expect(page.get_by_test_id('face-box')).to_have_count(3)
+    page.get_by_test_id('viewer-faces').focus()
+    reached = set()
+    for _ in range(40):
+        page.keyboard.press('Tab')
+        reached.add(page.evaluate('document.activeElement.dataset.faceId ?? null'))
+    assert {'f1', 'f2', 'f3'} <= reached, reached
+    ungrouped = page.get_by_test_id('info-people').get_by_test_id('info-face').nth(2)
+    expect(ungrouped.get_by_test_id('info-face-reason')).to_have_text(
+        'Not grouped into a person yet'
+    )
+
+
 def test_the_people_section_lists_every_face_and_an_unnamed_one_can_be_named(stub, page, app_url):
     _photo_with_three_faces(stub, page, app_url)
     stub.on('GET', r'/library/people/per-2$', {'revision': 3})
@@ -399,6 +417,16 @@ def test_a_photo_that_did_not_load_is_centred_and_says_what_is_off_and_why(stub,
     for testid in ('viewer-more', 'viewer-favourite', 'viewer-info-toggle'):
         expect(page.get_by_test_id(testid)).to_be_disabled()
         expect(page.get_by_test_id(testid)).to_have_attribute('title', reason)
+
+
+def test_at_430_the_failed_photo_box_clears_the_previous_and_next_buttons(stub, page, app_url):
+    _open_held(stub, page, app_url, fail=True, viewport=NARROW)
+    expect(page.get_by_test_id('viewer-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    box = page.get_by_test_id('error-state').bounding_box()
+    previous = page.get_by_test_id('viewer-previous').bounding_box()
+    following = page.get_by_test_id('viewer-next').bounding_box()
+    assert box['x'] >= previous['x'] + previous['width'], (box, previous)
+    assert box['x'] + box['width'] <= following['x'], (box, following)
 
 
 def test_at_430_the_zoom_acts_are_in_the_more_menu_and_zoom(stub, page, app_url):

@@ -18,6 +18,7 @@
   import { getPerson, patchPerson } from '$lib/api_libraryPeople';
   import { resolve } from '$app/paths';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { UNGROUPED_FACE } from '$lib/library/ungroupedFace';
   import {
     formatCoordinates,
     formatLocalTime,
@@ -313,7 +314,11 @@
               >
             {:else}
               <span class="text-body text-fg-2">Unnamed person</span>
-              {#if f.person_id}
+              {#if !f.person_id}
+                <span class="text-meta text-fg-3" data-testid="info-face-reason"
+                  >{UNGROUPED_FACE}</span
+                >
+              {:else}
                 <Button
                   size="sm"
                   variant="ghost"

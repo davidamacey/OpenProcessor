@@ -315,7 +315,7 @@
       >
         {#if viewer.status === 'failed'}
           <div
-            class="flex size-full min-h-full items-center justify-center p-6"
+            class="flex size-full min-h-full items-center justify-center p-6 max-md:px-14"
             data-testid="viewer-failed"
           >
             <div class="w-full max-w-lg">
