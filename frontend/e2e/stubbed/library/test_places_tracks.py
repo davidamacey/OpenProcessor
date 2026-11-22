@@ -83,7 +83,7 @@ def test_a_country_opens_its_regions_and_the_trail_is_in_the_address(stub, page,
     expect(_cards(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
     expect(_cards(page).filter(has_text='Porto')).to_be_visible()
     trail = page.get_by_test_id('places-trail')
-    expect(trail.get_by_text('Portugal')).to_have_attribute('aria-current', 'page')
+    expect(trail.locator('[aria-current=page]')).to_have_text('Portugal')
     assert seen[-1]['level'] == ['admin1'] and seen[-1]['parent'] == ['country:PT']
     trail.get_by_role('link', name='All places').click()
     expect(_cards(page)).to_have_count(3)
@@ -106,9 +106,19 @@ def test_a_town_opens_its_photos_and_has_no_places_inside(stub, page, app_url):
     expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/search\?place=locality%3A2267094$'))
 
 
-def test_show_photos_goes_to_the_search_of_that_place(stub, page, app_url):
+def test_a_card_is_one_link_and_a_place_with_places_inside_offers_its_photos_on_its_page(
+    stub, page, app_url
+):
     _places(stub, page, app_url)
-    _cards(page).filter(has_text='Spain').get_by_test_id('place-photos').click()
+    cards = _cards(page)
+    expect(cards.first).to_have_attribute('href', re.compile(r'places\?in='))
+    for i in range(cards.count()):
+        assert cards.nth(i).get_by_role('link').count() == 0
+        assert cards.nth(i).evaluate('(el) => el.querySelectorAll("a").length') == 0
+    expect(page.get_by_test_id('place-photos')).to_have_count(0)
+    cards.filter(has_text='Spain').click()
+    expect(page.get_by_test_id('places-trail')).to_contain_text('Spain')
+    page.get_by_test_id('place-trail-photos').click()
     expect(page).to_have_url(re.compile(r'search\?place=country%3AES$'))
 
 
@@ -312,10 +322,17 @@ def test_the_photos_along_the_track_are_also_listed_as_links(stub, page, app_url
     expect(page).to_have_url(re.compile(r'/photo/along-4$'))
 
 
-def test_a_track_with_no_photos_or_points_says_so(stub, page, app_url):
+def test_a_track_with_no_photos_or_points_is_an_empty_state_with_a_way_back(stub, page, app_url):
     _track(stub, page, app_url, photos=False, points=False)
-    expect(page.get_by_test_id('track-no-points')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('track-no-photos')).to_be_visible()
+    empty = page.get_by_test_id('empty-state')
+    expect(empty).to_contain_text('This track has nothing to show', timeout=ACTION_TIMEOUT_MS)
+    expect(empty).to_contain_text('no recorded positions')
+    expect(page.get_by_test_id('track-screen')).to_have_count(0)
+    serve_places(stub)
+    back = empty.get_by_test_id('track-empty-back')
+    expect(back).to_have_text('Show all tracks')
+    back.click()
+    expect(page).to_have_url(re.compile(r'places\?view=tracks$'))
 
 
 def test_a_failed_track_read_shows_the_served_sentence(stub, page, app_url):

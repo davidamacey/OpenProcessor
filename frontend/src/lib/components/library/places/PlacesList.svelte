@@ -1,7 +1,8 @@
 <script lang="ts">
   /**
    * The places of one level as cover cards: countries first, and a card opens the places inside
-   * it, down to a town, whose card opens its photos (the search screen narrowed to the place).
+   * it, down to a town, whose card opens its photos (the search screen narrowed to the place);
+   * a place with places inside offers all its photos beside its name in the breadcrumb.
    * The steps taken are a breadcrumb above the cards and live in the address. Pages of places
    * load behind a "Show more places" button.
    */
@@ -73,7 +74,7 @@
     const search = trailSearch(steps);
     return libraryHref(`/library/places`) + (search ? `?${search}` : '');
   };
-  const photosOf = (place: PlaceEntry): string =>
+  const photosOf = (place: Pick<PlaceEntry, 'key'>): string =>
     searchHref({ q: '', filter: { ...NO_FILTER, place: [place.key] } });
   const openOf = (place: PlaceEntry): string => {
     const next = drillInto(trail, place);
@@ -94,6 +95,11 @@
           <Icon name="chevron-right" size={14} class="text-fg-3" />
           {#if i === trail.length - 1}
             <span class="font-medium text-fg-1" aria-current="page">{step.name}</span>
+            <a
+              class="btn-sm btn-ghost ml-2"
+              href={resolve(photosOf(step) as '/')}
+              data-testid="place-trail-photos">Show photos in {step.name}</a
+            >
           {:else}
             <a
               class="rounded-chip hover:text-fg-1"
@@ -147,7 +153,6 @@
         <PlaceCard
           {place}
           openHref={openOf(place)}
-          photosHref={photosOf(place)}
           drills={drillInto(trail, place) !== null}
         />
       </li>
