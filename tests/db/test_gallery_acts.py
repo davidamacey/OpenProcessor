@@ -8,6 +8,7 @@ end without a deadlock in either order, and the month counts still match the row
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from typing import Any
 
 import psycopg
@@ -19,9 +20,11 @@ from _library_gf_seed import (
     library_project,
     timeline_of_rows,
 )
+from _storage_seed import analyser
 from sqlalchemy import select
 
 from src.db.models.photos import Photo
+from src.db.repos import photo_state
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
 from src.db.session import async_session_factory, project_tx
@@ -161,3 +164,81 @@ def test_an_act_and_an_erasure_chunk_on_one_photo_end_without_a_deadlock(pg, act
     asyncio.run(scenario())
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         assert conn.execute(TIMELINE_NOW, (project,)).fetchall() == timeline_of_rows(conn, project)
+
+
+PAUSED = 'paused-writer'
+
+
+def _pause_after(monkeypatch: pytest.MonkeyPatch, name: str, gate: asyncio.Event) -> None:
+    """The writer task named :data:`PAUSED` waits on ``gate`` right after ``photo_state.<name>`` has
+    read: the window in which a second writer can commit before the first one upserts."""
+    real = getattr(photo_state, name)
+
+    async def paused(*args: Any, **kwargs: Any) -> Any:
+        found = await real(*args, **kwargs)
+        task = asyncio.current_task()
+        if task is not None and task.get_name() == PAUSED:
+            await gate.wait()
+        return found
+
+    monkeypatch.setattr(photo_state, name, paused)
+
+
+async def _capture(project: Any, photo_key: int, parser: int, lat: float) -> None:
+    async with async_session_factory()() as session, project_tx(session, project):
+        await store_states(
+            session,
+            project,
+            capture=[
+                {'photo_key': photo_key, 'analyser_id': parser, 'exif_status': 'ok', 'lat': lat,
+                 'lon': lat, 'has_location': True}
+            ],
+        )  # fmt: skip
+
+
+def _hide_one(project: Any, photo_key: int) -> Any:
+    return human.run_gallery_one(
+        project,
+        kind='annotate',
+        params={},
+        subjects=human.GallerySubjects(photo_keys=(photo_key,)),
+        build_for=builder_for(ClaimKind.HIDDEN_SET, FlagSet(value=True)),
+    )
+
+
+async def _race(first: Any, second: Any, gate: asyncio.Event) -> None:
+    """``first`` runs as the paused writer; ``second`` gets two seconds to commit (it may instead wait
+    on a lock ``first`` holds), then ``first`` goes on."""
+    async with asyncio.timeout(TIMEOUT_S), asyncio.TaskGroup() as group:
+        group.create_task(first, name=PAUSED)
+        await asyncio.sleep(0.2)
+        other = group.create_task(second)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(asyncio.shield(other), 2)
+        gate.set()
+
+
+@pytest.mark.parametrize('capture_first', [True, False])
+def test_a_capture_write_racing_an_act_loses_neither(pg, monkeypatch, capture_first) -> None:
+    """A re-read (or a purge) that read the claims before a hide committed must not unhide the photo,
+    and an act that read the capture before a purge committed must not write the old position back:
+    the end row is the fold of the committed record."""
+    project = library_project(pg, 'capture-race')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        parser = analyser(conn, kind='capture_parser', name='capture', version='2')
+    gate = asyncio.Event()
+    _pause_after(monkeypatch, 'load_photo_claims' if capture_first else '_captures', gate)
+
+    async def scenario() -> int:
+        (key,) = await library_photos(project, 1)
+        await _capture(project, key, parser, 10.0)
+        capture, hide = _capture(project, key, parser, 20.0), _hide_one(project, key)
+        await (_race(capture, hide, gate) if capture_first else _race(hide, capture, gate))
+        return key
+
+    key = asyncio.run(scenario())
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT hidden, lat FROM photo_state WHERE photo_key = %s', (key,)
+        ).fetchone()
+    assert row == (True, 20.0)

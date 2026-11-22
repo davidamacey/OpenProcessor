@@ -13,7 +13,14 @@ import binascii
 import uuid
 from typing import TYPE_CHECKING
 
-from src.db.repos import claims, duplicate_verdicts as verdicts, items, near_dup as repo, photos
+from src.db.repos import (
+    claims,
+    duplicate_verdicts as verdicts,
+    items,
+    near_dup as repo,
+    photo_locks,
+    photos,
+)
 from src.db.session import project_tx
 from src.domain import claim_builders
 from src.domain.embedding_spaces import Target
@@ -320,7 +327,7 @@ async def _lock_pair(
     with no items would leave nothing to lock."""
     if level == 'image':
         keys = await photos.photo_keys_by_image_id(session, project, (first, second))
-        held = set(await photos.lock_photos(session, keys.values()))
+        held = set(await photo_locks.lock_photos(session, keys.values()))
     else:
         keys = await items.item_keys_by_crop_id(session, project, (first, second))
         held = set(await items.lock_items(session, keys.values()))

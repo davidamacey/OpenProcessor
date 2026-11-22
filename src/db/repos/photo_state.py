@@ -24,6 +24,7 @@ from src.db.models.gallery import PhotoState
 from src.db.models.photos import PhotoCapture
 from src.db.models.projects import Project
 from src.db.repos.claims import load_photo_claims
+from src.db.repos.photo_locks import lock_photos
 from src.db.repos.upserts import any_of, upsert_returning
 from src.domain import tallies
 from src.domain.fold_gallery_state import PhotoCaptureView
@@ -105,13 +106,18 @@ async def store_photo_states(
     session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
 ) -> int:
     """Refold the photos and write the rows that differ, with their kind-11 deltas; the rows
-    changed. The caller holds the photos (rank 5) or inserted them in this transaction.
+    changed.
 
-    Three reads (capture rows, claims, then the upsert's own ``RETURNING`` of the old and new month
-    and visibility) and at most one delta insert, however many photos."""
+    The photos are locked here (rank 5, ``FOR NO KEY UPDATE``, key order) before the capture rows and
+    claims are read, so no caller can fold from a read another writer is about to overwrite: under
+    READ COMMITTED the second upsert would write the values it folded from stale reads. A caller that
+    holds them already (an act, attach, an insert of its own rows) re-locks them for free; a caller
+    must hold no lock of a higher rank. Three reads (capture rows, claims, then the upsert's own
+    ``RETURNING`` of the old and new month and visibility) and at most one delta insert."""
     keys = sorted(set(photo_keys))
     if not keys:
         return 0
+    await lock_photos(session, keys)
     captures = await _captures(session, keys)
     claims = await load_photo_claims(session, keys)
     now = datetime.now(UTC)

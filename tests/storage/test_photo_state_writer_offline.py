@@ -45,7 +45,7 @@ def _written(key: int, old: tuple[Any, ...] | None, new: tuple[Any, ...]) -> Row
 
 
 def _store(*written: Row) -> FakeSession:
-    session = FakeSession(FakeResult(), FakeResult(), FakeResult(list(written)))
+    session = FakeSession(FakeResult(), FakeResult(), FakeResult(), FakeResult(list(written)))
     run(photo_state.store_photo_states(session, PROJECT, [r.k for r in written] or [1]))
     return session
 
@@ -87,6 +87,15 @@ def test_a_change_that_keeps_month_and_visibility_or_no_change_inserts_no_delta(
     assert _deltas(same) == []
     nothing = _store()
     assert _deltas(nothing) == []
+
+
+def test_the_writer_locks_its_photos_before_it_reads_anything() -> None:
+    session = _store(
+        _written(2, None, (MAY, None, False, False)), _written(1, None, (MAY, None, False, False))
+    )
+    assert session.sql(0).endswith('FOR NO KEY UPDATE')
+    assert 'ORDER BY photos.photo_key' in session.sql(0)
+    assert 'photo_capture' in session.sql(1)
 
 
 def test_the_upsert_compares_with_is_distinct_from_and_returns_old_and_new_under_aliases() -> None:
@@ -147,7 +156,12 @@ class Hook:
         async def zero(*_a: Any) -> None:
             return None
 
+        async def lock(_s: Any, keys: Any) -> list[int]:
+            self.calls.append(('lock', list(keys)))
+            return list(keys)
+
         for name, fn in {
+            'lock_photos': lock,
             'is_library': is_library,
             'store_photo_states': store,
             'delete_photo_states': delete,
@@ -175,6 +189,7 @@ def test_the_hook_writes_the_rows_of_new_photos_and_of_captures_on_a_library(
     hook = Hook(monkeypatch, library=True)
     _store_states(photos_added=[3, 1], capture=[{'photo_key': 3}, {'photo_key': 7}])
     assert ('store', [1, 3, 7]) in hook.calls
+    assert hook.calls.index(('lock', [3, 7])) < hook.calls.index(('capture', []))
     assert hook.calls.index(('capture', [])) < hook.calls.index(('store', [1, 3, 7]))
 
 

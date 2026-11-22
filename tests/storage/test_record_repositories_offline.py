@@ -23,7 +23,18 @@ from src.db.models.analysis import AnalysisLedger
 from src.db.models.claims import Claim as ClaimRow
 from src.db.models.items import Detection
 from src.db.models.scores import ItemProjection
-from src.db.repos import analysers, claims, entities, faces, items, photos, results, state, upserts
+from src.db.repos import (
+    analysers,
+    claims,
+    entities,
+    faces,
+    items,
+    photo_locks,
+    photos,
+    results,
+    state,
+    upserts,
+)
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
 from src.db.repos.fold_load import load_item_inputs
 from src.domain import claim_builders, claim_builders_entity, claim_builders_face
@@ -424,7 +435,7 @@ def test_a_photo_insert_answers_only_the_photos_it_stored() -> None:
 
 def test_the_photo_lock_is_for_no_key_update_in_key_order() -> None:
     session = FakeSession(FakeResult([Row(photo_key=2), Row(photo_key=9)]))
-    assert run(photos.lock_photos(session, [9, 2, 9])) == [2, 9]
+    assert run(photo_locks.lock_photos(session, [9, 2, 9])) == [2, 9]
     sql = session.sql()
     assert sql.endswith('FOR NO KEY UPDATE')
     assert 'ORDER BY photos.photo_key' in sql

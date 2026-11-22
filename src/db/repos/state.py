@@ -43,6 +43,7 @@ from src.db.models.near_dup import NearDupMember, NearDupRun
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.summaries import PhotoCounts
 from src.db.repos import text_search
+from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import delete_photo_states, is_library, store_photo_states
 from src.db.repos.upserts import any_of, fill_template, upsert_returning
 from src.domain import tallies
@@ -582,10 +583,14 @@ async def store_states(
         more_items, more_boxes = await _delete_items(session, item_keys=delete_items)
         items += more_items
         boxes += more_boxes
-    captures = await _store_capture(session, project_id, capture) if capture else []
     library = bool(photos_added or capture or delete_photos) and await is_library(
         session, project_id
     )
+    if library and capture:
+        # the photo lock before the capture rows: photo_state's writer folds under it, and an erasure
+        # holds the photos before it deletes their captures, so the order is the same for both
+        await lock_photos(session, sorted({r['photo_key'] for r in capture}))
+    captures = await _store_capture(session, project_id, capture) if capture else []
     gone: list[tallies.PhotoGone] = []
     if delete_photos:
         if library:

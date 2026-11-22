@@ -63,7 +63,6 @@ __all__ = [
     'lock_imohash',
     'lock_imohashes',
     'lock_original_hashes',
-    'lock_photos',
     'photo_added_since',
     'photo_added_since_statement',
     'photo_keys_by_image_id',
@@ -293,25 +292,6 @@ async def lock_original_hashes(
     if not keys:
         return
     await session.execute(_LOCK_ORIGINALS, {'project_key': project_lock_key, 'keys': keys})
-
-
-async def lock_photos(session: AsyncSession, photo_keys: Iterable[int]) -> list[int]:
-    """``FOR NO KEY UPDATE`` on the photos, in key order (rank 5 of the lock order, 15a section 7).
-
-    It does not conflict with the ``FOR KEY SHARE`` a child row's foreign-key check takes, so a
-    writer that holds a photo never blocks an insert of its items' results. The rows locked: a key
-    that is missing was deleted meanwhile (the caller skips it or answers 404).
-    """
-    wanted = sorted(set(photo_keys))
-    if not wanted:
-        return []
-    rows = await session.execute(
-        select(Photo.photo_key)
-        .where(any_of(Photo.photo_key, wanted))
-        .order_by(Photo.photo_key)
-        .with_for_update(key_share=True)
-    )
-    return [r.photo_key for r in rows]
 
 
 async def set_content_sha256(session: AsyncSession, photo_key: int, sha256: bytes) -> bool:

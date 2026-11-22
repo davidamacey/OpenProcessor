@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import claims, duplicate_verdicts as verdicts, items, photos
+from src.db.repos import claims, duplicate_verdicts as verdicts, items, photo_locks, photos
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import status as service
 
@@ -46,7 +46,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
     monkeypatch.setattr(service, 'project_tx', tx)
     for module, name, result in (
         (photos, 'photo_keys_by_image_id', {A: 1, Z: 2}),
-        (photos, 'lock_photos', [1, 2]),
+        (photo_locks, 'lock_photos', [1, 2]),
         (items, 'item_keys_by_crop_id', {A: 7, Z: 9}),
         (items, 'lock_items', [7, 9]),
         (verdicts, 'verdicts_of_pair', []),
@@ -95,7 +95,7 @@ async def test_decide_marks_the_pair_pending_by_the_keys_it_locked(
 async def test_decide_refuses_a_member_the_project_does_not_hold(
     calls: Calls, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(photos, 'lock_photos', calls.record('lock_photos', [1]))
+    monkeypatch.setattr(photo_locks, 'lock_photos', calls.record('lock_photos', [1]))
     body = wire.NearDupDecisionIn(level='image', a_id=Z, b_id=A, decision='same')
     with pytest.raises(RequestRejectedError) as gone:
         await service.decide(object(), PROJECT, body)  # type: ignore[arg-type]

@@ -13,7 +13,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.items import item_keys_by_crop_id, photo_keys_of_items
-from src.db.repos.photos import lock_photos
+from src.db.repos.photo_locks import lock_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_import import import_dropped
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE

@@ -43,8 +43,8 @@ from src.db.repos.items import (
     lock_items,
     photo_keys_of_items,
 )
+from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import photo_revisions
-from src.db.repos.photos import lock_photos
 from src.db.repos.records import (
     LIBRARY_OPERATION_KINDS,
     RecordNotFoundError,

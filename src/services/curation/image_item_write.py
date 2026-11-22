@@ -18,7 +18,8 @@ from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.claims import load_claims_for_items
 from src.db.repos.items import NewItem, insert_items, item_keys_by_crop_id, item_keys_of_photos
-from src.db.repos.photos import load_photos, lock_photos, photo_keys_by_image_id
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.photos import load_photos, photo_keys_by_image_id
 from src.db.repos.records import save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import ItemView
