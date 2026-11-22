@@ -63,6 +63,11 @@
   let grouping = $state(false);
 
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
+  // The empty state carries the one grouping act itself, so the status line beside the title
+  // is not shown then.
+  const noPeopleYet = $derived(
+    list.status === 'ready' && list.items.length === 0 && !isNarrowed(filter),
+  );
   const total = $derived(formatTotal(list.total, list.totalCapped, list.totalUnknown));
   const hideLabel = $derived(chosenPeople.every((p) => p.hidden) ? 'Show' : 'Hide');
 
@@ -145,7 +150,9 @@
     {/snippet}
   </PageHeader>
 
-  <GroupingStatusLine onstarted={() => void list.load(true)} />
+  {#if !noPeopleYet}
+    <GroupingStatusLine onstarted={() => void list.load(true)} />
+  {/if}
   {#if list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter)}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
   {/if}
@@ -200,7 +207,7 @@
     >
       {#snippet action()}
         <Button variant="primary" loading={grouping} onclick={() => void groupNow()}
-          >Group faces now</Button
+          >Group new faces</Button
         >
       {/snippet}
     </EmptyState>

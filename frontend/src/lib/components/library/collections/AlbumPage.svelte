@@ -27,6 +27,7 @@
 
   let { albumId }: { albumId: string } = $props();
 
+  const isFavourites = $derived(albumId === 'favourites');
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let album = $state<Album | null>(null);
@@ -37,7 +38,7 @@
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
     try {
-      if (albumId === 'favourites') {
+      if (isFavourites) {
         const page = await listAlbums(null, signal);
         const found = page.albums.find((a) => a.kind === 'favourites');
         if (!found) throw new Error('The Favourites album was not served.');
@@ -91,8 +92,12 @@
   </PageShell>
 {:else if status === 'failed' || !album}
   <PageShell width="full">
-    <PageHeader title="Album" />
-    <ErrorState title="This album did not load" {error} onretry={() => void load()} />
+    <PageHeader title={isFavourites ? 'Favourites' : 'Album'} />
+    <ErrorState
+      title={isFavourites ? 'Your favourites did not load' : 'This album did not load'}
+      {error}
+      onretry={() => void load()}
+    />
   </PageShell>
 {:else}
   {@const current = album}
@@ -102,7 +107,9 @@
       ? 'Every photo you marked with the heart.'
       : (current.description ?? undefined)}
     {filter}
-    failedTitle="The photos of this album did not load"
+    failedTitle={current.kind === 'favourites'
+      ? 'Your favourites did not load'
+      : 'The photos of this album did not load'}
   >
     {#snippet actions()}
       {#if current.kind === 'manual'}

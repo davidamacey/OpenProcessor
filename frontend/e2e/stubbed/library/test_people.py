@@ -109,7 +109,11 @@ def test_no_people_yet_offers_to_group_faces(stub, page, app_url):
     data = serve_people(stub, n_people=0)
     _open(page, app_url, ready='empty-state')
     expect(page.get_by_text('No people yet')).to_be_visible()
-    page.get_by_role('button', name='Group faces now').click()
+    expect(page.get_by_test_id('grouping-status')).to_have_count(0)
+    group = page.get_by_role('button', name='Group new faces')
+    expect(group).to_have_count(1)
+    expect(page.locator('button.btn-primary')).to_have_count(1)
+    group.click()
     expect(page.get_by_text('Face grouping started')).to_be_visible()
     assert data.grouping_runs == 1
 
