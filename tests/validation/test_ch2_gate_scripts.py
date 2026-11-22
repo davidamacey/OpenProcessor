@@ -31,6 +31,7 @@ def _load(name: str):
 
 
 seed = _load('ch2_seed_rows')
+fold = _load('ch2_fold_ranges')
 rebuild = _load('ch2_derived_rebuild')
 load = _load('ch2_two_process_load')
 
@@ -289,7 +290,7 @@ def test_the_rebuild_reports_progress_every_n_chunks() -> None:
     def clock() -> datetime:
         return datetime(2026, 11, 21, 12, 0, 0, tzinfo=UTC)
 
-    progress = seed.Progress(2500, every=2, write=lines.append, clock=clock)
+    progress = fold.Progress(2500, every=2, write=lines.append, clock=clock)
 
     async def run() -> None:
         for chunk in range(1, 4):
@@ -356,7 +357,57 @@ def test_every_summary_view_is_copied_without_its_zero_rows_and_compared_both_wa
     assert len(conn.statements) == len(SPECS)
     for (statement, _), spec in zip(conn.statements, SPECS, strict=True):
         assert f'FROM {spec.view}' in statement
-        assert 'n <> 0' in statement
+        assert 'GROUP BY' in statement
+        assert 'HAVING sum(n) <> 0' in statement  # a key whose counts cancel is not a row
+        assert 'sum(n) AS n' in statement
     conn.statements.clear()
     assert rebuild._compare_summaries(conn) == {spec.table: 0 for spec in SPECS}
     assert 'EXCEPT' in conn.statements[0][0]
+
+
+def test_the_number_of_processes_comes_from_the_variable_or_the_cpu_count_capped() -> None:
+    assert fold.rebuild_procs({'CH2_REBUILD_PROCS': '4'}, cpus=64) == 4
+    assert fold.rebuild_procs({}, cpus=64) == fold.PROCS_CAP
+    assert fold.rebuild_procs({}, cpus=3) == 3
+    assert fold.rebuild_procs({'CH2_REBUILD_PROCS': ' '}, cpus=2) == 2
+    for bad in ('0', '-1', 'many', '2.5'):
+        with pytest.raises(seed.GateScriptError, match='CH2_REBUILD_PROCS'):
+            fold.rebuild_procs({'CH2_REBUILD_PROCS': bad}, cpus=8)
+
+
+def test_a_small_project_gets_fewer_processes_than_wanted() -> None:
+    assert fold.processes_for(10_000_000, 8) == 8
+    assert fold.processes_for(2_500, 8) == 3  # three chunks
+    assert fold.processes_for(10, 8) == 1
+    assert fold.processes_for(0, 8) == 1
+
+
+def test_the_key_ranges_are_disjoint_and_cover_every_key() -> None:
+    assert fold.split_ranges([10, 20, 30]) == [(0, 10), (10, 20), (20, None)]
+    assert fold.split_ranges([7]) == [(0, None)]
+    ranges = fold.split_ranges([100, 250, 400, 900])
+    for key in (1, 100, 101, 250, 251, 900, 5000):
+        owners = [r for r in ranges if key > r[0] and (r[1] is None or key <= r[1])]
+        assert len(owners) == 1, key
+
+
+def test_the_outcomes_of_the_ranges_add_up() -> None:
+    parts = [
+        {'rows_written': 5, 'items_seen': 1000, 'last_key': 10, 'finished': True},
+        {'rows_written': 7, 'items_seen': 900, 'last_key': 25, 'finished': True},
+    ]
+    assert fold.combine(parts) == {
+        'rows_written': 12,
+        'items_seen': 1900,
+        'last_key': 25,
+        'finished': True,
+    }
+    parts[1]['finished'] = False
+    assert fold.combine(parts)['finished'] is False
+
+
+def test_a_range_label_prefixes_its_progress_line() -> None:
+    from datetime import UTC, datetime
+
+    line = fold.progress_line(5, 10, 3, datetime(2026, 11, 21, 1, 2, 3, tzinfo=UTC), '[2/4]')
+    assert line == 'rebuild_states[2/4] 5/10 items, 3 state rows written (01:02:03)\n'

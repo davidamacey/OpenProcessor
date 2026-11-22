@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ch2_fold_ranges as fold
 import ch2_seed_rows as seed
 
 
@@ -149,17 +150,20 @@ def _drop_derived(conn: Any, project: uuid.UUID) -> None:
 
 
 def _summary_snapshot(conn: Any, project: uuid.UUID, tag: str) -> list[str]:
-    """Copy each summary's ``_now`` view (rows with a non-zero measure) into ``ch2_gate``; the tables made."""
+    """Copy each summary's ``_now`` view, summed per key (keys with a non-zero measure), into ``ch2_gate``."""
     from src.db.repos.sum_compact import SPECS
 
     made = []
     for spec in SPECS:
-        columns = ', '.join([*spec.keys, *spec.measures])
-        live = ' OR '.join(f'{m} <> 0' for m in spec.measures)
+        keys = ', '.join(spec.keys)
+        sums = ', '.join(f'sum({m}) AS {m}' for m in spec.measures)
+        live = ' OR '.join(f'sum({m}) <> 0' for m in spec.measures)
         name = f'{SCHEMA}.s{spec.kind}_{tag}'
+        # the _now view is the base table and the delta rows, not grouped: the same counts can sit in
+        # different rows (a rebuild in key ranges leaves other delta rows than one in a single range)
         conn.execute(
-            f'CREATE TABLE {name} AS SELECT {columns} FROM {spec.view} '  # nosec B608  names of the code
-            f'WHERE project_id = %s AND ({live})',
+            f'CREATE TABLE {name} AS SELECT {keys}, {sums} FROM {spec.view} '  # nosec B608  names of the code
+            f'WHERE project_id = %s GROUP BY {keys} HAVING {live}',
             (project,),
         )
         made.append(f's{spec.kind}')
@@ -196,7 +200,7 @@ def _run_rebuild(project: uuid.UUID) -> tuple[Any, dict[int, int]]:
     from src.db.engine import run_with_engine
 
     async def both() -> tuple[Any, dict[int, int]]:
-        outcome = await seed.refold(project)
+        outcome = await fold.refold(project)
         return outcome, await seed.settle(project)
 
     return asyncio.run(run_with_engine(both(), 'op-ch2-rebuild'))
