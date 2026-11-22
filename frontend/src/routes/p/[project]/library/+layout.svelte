@@ -5,6 +5,7 @@
    * opens only on a project the server marks a library; any other project gets a way out.
    */
   import type { Snippet } from 'svelte';
+  import { beforeNavigate } from '$app/navigation';
   import { resolve } from '$app/paths';
   import LibrarySidebar from '$components/library/LibrarySidebar.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -12,6 +13,8 @@
   import PageShell from '$components/ui/PageShell.svelte';
   import type { LibrarySummary } from '$contracts/ts/libraryWire';
   import { getLibrarySummary } from '$lib/api_library';
+  import { libraryPathOf } from '$lib/library/libraryUrl';
+  import { rememberViewerOpener } from '$lib/library/viewerFocus';
   import { projectHref } from '$lib/projectPaths';
   import { projectsStore } from '$stores/projects.svelte';
 
@@ -19,6 +22,15 @@
 
   const isLibrary = $derived(projectsStore.kind === 'library');
   let summary = $state<LibrarySummary | null>(null);
+
+  // The photo viewer is a page of its own: remember what had focus as it opens (a tile, a pin,
+  // a link), so closing it can give focus back to exactly that.
+  const isPhoto = (pathname: string): boolean =>
+    libraryPathOf(pathname)?.startsWith('/library/photo/') ?? false;
+  beforeNavigate(({ from, to }) => {
+    if (to && isPhoto(to.url.pathname) && !(from && isPhoto(from.url.pathname)))
+      rememberViewerOpener(document.activeElement);
+  });
 
   $effect(() => {
     if (!isLibrary) return;

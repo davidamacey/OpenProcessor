@@ -166,6 +166,7 @@
                     class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
                     href={resolve(photoHref(photo.image_id) as '/')}
                     data-testid="photo-along"
+                    data-image-id={photo.image_id}
                   >
                     <Icon name="location" size={16} class="text-fg-3" />
                     <span class="tabular-nums"
