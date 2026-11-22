@@ -87,7 +87,7 @@
 <div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
   <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
-      <PageHeader title="Person">
+      <PageHeader title="Loading the person" titleLoading describing>
         {#snippet meta()}
           <div class="size-10 shrink-0" data-testid="person-avatar-skeleton">
             <Skeleton block class="rounded-full" />

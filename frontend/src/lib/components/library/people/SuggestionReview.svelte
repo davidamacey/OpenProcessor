@@ -152,7 +152,11 @@
         href={resolve(libraryHref(backPath) as '/')}
         data-testid="review-back">Back to {who}</a
       >
-      {#if suggestions.status === 'ready' && suggestions.items.length > 0}
+      {#if suggestions.status === 'loading'}
+        <div class="h-8 w-56 max-md:h-11" data-testid="review-toggle-skeleton">
+          <Skeleton block />
+        </div>
+      {:else if suggestions.status === 'ready' && suggestions.items.length > 0}
         <Segmented
           label="How to review"
           value={mode}
@@ -171,7 +175,14 @@
 
   {#if suggestions.status === 'loading'}
     <div class="grid gap-6 md:grid-cols-2" data-testid="review-loading">
-      <Skeleton block class="aspect-square w-full max-w-md" />
+      <div>
+        <Skeleton block class="aspect-square w-full max-w-md" />
+        <div class="mt-4 flex flex-wrap gap-2" data-testid="review-acts-skeleton">
+          {#each [0, 1, 2, 3] as i (i)}
+            <div class="h-8 w-28 max-md:h-11"><Skeleton block /></div>
+          {/each}
+        </div>
+      </div>
       <Skeleton lines={4} />
     </div>
   {:else if suggestions.status === 'failed'}
