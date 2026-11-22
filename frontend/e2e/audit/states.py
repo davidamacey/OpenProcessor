@@ -608,15 +608,21 @@ def _people_views() -> list[View]:
     base = '/p/holiday/library/people'
     ana = f'{base}/person-000'
 
+    def served(stub: Any, **kw: Any) -> Any:
+        # A photo on a person's page opens the viewer, so its reads are served too; the people
+        # screens' own reads go on top, since both serve the same library.
+        load('library.viewer_stub').serve_viewer(stub)
+        return data.serve_people(stub, **kw)
+
     def serve(**kw: Any) -> Serve:
-        return lambda stub: data.serve_people(stub, **kw)
+        return lambda stub: served(stub, **kw)
 
     def degraded(pattern: str, *, fail: bool, **kw: Any) -> Serve:
         """Only the reads matching `pattern` wait forever or answer 500, so the shell mounts and
         the screen's own skeleton or failure shows."""
 
         def run(stub: Any) -> None:
-            data.serve_people(stub, **kw)
+            served(stub, **kw)
 
             def handle(route: Any) -> None:
                 if not re.search(pattern, urlparse(route.request.url).path):
@@ -765,6 +771,7 @@ def _people_views() -> list[View]:
 
 def _no_photos(data: Any) -> Serve:
     def run(stub: Any) -> None:
+        load('library.viewer_stub').serve_viewer(stub)
         data.serve_people(stub).person('Ana').photo_count = 0
 
     return run
