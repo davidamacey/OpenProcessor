@@ -7,6 +7,11 @@ describe('the select check', () => {
     expect(checkClass(false)).toContain('bg-black/50');
   });
 
+  it('keeps a backing at least half black, which holds the white ring above 3:1 on white', () => {
+    const alpha = Number(/bg-black\/(\d+)/.exec(checkClass(false))?.[1]);
+    expect(alpha).toBeGreaterThanOrEqual(50);
+  });
+
   it('shows on hover, on focus within the tile and where there is no hover', () => {
     for (const reach of [
       'group-hover:opacity-100',
