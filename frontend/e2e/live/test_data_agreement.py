@@ -71,28 +71,22 @@ def test_dashboard_cluster_count_agrees_with_stats_dataset(
         pytest.skip('the live project has no clusters yet; nothing to agree on')
     page = guarded_page.page
     page.goto(f'{live_url}{page_path(live_project, "/dashboard")}', wait_until='domcontentloaded')
-    # `data-testid="dataset-cluster-count"` (DatasetStats.svelte) is only
-    # in source as of this change — the deployment at OP_CROPWRIGHT_LIVE_URL
-    # is a prior build without it (this tier is instructed not to rebuild
-    # or restart the container), so select by the stable dt/dd label
-    # pairing instead, which works against both the old and new build.
-    dt = page.locator('dt:has-text("Clusters (total now)")')
-    dt.wait_for(timeout=15_000)
-    dd = dt.locator('xpath=following-sibling::dd[1]')
+    # The cluster count sits in the collapsed "Pipeline details" block.
+    page.locator('[data-testid="pipeline-details"] > summary').click()
+    count = page.locator('[data-testid="dataset-cluster-count"]')
+    count.wait_for(timeout=15_000)
     # SSE-pushed; the first snapshot frame can take a beat past DOM mount.
     page.wait_for_function(
         """
         () => {
-          const dt = Array.from(document.querySelectorAll('dt'))
-            .find((el) => el.textContent.includes('Clusters (total now)'));
-          const dd = dt && dt.nextElementSibling;
-          const text = dd && dd.textContent.trim();
+          const el = document.querySelector('[data-testid="dataset-cluster-count"]');
+          const text = el && el.textContent.trim();
           return !!text && text !== '0';
         }
         """,
         timeout=15_000,
     )
-    displayed = int(dd.inner_text().strip().replace(',', ''))
+    displayed = int(count.inner_text().strip().replace(',', ''))
 
     ok, first, second = agrees_with_retry(
         live_url, live_project, '/stats/dataset', ('clusters', 'cluster_count'), displayed
