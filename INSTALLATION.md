@@ -225,7 +225,7 @@ not supported yet. The Python processes hand `OP_DB_SSLMODE` to libpq, which rea
 `PGSSLROOTCERT` or `~/.postgresql/root.crt` and ignores `OP_DB_SSLROOTCERT`.
 
 **Backup and restore.** `./openprocessor db backup [--out DIR]` writes a `pg_dump` custom-format
-dump to `OP_DB_BACKUP_DIR` (default `./backups/postgres`; point it at a disk other than the
+dump to `OP_DB_BACKUP_DIR` (default `./db-backups`; point it at a disk other than the
 PostgreSQL volume's). `OP_DB_BACKUP_INTERVAL_H` makes the periodic worker take one on a schedule.
 `./openprocessor db restore <file> [--yes]` stops the apps, replaces the database, applies any
 newer migrations (a dump from an older schema is upgraded), clears the event table (its cursors

@@ -384,7 +384,7 @@ Recognized text:
 
 Database (Postgres):
   db backup [--out DIR]
-                      pg_dump to OP_DB_BACKUP_DIR (default backups/postgres); keeps the newest
+                      pg_dump to OP_DB_BACKUP_DIR (default db-backups); keeps the newest
                       OP_DB_BACKUP_KEEP dumps (default 7)
   db restore <file> [--yes]
                       Stop the apps, replace the database with the dump, migrate, start again

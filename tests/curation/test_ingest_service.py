@@ -106,9 +106,10 @@ class TestIngestOne:
         result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
         assert result.status == 'success'
         [row] = record_rows.detections
-        assert row['class_id'] is None
-        # Diagnostic lineage field still recorded even when unlabeled.
-        assert row['proposal_name'] == 'widget'
+        # Lineage still recorded even when unlabeled: the detector's own label, and no class
+        # opinion gives the item a class.
+        assert (row['class_name'], row['proposal_name']) == ('widget', 'widget')
+        assert record_rows.opinions[row['crop_id']] == []
 
     @pytest.mark.asyncio
     async def test_empty_bytes_fails_cleanly(self) -> None:
@@ -159,7 +160,7 @@ class TestClassProvenance:
         await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         [row] = record_rows.detections
-        assert row['class_id'] is None
+        assert record_rows.opinions[row['crop_id']] == []
         assert record_rows.analysers[('detector', 'primary_end2end', '1')] == row['analyser_id']
 
 

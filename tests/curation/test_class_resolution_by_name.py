@@ -197,9 +197,17 @@ async def test_ingest_gives_the_detector_class_by_default(
     by_label = _by_label(record_rows)
     widget, gadget = by_label['widget'], by_label['gadget']
     assert (widget['class_id'], widget['class_name']) == (7, 'widget')
-    # No ensurer wired and no registry class of that name: left a proposal, not guessed.
-    assert (gadget['class_id'], gadget['class_name']) == (None, None)
-    assert 'class_opinions' not in {table for table, _ in record_rows.results}
+    # No ensurer wired and no registry class of that name: the row keeps the detector's own label
+    # (lineage) with no class id, and the item gets no class opinion: left a proposal, not guessed.
+    assert (gadget['class_id'], gadget['class_name']) == (None, 'gadget')
+    opinions = {
+        d['proposal_name']: [
+            (o['source'], o['class_name'], o['class_id_hint'])
+            for o in record_rows.opinions[d['crop_id']]
+        ]
+        for d in record_rows.detections
+    }
+    assert opinions == {'widget': [('adopted_detector', 'widget', 7)], 'gadget': []}
 
 
 @pytest.mark.asyncio
