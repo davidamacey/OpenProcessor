@@ -1,12 +1,11 @@
 """Item wire contract of the endpoints that still serve the document serializer: the shared item
 key set (plus its documented extras) for semantic search, and the wire names of the region write
-responses under an ``OP_REGION_FIELD_*`` storage override. The record's wire is
+responses. The record's wire is
 ``tests/curation/test_wire_record.py`` and ``tests/curation/test_regions_route.py``.
 """
 
 from __future__ import annotations
 
-from dataclasses import fields as dataclass_fields
 from types import SimpleNamespace
 from typing import Any
 
@@ -16,9 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opensearchpy.exceptions import NotFoundError
 
-from src.config import region_fields as region_fields_mod
 from src.config.project_context import project_api_base
-from src.config.region_fields import RegionFields
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
 from src.domain.region_boxes import RegionBox, boxes_write_fields
@@ -26,7 +23,7 @@ from src.routers.curation import _common
 from src.routers.curation._item_models import ItemDoc
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search_run, wire
-from src.services.curation.wire import REGION_WIRE_ATTRS, REGION_WIRE_KEYS, SEARCH_EXTRA_KEYS
+from src.services.curation.wire import REGION_WIRE_KEYS, SEARCH_EXTRA_KEYS
 from tests.curation import search_fakes
 from tests.curation.test_wire_record import _record, _state
 
@@ -34,27 +31,17 @@ from tests.curation.test_wire_record import _record, _state
 ITEM_WIRE_KEYS = frozenset(ItemDoc.model_fields)
 
 
-# A deployment whose stored region fields use a different vocabulary.
-_OVERRIDE_STORAGE = RegionFields(
-    **{
-        f.name: getattr(RegionFields(), f.name).replace('region', 'legacyroi', 1)
-        for f in dataclass_fields(RegionFields)
-    }
-)
-
-
 def _region_values() -> dict[str, Any]:
-    """A distinct, JSON-safe value per region attribute."""
-    values: dict[str, Any] = {}
-    for attr in REGION_WIRE_ATTRS:
-        if attr == 'detector_chain':
-            values[attr] = ['det:miss', 'seg:hit', 'seg:vlm_verify_ok']
-        else:
-            values[attr] = f'v-{attr}'
-    return values
+    """A distinct, JSON-safe value per region wire key."""
+    return {
+        key: ['det:miss', 'seg:hit', 'seg:vlm_verify_ok']
+        if key == 'region_detector_chain'
+        else f'v-{key}'
+        for key in REGION_WIRE_KEYS
+    }
 
 
-def _stored_doc(storage: RegionFields) -> dict[str, Any]:
+def _stored_doc() -> dict[str, Any]:
     doc: dict[str, Any] = {
         'crop_id': 'crop-1',
         'image_id': 'img-1',
@@ -76,14 +63,13 @@ def _stored_doc(storage: RegionFields) -> dict[str, Any]:
         'mistakenness_method': 'm',
         'updated_at': '2026-09-23T00:00:00+00:00',
         'pe_embedding': [0.0] * 4,
-        storage.box_embeddings: [{'box_id': 'b1', 'embedding': [0.0] * 4}],
+        'region_box_embeddings': [{'box_id': 'b1', 'embedding': [0.0] * 4}],
     }
     box = RegionBox(box_id='b1', bbox_norm=(0.1, 0.2, 0.3, 0.4), state='accepted')
-    doc.update(boxes_write_fields([box], F=storage))
+    doc.update(boxes_write_fields([box]))
     # The item-level region values last: a distinct value per attribute,
     # whatever the box write derived.
-    for attr, value in _region_values().items():
-        doc[getattr(storage, attr)] = value
+    doc.update(_region_values())
     return doc
 
 
@@ -117,11 +103,10 @@ class _FakeItemsOS:
         return {'errors': False, 'items': items}
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClient:
-    monkeypatch.setattr(region_fields_mod, '_default_region_fields', storage)
+def _client() -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    fake = _FakeItemsOS(_stored_doc(storage), storage.boxes)
+    fake = _FakeItemsOS(_stored_doc(), 'region_boxes')
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
@@ -133,6 +118,13 @@ def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClien
 # Every item endpoint reads the record (``serialize_record``, tests/curation/test_wire_record.py,
 # which proves its keys are the ``ItemDoc`` fields).
 def test_region_wire_keys_are_the_stock_region_names() -> None:
+    assert REGION_WIRE_KEYS == (
+        'region_status', 'region_reason', 'region_rejection_reason', 'region_validated',
+        'region_auto_confirmed', 'region_verified', 'region_verified_at', 'region_verifier',
+        'region_verifier_version', 'region_visible', 'region_detector_chain',
+        'region_detected_at', 'region_profile', 'region_profile_revision', 'region_class_id',
+        'region_label_source', 'region_pairing', 'region_skip_verify', 'region_gate_skip',
+    )  # fmt: skip
     assert all(k.startswith('region_') for k in REGION_WIRE_KEYS)
     assert set(REGION_WIRE_KEYS) <= ITEM_WIRE_KEYS
     # A box's own data is an element of region_boxes, not an item key.
@@ -218,9 +210,9 @@ def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) 
 )
 @pytest.mark.usefixtures('reference_region_profile')
 def test_region_request_bodies_reject_old_key_names(
-    monkeypatch: pytest.MonkeyPatch, method: str, path: str, body: dict[str, Any]
+    method: str, path: str, body: dict[str, Any]
 ) -> None:
-    with _client(monkeypatch, RegionFields()) as client:
+    with _client() as client:
         r = getattr(client, method)(
             f'{_common.config.api_prefix}/projects/default{path}', json=body
         )
@@ -259,10 +251,8 @@ def _event_data_keys(event: dict[str, Any]) -> set[str]:
     return set(event) - {'type', 'topic', 'ts', 'project'}
 
 
-def test_publish_endpoint_carries_region_status(
-    monkeypatch: pytest.MonkeyPatch, captured_events: list[dict[str, Any]]
-) -> None:
-    with _client(monkeypatch, _OVERRIDE_STORAGE) as client:
+def test_publish_endpoint_carries_region_status(captured_events: list[dict[str, Any]]) -> None:
+    with _client() as client:
         r = client.post(
             f'{_common.config.api_prefix}/projects/default/events/publish',
             json=wire.region_event_payload('crop-1', region_status='detected', region_count=2),
@@ -275,9 +265,9 @@ def test_publish_endpoint_carries_region_status(
     assert _event_data_keys(event) <= ITEM_WIRE_KEYS
 
 
-def test_publish_endpoint_rejects_unknown_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_publish_endpoint_rejects_unknown_keys() -> None:
     """The S7 bug: an unknown status key was silently dropped (200, empty event)."""
-    with _client(monkeypatch, RegionFields()) as client:
+    with _client() as client:
         r = client.post(
             f'{_common.config.api_prefix}/projects/default/events/publish',
             json={'type': 'crop.region_verified', 'crop_id': 'c', 'plate_status': 'detected'},
@@ -285,8 +275,7 @@ def test_publish_endpoint_rejects_unknown_keys(monkeypatch: pytest.MonkeyPatch) 
     assert r.status_code == 422
 
 
-def test_region_event_payload_uses_wire_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(region_fields_mod, '_default_region_fields', _OVERRIDE_STORAGE)
+def test_region_event_payload_uses_wire_keys() -> None:
     event = wire.region_event_payload('crop-1', region_status='detected')
     assert event['region_status'] == 'detected'
     assert _event_data_keys(event) <= ITEM_WIRE_KEYS
@@ -300,8 +289,6 @@ async def test_worker_region_events_reach_subscribers_with_status(
     POSTs it, and the published event still carries ``region_status``."""
     from scripts.curation.worker import bulk_writer
     from scripts.curation.worker.state import _ItemTask
-
-    monkeypatch.setattr(region_fields_mod, '_default_region_fields', _OVERRIDE_STORAGE)
     from src.routers.curation import router as curation_router
 
     app = FastAPI()
@@ -318,7 +305,7 @@ async def test_worker_region_events_reach_subscribers_with_status(
     monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', _ForwardingClient())
     task = _ItemTask.__new__(_ItemTask)
     task.crop_id = 'crop-1'
-    task.update_doc = {_OVERRIDE_STORAGE.status: 'detected', _OVERRIDE_STORAGE.count: 2}
+    task.update_doc = {'region_status': 'detected', 'region_count': 2}
     await bulk_writer._publish_region_events([task])
 
     (event,) = captured_events

@@ -12,7 +12,7 @@ from src.config import get_curation_config
 from src.routers.curation._common import router
 from src.routers.curation._event_streams import ProjectSubscriptionDep, to_sse
 from src.routers.curation._events_models import EventPublishAck, EventStreamStats
-from src.services.curation.wire import region_wire_key
+from src.services.curation.wire import REGION_STATUS_WIRE_KEY
 from src.services.events import publish as event_publish
 from src.services.events.listener import get_listener
 from src.services.events.sse import event_stream
@@ -93,7 +93,7 @@ async def curation_events_publish(payload: _PublishEvent) -> dict[str, Any]:
         raise HTTPException(
             status_code=422, detail=f'{payload.type!r} is a global event type; not publishable here'
         )
-    status_key = region_wire_key('status')
+    status_key = REGION_STATUS_WIRE_KEY
     event: dict[str, Any] = {
         'topic': payload.topic
         or (status_key if payload.type == 'crop.region_verified' else 'crop'),
