@@ -291,8 +291,11 @@ ph_confirm_labels() {
     api GET "${PROJECT_API}/classes"; expect 200
     class_id="$(jqb '[.classes[]? | (.class_id // .id)] | .[0] // empty')"
     [[ -n "$class_id" ]] || fail "project has no classes to confirm against"
-    api GET "${PROJECT_API}/crops?limit=${CONFIRM_CROPS}"; expect 200
-    ids="$(jqb "[.crops[]? | (.crop_id // .id)] | .[0:${CONFIRM_CROPS}]")"
+    # The export splits by photo (a photo never straddles train, val and test), so crops that
+    # share a few photos cannot fill all three splits: one crop per photo first, then the rest.
+    api GET "${PROJECT_API}/crops?limit=500"; expect 200
+    ids="$(jqb "[.crops[]?] as \$all | (\$all | unique_by(.image_id // .crop_id // .id)) as \$one
+        | (\$one + (\$all - \$one)) | map(.crop_id // .id) | .[0:${CONFIRM_CROPS}]")"
     for cid in $(jq -r '.[]' <<< "$ids"); do
         api_json PUT "${PROJECT_API}/crops/${cid}/label" "$(jq -nc --argjson c "$class_id" '{class_id:$c, label_source:"human"}')"
         expect 200
