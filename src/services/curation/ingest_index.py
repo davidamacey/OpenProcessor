@@ -80,6 +80,7 @@ from src.services.curation.ingest_objects import (
     profile_settings,
 )
 from src.services.curation.ingest_policy import select_for_embedding
+from src.services.curation.ingest_region_seed import seed_region_stage
 from src.services.curation.ingest_rerun import Replaces, delete_replaced, redo_moved
 from src.services.curation.item_doc import DetectedItem, detector_crop_id
 from src.services.curation.ops_metrics import count_batch_fallback
@@ -663,6 +664,19 @@ def _stored_outcome(p: PreparedImage, attached: AttachOutcome, created: set[int]
     )
 
 
+def _new_items(
+    prepared: Sequence[PreparedImage], group: _Group, attached: AttachOutcome
+) -> list[tuple[int, DetectedItem]]:
+    """``(item key, detected item)`` of each object whose item this call created."""
+    created = set(attached.created)
+    return [
+        (attached.item_keys[cid], item)
+        for i in sorted(group.photo_keys)
+        for cid, item in zip(prepared[i].cids, prepared[i].items, strict=True)
+        if attached.item_keys.get(cid) in created
+    ]
+
+
 async def _store_group(
     session: AsyncSession,
     service: CurationIngestService,
@@ -707,6 +721,7 @@ async def _store_group(
         frame_mode_none=service.policy.embedding.mode == 'none',
     )  # fmt: skip
     await _place_created(session, project, group, attached)
+    await seed_region_stage(session, project, _new_items(prepared, group, attached), context)
     main = detectors.get(detector_identity(service.profile))
     if main is not None:
         ledger += [
