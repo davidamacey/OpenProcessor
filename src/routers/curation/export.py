@@ -20,6 +20,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers._errors import server_error
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, logger, router
 from src.routers.curation._export_models import ExportYoloRequest
@@ -102,6 +103,7 @@ class ExportYoloPreviewResponse(BaseModel):
 @router.post(
     '/export/yolo/preview',
     response_model=ExportYoloPreviewResponse,
+    openapi_extra=READ_ONLY_POST,
     dependencies=[Depends(require_near_dup_fresh)],
 )
 async def preview_export_yolo(

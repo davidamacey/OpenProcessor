@@ -1,0 +1,61 @@
+"""/export shows the counts an export with the chosen options would hold, and reads them again
+when an option changes.
+
+`POST /export/yolo/preview` carries the item filter in its body, so it is a POST although it
+writes nothing; the contract marks it `x-op-read-only`, which is what lets the live read-only tier
+let it through.
+"""
+
+from __future__ import annotations
+
+from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import expect_handled
+from playwright.sync_api import expect
+
+
+PREVIEW = {
+    'image_count': 7,
+    'object_count': 12,
+    'images_dropped_not_fully_labeled': 0,
+    'images_with_unlabeled_items': 0,
+    'unlabeled_items_on_exported_images': 0,
+    'warning': None,
+}
+
+
+def _serve_export_page(stub):
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+    stub.on('GET', r'/stats/classes(\?|$)', {'classes': [], 'thresholds': {}})
+    stub.on(
+        'GET',
+        r'/stats/dataset(\?|$)',
+        {'total_crops': 200, 'validated': 34, 'test_holdout': 5, 'by_source': []},
+    )
+    stub.on(
+        'GET',
+        r'/test_holdout/stats(\?|$)',
+        {'total': 0, 'by_class': [], 'min_test_per_class': 5},
+    )
+    stub.on('GET', r'/export/status(\?|$)', {'status': 'idle', 'last_run': None})
+    stub.on('GET', r'/export/datasets(\?|$)', {'datasets': []})
+    stub.on('POST', r'/export/yolo/preview(\?|$)', PREVIEW)
+
+
+def _is_preview(request):
+    return request.method == 'POST' and request.url.endswith('/export/yolo/preview')
+
+
+def _previews(stub):
+    return [c for c in stub.calls if c[1].endswith('/export/yolo/preview')]
+
+
+def test_export_page_reads_the_counts_on_load_and_again_when_an_option_changes(stub, page, app_url):
+    _serve_export_page(stub)
+    with expect_handled(page, _is_preview):
+        page.goto(f'{app_url}/p/default/export')
+    expect(page.get_by_test_id('export-preview')).to_contain_text('12', timeout=ACTION_TIMEOUT_MS)
+    assert len(_previews(stub)) == 1
+
+    with expect_handled(page, _is_preview):
+        page.get_by_test_id('export-collapse-near-dup').check()
+    assert len(_previews(stub)) == 2

@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation.projects import global_router
 from src.services.projects.combine import service
 from src.services.projects.combine.models import CombinePreview, CombineRequest, CombineStartRequest
@@ -33,7 +34,9 @@ class CombineJobResponse(BaseModel):
     finished_at: str | None = None
 
 
-@global_router.post('/projects/combine/preview', response_model=CombinePreview)
+@global_router.post(
+    '/projects/combine/preview', response_model=CombinePreview, openapi_extra=READ_ONLY_POST
+)
 async def combine_preview(body: CombineRequest) -> CombinePreview:
     """Dry run: what a combine would do. Writes nothing."""
     result, _analysis = await service.preview(body)

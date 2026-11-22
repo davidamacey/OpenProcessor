@@ -290,7 +290,9 @@ Under `src/lib/contract/`:
 - **Live read-only tier (`e2e/live/`):** drives the real deployed build against a real
   backend (`OP_CROPWRIGHT_LIVE_URL=... npm run test:live`; skipped when unset, never in CI).
   Structurally read-only: the `guarded_page` fixture aborts any non-GET/HEAD request under
-  the API prefix and its teardown fails if one was attempted. It is project-aware
+  the API prefix and its teardown fails if one was attempted; the one exception is a POST
+  the generated contract marks `x-op-read-only` (a preview or preflight, a read with a body;
+  `e2e/fixtures/read_only_posts.py`), so nothing is allowed by a hand-kept list. It is project-aware
   (`live_project` resolves the served default slug; reads go through
   `api_get(live_url, live_project, path)` and navigation through `page_path(...)`), and it
   preflights the global `/health`. Tests assert no page error, no unexpected 4xx/5xx
