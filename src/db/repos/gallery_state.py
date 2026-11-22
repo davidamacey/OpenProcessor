@@ -82,8 +82,8 @@ _MERGED_INTO = text(
 _FACE_EDGES = text(
     """SELECT e.subject_key, e.entity_key, e.weight, a.name AS analyser_name
 FROM entity_edges e JOIN analysers a ON a.analyser_id = e.analyser_id
-WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:faces)"""
-).bindparams(bindparam('faces', type_=_KEYS))
+WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:face_keys)"""
+).bindparams(bindparam('face_keys', type_=_KEYS))
 
 
 # --- entity_state ----------------------------------------------------------------------------------
@@ -392,7 +392,7 @@ async def store_face_states(
         session, {r.photo_key for r in refs.values()}, [r.face_id for r in refs.values()]
     )
     edges: dict[int, list[EdgeView]] = defaultdict(list)
-    for r in await session.execute(_FACE_EDGES, {'p': project, 'faces': keys}):
+    for r in await session.execute(_FACE_EDGES, {'p': project, 'face_keys': keys}):
         edges[r.subject_key].append(EdgeView(r.entity_key, r.analyser_name, r.weight))
     persons = {c.subject.entity_key for cs in claims.values() for c in cs if c.subject.entity_key}
     persons |= {e.entity_key for es in edges.values() for e in es}
