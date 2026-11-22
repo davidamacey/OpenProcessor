@@ -990,6 +990,7 @@ export interface Track {
   end_utc: string;
   n_points: number;
   bbox: number[];
+  video_id: string | null;
   line: TrackLine;
   points: TrackPoint[];
   next_points_cursor: string | null;
@@ -1005,6 +1006,7 @@ export interface TrackCard {
   end_utc: string;
   n_points: number;
   bbox: number[];
+  video_id: string | null;
 }
 
 export interface TrackLine {

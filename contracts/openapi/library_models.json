@@ -8793,7 +8793,8 @@
             ],
             "source_kind": "gpx",
             "start_utc": "2019-06-14T08:00:00Z",
-            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+            "video_id": null
           }
         ],
         "properties": {
@@ -8870,6 +8871,18 @@
           "track_id": {
             "title": "Track Id",
             "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Video Id"
           }
         },
         "required": [
@@ -8881,6 +8894,7 @@
           "end_utc",
           "n_points",
           "bbox",
+          "video_id",
           "line",
           "points",
           "next_points_cursor",
@@ -8905,7 +8919,8 @@
             "n_points": 2400,
             "source_kind": "gpx",
             "start_utc": "2019-06-14T08:00:00Z",
-            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+            "video_id": null
           }
         ],
         "properties": {
@@ -8954,6 +8969,18 @@
           "track_id": {
             "title": "Track Id",
             "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Video Id"
           }
         },
         "required": [
@@ -8964,7 +8991,8 @@
           "start_utc",
           "end_utc",
           "n_points",
-          "bbox"
+          "bbox",
+          "video_id"
         ],
         "title": "TrackCard",
         "type": "object"
@@ -9224,7 +9252,8 @@
                 "n_points": 2400,
                 "source_kind": "gpx",
                 "start_utc": "2019-06-14T08:00:00Z",
-                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+                "video_id": null
               }
             ]
           }

@@ -197,13 +197,18 @@ def track_card(track_id: str, name: str, device: str | None, n_points: int = 6) 
         'end_utc': END,
         'n_points': n_points,
         'bbox': [-9.14, 38.70, -9.09, 38.75],
+        'video_id': None,
     }
 
 
 TRACK_CARDS = [
     track_card(TRACK_ID, 'lisbon.gpx', 'Garmin'),
     track_card('trk-2', 'sintra-hike.gpx', None, 2400),
-    {**track_card('trk-3', 'drone-flight.mp4', 'Mavic 3', 180), 'source_kind': 'video'},
+    {
+        **track_card('trk-3', 'drone-flight.mp4', 'Mavic 3', 180),
+        'source_kind': 'video',
+        'video_id': 'vid-1',
+    },
 ]
 
 
