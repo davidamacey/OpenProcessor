@@ -11,6 +11,7 @@
   import { page } from '$app/state';
   import TrackMap from '$components/library/places/TrackMap.svelte';
   import TrackTimeSlider from '$components/library/places/TrackTimeSlider.svelte';
+  import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -18,11 +19,14 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { VideoAlong } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
+  import { getTrackVideos } from '$lib/api_libraryVideo';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { TrackStore } from '$lib/library/trackStore.svelte';
+  import { createPager } from '$lib/pager.svelte';
   import { SLIDER_STEPS, formatUtc, pointIndexAt, timeAt } from '$lib/library/trackTime';
 
   /** What a served `source_kind` is called; an unknown kind shows as the server wrote it. */
@@ -56,6 +60,23 @@
   const speed = $derived(position?.speed_mps);
   const altitude = $derived(position?.alt_m);
 
+  // A GPX track lists the library's videos recorded along it; a video's own track plays that video.
+  const videos = createPager<VideoAlong>({
+    fetchPage: async (cursor) => {
+      const res = await getTrackVideos(trackId, { cursor });
+      return { items: res.videos, ...res };
+    },
+    keyOf: (v) => v.video_id,
+  });
+  const isGpx = $derived(!!track && track.video_id === null);
+  $effect(() => {
+    const id = trackId;
+    if (isGpx) untrack(() => void videos.loadFirst());
+    void id;
+  });
+
+  const videoHref = (videoId: string): string =>
+    libraryHref(`/library/videos/${encodeURIComponent(videoId)}`);
   const photoHref = (imageId: string): string =>
     libraryHref(`/library/photo/${encodeURIComponent(imageId)}`);
   const openPhoto = (imageId: string): void =>
@@ -76,6 +97,13 @@
       {/if}
     {/snippet}
     {#snippet actions()}
+      {#if track?.video_id}
+        <a
+          class="btn btn-primary max-md:min-h-11"
+          href={resolve(videoHref(track.video_id) as '/')}
+          data-testid="track-play-video"><Icon name="play" size={16} />Play the video</a
+        >
+      {/if}
       <a
         class="btn max-md:min-h-11"
         href={resolve(libraryHref('/library/places?view=tracks') as '/')}>All tracks</a
@@ -192,6 +220,68 @@
             </ul>
           {/if}
         </section>
+
+        {#if isGpx}
+          <section aria-labelledby="videos-heading" data-testid="videos-along-section">
+            <h2 id="videos-heading" class="mb-2 text-title font-semibold text-fg-1">
+              Videos along this track
+              {#if videos.loaded}
+                <span class="ml-1 text-meta font-normal text-fg-2 tabular-nums"
+                  >{videos.totalText}</span
+                >
+              {/if}
+            </h2>
+            {#if videos.loading}
+              <Skeleton lines={2} />
+            {:else if videos.error}
+              <ErrorState
+                title="The videos along this track did not load"
+                message={videos.error}
+                onretry={() => void videos.loadFirst()}
+              />
+            {:else if videos.items.length === 0}
+              <p class="text-body text-fg-2" data-testid="track-no-videos">
+                No videos in this library were taken along this track.
+              </p>
+            {:else}
+              <ul
+                class="flex max-h-64 flex-col overflow-y-auto"
+                data-testid="videos-along"
+              >
+                {#each videos.items as along (along.video_id)}
+                  <li>
+                    <a
+                      class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
+                      href={resolve(videoHref(along.video_id) as '/')}
+                      data-testid="video-along"
+                      data-video-id={along.video_id}
+                    >
+                      <Icon name="video" size={16} class="shrink-0 text-fg-3" />
+                      <span class="min-w-0">
+                        <span class="block truncate" title={along.file_name}
+                          >{along.file_name}</span
+                        >
+                        <span class="block text-meta text-fg-2 tabular-nums"
+                          >Starts {formatUtc(Date.parse(along.start_utc))}</span
+                        >
+                      </span>
+                    </a>
+                  </li>
+                {/each}
+              </ul>
+              {#if videos.hasMore}
+                <div class="flex justify-center py-2">
+                  <Button
+                    loading={videos.loadingMore}
+                    class="max-md:min-h-11"
+                    data-testid="videos-more"
+                    onclick={() => void videos.loadMore()}>Show more videos</Button
+                  >
+                </div>
+              {/if}
+            {/if}
+          </section>
+        {/if}
       </div>
     </div>
   {/if}
