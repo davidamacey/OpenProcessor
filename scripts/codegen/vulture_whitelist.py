@@ -304,9 +304,3 @@ _.entity_merged  # src/domain/claim_builders_entity.py builder: first caller lan
 _.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
-_.load_entity_claims  # src/db/repos/claims.py loader of fold_entity: first caller lane GF step 4 (chapter 4); entry removed by that step
-_.load_member_claims  # src/db/repos/claims.py member loader: first caller lane GF step 4 (chapter 4); entry removed by that step
-_.fold_entity  # src/domain/fold_entity.py the entity fold: first caller lane GF step 4 (chapter 4); entry removed by that step
-_.MembershipRow  # src/domain/fold_gallery_state.py membership fold output: first caller lane GF step 4 (chapter 4); entry removed by that step
-_.load_face_claims  # src/db/repos/claims.py loader of fold_face: first caller lane GF step 5 (chapter 4); entry removed by that step
-_.fold_face  # src/domain/fold_face.py the face fold: first caller lane GF step 5 (chapter 4); entry removed by that step

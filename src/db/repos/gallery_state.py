@@ -4,26 +4,242 @@ Every function takes a session inside ``project_tx`` and never commits; the call
 locks in the plan's order (15a section 7): the entities (rank 4), then the photos (rank 5), then
 the faces (rank 7). Each writer loads the live claims and machine edges of its subjects by set,
 folds them (:mod:`src.domain.fold_entity`, :mod:`src.domain.fold_face`) and writes the rows that
-differ (``IS DISTINCT FROM``).
+differ (``IS DISTINCT FROM``). Every read is by set: one statement per table however many
+subjects (the member claims: one per entity).
+
+A keyword rename moves its descendants' paths: their rows are refolded after it, without their own
+entity lock (only the derived ``path`` can change; a racing rename of a child folds the parent row
+it reads under the child's lock).
 """
 
 from __future__ import annotations
 
+import dataclasses
+import uuid
+from collections import Counter, defaultdict
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select
+from sqlalchemy import ARRAY, BigInteger, bindparam, insert, select, text
 
-from src.db.models.gallery import EntityState
-from src.db.repos.upserts import any_of
+from src.db.models.gallery import Entity, EntityState, FaceState, MembershipState
+from src.db.repos.claims import load_entity_claims, load_face_claims, load_member_claims
+from src.db.repos.entities import EntityRef, entity_keys_by_id
+from src.db.repos.faces import face_refs
+from src.db.repos.upserts import any_of, upsert_distinct, upsert_returning
+from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_layers import deciding, split_claims
+from src.domain.claim_payloads import EntityMerged, EntityNamed
+from src.domain.fold_entity import ACTIVE, KEYWORD, entity_name_key, fold_entity, fold_membership
+from src.domain.fold_face import fold_face
+from src.domain.fold_gallery_state import EdgeView, EntityStateRow, EntityView, MembershipRow
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Iterable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.entities import EntityRef
+    from src.domain.claims import Claim
+
+PHOTO = 'photo'
+MERGE_CHAIN_LIMIT = 64
+"""Merges followed at most: a longer chain is a writer's bug, refused rather than looped over."""
+MACHINE_BODY = frozenset({'analyser_id', 'geonames_id', 'cluster_uid', 'parent_key'})
+_KEYS = ARRAY(BigInteger())
+_STATE_FIELDS = tuple(f.name for f in dataclasses.fields(EntityStateRow))
+
+# The photo edges of a set of entities on a set of photos (ix_entity_edges_subject), every analyser.
+_PHOTO_EDGES = text(
+    """SELECT entity_key, subject_key, max(weight) AS weight FROM entity_edges
+WHERE project_id = :p AND subject_kind = 'photo' AND subject_key = ANY(:photos)
+  AND entity_key = ANY(:entities)
+GROUP BY entity_key, subject_key"""
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
+# The membership rows of the pairs' entities and photos (the primary key).
+_MEMBERS = text(
+    """SELECT entity_key, subject_key FROM membership_state
+WHERE subject_kind = 'photo' AND entity_key = ANY(:entities) AND subject_key = ANY(:photos)"""
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
+_DELETE_MEMBERS = text(
+    """DELETE FROM membership_state m USING unnest(:entities, :photos) AS u(e, s)
+WHERE m.entity_key = u.e AND m.subject_kind = 'photo' AND m.subject_key = u.s
+RETURNING m.entity_key"""
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
+_MOVE_COUNTS = text(
+    """UPDATE entity_state s SET member_count = s.member_count + u.d
+FROM unnest(:entities, :moves) AS u(e, d) WHERE s.entity_key = u.e"""
+).bindparams(bindparam('entities', type_=_KEYS), bindparam('moves', type_=_KEYS))
+# The keyword children of renamed keywords (the foreign-key index on parent_key).
+_CHILDREN = text(
+    "SELECT entity_key FROM entity_state WHERE parent_key = ANY(:keys) AND kind = 'keyword'"
+).bindparams(bindparam('keys', type_=_KEYS))
+_MERGED_INTO = text(
+    'SELECT entity_key, merged_into FROM entity_state '
+    'WHERE entity_key = ANY(:keys) AND merged_into IS NOT NULL'
+).bindparams(bindparam('keys', type_=_KEYS))
+# The face edges with their analyser's name (ix_entity_edges_subject).
+_FACE_EDGES = text(
+    """SELECT e.subject_key, e.entity_key, e.weight, a.name AS analyser_name
+FROM entity_edges e JOIN analysers a ON a.analyser_id = e.analyser_id
+WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:faces)"""
+).bindparams(bindparam('faces', type_=_KEYS))
+
+
+# --- entity_state ----------------------------------------------------------------------------------
+
+
+async def _entity_views(session: AsyncSession, keys: Sequence[int]) -> dict[int, EntityView]:
+    rows = await session.execute(
+        select(Entity.entity_key, Entity.entity_id, Entity.kind, Entity.analyser_id).where(
+            any_of(Entity.entity_key, keys)
+        )
+    )
+    return {
+        r.entity_key: EntityView(r.entity_key, str(r.entity_id), r.kind, r.analyser_id)
+        for r in rows
+    }
+
+
+async def _stored_states(session: AsyncSession, keys: Iterable[int]) -> dict[int, EntityStateRow]:
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    columns = [getattr(EntityState, c) for c in _STATE_FIELDS]
+    rows = await session.execute(select(*columns).where(any_of(EntityState.entity_key, wanted)))
+    return {r.entity_key: EntityStateRow(*(getattr(r, c) for c in _STATE_FIELDS)) for r in rows}
+
+
+def _newest_payload(claims: Sequence[Claim], kind: ClaimKind) -> Any:
+    claim = deciding(c for c in split_claims(claims).live if c.kind is kind)
+    return None if claim is None else claim.payload
+
+
+def _named_ids(claims: Sequence[Claim]) -> set[uuid.UUID]:
+    ids: set[uuid.UUID] = set()
+    named = _newest_payload(claims, ClaimKind.ENTITY_NAMED)
+    if isinstance(named, EntityNamed) and named.parent_entity_id is not None:
+        ids.add(named.parent_entity_id)
+    merged = _newest_payload(claims, ClaimKind.ENTITY_MERGED)
+    if isinstance(merged, EntityMerged):
+        ids.add(merged.into_entity_id)
+    return ids
+
+
+async def _keys_of(
+    session: AsyncSession, project: uuid.UUID, ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    found = await entity_keys_by_id(session, project, [str(i) for i in sorted(ids)])
+    return {uuid.UUID(i): k for i, k in found.items()}
+
+
+async def _chain_ends(session: AsyncSession, merged: Mapping[int, int]) -> dict[int, int]:
+    """Each key of ``merged`` to the end of its merge chain, reading the stored ``merged_into`` of
+    the targets one level at a time (one read per level, by set)."""
+    known = dict(merged)
+    frontier = set(known.values()) - set(known)
+    for _ in range(MERGE_CHAIN_LIMIT):
+        if not frontier:
+            break
+        rows = await session.execute(_MERGED_INTO, {'keys': sorted(frontier)})
+        found = {r.entity_key: r.merged_into for r in rows}
+        known.update(found)
+        frontier = set(found.values()) - set(known)
+    ends: dict[int, int] = {}
+    for start in merged:
+        end, steps = known[start], 0
+        while end in known and steps < MERGE_CHAIN_LIMIT:
+            end, steps = known[end], steps + 1
+        if steps >= MERGE_CHAIN_LIMIT:
+            msg = f'entity {start}: the merge chain does not end (a cycle)'
+            raise ValueError(msg)
+        ends[start] = end
+    return ends
+
+
+def _fold_in_order(
+    views: Mapping[int, EntityView],
+    claims: Mapping[int, Sequence[Claim]],
+    parent_of: Mapping[int, int | None],
+    stored: Mapping[int, EntityStateRow],
+    id_keys: Mapping[uuid.UUID, int],
+) -> dict[int, EntityStateRow]:
+    """Fold parents before their children, so a child's path reads its parent's new one."""
+    folded: dict[int, EntityStateRow] = {}
+    pending = sorted(views)
+    while pending:
+        ready = [k for k in pending if parent_of[k] not in views or parent_of[k] in folded]
+        if not ready:  # a parent cycle: fold the rest against the stored parents
+            ready = pending
+        for key in ready:
+            above = parent_of[key]
+            parent = None if above is None else folded.get(above, stored.get(above))
+            folded[key] = fold_entity(
+                views[key], claims[key], parent, stored.get(key), entity_keys=id_keys
+            )
+        pending = [k for k in pending if k not in folded]
+    return folded
+
+
+def _parent_of(
+    view: EntityView,
+    claims: Sequence[Claim],
+    stored: EntityStateRow | None,
+    id_keys: Mapping[uuid.UUID, int],
+) -> int | None:
+    named = _newest_payload(claims, ClaimKind.ENTITY_NAMED)
+    if isinstance(named, EntityNamed):
+        return None if named.parent_entity_id is None else id_keys.get(named.parent_entity_id)
+    if view.analyser_id is not None and stored is not None:
+        return stored.parent_key
+    return None
+
+
+async def _store_entities(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int], done: set[int]
+) -> int:
+    views = await _entity_views(session, keys)
+    if not views:
+        return 0
+    claims = await load_entity_claims(session, list(views))
+    id_keys = await _keys_of(session, project, {i for k in views for i in _named_ids(claims[k])})
+    stored = await _stored_states(session, list(views))
+    parent_of = {k: _parent_of(views[k], claims[k], stored.get(k), id_keys) for k in views}
+    stored |= await _stored_states(
+        session, {p for p in parent_of.values() if p is not None and p not in stored}
+    )
+    folded = _fold_in_order(views, claims, parent_of, stored, id_keys)
+    ends = await _chain_ends(
+        session, {k: r.merged_into for k, r in folded.items() if r.merged_into is not None}
+    )
+    now = datetime.now(UTC)
+    rows = [
+        {
+            **dataclasses.asdict(row),
+            'merged_into': ends.get(key, row.merged_into),
+            'project_id': project,
+            'updated_at': now,
+        }
+        for key, row in sorted(folded.items())
+    ]
+    written = await upsert_returning(
+        session,
+        EntityState,
+        rows,
+        key=('entity_key',),
+        returning={
+            'k': 'new.entity_key',
+            'moved': "new.kind = 'keyword' AND old.path IS DISTINCT FROM new.path",
+        },
+        no_compare=('updated_at',),
+    )
+    done |= set(folded)
+    moved = sorted(r.k for r in written if r.moved)
+    if not moved:
+        return len(written)
+    children = [r.entity_key for r in await session.execute(_CHILDREN, {'keys': moved})]
+    fresh = sorted(set(children) - done)
+    return len(written) + (await _store_entities(session, project, fresh, done) if fresh else 0)
 
 
 async def store_entity_states(
@@ -32,7 +248,11 @@ async def store_entity_states(
     """Refold the entities and, after a keyword rename, their descendants; the rows changed. A
     second keyword of one name under one parent raises the ``IntegrityError`` of
     ``uq_entity_state_keyword``."""
-    raise NotImplementedError('GF step 4')
+    keys = sorted(set(entity_keys))
+    return await _store_entities(session, project, keys, set()) if keys else 0
+
+
+# --- membership_state ------------------------------------------------------------------------------
 
 
 async def store_memberships(
@@ -42,7 +262,60 @@ async def store_memberships(
     else a machine edge of subject ``photo`` gives ``source = 'machine'``; a human removal beats a
     machine edge. ``member_count`` moves by the signed change under the entity lock. The rows
     changed."""
-    raise NotImplementedError('GF step 4')
+    wanted_pairs = sorted(set(pairs))
+    if not wanted_pairs:
+        return 0
+    by_entity: dict[int, list[int]] = defaultdict(list)
+    for entity_key, photo_key in wanted_pairs:
+        by_entity[entity_key].append(photo_key)
+    sets = {'entities': sorted(by_entity), 'photos': sorted({p for _e, p in wanted_pairs})}
+    edges = {
+        (r.entity_key, r.subject_key): EdgeView(r.entity_key, 'machine', r.weight)
+        for r in await session.execute(_PHOTO_EDGES, {'p': project, **sets})
+    }
+    present = {(r.entity_key, r.subject_key) for r in await session.execute(_MEMBERS, sets)}
+    keep: list[MembershipRow] = []
+    for entity_key, photos in sorted(by_entity.items()):
+        claims = await load_member_claims(session, entity_key, photos)
+        for photo_key in photos:
+            row = fold_membership(
+                entity_key, photo_key, claims[photo_key], edges.get((entity_key, photo_key))
+            )
+            if row is not None:
+                keep.append(row)
+    kept = {(r.entity_key, r.photo_key) for r in keep}
+    drop = sorted((e, p) for e, p in wanted_pairs if (e, p) in present and (e, p) not in kept)
+    written = await upsert_returning(
+        session,
+        MembershipState,
+        [
+            {
+                'entity_key': r.entity_key,
+                'project_id': project,
+                'subject_kind': PHOTO,
+                'subject_key': r.photo_key,
+                'source': r.source,
+                'position': r.position,
+                'weight': r.weight,
+            }
+            for r in keep
+        ],
+        key=('entity_key', 'subject_kind', 'subject_key'),
+        returning={'e': 'new.entity_key', 'inserted': 'old.entity_key IS NULL'},
+    )
+    moves: Counter[int] = Counter(r.e for r in written if r.inserted)
+    if drop:
+        deleted = await session.execute(
+            _DELETE_MEMBERS, {'entities': [e for e, _p in drop], 'photos': [p for _e, p in drop]}
+        )
+        moves.subtract(r.entity_key for r in deleted)
+    counted = sorted((e, n) for e, n in moves.items() if n)
+    if counted:
+        await session.execute(
+            _MOVE_COUNTS,
+            {'entities': [e for e, _n in counted], 'moves': [n for _e, n in counted]},
+        )
+    return len(written) + len(drop)
 
 
 async def refresh_membership(
@@ -50,7 +323,7 @@ async def refresh_membership(
 ) -> int:
     """After a machine writer replaced the photo edges of ``entity_key``: refold those pairs. The
     caller holds the entity (rank 4), then the photos (rank 5)."""
-    raise NotImplementedError('GF step 4')
+    return await store_memberships(session, project, [(entity_key, p) for p in photo_keys])
 
 
 async def create_machine_entity(
@@ -58,8 +331,52 @@ async def create_machine_entity(
 ) -> EntityRef:
     """Insert an entity a machine made (a keyword read from a file, a place) and its state row with
     the stored ``name``, the base its human claims override. ``body`` holds the identity columns
-    the machine sets: ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``."""
-    raise NotImplementedError('GF step 4')
+    the machine sets: ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``, and
+    ``parent_key`` for a keyword under another (its path follows the parent's)."""
+    unknown = sorted(set(body) - MACHINE_BODY)
+    if unknown or body.get('analyser_id') is None:
+        msg = f'a machine entity needs analyser_id and takes only {sorted(MACHINE_BODY)}: {unknown}'
+        raise ValueError(msg)
+    parent_key = body.get('parent_key')
+    identity = {k: v for k, v in body.items() if k != 'parent_key'}
+    row = (
+        await session.execute(
+            insert(Entity)
+            .values(project_id=project, kind=kind, **identity)
+            .returning(Entity.entity_key, Entity.entity_id)
+        )
+    ).one()
+    parent = (await _stored_states(session, [parent_key])).get(parent_key) if parent_key else None
+    above = None if parent is None else parent.path
+    path = (name if above is None else f'{above}/{name}') if kind == KEYWORD else None
+    await session.execute(
+        insert(EntityState).values(
+            entity_key=row.entity_key,
+            project_id=project,
+            kind=kind,
+            name=name,
+            name_key=entity_name_key(name),
+            parent_key=None if parent is None else parent.entity_key,
+            path=path,
+            state=ACTIVE,
+            revision=0,
+            updated_at=datetime.now(UTC),
+        )
+    )
+    return EntityRef(row.entity_key, str(row.entity_id))
+
+
+# --- face_state ------------------------------------------------------------------------------------
+
+
+async def _merge_ends(session: AsyncSession, persons: Iterable[int]) -> dict[int, int]:
+    wanted = sorted(set(persons))
+    if not wanted:
+        return {}
+    first = {
+        r.entity_key: r.merged_into for r in await session.execute(_MERGED_INTO, {'keys': wanted})
+    }
+    return await _chain_ends(session, first)
 
 
 async def store_face_states(
@@ -67,7 +384,25 @@ async def store_face_states(
 ) -> int:
     """Refold the faces from their claims and edges (with the analyser names); the rows changed. A
     new face folds to ``unassigned``."""
-    raise NotImplementedError('GF step 5')
+    refs = await face_refs(session, face_keys)
+    if not refs:
+        return 0
+    keys = sorted(refs)
+    claims = await load_face_claims(
+        session, {r.photo_key for r in refs.values()}, [r.face_id for r in refs.values()]
+    )
+    edges: dict[int, list[EdgeView]] = defaultdict(list)
+    for r in await session.execute(_FACE_EDGES, {'p': project, 'faces': keys}):
+        edges[r.subject_key].append(EdgeView(r.entity_key, r.analyser_name, r.weight))
+    persons = {c.subject.entity_key for cs in claims.values() for c in cs if c.subject.entity_key}
+    persons |= {e.entity_key for es in edges.values() for e in es}
+    merged = await _merge_ends(session, persons)
+    rows = []
+    for key in keys:
+        ref = refs[key]
+        row = fold_face(ref, claims.get(ref.face_id, []), edges.get(key, []), merged)
+        rows.append({'face_key': key, 'project_id': project, **dataclasses.asdict(row)})
+    return await upsert_distinct(session, FaceState, rows, key=('face_key',))
 
 
 async def entity_revisions(
