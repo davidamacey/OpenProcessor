@@ -128,11 +128,13 @@ def test_unlabel_resets_class_provenance(
     assert resp.status_code == 200, resp.text
 
     # Undo restores the state before the most recent human write -- here the
-    # seeded classifier-sourced, unvalidated class -- not a blank item.
+    # seeded classifier opinion, unvalidated -- not a blank item. A machine class is a
+    # ``class_opinions`` row, shown under the classifier's name; only a person's or an import's
+    # claim carries a ``label_source``.
     src = item_doc(api_client, crop_id)
     assert src['class_validated'] is False
-    assert src['class_source'] == 'secondary_model'
-    assert src['label_source'] == 'secondary_model'
+    assert src['class_source'] == 'seed_classifier_model'
+    assert src['label_source'] == ''
     # The first 16 seeded cls1 rows are the class-2 minority.
     assert src['class_id'] == class_ids[CLASS_NAMES[2]]
     assert placement(crop_id) == placed
