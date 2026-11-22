@@ -17,81 +17,25 @@ from typing import Any
 
 import psycopg
 import pytest
+from _box_text_world import PROFILE, copy_texts, seed_box_world
 from _item_read_support import new_project, seed_items, seeded_project
 
-from src.config import DetectionProfile
 from src.db.queries.item_filter.boxes import BoxPageFilter, box_items_statement, box_rows_statement
 from src.db.queries.item_filter.scope import Binder
-from src.db.repos.text_search import put_box_text
-from src.db.session import async_session_factory, project_tx
+from src.db.session import async_session_factory
 from src.domain.item_filter import ItemFilter
-from src.domain.region_text import TextTooShortError, fold
+from src.domain.region_text import TextTooShortError
 from src.services.curation.list_cursor import CursorError, encode_cursor
 from src.services.curation.region_box_page import REGION_SORT, BoxQuery, region_row_page
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
-PROFILE = DetectionProfile(
-    name='primary',
-    detector_model='det',
-    detector_version='1',
-    assigns_class=True,
-    input_size=640,
-    confidence_floor=0.25,
-)
-PLATE = 'ABC-1234'
-
-# (box_id, state, detector, score, text) per item, in item order k1..k6.
-BOXES: list[list[tuple[str, str, str, float, str | None]]] = [
-    [('b1', 'accepted', 'det_a', 0.5, None), ('b2', 'accepted', 'det_b', 0.9, None)],
-    [('b1', 'accepted', 'det_b', 0.2, None), ('b2', 'accepted', 'det_a', 0.9, PLATE)],
-    [('b1', 'rejected', 'det_a', 0.4, None), ('b2', 'rejected', 'det_b', 0.4, None)],
-    [('b1', 'false_positive', 'det_a', 0.3, None), ('b2', 'accepted', 'det_a', 0.6, 'XYZ-9876')],
-    [('b1', 'accepted', 'det_a', 0.7, None), ('b2', 'rejected', 'det_a', 0.1, PLATE)],
-    [('b1', 'accepted', 'det_a', 0.9, None)],
-]
-
 
 @pytest.fixture
 def world(pg_env: Any) -> tuple[Any, uuid.UUID, list[int]]:
-    """``(server, project, item keys ascending)``: six items with the boxes of :data:`BOXES`; the
-    third item's status is ``verify_rejected`` and its box texts are copied for the fragment search."""
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        project = new_project(conn)
-        seed_items(conn, project, rows=len(BOXES))
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT item_key FROM item_state WHERE project_id = %s ORDER BY item_key',
-                (project,),
-            )
-        ]
-        for key, boxes in zip(keys, BOXES, strict=True):
-            for ordinal, (box_id, state, detector, score, text) in enumerate(boxes):
-                conn.execute(
-                    'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, score, '
-                    'detector, text, text_fold, ordinal) VALUES (%s, %s, %s, %s::real[], %s, %s, '
-                    '%s, %s, %s, %s)',
-                    (
-                        project, key, box_id, [0.1, 0.1, 0.2, 0.3], state, score, detector, text,
-                        fold(text, PROFILE.text_confusables) if text else None, ordinal,
-                    ),
-                )  # fmt: skip
-        conn.execute(
-            "UPDATE item_state SET region_status = 'verify_rejected' WHERE item_key = %s",
-            (keys[2],),
-        )
-        conn.execute(
-            "UPDATE item_state SET region_status = 'detected' WHERE item_key = %s", (keys[5],)
-        )
-        conn.execute('ANALYZE box_state')
-    return pg_env, project, keys
-
-
-async def _copy_texts(project: uuid.UUID, keys: list[int]) -> None:
-    async with async_session_factory()() as session, project_tx(session, project):
-        await put_box_text(session, keys)
+    """``(server, project, item keys ascending)``: see :func:`seed_box_world`."""
+    return seed_box_world(pg_env)
 
 
 async def _page(
@@ -278,7 +222,7 @@ async def test_a_fragment_finds_the_box_through_the_text_copy_and_a_bare_text_is
     world: Any,
 ) -> None:
     _pg, project, k = world
-    await _copy_texts(project, k)
+    await copy_texts(project, k)
 
     fragment, _ = await _page(project, BoxQuery(text='bc-12', text_match='fragment'))
     bare, _ = await _page(project, BoxQuery(text='bc-12'))

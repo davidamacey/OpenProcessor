@@ -65,7 +65,7 @@ def _wire(monkeypatch: pytest.MonkeyPatch, world: _World) -> None:
         return list(ids)
 
     monkeypatch.setattr(crop_orders, 'project_tx', _tx)
-    monkeypatch.setattr(crop_orders, 'resolve_scope', resolve_scope)
+    monkeypatch.setattr(crop_orders, 'resolve_item_scope', resolve_scope)
     monkeypatch.setattr(crop_orders, 'list_total', list_total)
     monkeypatch.setattr(crop_orders, 'item_space', item_space)
     monkeypatch.setattr(crop_orders, 'pool_count', pool_count)

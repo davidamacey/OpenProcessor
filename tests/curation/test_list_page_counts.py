@@ -80,7 +80,7 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> _Seen:
         return [record(k) for k in keys]
 
     monkeypatch.setattr(crop_listing, 'project_tx', tx)
-    monkeypatch.setattr(crop_listing, 'resolve_scope', scope)
+    monkeypatch.setattr(crop_listing, 'resolve_item_scope', scope)
     monkeypatch.setattr(crop_listing, 'first_page_totals', first_page_totals)
     monkeypatch.setattr(crop_listing, 'read_item_page', page)
     monkeypatch.setattr(crop_listing, 'load_item_records', load)
