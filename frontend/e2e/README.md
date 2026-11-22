@@ -17,8 +17,19 @@ e2e/.venv/bin/python e2e/audit/press_controls.py   $OUT --app-url $URL
 e2e/.venv/bin/python e2e/audit/collect_words.py    $OUT --app-url $URL
 ```
 
-Add `--route TEXT` to keep only the views whose id or path contains the text. Every script
-answers requests with the stub, so no backend runs.
+Add `--route TEXT` (repeatable) to keep only the views whose id or path contains any of the texts,
+and `--jobs N` to work with N browsers at once, each on its share of the views (results come back in
+view order). Every script answers requests with the stub, so no backend runs.
+
+A whole round is one command, with no shards: it builds, serves the app once and runs the three
+scripts side by side, each on `JOBS` browsers (default 4):
+
+```bash
+JOBS=4 e2e/audit/run_round.sh ../artifacts_local/ux_audit/<chapter>_<point> [ROUTE...]
+```
+
+With no ROUTE it covers every view (the `projects` screens included) and writes `controls.json`,
+`presses.json` and `words.json`. Run it only when the host is quiet.
 
 | Script                | Writes                                                           | Exits non-zero when                                                                                                                                                                                          |
 | --------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -46,10 +57,20 @@ What the pictures show (`collect_controls.py`):
 - `<state>-<width>.png` shows each scroll container in full (the window is grown to the longest
   scroller, up to 8000 px) after every image has loaded, so the end of a long list and the lower
   sections of a panel are pictured.
-- `<state>-1440-light.png` is the same state under a light colour scheme. The app is dark only, so
-  it should match the dark picture; a difference is a finding.
+- The app is dark only, so there is no light-scheme picture; add one when a light theme exists.
+- The 430 px pass emulates touch (`hover: none`, `pointer: coarse`), so a control shown only on
+  hover is shown as on a phone.
+- A state with a dialog open is pictured at the window size (the dialog is not lost in a tall page).
+  A scroller longer than the window also gets `<state>-<width>-top.png` and `-end.png` at full size,
+  listed under `crops`.
 - `<first state>-1440-focus.png` per view: the first control that takes keyboard focus, named in
-  `controls.json` under `focus`.
+  `controls.json` under `focus`; and `<first state>-1440-focus-<n>.png`, a close picture of the focus
+  ring on each of the view's main acts (primary, danger, submit; else its first content controls),
+  with `ring` saying whether an outline or shadow is drawn (`focus_acts`). A main act with `ring: false` fails.
+- A target's size counts a `::before`/`::after` laid over it (what a finger hits), measured by hit
+  testing around the control.
+- Presses: a control the page drew again (a toolbar after "Select all") is found again by role and
+  name; only a control with no twin is skipped as gone.
 - Extra failures: a primary or submit button under 44 px at 430, a control visible only on hover.
   A link that is most of a list row is measured as the row.
 
