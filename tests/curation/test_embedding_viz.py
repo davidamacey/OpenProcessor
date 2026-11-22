@@ -212,7 +212,7 @@ class _Pool:
             self.caps.append(cap)
             if self.size > cap:
                 return PoolRead([], np.zeros((0, 0), dtype=np.float32), True)
-            ids = [str(uuid.UUID(int=i + 1)) for i in range(self.size)]
+            ids = [uuid.UUID(int=i + 1).hex for i in range(self.size)]
             return PoolRead(ids, np.ones((self.size, 3), dtype=np.float32), False)
 
         monkeypatch.setattr('src.services.curation.selection.pool_fetch.open_pool', open_pool)

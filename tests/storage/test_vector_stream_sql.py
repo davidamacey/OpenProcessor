@@ -66,6 +66,22 @@ def test_named_binds_become_psycopg_placeholders_with_their_values() -> None:
     assert values == {'flt0': [1, 2], 'stream_project': project, 'stream_limit': 5}
 
 
+def test_a_value_the_statement_does_not_name_is_left_out() -> None:
+    """A stream binds the filter's ``flt_project`` for the filters that read it; a statement without
+    it (a whole-project read, or a filter with no serving-partition probe) must not be given it."""
+    project = uuid.uuid4()
+    bare = client_side(
+        item_stream_sql(TABLE, where='', limit=False),
+        {'stream_project': project, 'flt_project': project},
+    )
+    assert bare[1] == {'stream_project': project}
+    probe = client_side(
+        item_stream_sql(TABLE, where='s.item_key = :flt_project', limit=False),
+        {'stream_project': project, 'flt_project': project},
+    )
+    assert probe[1] == {'stream_project': project, 'flt_project': project}
+
+
 def test_a_binary_halfvec_decodes_to_float32() -> None:
     vector = decode_halfvec(_halfvec([0.5, -1.0, 0.25, 2.0]), 4)
     assert vector.dtype == np.float32
@@ -100,7 +116,7 @@ async def test_a_pool_within_the_cap_is_returned_with_its_wire_ids(
     monkeypatch.setattr(pool_fetch, 'stream_item_vectors', _stream_of(3))
     pool = await fetch_pool(object(), uuid.uuid4(), _query(), cap=5)  # type: ignore[arg-type]
     assert pool.truncated is False
-    assert pool.ids == [str(uuid.UUID(int=i)) for i in range(3)]
+    assert pool.ids == [uuid.UUID(int=i).hex for i in range(3)]
     assert pool.matrix.shape == (3, 2)
 
 

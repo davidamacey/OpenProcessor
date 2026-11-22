@@ -6,19 +6,23 @@ the index in the list the same request would serve.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Query
 
-from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
+from src.config.project_context import current_project_id
+from src.db.queries.item_filter import refuse_pending
 from src.domain.region_text import TextMatch
 from src.routers.curation._review_params import UnsetIfEmpty
 from src.services.curation.crop_listing import merge_crop_filter
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
+from src.services.curation.region_text_search import same_text_key
 
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.domain.item_filter import ItemFilter
 
 
@@ -202,17 +206,37 @@ def _refuse_both_text_filters(p: CropBrowse) -> None:
         raise HTTPException(status_code=400, detail='same_text_as and region_text are exclusive')
 
 
-def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
-    """The filter a crops request means, for a read of the record.
+async def resolved_crop_filter(
+    session: AsyncSession, item_filter: ItemFilter, p: CropBrowse
+) -> ItemFilter:
+    """:func:`crop_filter` of a request whose ``same_text_as`` is first read as an exact
+    ``region_text`` (the folded text of the box it names, read server-side so a client never sees
+    the key).
 
     Raises:
-        FilterNotMovedError: a field of a family that has not moved is set (``same_text_as``
-            reads a box's text, which has not moved).
-        HTTPException: 400 for a malformed filter value.
+        HTTPException: 400 for a malformed ref or filter value, 404 when the item or box is missing
+            or the box has no text.
     """
     _refuse_both_text_filters(p)
     if p.same_text_as is not None:
-        raise FilterNotMovedError('boxes', ('same_text_as',))
+        try:
+            key = await same_text_key(session, current_project_id(), p.same_text_as)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        p = replace(p, same_text_as=None, region_text=key, region_text_match='exact')
+    return crop_filter(item_filter, p)
+
+
+def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
+    """The filter a crops request means, for a read of the record (``same_text_as`` already read
+    into ``region_text``, see :func:`resolved_crop_filter`).
+
+    Raises:
+        HTTPException: 400 for a malformed filter value.
+    """
+    _refuse_both_text_filters(p)
     try:
         merged = merge_crop_filter(
             item_filter.model_dump(exclude_defaults=True),

@@ -13,7 +13,7 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.routers.curation._common import router
-from src.routers.curation._crop_params import CropBrowseQuery, crop_filter
+from src.routers.curation._crop_params import CropBrowseQuery, resolved_crop_filter
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._item_models import CropLocate, CropsPageResponse, ItemDoc
@@ -114,7 +114,7 @@ async def list_crops(
             return ranked
     try:
         sort_id, _clause = parse_crop_sort(CORE_FIRST_SORT if core_first else browse.sort)
-        wanted_filter = crop_filter(item_filter, browse)
+        wanted_filter = await resolved_crop_filter(session, item_filter, browse)
         page = await crop_page(
             session,
             current_project_id(),
@@ -159,7 +159,7 @@ async def _computed_order(
     """``order=outliers|diverse`` rank the matched pool in memory from the record's vectors;
     ``None`` from the ranker falls back to the plain sort."""
     try:
-        wanted_filter = crop_filter(item_filter, browse)
+        wanted_filter = await resolved_crop_filter(session, item_filter, browse)
         ordered = await ordered_crops_page(
             session,
             project_id=current_project_id(),
@@ -225,7 +225,7 @@ async def locate_crop(
     }
     try:
         sort_id, _clause = parse_crop_sort(browse.sort)
-        wanted_filter = crop_filter(item_filter, browse)
+        wanted_filter = await resolved_crop_filter(session, item_filter, browse)
         wanted = _crop_uuid(crop_id)
         found = await crop_locate(
             session,

@@ -27,6 +27,10 @@ pytestmark = pytest.mark.live
 CLONES = 10_100
 SOURCE = 'paging_clone'
 LIMIT = 500
+# An unfiltered list takes its total from the summary tables (exact, never capped), and these rows are
+# written straight into the record, past the writers that keep those summaries. A blur floor of 0 keeps
+# every clone and is no summary key, so the total is the capped count of the rows themselves.
+WALK = {'sort': 'confidence:desc', 'min_blur_ratio': 0}
 
 
 def _clone_id(n: int) -> str:
@@ -96,7 +100,7 @@ def _read_all(api_client: Any, **params: Any) -> tuple[list[str], int, bool]:
 
 
 def test_crops_cursor_reads_past_the_window(api_client: Any, cohort: list[str]) -> None:
-    seen, total, capped = _read_all(api_client, sort='confidence:desc')
+    seen, total, capped = _read_all(api_client, **WALK)
     assert len(seen) > TOTAL_CAP, 'the walk must go past the count the list states'
     assert (total, capped) == (TOTAL_CAP, True), 'the total stops at the cap and says so'
     assert len(set(seen)) == len(seen), 'no row twice'
@@ -104,7 +108,7 @@ def test_crops_cursor_reads_past_the_window(api_client: Any, cohort: list[str]) 
 
     for position in (0, 250, 10_050, len(seen) - 1):
         target = seen[position]
-        loc = api_client.get('/crops/locate', params={'crop_id': target, 'sort': 'confidence:desc'})
+        loc = api_client.get('/crops/locate', params={'crop_id': target, **WALK})
         assert loc.status_code == 200, loc.text
         body = loc.json()
         assert body['in_view'] is True
@@ -117,12 +121,12 @@ def test_crops_cursor_reads_past_the_window(api_client: Any, cohort: list[str]) 
         if position:
             page = api_client.get(
                 '/crops',
-                params={'sort': 'confidence:desc', 'limit': 5, 'cursor': body['cursor_before']},
+                params={**WALK, 'limit': 5, 'cursor': body['cursor_before']},
             ).json()
             assert [c['id'] for c in page['crops']] == seen[position : position + 5]
         after = api_client.get(
             '/crops',
-            params={'sort': 'confidence:desc', 'limit': 5, 'cursor': body['cursor_after']},
+            params={**WALK, 'limit': 5, 'cursor': body['cursor_after']},
         ).json()
         assert [c['id'] for c in after['crops']] == seen[position + 1 : position + 6]
 

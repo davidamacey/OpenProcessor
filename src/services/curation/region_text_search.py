@@ -11,9 +11,11 @@ import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from src.db.repos.item_reads import resolve_scope
 from src.db.repos.text_search import box_text_fold, fragment_item_keys, fuzzy_candidate_folds
 from src.db.session import project_tx
 from src.domain.region_text import BoxTextQuery, TextMatch, box_text_query, kept_folds
+from src.services.detection.profile_registry import region_profile_or_neutral
 
 
 if TYPE_CHECKING:
@@ -76,6 +78,24 @@ async def scope_with_box_text(
         replace(scope, box_text=resolved.query, box_text_keys=resolved.item_keys),
         resolved,
     )
+
+
+async def resolve_item_scope(
+    session: AsyncSession, project_id: uuid.UUID, f: ItemFilter
+) -> FilterScope:
+    """:func:`~src.db.repos.item_reads.resolve_scope` of ``f`` with its ``region_text`` resolved under
+    the active region profile (a neutral one when none is active: no confusables, an open alphabet).
+    Runs inside the caller's ``project_tx``; the item lists use it so ``region_text`` never reaches
+    the filter unresolved.
+
+    Raises:
+        TextTooShortError, FuzzyNotSupportedError, ValueError: as :func:`resolve_box_text`.
+    """
+    scope = await resolve_scope(session, project_id, f)
+    scope, _resolved = await scope_with_box_text(
+        session, project_id, f, scope, region_profile_or_neutral()
+    )
+    return scope
 
 
 async def resolve_box_text(

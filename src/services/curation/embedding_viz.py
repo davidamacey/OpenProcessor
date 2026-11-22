@@ -50,7 +50,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.core.logging import get_logger
 from src.db.repos import settings as settings_repo
 from src.db.session import async_session_factory, project_tx
-from src.domain.wire_ids import to_wire
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.clustering.umap_state import reducer_stored, save_reducer
 from src.services.curation.latest_job import common_state
@@ -195,8 +194,7 @@ async def _fetch_pool(
         if read.truncated:
             msg = f'the cluster holds more than {CLUSTER_POOL_FACTOR * max_n} items with a vector'
             raise ValueError(msg)
-        wire = [to_wire(uuid.UUID(i)) for i in read.ids]
-        return _subsample(wire, read.matrix, max_n)
+        return _subsample(read.ids, read.matrix, max_n)
 
     # Remaining branch: scope is 'residual' (the only other value start_job accepts).
     from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings

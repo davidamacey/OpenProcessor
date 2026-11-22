@@ -104,8 +104,8 @@ async def test_planted_far_member_ranks_first(monkeypatch: pytest.MonkeyPatch) -
     )
     order = await compute_outlier_order(cast('Any', None), PROJECT, WHERE)
     assert order is not None
-    assert order[0] == str(far)
-    assert set(order) == {str(i) for i in (a, b, c, far)}
+    assert order[0] == far.hex
+    assert set(order) == {i.hex for i in (a, b, c, far)}
 
 
 @pytest.mark.asyncio
@@ -121,7 +121,7 @@ async def test_outlier_distances_match_the_centroid_distance_of_the_stored_vecto
     xn = vectors / (np.linalg.norm(vectors, axis=1, keepdims=True) + 1e-9)
     centroid = xn.mean(axis=0)
     centroid = centroid / np.linalg.norm(centroid)
-    expected = dict(zip((str(i) for i in ids), (1.0 - xn @ centroid).tolist(), strict=True))
+    expected = dict(zip((i.hex for i in ids), (1.0 - xn @ centroid).tolist(), strict=True))
     assert sorted(got) == sorted(expected)
     for crop_id, dist in expected.items():
         assert got[crop_id] == pytest.approx(dist, abs=1e-6)
@@ -145,7 +145,7 @@ async def test_the_read_is_the_projects_vector_table_under_the_given_filter(
 async def test_single_member_cluster_returns_that_one_id(monkeypatch: pytest.MonkeyPatch) -> None:
     (only,) = _ids(1)
     _install(monkeypatch, _Record({only: [1.0, 0.0, 0.0]}))
-    assert await compute_outlier_order(cast('Any', None), PROJECT, WHERE) == [str(only)]
+    assert await compute_outlier_order(cast('Any', None), PROJECT, WHERE) == [only.hex]
 
 
 @pytest.mark.asyncio
@@ -187,7 +187,7 @@ async def test_cache_invalidated_when_member_count_changes(
     record.members[c] = [0.0, 0.0, 1.0]
     second = await compute_outlier_order(cast('Any', None), PROJECT, WHERE, current_count=3)
     assert second is not None
-    assert set(second) == {str(i) for i in (a, b, c)}
+    assert set(second) == {i.hex for i in (a, b, c)}
     assert len(record.streams) == 2
 
 

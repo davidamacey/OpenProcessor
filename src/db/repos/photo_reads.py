@@ -154,6 +154,28 @@ def _conditions(flt: PageFilter) -> list[str]:
     return conds
 
 
+_COUNTS_NOW = """
+  SELECT coalesce(sum(n.n), 0)::int AS items, coalesce(sum(n.labeled), 0)::int AS labeled,
+         coalesce(sum(n.validated), 0)::int AS validated,
+         coalesce(sum(n.unlabeled), 0)::int AS unlabeled,
+         coalesce(sum(n.in_holdout), 0)::int AS in_holdout
+  FROM photo_counts_now n WHERE n.photo_key = p.photo_key"""
+# The stored counts leave the held-out items out of ``items`` (they have their own column), so a
+# request that shows the test set counts the page's own photos from their items: one probe of
+# ``ix_item_state_photo_rank`` per photo of the page, the lookup the boxes lateral already does.
+_COUNTS_WITH_TEST = """
+  SELECT count(*) FILTER (WHERE NOT s.excluded)::int AS items,
+         count(*) FILTER (WHERE NOT s.excluded AND s.class_id IS NOT NULL)::int AS labeled,
+         count(*) FILTER (WHERE NOT s.excluded AND s.class_validated)::int AS validated,
+         count(*) FILTER (WHERE NOT s.excluded AND s.class_id IS NULL)::int AS unlabeled,
+         count(*) FILTER (WHERE NOT s.excluded AND s.holdout)::int AS in_holdout
+  FROM item_state s WHERE s.photo_key = p.photo_key"""
+
+
+def _counts_lateral(include_test: bool) -> str:
+    return _COUNTS_WITH_TEST if include_test else _COUNTS_NOW
+
+
 def page_statement(
     segment: PageSegment,
     flt: PageFilter,
@@ -182,12 +204,7 @@ SELECT {segment.key_labels}, p.photo_key, p.image_id, p.source, p.source_identif
 FROM ({inner}) pg
 JOIN photos p ON p.photo_key = pg.photo_key
 LEFT JOIN photo_capture c ON c.photo_key = p.photo_key
-LEFT JOIN LATERAL (
-  SELECT coalesce(sum(n.n), 0)::int AS items, coalesce(sum(n.labeled), 0)::int AS labeled,
-         coalesce(sum(n.validated), 0)::int AS validated,
-         coalesce(sum(n.unlabeled), 0)::int AS unlabeled,
-         coalesce(sum(n.in_holdout), 0)::int AS in_holdout
-  FROM photo_counts_now n WHERE n.photo_key = p.photo_key) k ON true
+LEFT JOIN LATERAL ({_counts_lateral(include_test)}) k ON true
 CROSS JOIN LATERAL (
   SELECT coalesce(array_agg(t.item_key ORDER BY t.rank, t.crop_id), '{{}}') AS item_keys
   FROM (SELECT s.item_key, s.rank, s.crop_id FROM item_state s

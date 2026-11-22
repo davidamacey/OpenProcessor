@@ -18,7 +18,6 @@ from src.db.repos.item_reads import (
     ids_to_item_keys,
     object_sort,
     read_item_page,
-    resolve_scope,
 )
 from src.db.repos.item_records import ItemRecord, load_item_records
 from src.db.repos.selection_reads import parse_crop_ids
@@ -32,6 +31,7 @@ from src.services.curation.list_counts import (
 )
 from src.services.curation.list_cursor import decode_cursor_state, split_rows
 from src.services.curation.list_locate import Absent, ListLocation, locate_in_record
+from src.services.curation.region_text_search import resolve_item_scope
 
 
 if TYPE_CHECKING:
@@ -99,7 +99,7 @@ async def crop_page(
     carried = carried_counts(cursor, sort_id=sort_id)
     extra = visibility_sql(include_test=include_test, include_excluded=include_excluded)
     async with project_tx(session, project_id):
-        scope = await resolve_scope(session, project_id, f)
+        scope = await resolve_item_scope(session, project_id, f)
         sort = await bind_sort(session, project_id, sort)
         where = item_filter_sql(f, scope, extra=extra)
         counts = carried or await first_page_totals(
@@ -144,7 +144,7 @@ async def hidden_wire(
     moved."""
     refuse_pending(f)
     async with project_tx(session, project_id):
-        scope = await resolve_scope(session, project_id, f)
+        scope = await resolve_item_scope(session, project_id, f)
         hidden = await hidden_counts_rows(
             session,
             project_id,
@@ -183,7 +183,7 @@ async def crop_locate(
     sort = object_sort(sort_id)
     extra = visibility_sql(include_test=include_test, include_excluded=include_excluded)
     async with project_tx(session, project_id):
-        scope = await resolve_scope(session, project_id, f)
+        scope = await resolve_item_scope(session, project_id, f)
         sort = await bind_sort(session, project_id, sort)
         where = item_filter_sql(f, scope, extra=extra)
         total = await list_total(

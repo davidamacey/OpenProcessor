@@ -18,6 +18,7 @@ table name reaches the statement only through :func:`src.db.vector_names.checked
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 HALFVEC_HEADER_BYTES = 4
+_NAMED_BIND = re.compile(r'(?<!:):([A-Za-z_]\w*)')
 BLOCK_ROWS = 4096
 
 
@@ -84,8 +86,11 @@ def item_stream_sql(table: str, *, where: str, limit: bool) -> str:
 def client_side(sql: str, params: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
     """``sql`` with named ``:binds`` as psycopg's ``%(name)s`` and their values. A ``COPY`` is not
     prepared on the server, so psycopg binds its values on the client; SQLAlchemy's own compiler
-    translates the names, so the quoting rules are the ones every other statement has."""
-    statement = text(sql).bindparams(*(bindparam(k, v) for k, v in params.items()))
+    translates the names, so the quoting rules are the ones every other statement has. A value the
+    statement does not name is left out: the caller binds ``:flt_project`` for a filter that reads it
+    (the serving-partition probe), and a whole-project statement has no such name."""
+    named = set(_NAMED_BIND.findall(sql))
+    statement = text(sql).bindparams(*(bindparam(k, v) for k, v in params.items() if k in named))
     compiled = statement.compile(dialect=pg_psycopg.dialect())
     return str(compiled), dict(compiled.params)
 
@@ -127,7 +132,11 @@ async def stream_item_vectors(
     """The vectors of the project's items that pass ``where``, in item-key order, as blocks.
     ``limit`` stops the read after that many rows (a caller that bounds its pool asks for one more
     than its cap to learn that the pool is larger)."""
-    bound: dict[str, Any] = {**(params or {}), 'stream_project': project_id}
+    bound: dict[str, Any] = {
+        **(params or {}),
+        'stream_project': project_id,
+        'flt_project': project_id,
+    }
     if limit is not None:
         bound['stream_limit'] = limit
     keys: list[int] = []
@@ -199,6 +208,7 @@ async def stream_box_vectors(
     bound: dict[str, Any] = {
         **(params or {}),
         'stream_project': project_id,
+        'flt_project': project_id,
         'stream_states': list(states),
     }
     keys: list[int] = []

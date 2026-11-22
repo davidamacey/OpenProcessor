@@ -20,6 +20,7 @@ from src.db.queries.cluster_pool import residual_pool_where
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.vector_stream import stream_box_vectors, stream_item_vectors
 from src.domain.embedding_spaces import Target
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -65,7 +66,7 @@ async def _item_pool(
         params=pool.params,
     ):
         keys.extend(block.keys)
-        ids.extend(str(c) for c in block.crop_ids)
+        ids.extend(to_wire(c) for c in block.crop_ids)
         blocks.append(block.matrix)
         if on_rows is not None:
             on_rows(len(keys))

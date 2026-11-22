@@ -126,11 +126,49 @@ def test_a_family_that_has_not_moved_is_a_400_with_its_sentence(
     assert r.json()['detail'] == str(refusal)
 
 
-def test_a_text_match_on_another_box_has_not_moved(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = scripted_client(monkeypatch, Scripted())
-    r = client.get(f'{BASE}/crops', params={'same_text_as': f'{"a" * 32}:b1'})
+def _reads_box_text(monkeypatch: pytest.MonkeyPatch, outcome: object) -> None:
+    from src.routers.curation import _crop_params
+
+    async def key(_session: object, _project: object, _ref: str) -> str:
+        if isinstance(outcome, Exception):
+            raise outcome
+        return str(outcome)
+
+    monkeypatch.setattr(_crop_params, 'same_text_key', key)
+    monkeypatch.setattr(_crop_params, 'current_project_id', uuid.uuid4)
+
+
+def test_same_text_as_is_read_into_an_exact_region_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Scripted()
+    _reads_box_text(monkeypatch, 'KLM4821')
+    scripted_client(monkeypatch, script).get(
+        f'{BASE}/crops', params={'same_text_as': f'{"a" * 32}:b1'}
+    )
+    flt = script.page_calls[-1]['filter']
+    assert (flt.region_text, flt.region_text_match) == ('KLM4821', 'exact')
+
+
+@pytest.mark.parametrize(
+    ('outcome', 'status'),
+    [(ValueError('same_text_as must be <item_id>:<box_id>'), 400), (LookupError('no text'), 404)],
+)
+def test_a_bad_or_missing_same_text_ref_is_refused(
+    monkeypatch: pytest.MonkeyPatch, outcome: Exception, status: int
+) -> None:
+    _reads_box_text(monkeypatch, outcome)
+    r = scripted_client(monkeypatch, Scripted()).get(
+        f'{BASE}/crops', params={'same_text_as': 'nope'}
+    )
+    assert r.status_code == status
+    assert str(outcome) in r.json()['detail']
+
+
+def test_same_text_as_and_region_text_are_exclusive(monkeypatch: pytest.MonkeyPatch) -> None:
+    r = scripted_client(monkeypatch, Scripted()).get(
+        f'{BASE}/crops', params={'same_text_as': 'a:b', 'region_text': 'KLM4821'}
+    )
     assert r.status_code == 400
-    assert 'boxes' in r.json()['detail']
+    assert 'exclusive' in r.json()['detail']
 
 
 def test_a_malformed_value_is_a_400(monkeypatch: pytest.MonkeyPatch) -> None:

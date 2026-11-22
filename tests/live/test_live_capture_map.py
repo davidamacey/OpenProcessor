@@ -1,6 +1,6 @@
 """Live: ExifTool capture and the map, end to end, under each location policy.
 
-The images enter through the ingest route (the engine reads their EXIF, the project's
+The images enter through ``POST .../ingest/image`` (the engine reads their EXIF, the project's
 ``location_policy`` decides what of the position is kept, and the photo row and its capture row go in
 one transaction); the capture data is read back from ``photo_capture`` through ``psql``. Then the
 policy is tightened and the location purge rewrites the stored rows (``source_backfill``'s
@@ -90,7 +90,7 @@ def _set_policy(api: Any, prefix: str, policy: str) -> dict[str, Any]:
 
 
 def _ingest(api: Any, prefix: str, path: str) -> str:
-    resp = api.post(f'{prefix}/ingest', json={'path': path, 'source': 'capture_map_live'})
+    resp = api.post(f'{prefix}/ingest/image', json={'path': path, 'source': 'capture_map_live'})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body['status'] == 'success', body

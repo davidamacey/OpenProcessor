@@ -17,7 +17,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.item_filter import item_filter_sql, visibility_clauses
-from src.db.repos.item_reads import resolve_scope
 from src.db.session import project_tx
 from src.services.curation.clustering.outliers import compute_centroid_distances, max_members
 from src.services.curation.crop_browse import crops_page
@@ -25,6 +24,7 @@ from src.services.curation.crop_listing import crop_records_by_wire_ids
 from src.services.curation.detections_summary import suggested_embed_request
 from src.services.curation.diverse_order import compute_diverse_order, diverse_enabled, inline_max
 from src.services.curation.list_counts import list_total
+from src.services.curation.region_text_search import resolve_item_scope
 from src.services.curation.selection.pool_fetch import (
     PoolQuery,
     PoolSpaceError,
@@ -76,7 +76,7 @@ async def _rank(
     extra = visibility_clauses(include_test=include_test, include_excluded=include_excluded)
     try:
         async with project_tx(session, project_id):
-            scope = await resolve_scope(session, project_id, item_filter)
+            scope = await resolve_item_scope(session, project_id, item_filter)
             where = item_filter_sql(item_filter, scope, extra=extra)
             total = await list_total(
                 session,

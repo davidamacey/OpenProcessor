@@ -262,3 +262,62 @@ def test_a_second_transaction_waits_for_the_first_to_commit_the_same_original_ha
             return blocked_while_held, waiting.done()
 
     assert asyncio.run(_run()) == (True, True)
+
+
+def _profile(parent_classes: frozenset[str]) -> DetectionProfile:
+    return DetectionProfile(
+        name='plates',
+        detector_model=DETECTOR[0],
+        detector_version=DETECTOR[1],
+        assigns_class=True,
+        input_size=640,
+        confidence_floor=0.25,
+        parent_classes=parent_classes,
+    )
+
+
+def _region_rows(project: uuid.UUID) -> list[tuple[str, str | None]]:
+    """``(item_region_results.status, item_state.region_status)`` of every item of the project."""
+
+    async def _read() -> list[tuple[str, str | None]]:
+        async with async_session_factory()() as session, deployment_tx(session, 'read'):
+            rows = await session.execute(
+                text(
+                    'SELECT r.status, s.region_status FROM item_region_results r '
+                    'JOIN item_state s USING (item_key) WHERE r.project_id = :p ORDER BY r.item_key'
+                ),
+                {'p': project},
+            )
+            return [(r[0], r[1]) for r in rows]
+
+    return asyncio.run(_read())
+
+
+def test_ingest_with_a_region_profile_seeds_the_new_items_pending(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The region worker polls ``item_region_results`` for a pending status; an ingest under an
+    active profile writes one for each new item in its scope, so the stage has work."""
+    from src.services.curation import item_doc
+
+    monkeypatch.setattr(item_doc, 'get_active_region_profile', lambda: _profile(frozenset()))
+    [outcome] = asyncio.run(commit_group(_service(), [_prepared('seeded', world.dims)]))
+    assert outcome.result.status == 'success', outcome.result
+
+    assert _region_rows(world.record.id) == [('pending_detection', 'pending_detection')] * 2
+
+
+def test_ingest_without_a_region_profile_or_outside_its_scope_seeds_nothing(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation import item_doc
+
+    [first] = asyncio.run(commit_group(_service(), [_prepared('no-profile', world.dims)]))
+    assert first.result.status == 'success', first.result
+    assert _region_rows(world.record.id) == []
+
+    # the detected cars are outside a profile whose parents name only buses
+    monkeypatch.setattr(item_doc, 'get_active_region_profile', lambda: _profile(frozenset({'bus'})))
+    [second] = asyncio.run(commit_group(_service(), [_prepared('out-of-scope', world.dims)]))
+    assert second.result.status == 'success', second.result
+    assert _region_rows(world.record.id) == []

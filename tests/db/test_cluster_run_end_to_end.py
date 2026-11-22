@@ -26,6 +26,7 @@ from curation.jobs_a.ctx import FakeCtx
 from sqlalchemy import text
 
 from src.config.cluster_profile import TARGET_AXES, default_profile_body
+from src.config.project_context import bind_project
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos import (
     cluster_card_reads,
@@ -36,12 +37,14 @@ from src.db.repos import (
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
+from src.domain.wire_ids import to_wire
 from src.services.clustering import activation as activation_service, fill
 from src.services.clustering.job import cluster_fill, cluster_run
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
 from src.services.embedding_spaces.resolve import clear_cache
 from src.services.projects import script_binding
 from src.services.projects.registry import ProjectRegistry
+from src.services.projects.script_binding import resolve_project
 
 
 if TYPE_CHECKING:
@@ -380,3 +383,66 @@ async def test_a_region_box_run_writes_box_keys_and_serves_the_primary_box_space
             max_clusters=1000,
         )
     assert {c.cluster_uid: c.box_count for c in cards} == {u: len(m) for u, m in clusters.items()}
+
+
+def _crop_ids(pg: PgDatabase, keys: set[int]) -> set[str]:
+    """The wire ids of the items with these keys."""
+    rows = _rows(pg, 'SELECT crop_id FROM items WHERE item_key = ANY(%s)', sorted(keys))
+    return {to_wire(r[0]) for r in rows}
+
+
+@pytest.mark.asyncio
+async def test_a_diverse_selection_scoped_to_a_cluster_reads_that_clusters_vectors(
+    pg: PgDatabase, world: World
+) -> None:
+    """``POST /select/diverse`` with a ``cluster_uid`` scope: the pool statements bind the filter's
+    project (the serving-partition probe reads ``:flt_project``), so the count and the read answer
+    with the cluster's own items."""
+    from src.services.curation.selection.pool_fetch import fetch_pool, open_pool, pool_count
+    from src.services.curation.selection.scope import pool_scope
+
+    _result, partition = await _run_and_serve(pg, world, 'item', 'auto_when_safe')
+    clusters = _clusters(pg, partition)
+    uid = next(iter(clusters))
+    async with async_session_factory()() as session, project_tx(session, world.project):
+        query = await open_pool(
+            session,
+            world.project,
+            pool_scope(item_filter=None, review_tab=None, cluster_uid=cast('uuid.UUID', uid)),
+        )
+        assert await pool_count(session, world.project, query, cap=1000) == len(clusters[uid])
+        read = await fetch_pool(session, world.project, query, cap=1000)
+    assert not read.truncated
+    assert set(read.ids) == _crop_ids(pg, clusters[uid])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('scope', ['residual', 'cluster'])
+async def test_the_projection_job_writes_one_coordinate_row_per_pooled_item(
+    pg: PgDatabase, world: World, scope: str
+) -> None:
+    """``POST /viz/projection/rebuild``'s job end to end: the pool is read from the record, UMAP fits
+    it, and one ``item_projections`` row per pooled item is stored under the projection analyser."""
+    from src.services.curation import embedding_viz
+
+    members = world.item_pool
+    cluster_uid = None
+    if scope == 'cluster':
+        _result, partition = await _run_and_serve(pg, world, 'item', 'auto_when_safe')
+        cluster_uid, members = max(_clusters(pg, partition).items(), key=lambda kv: len(kv[1]))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        params = {
+            'scope': scope,
+            'cluster_uid': None if cluster_uid is None else str(cluster_uid),
+            'max_n': embedding_viz.DEFAULT_MAX_N,
+        }
+        ctx = _ctx(world, conn, params)
+        with bind_project(await resolve_project(world.slug)):
+            result = await embedding_viz.run_projection_job(ctx)
+
+    assert result == {
+        'n_written': len(members),
+        'projection_version': embedding_viz.VIZ_PROJECTION_VERSION,
+    }
+    stored = _rows(pg, 'SELECT item_key FROM item_projections WHERE project_id = %s', world.project)
+    assert {r[0] for r in stored} == members
