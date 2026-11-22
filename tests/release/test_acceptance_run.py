@@ -778,6 +778,24 @@ def test_confirm_one_class_then_train_single_class_subset(fake, tmp_path):
     assert spec['single_cls'] is True
 
 
+def test_confirm_spreads_the_crops_over_as_many_photos_as_it_can(fake, tmp_path):
+    # the export splits by photo: 40 crops that share 20 photos leave too few for train and val
+    routes = _vlm_routes(_endpoints(('env', 'env', 'ready')))
+    routes[('POST', f'{P}/vlm/endpoints/env/activate')] = (200, {'active': {'name': 'env'}})
+    crops = [{'crop_id': f'c{i}', 'image_id': f'p{i // 2}'} for i in range(60)]
+    routes[('GET', f'{P}/crops')] = (200, {'total': 60, 'crops': crops})
+    routes[('GET', f'{P}/classes')] = (200, {'classes': [{'class_id': 7, 'class_name': 'x'}]})
+    for c in crops:
+        routes[('PUT', f'{P}/crops/{c["crop_id"]}/label')] = (200, {'class_id': 7})
+    f = fake(routes)
+    proc, data = run(f, tmp_path, '--only', 'vlm_label,confirm_labels', '--confirm-crops', '40')
+    crop_ids = {r[1].split('/crops/')[1].split('/')[0] for r in f.raw if r[0] == 'PUT'}
+    assert len(crop_ids) == 40
+    photos = {c['image_id'] for c in crops if c['crop_id'] in crop_ids}
+    assert len(photos) == 30, proc.stdout
+    assert by_name(data)['confirm_labels']['status'] == 'pass', proc.stdout
+
+
 def test_promote_uses_the_namespaced_triton_name(fake, tmp_path):
     # live API serves the model as <project>__<requested name>
     routes = _happy_routes()

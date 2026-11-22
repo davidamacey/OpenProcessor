@@ -124,6 +124,13 @@ ph_label_ops() {
         '[.crops[]? | select((.test_holdout // false) | not) | select(.class_id != $t) | .crop_id] | .[0:$n]' "$BODY")"
     n="$(jq 'length' <<< "$ids")"
     ((n >= 2)) || skip "fewer than 2 unvalidated non-holdout crops to relabel (${n})"
+    # The continuous VLM worker answers unlabelled crops in the background. An answer that lands
+    # between the two reads is a machine opinion the undo rightly exposes (the person's label is
+    # withdrawn and the opinion decides), so the chosen crops get their VLM answer first.
+    api_json POST "${PROJECT_API}/vlm/label_batch" "$(jq -nc --argjson i "$ids" '{crop_ids:$i}')"; expect 202
+    job="$(jqb '.job_id // empty')"
+    [[ -n "$job" ]] || fail "vlm/label_batch returned no job_id: $(snippet)"
+    poll "$PHASE_TIMEOUT" job_done "$job" || fail "vlm/label_batch job ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
     before="$(chosen_state "$ids")"
     guard0="$(guard_snapshot "$ids")"
 

@@ -221,6 +221,8 @@ def _label_ops_world(
     routes[('PUT', f'{P}/crops/batch_label')] = (200, batch)
     routes[('GET', f'{P}/label_ops')] = (200, listing)
     routes[('POST', f'{P}/label_ops/op1/undo')] = (200, undo)
+    routes[('POST', f'{P}/vlm/label_batch')] = (202, {'job_id': 'lb1', 'status': 'queued'})
+    routes[('GET', f'{P}/jobs/lb1')] = (200, {'job_id': 'lb1', 'status': 'completed', 'result': {}})
     routes[('GET', f'{P}/jobs/jb')] = (200, batch_job)
     routes[('GET', f'{P}/jobs/ju')] = (200, undo_job_view)
     return routes, world
@@ -242,6 +244,26 @@ def test_label_ops_batch_dry_run_undo_and_second_undo_409(fake, tmp_path):
     assert world['items']['h']['class_id'] == 0
     assert world['items']['v']['class_id'] == 0
     assert 'already_undone' in json.dumps(ph['evidence'])
+
+
+def test_label_ops_gives_the_chosen_crops_their_vlm_answer_before_the_first_read(fake, tmp_path):
+    # the background VLM worker would otherwise answer them between the reads
+    _proc, ph, f, _w = _label_ops_run(fake, tmp_path)
+    assert ph['status'] == 'pass'
+    steps = [
+        (r[0], r[1]) for r in f.raw if r[1].endswith(('/vlm/label_batch', '/crops/batch_label'))
+    ]
+    assert steps == [('POST', f'{P}/vlm/label_batch'), ('PUT', f'{P}/crops/batch_label')]
+    first_read = next(i for i, r in enumerate(f.raw) if 'ids=' in r[1])
+    assert first_read > next(i for i, r in enumerate(f.raw) if r[1].endswith('/vlm/label_batch'))
+
+
+def test_label_ops_fails_when_the_vlm_job_fails(fake, tmp_path):
+    routes, _world = _label_ops_world()
+    routes[('GET', f'{P}/jobs/lb1')] = (200, {'job_id': 'lb1', 'status': 'failed', 'result': None})
+    _proc, data = run(fake(routes), tmp_path, '--only', 'label_ops', '--label-ops-crops', '4')
+    assert by_name(data)['label_ops']['status'] == 'fail'
+    assert 'job lb1 failed' in json.dumps(by_name(data)['label_ops']['evidence'])
 
 
 def test_label_ops_fails_when_dry_run_writes(fake, tmp_path):
