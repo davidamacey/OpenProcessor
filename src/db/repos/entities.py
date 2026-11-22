@@ -12,7 +12,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.gallery import Entity, EntityState
@@ -23,6 +23,18 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+# The keywords and every keyword under them (ix_entity_state_parent_key per level); UNION stops at a
+# parent cycle.
+_SUBTREE = text(
+    """WITH RECURSIVE sub(entity_key) AS (
+  SELECT unnest(:keys)
+  UNION
+  SELECT s.entity_key FROM entity_state s JOIN sub ON s.parent_key = sub.entity_key
+  WHERE s.kind = 'keyword'
+)
+SELECT entity_key FROM sub ORDER BY entity_key"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 
 
 @dataclass(frozen=True)
@@ -78,6 +90,15 @@ async def lock_entities(session: AsyncSession, entity_keys: Iterable[int]) -> li
         .with_for_update(key_share=True)
     )
     return [r.entity_key for r in rows]
+
+
+async def keyword_subtree(session: AsyncSession, keys: Iterable[int]) -> list[int]:
+    """The keys and every keyword below them, ascending: what a keyword rename or move locks
+    (rank 4) before anything else, since it refolds the descendants' paths."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return []
+    return [r.entity_key for r in await session.execute(_SUBTREE, {'keys': wanted})]
 
 
 async def entity_keys_by_id(

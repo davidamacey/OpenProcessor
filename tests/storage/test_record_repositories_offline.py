@@ -28,6 +28,7 @@ from src.db.repos import (
     claims,
     entities,
     faces,
+    gallery_state,
     items,
     photo_locks,
     photos,
@@ -42,7 +43,7 @@ from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import FlagSet
 from src.domain.claims import ClaimDraft, Subject, commit
 from src.domain.fold import fold_item
-from src.domain.fold_gallery_state import FaceRef
+from src.domain.fold_gallery_state import EntityView, FaceRef
 from src.domain.fold_state import BoxState, FoldSettings
 from src.domain.results import (
     DEFAULT_PRECEDENCE,
@@ -497,6 +498,53 @@ def test_an_entity_a_person_creates_takes_its_id_from_the_operation_and_never_do
     assert 'entities.project_id = ' in s.sql(1)
     assert 'entities.entity_id = ' in s.sql(1)
     assert 'entities.kind = ' in s.sql(1)
+
+
+def test_a_keyword_rename_locks_the_children_before_it_reads_their_claims(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[tuple[str, list[int]]] = []
+
+    async def views(_s: Any, keys: Any) -> dict[int, EntityView]:
+        return {k: EntityView(k, str(uuid.UUID(int=k)), 'keyword') for k in keys}
+
+    async def claims_of(_s: Any, keys: Any) -> dict[int, list[Any]]:
+        events.append(('claims', list(keys)))
+        return {k: [] for k in keys}
+
+    async def nothing(*_a: Any) -> dict[Any, Any]:
+        return {}
+
+    async def upsert(_s: Any, _t: Any, rows: Any, **_k: Any) -> list[Row]:
+        return [Row(k=r['entity_key'], moved=r['entity_key'] == 1) for r in rows]
+
+    async def lock(_s: Any, keys: Any) -> list[int]:
+        events.append(('lock', sorted(keys)))
+        return sorted(keys)
+
+    for name, fake in (
+        ('_entity_views', views),
+        ('load_entity_claims', claims_of),
+        ('_stored_states', nothing),
+        ('_keys_of', nothing),
+        ('upsert_returning', upsert),
+    ):
+        monkeypatch.setattr(gallery_state, name, fake)
+    monkeypatch.setattr(gallery_state, 'lock_entities', lock, raising=False)
+    session = FakeSession(FakeResult([Row(entity_key=6), Row(entity_key=5)]), FakeResult())
+    assert run(gallery_state.store_entity_states(session, PROJECT, [1])) == 3
+    assert events == [('claims', [1]), ('lock', [5, 6]), ('claims', [5, 6])]
+
+
+def test_a_keyword_subtree_is_one_recursive_read_down_parent_key() -> None:
+    session = FakeSession(FakeResult([Row(entity_key=2), Row(entity_key=5), Row(entity_key=6)]))
+    assert run(entities.keyword_subtree(session, [5, 2, 5])) == [2, 5, 6]
+    sql = ' '.join(str(session.calls[0][0]).split())
+    assert sql.startswith('WITH RECURSIVE')
+    assert 's.parent_key = sub.entity_key' in sql
+    assert "s.kind = 'keyword'" in sql
+    assert session.calls[0][1] == {'keys': [2, 5]}
+    assert run(entities.keyword_subtree(FakeSession(), [])) == []
 
 
 def test_a_top_level_keyword_is_looked_up_with_is_null_which_the_unique_index_serves() -> None:

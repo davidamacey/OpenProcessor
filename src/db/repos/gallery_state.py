@@ -7,9 +7,10 @@ folds them (:mod:`src.domain.fold_entity`, :mod:`src.domain.fold_face`) and writ
 differ (``IS DISTINCT FROM``). Every read is by set: one statement per table however many
 subjects (the member claims: one per entity).
 
-A keyword rename moves its descendants' paths: their rows are refolded after it, without their own
-entity lock (only the derived ``path`` can change; a racing rename of a child folds the parent row
-it reads under the child's lock).
+A keyword rename moves its descendants' paths: their rows are refolded after it. The act passes the
+whole subtree (:func:`src.db.repos.entities.keyword_subtree`) as its entity keys, so the
+descendants are locked in rank 4 with the keyword before anything is read; the refold locks the
+children again before it reads their claims (free when held).
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ from sqlalchemy import ARRAY, BigInteger, bindparam, insert, select, text
 
 from src.db.models.gallery import Entity, EntityState, FaceState, MembershipState
 from src.db.repos.claims import load_entity_claims, load_face_claims, load_member_claims
-from src.db.repos.entities import EntityRef, entity_keys_by_id
+from src.db.repos.entities import EntityRef, entity_keys_by_id, lock_entities
 from src.db.repos.faces import face_refs
 from src.db.repos.upserts import any_of, upsert_distinct, upsert_returning
 from src.domain.claim_kinds import ClaimKind
@@ -238,16 +239,17 @@ async def _store_entities(
     if not moved:
         return len(written)
     children = [r.entity_key for r in await session.execute(_CHILDREN, {'keys': moved})]
-    fresh = sorted(set(children) - done)
+    fresh = await lock_entities(session, set(children) - done)
     return len(written) + (await _store_entities(session, project, fresh, done) if fresh else 0)
 
 
 async def store_entity_states(
     session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
 ) -> int:
-    """Refold the entities and, after a keyword rename, their descendants; the rows changed. A
-    second keyword of one name under one parent raises the ``IntegrityError`` of
-    ``uq_entity_state_keyword``."""
+    """Refold the entities and, after a keyword rename, their descendants; the rows changed. The
+    caller holds the entities (rank 4); for a keyword rename or move that is the whole subtree
+    (:func:`src.db.repos.entities.keyword_subtree`). A second keyword of one name under one parent
+    raises the ``IntegrityError`` of ``uq_entity_state_keyword``."""
     keys = sorted(set(entity_keys))
     return await _store_entities(session, project, keys, set()) if keys else 0
 

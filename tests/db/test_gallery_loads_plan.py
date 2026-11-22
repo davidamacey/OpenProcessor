@@ -16,7 +16,7 @@ import _library_gf_seed as seed
 import psycopg
 import pytest
 
-from src.db.repos import claims as claim_repo, gallery_state
+from src.db.repos import claims as claim_repo, entities, gallery_state
 
 
 pytestmark = pytest.mark.db
@@ -38,6 +38,7 @@ CASES: tuple[tuple[str, str, str | None, str, str], ...] = (
     ('face edges', 'ix_entity_edges_subject', None, 'entity_edges', _psycopg(gallery_state._FACE_EDGES)),
     ('memberships', 'pk_membership_state', None, 'membership_state', _psycopg(gallery_state._MEMBERS)),
     ('keyword children', 'ix_entity_state_parent_key', None, 'entity_state', _psycopg(gallery_state._CHILDREN)),
+    ('keyword subtree', 'ix_entity_state_parent_key', None, 'entity_state', _psycopg(entities._SUBTREE)),
     ('merge chain', 'pk_entity_state', None, 'entity_state', _psycopg(gallery_state._MERGED_INTO)),
     (
         'photo revisions',
@@ -70,7 +71,7 @@ def planner(pg):
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         gallery = seed.seed_gallery(conn)
-        entities = [
+        entity_keys = [
             r[0]
             for r in conn.execute(
                 'SELECT entity_key FROM entities WHERE project_id = %s ORDER BY entity_key LIMIT 50',
@@ -86,7 +87,7 @@ def planner(pg):
                 'entity': gallery.album,
                 'faces': [uuid.uuid4() for _ in range(50)],
                 'face_keys': list(range(1, 51)),
-                'keys': entities,
+                'keys': entity_keys,
                 'op': gallery.op,
                 'after': 0,
                 'n': 1000,
