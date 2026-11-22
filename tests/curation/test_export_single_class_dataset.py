@@ -256,7 +256,7 @@ async def test_max_positive_images_caps_evenly_across_strata(tmp_path):
     result = await service.export(max_positive_images=6, seed=5, copy_images=False)
 
     assert result.positive_images == 6
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['sampling_mode'] == 'stratified_even'
     # Both strata present: an even round-robin, not a flat truncation.
     assert set(manifest['stratum_distribution']) == {'pos:0', 'pos:1'}
@@ -335,7 +335,7 @@ async def test_zero_positive_export_is_flagged_not_silent(tmp_path):
     result = await service.export(copy_images=False)
 
     assert result.positive_images == 0
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['positives_zero_warning'] is True
 
 
@@ -437,7 +437,7 @@ async def test_manifest_shape_matches_reference_single_class_export(tmp_path):
         img_max_side=1280,
         copy_images=False,
     )
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
 
     expected = {_REFERENCE_KEY_RENAMES.get(k, k) for k in _REFERENCE_MANIFEST_KEYS}
     missing = expected - set(manifest)

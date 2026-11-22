@@ -20,6 +20,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
+from _export_refs import named_export
 from _train_run_fakes import install_run_fakes
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -111,7 +112,7 @@ def test_preflight_blocks_an_unknown_preset(
 ) -> None:
     body = app_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(project_export_root / 'x'), 'augmentation': BAD},
+        json={'dataset_export': named_export(project_export_root), 'augmentation': BAD},
     ).json()
     check = _check(body, 'augmentation_preset')
     assert check['severity'] == 'block'
@@ -125,7 +126,7 @@ def test_preflight_passes_a_known_preset(app_client: TestClient, project_export_
     body = app_client.post(
         '/curation/projects/default/train/preflight',
         json={
-            'dataset_export_dir': str(project_export_root / 'x'),
+            'dataset_export': named_export(project_export_root),
             'augmentation': {'enabled': True, 'preset': 'low_light'},
         },
     ).json()
@@ -138,7 +139,7 @@ def test_preflight_ignores_the_preset_of_a_disabled_block(
     body = app_client.post(
         '/curation/projects/default/train/preflight',
         json={
-            'dataset_export_dir': str(project_export_root / 'x'),
+            'dataset_export': named_export(project_export_root),
             'augmentation': {**BAD, 'enabled': False},
         },
     ).json()
@@ -158,7 +159,7 @@ def test_start_refuses_an_unknown_preset_before_queueing_the_run(
 ) -> None:
     r = app_client.post(
         f'/curation/projects/default/train/start?force={force}',
-        json={'dataset_export_dir': str(project_export_root / 'x'), 'augmentation': BAD},
+        json={'dataset_export': named_export(project_export_root), 'augmentation': BAD},
     )
     assert r.status_code == 422, r.text
     assert 'no_such_preset' in r.text
@@ -174,7 +175,7 @@ def test_start_campaign_refuses_an_unknown_preset_before_queueing_the_run(
     r = app_client.post(
         '/curation/projects/default/train/start_campaign?force=true',
         json={
-            'dataset_export_dir': str(project_export_root / 'x'),
+            'dataset_export': named_export(project_export_root),
             'runs': [{'profile': 'nano', 'model_size': 'n'}],
             'augmentation': BAD,
         },

@@ -42,7 +42,7 @@ def dataset_row(
     return {
         'kind': kind,
         'profile_name': profile_name,
-        'export_dir': str(d),
+        'export_name': d.name,
         'version_tag': meta.get('version_tag') or '',
         'image_count': meta.get('image_count'),
         'object_count': meta.get('object_count'),

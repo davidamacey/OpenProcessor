@@ -131,7 +131,7 @@ def main() -> int:
         'class_ids': [],
     }
     result = call('POST', f'{scoped}/export/single_class', json=body)
-    print(json.dumps({k: result[k] for k in ('export_dir', 'positive_images', 'split_counts')}))
+    print(json.dumps({k: result[k] for k in ('export_name', 'positive_images', 'split_counts')}))
     return 0
 
 

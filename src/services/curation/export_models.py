@@ -12,6 +12,7 @@ envelope sit beside them.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 
@@ -86,8 +87,6 @@ class ExportResult:
 
     export_dir: str
     version_tag: str
-    manifest_path: str
-    data_yaml_path: str
     dataset_sha: str
     split_counts: SplitCounts
     image_count: int
@@ -95,13 +94,16 @@ class ExportResult:
     classes_with_objects: int
     started_at: str
     finished_at: str
-    current_symlink: str
     object_count: int = 0
     split_object_counts: SplitCounts = field(default_factory=SplitCounts)
     unlabeled_items_on_exported_images: int = 0
     images_with_unlabeled_items: int = 0
     images_dropped_not_fully_labeled: int = 0
     skipped_items: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def export_name(self) -> str:
+        return Path(self.export_dir).name
 
 
 @dataclass(frozen=True)
@@ -163,8 +165,6 @@ class SingleClassExportProfile:
 class SingleClassExportResult:
     export_dir: str
     version_tag: str
-    manifest_path: str
-    data_yaml_path: str
     dataset_sha: str
     frozen_test_sha: str
     split_counts: SplitCounts
@@ -174,4 +174,7 @@ class SingleClassExportResult:
     background_images: int
     started_at: str
     finished_at: str
-    current_symlink: str
+
+    @property
+    def export_name(self) -> str:
+        return Path(self.export_dir).name

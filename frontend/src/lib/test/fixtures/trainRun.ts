@@ -127,7 +127,7 @@ export const trainManifestFixture: TrainManifest = {
     test_label_sha: null,
     dataset_version_tag: null,
     deterministic: true,
-    export_dir: '/exports/20260924T233203Z',
+    export: { profile_name: null, export_name: '20260924T233203Z' },
     include_classes: [38, 39, 44, 52, 79],
     registry_sha: '3aee444124c8fa161030c424cc891a40139cde7b96d5cf73d0363e00d7c7f671',
     single_cls: false,

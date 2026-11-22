@@ -158,14 +158,11 @@ def job_ids_with_trained_models(session: Session) -> set[uuid.UUID]:
 
 
 def export_dirs(session: Session) -> set[str]:
-    """The export directory each run of the bound project was queued with (``spec``) and the
-    one its finished manifest records as lineage; they differ if an export was re-pointed."""
-    query = select(TrainingRun.spec, TrainingRun.manifest)
-    found: set[str] = set()
-    for spec, manifest in session.execute(query):
-        found.add(str(spec.get('dataset_export_dir') or ''))
-        lineage = (manifest or {}).get('lineage')
-        found.add(str(lineage.get('export_dir') or '') if isinstance(lineage, dict) else '')
+    """The export directory each run of the bound project was queued with (``spec``)."""
+    found = {
+        str(spec.get('dataset_export_dir') or '')
+        for spec in session.execute(select(TrainingRun.spec)).scalars()
+    }
     found.discard('')
     return found
 

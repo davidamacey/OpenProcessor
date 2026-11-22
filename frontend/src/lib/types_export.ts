@@ -45,15 +45,13 @@ export interface ExportStatus {
    *  response never carries this). */
   progress?: number;
   job_id?: string | null;
-  /** On success: directory the manifest was written to. Same as `path`. */
-  export_dir?: string | null;
+  /** The current export's version folder name; `null` when there is none. */
+  export_name?: string | null;
   /** On failure: the error message (synthesized from `ExportResult`
    *  only — the GET response never carries this). */
   error?: string | null;
   /** Optional human-readable detail. */
   message?: string | null;
-  /** Resolved export directory — same value as `export_dir`. */
-  path?: string | null;
   version_tag?: string | null;
   dataset_sha?: string | null;
   seed?: number | null;
@@ -129,9 +127,9 @@ export interface ExportPreview {
  */
 export interface ExportResult {
   status: string;
-  export_dir?: string | null;
+  /** The version folder's name; the export is named by it. */
+  export_name?: string | null;
   version_tag?: string | null;
-  manifest_path?: string | null;
   dataset_sha?: string | null;
   /** Images per split. */
   split_counts?: Record<string, number> | null;
@@ -165,10 +163,9 @@ export interface ExportResult {
 /** Server response from `POST {API_PREFIX}/export/single_class`. */
 export interface SingleClassExportResult {
   status: string;
-  export_dir: string;
+  profile_name: string;
+  export_name: string;
   version_tag?: string | null;
-  manifest_path: string;
-  data_yaml_path: string;
   dataset_sha: string;
   frozen_test_sha?: string | null;
   split_counts: Record<string, number>;
@@ -177,7 +174,6 @@ export interface SingleClassExportResult {
   positive_images?: number | null;
   background_images?: number | null;
   positives_zero_warning?: boolean | null;
-  current_symlink?: string | null;
   started_at?: string | null;
   finished_at?: string | null;
 }
@@ -187,7 +183,7 @@ export interface SingleClassExportStatus {
   status: 'idle' | 'unknown' | 'success' | string;
   profile_name: string;
   last_run: string | null;
-  export_dir?: string | null;
+  export_name?: string | null;
   dataset_kind?: string | null;
   dataset_sha?: string | null;
   frozen_test_sha?: string | null;
@@ -201,6 +197,12 @@ export interface SingleClassExportStatus {
   split_counts?: Record<string, number> | null;
 }
 
+/** An export named for the server: `profile_name` is `null` for a multi-class export. */
+export interface ExportRef {
+  profile_name: string | null;
+  export_name: string;
+}
+
 /** One materialized dataset version from `GET {API_PREFIX}/export/datasets`. */
 export interface ExportDataset {
   /** The `/methods` export-axis id that produced it: `yolo` (multi-class)
@@ -208,7 +210,8 @@ export interface ExportDataset {
   kind: string;
   /** Narrowed exports only — which single-class profile wrote it. */
   profile_name?: string | null;
-  export_dir: string;
+  /** The version folder's name; with `profile_name` it names the export. */
+  export_name: string;
   version_tag: string;
   image_count?: number | null;
   /** Exported objects (label lines) across all images. */

@@ -176,7 +176,7 @@ def _parse(label: Path) -> list[tuple[int, float, float, float, float]]:
 
 
 def _manifest(result: Any) -> dict[str, Any]:
-    return json.loads(Path(result.manifest_path).read_text())
+    return json.loads((Path(result.export_dir) / 'manifest.json').read_text())
 
 
 # ------------------------------------------------------ one file per image

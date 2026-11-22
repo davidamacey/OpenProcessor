@@ -20,8 +20,15 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.config.projects import is_project_export_path
+from src.services.curation.export_support import ExportNotFoundError, resolve_export
+from src.services.projects.registry import get_project_registry
+
+
+if TYPE_CHECKING:
+    from src.services.curation.dataset_import.options import DatasetSource
 
 
 PathGuard = Callable[[Path], bool]
@@ -54,6 +61,32 @@ def resolve_ref(base: Path, ref: str) -> Path | None:
     return candidate
 
 
+def source_root(source: DatasetSource) -> Path:
+    """The folder a dataset source names: the typed path, or the export's folder under the store.
+
+    An export of another project is readable (an export is importable into another project) when
+    its owner is ``active`` or ``archived``; any other owner, or a ref that is no export there,
+    is :class:`~src.services.curation.export_support.ExportNotFoundError`. Blocking file checks:
+    run it off the event loop.
+    """
+    if source.export is None:
+        assert source.path is not None  # nosec B101 - DatasetSource requires one of the two
+        return Path(source.path)
+    owner = get_project_registry().get(source.export.project)
+    if owner is None or owner.status not in {'active', 'archived'} or owner.lock_key is None:
+        raise ExportNotFoundError(source_label(source))
+    return resolve_export(source.export, project_key=owner.lock_key)
+
+
+def source_label(source: DatasetSource) -> str:
+    """What an import records as its source: the typed path, or ``export:<project>/<profile or
+    '-'>/<export>``; never the folder the server resolved."""
+    if source.export is None:
+        return str(source.path)
+    ref = source.export
+    return f'export:{ref.project}/{ref.profile_name or "-"}/{ref.export_name}'
+
+
 def dataset_path_guard(*extra_roots: Path | None) -> PathGuard:
     """A guard accepting a path whose symlink-resolved form is servable
     (:func:`~src.services.curation.image_serving.is_servable_image_path`),
@@ -82,4 +115,11 @@ def dataset_path_guard(*extra_roots: Path | None) -> PathGuard:
     return guard
 
 
-__all__ = ['DatasetPathNotAllowedError', 'PathGuard', 'dataset_path_guard', 'resolve_ref']
+__all__ = [
+    'DatasetPathNotAllowedError',
+    'PathGuard',
+    'dataset_path_guard',
+    'resolve_ref',
+    'source_label',
+    'source_root',
+]

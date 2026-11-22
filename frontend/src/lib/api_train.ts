@@ -17,7 +17,7 @@ import type {
   StartCampaignResponse,
   StartTrainResponse,
   TrainCampaignSpec,
-  TrainJobSpec,
+  TrainStartRequest,
   TrainJobStatus,
   TrainManifest,
 } from '$lib/types_train';
@@ -84,7 +84,7 @@ export function getTrainingCohortSummary(
  * `{blocked, checks, summary}` so the UI can render every row.
  */
 export function trainPreflight(
-  spec: TrainJobSpec,
+  spec: TrainStartRequest,
   signal?: AbortSignal,
 ): Promise<PreflightReport> {
   return apiFetch<PreflightReport>(
@@ -100,7 +100,7 @@ export function trainPreflight(
  * the caller as ApiError; the form reads `body.preflight` and renders.
  */
 export function trainStart(
-  spec: TrainJobSpec,
+  spec: TrainStartRequest,
   force: boolean = false,
   signal?: AbortSignal,
 ): Promise<StartTrainResponse> {

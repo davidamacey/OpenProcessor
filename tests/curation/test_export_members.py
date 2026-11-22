@@ -18,9 +18,11 @@ from sqlalchemy.exc import OperationalError
 from src.clients.storage.roots import RootedStore
 from src.config import project_context
 from src.db.repos import dataset_exports as repo
+from src.schemas.curation.exports import ExportRef
 from src.services.curation import export_retention as retention
 from src.services.training import job_campaigns, jobs, lineage
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
+from src.services.training.jobs import ResolvedDataset
 
 
 if TYPE_CHECKING:
@@ -32,6 +34,9 @@ PROJECT = uuid.uuid4()
 
 
 # --- the repository -------------------------------------------------------------------------------
+
+
+_E1 = ResolvedDataset(ExportRef(export_name='e1'), '/exports/e1')
 
 
 class _RecordingSession:
@@ -263,12 +268,11 @@ async def test_every_run_of_a_campaign_records_the_export(run_link: SimpleNamesp
     export_id = uuid.uuid4()
     run_link.identity = lineage.ExportIdentity('ds', 'frozen', 'labels', 'v1', export_id)
     campaign = TrainCampaignSpec(
-        dataset_export_dir='/exports/e1',
         cuda_visible_devices='0',
         runs=[
             CampaignRunSpec(profile='custom', model_size='n'),
             CampaignRunSpec(profile='custom', model_size='s'),
         ],
     )
-    await job_campaigns.write_campaign(None, campaign)  # type: ignore[arg-type]
+    await job_campaigns.write_campaign(None, campaign, _E1)  # type: ignore[arg-type]
     assert [i['dataset_export_id'] for i in run_link.inserted] == [export_id, export_id]

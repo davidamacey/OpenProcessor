@@ -153,7 +153,7 @@ def test_single_class_status_branches_keep_exactly_their_keys(tmp_path: Path, mo
         'status': 'unknown',
         'last_run': None,
         'profile_name': 'single_class',
-        'export_dir': str(tmp_path),
+        'export_name': tmp_path.name,
     }
     (tmp_path / mod.MANIFEST_FILENAME).write_text(
         json.dumps({'dataset_sha': 'abc', 'finished_at': 't', 'split_counts': {'train': 1}})
@@ -204,9 +204,8 @@ def test_export_yolo_response_keeps_every_key() -> None:
 
     body = {
         'status': 'success',
-        'export_dir': '/x',
+        'export_name': 'x',
         'version_tag': '',
-        'manifest_path': '/x/m',
         'dataset_sha': 's',
         'image_count': 1,
         'object_count': 2,

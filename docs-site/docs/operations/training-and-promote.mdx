@@ -53,7 +53,9 @@ curl -s "$T/status"
   does not pull those values in. Copy every value you want into
   `hyperparameters`. A top-level `epochs` (outside `hyperparameters`) is
   a `422`.
-- `dataset_export_dir` defaults to the current export. With no export at
+- `dataset_export` names the export to train on (`{"profile_name": null, "export_name": "<version folder>"}`;
+  `profile_name` is the single-class profile's name for a narrowed export). It defaults to the
+  current export; a name the project does not have is `422 export_not_found`. With no export at
   all, preflight returns one clear blocking check telling you to run
   `POST /export/yolo` first.
 - **Subsets:** `hyperparameters.include_classes` trains on a subset of a

@@ -92,7 +92,7 @@ async def export_single_class(
     )
     try:
         result = await service.export(
-            export_name=payload.export_dir,
+            export_name=payload.export_name,
             version_tag=payload.version_tag,
             seed=payload.seed,
             skip_test_split=payload.skip_test_split,
@@ -127,10 +127,9 @@ async def export_single_class(
 
     return {
         'status': 'success',
-        'export_dir': result.export_dir,
+        'profile_name': payload.profile_name,
+        'export_name': result.export_name,
         'version_tag': result.version_tag,
-        'manifest_path': result.manifest_path,
-        'data_yaml_path': result.data_yaml_path,
         'dataset_sha': result.dataset_sha,
         'frozen_test_sha': result.frozen_test_sha,
         'split_counts': result.split_counts.to_dict(),
@@ -142,7 +141,6 @@ async def export_single_class(
         # the response as well as the manifest so a caller that never opens
         # the export directory still sees it.
         'positives_zero_warning': result.positive_images == 0,
-        'current_symlink': result.current_symlink,
         'started_at': result.started_at or None,
         'finished_at': result.finished_at or None,
     }
@@ -176,7 +174,7 @@ async def export_single_class_status(
             'status': 'unknown',
             'last_run': None,
             'profile_name': profile_name,
-            'export_dir': str(target),
+            'export_name': target.name,
         }
     try:
         meta = json.loads(manifest.read_text(encoding='utf-8'))
@@ -186,12 +184,12 @@ async def export_single_class_status(
             'status': 'unknown',
             'last_run': None,
             'profile_name': profile_name,
-            'export_dir': str(target),
+            'export_name': target.name,
         }
     return {
         'status': 'success',
         'profile_name': profile_name,
-        'export_dir': str(target),
+        'export_name': target.name,
         'last_run': meta.get('finished_at') or meta.get('started_at'),
         'dataset_kind': meta.get('dataset_kind'),
         'dataset_sha': meta.get('dataset_sha'),

@@ -89,7 +89,7 @@ MANIFEST = {
         },
         'dataset_sha': None,
         'deterministic': True,
-        'export_dir': '/exports/20260924T233203Z',
+        'export': {'profile_name': None, 'export_name': '20260924T233203Z'},
         'include_classes': [38, 39, 44, 52, 79],
         'registry_sha': '3aee444124c8fa161030c424cc891a40139cde7b96d5cf73d0363e00d7c7f671',
         'single_cls': False,
@@ -143,7 +143,7 @@ def test_finished_run_results_render(stub, page, app_url):
     assert page.get_by_text('minicooper', exact=False).count() > 0
 
     # Lineage from the manifest.
-    assert page.get_by_text('/exports/20260924T233203Z', exact=False).count() > 0
+    assert page.get_by_text('20260924T233203Z', exact=False).count() > 0
     assert (
         page.get_by_text(
             'cc5ffb75e020b54d87df6f534de2a7a74eaa02519c69658a9504e2fe42d15e81',

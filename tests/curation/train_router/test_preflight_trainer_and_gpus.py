@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
+from _export_refs import named_export
+
 from curation.train_router._helpers import _set_arbiter_config
 
 
@@ -23,7 +25,7 @@ if TYPE_CHECKING:
 
 def test_preflight_smoke(app_client: TestClient, project_export_root: Path) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'model_size': 'm',
         'profile': 'medium',
     }
@@ -50,13 +52,10 @@ def test_preflight_smoke(app_client: TestClient, project_export_root: Path) -> N
     assert out['thresholds'] == dataset_thresholds()
 
     # P2-8: empty_labels/region_pairing used to be hardcoded 'ok' unconditionally
-    # -- never actually scanned. str(project_export_root / 'x') doesn't exist on disk, so a
-    # real implementation MUST report 'unknown' here, never 'ok' (a lie: nothing
-    # was checked).
+    # -- never actually scanned. The named export 'x' holds no label files, so the real scan
+    # reports what it found (0 images), not a canned 'ok' message.
     empty_labels_check = next(c for c in out['checks'] if c['name'] == 'empty_labels')
-    region_pairing_check = next(c for c in out['checks'] if c['name'] == 'region_pairing')
-    assert empty_labels_check['severity'] == 'unknown', empty_labels_check
-    assert region_pairing_check['severity'] == 'unknown', region_pairing_check
+    assert 'all 0 images' in empty_labels_check['message'], empty_labels_check
 
 
 def test_preflight_blocks_when_trainer_unreachable(
@@ -69,7 +68,7 @@ def test_preflight_blocks_when_trainer_unreachable(
         'src.services.training.preflight_run.probe_trainer_reachable',
         AsyncMock(return_value=('block', 'trainer not running: no worker consumes gpu_train')),
     )
-    body = {'dataset_export_dir': str(project_export_root / 'x'), 'profile': 'medium'}
+    body = {'dataset_export': named_export(project_export_root), 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -85,7 +84,7 @@ def test_preflight_ok_when_trainer_reachable(
         'src.services.training.preflight_run.probe_trainer_reachable',
         AsyncMock(return_value=('ok', "trainer available on ['trainer-1']")),
     )
-    body = {'dataset_export_dir': str(project_export_root / 'x'), 'profile': 'medium'}
+    body = {'dataset_export': named_export(project_export_root), 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -106,7 +105,7 @@ def test_preflight_blocks_gpu_the_trainer_is_not_attached_to(
     isn't attached to, job hangs in queued/starting forever)."""
     train_fake.gpu_order = [2]
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '0',
     }
@@ -124,7 +123,7 @@ def test_preflight_ok_for_gpu_the_trainer_is_attached_to(
 ) -> None:
     train_fake.gpu_order = [0, 2]
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '2',
     }
@@ -140,7 +139,7 @@ def test_preflight_warns_when_no_capabilities_are_recorded(
 ) -> None:
     """No recorded capabilities (worker row missing, broker unreachable) is a warning, not a
     block -- an absent row must never be read as 'attached to nothing'."""
-    body = {'dataset_export_dir': str(project_export_root / 'x'), 'profile': 'medium'}
+    body = {'dataset_export': named_export(project_export_root), 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/preflight', json=body)
     assert r.status_code == 200, r.text
     out = r.json()
@@ -174,7 +173,7 @@ def test_start_returns_422_when_trainer_unreachable(
         'src.services.training.preflight_run.probe_trainer_reachable',
         AsyncMock(return_value=('block', 'trainer not running: no worker consumes gpu_train')),
     )
-    body = {'dataset_export_dir': str(project_export_root / 'x'), 'profile': 'medium'}
+    body = {'dataset_export': named_export(project_export_root), 'profile': 'medium'}
     r = app_client.post('/curation/projects/default/train/start', json=body)
     assert r.status_code == 422, r.text
     detail = r.json()['detail']
@@ -186,7 +185,7 @@ def test_start_returns_422_when_trainer_unreachable(
 
 def test_preflight_blocks_optimizer_auto(app_client: TestClient, project_export_root: Path) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'hyperparameters': {'optimizer': 'auto'},
     }

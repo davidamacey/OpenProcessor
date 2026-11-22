@@ -119,7 +119,7 @@ undoable. See [Dataset import](../guides/dataset-import.mdx).
 |---|---|---|
 | GET | `/datasets/formats` | The formats the importer reads |
 | POST | `/datasets/uploads` | Upload a zip or tar archive (`201`, `413 upload_too_large`) |
-| POST | `/datasets/preview` | Scan a dataset without writing: classes, counts, issues, and `suggestions` for the class mapping |
+| POST | `/datasets/preview` | Scan a dataset without writing: classes, counts, issues, and `suggestions` for the class mapping. The `source` is a server `path`, or an `export` of a project of this deployment by name (`{project, profile_name, export_name}`; `422 export_not_found` when it is not there) |
 | POST | `/datasets/imports` | Start an import. `202`; `reused` when the same `import_key` already ran |
 | GET | `/datasets/imports` | List imports |
 | GET | `/datasets/imports/{import_id}` | Status, progress and the report |
@@ -489,7 +489,7 @@ negative verdict, so the item can be retried.
 | POST | `/export/single_class` | Single-class or class-subset export with background and hard-negative frames and `frozen_test_sha`; follows the training-set choice (or `excluded_detectors`) in item and region mode |
 | GET | `/export/status` | Last export, and whether a new one can be made: `can_export`, `blocking_reasons`, `n_objects` / `n_objects_capped` (what a new unfiltered export would write with the saved training-set choice) |
 | GET | `/export/single_class/status` | Last narrowed export for a profile |
-| GET | `/export/datasets` | Every export (`kind`, `dataset_sha`, split counts, `is_current`) |
+| GET | `/export/datasets` | Every export (`kind`, `profile_name`, `export_name`, `dataset_sha`, split counts, `is_current`); an export is named by `{profile_name, export_name}`, never a path |
 | GET | `/export/registry/{artifact}` | Download a frozen artifact of the current export (whitelisted names only) |
 | GET | `/training_cohorts` | Per-class training cohorts (`?class_id=`) |
 | GET | `/training_set` | The project's detectors (name and version) with their switch and counts of objects and labelled objects, and the settings `revision` |

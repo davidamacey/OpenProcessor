@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, patch
 
+from _export_refs import named_export
+
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -24,7 +26,7 @@ def test_start_queues_a_run(
     app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
     }
     with patch(
@@ -42,12 +44,13 @@ def test_start_queues_a_run(
     [(queued, _kwargs)] = train_fake.started
     assert queued.profile == 'medium'
     assert queued.dataset_export_dir == str(project_export_root / 'x')
+    assert queued.dataset_export.model_dump() == {'profile_name': None, 'export_name': 'x'}
 
 
 def test_start_rejects_optimizer_auto(app_client: TestClient, project_export_root: Path) -> None:
     """The router relies on the preflight check, which the live impl runs."""
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'hyperparameters': {'optimizer': 'auto'},
     }
@@ -62,7 +65,7 @@ def test_start_with_force_bypasses_block(
     app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'hyperparameters': {'optimizer': 'auto'},
     }
@@ -81,7 +84,7 @@ def test_start_returns_409_when_active_run_exists(
 
     train_fake.active = TrainJobStatus(job_id='live', state='running')
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
     }
     r = app_client.post('/curation/projects/default/train/start', json=body)
@@ -111,7 +114,7 @@ def test_start_queues_the_run_and_leaves_the_gpu_claim_to_the_trainer(
         ),
     )
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '0',
     }
@@ -150,7 +153,7 @@ def test_preflight_blocks_when_a_stop_is_required_and_no_arbiter_worker_is_alive
     )
 
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '0',
     }
@@ -176,7 +179,7 @@ def test_preflight_names_the_services_it_will_stop_when_the_arbiter_worker_is_al
         ),
     )
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'profile': 'medium',
         'cuda_visible_devices': '0',
     }
@@ -195,7 +198,7 @@ def test_start_campaign_queues_n_runs(
     app_client: TestClient, train_fake: SimpleNamespace, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'runs': [
             {'profile': 'nano', 'model_size': 'n'},
             {'profile': 'medium', 'model_size': 'm'},
@@ -213,7 +216,7 @@ def test_start_campaign_rejects_empty_runs(
     app_client: TestClient, project_export_root: Path
 ) -> None:
     body = {
-        'dataset_export_dir': str(project_export_root / 'x'),
+        'dataset_export': named_export(project_export_root),
         'runs': [],
     }
     r = app_client.post('/curation/projects/default/train/start_campaign', json=body)

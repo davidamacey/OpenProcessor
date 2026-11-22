@@ -29,7 +29,7 @@ describe('single-class export wiring', () => {
   it("POSTs to the spec's buildPath with the slot's profile fields plus the options", async () => {
     const fetchMock = vi
       .fn()
-      .mockResolvedValue(ok({ export_dir: '/x', dataset_sha: 'abc' }));
+      .mockResolvedValue(ok({ profile_name: 'p', export_name: 'x', dataset_sha: 'abc' }));
     vi.stubGlobal('fetch', fetchMock);
 
     await exportSingleClass(spec, {

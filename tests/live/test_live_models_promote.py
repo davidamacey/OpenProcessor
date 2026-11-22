@@ -108,7 +108,7 @@ def finished_run(api: Any) -> str:
         f'{API_PREFIX}/projects/default/train/start',
         params={'force': True},
         json={
-            'dataset_export_dir': '/verify-data/projects/default/exports/current',
+            'dataset_export': {'export_name': exported.json()['export_name']},
             'model_size': 'n',
             'profile': 'probe',
             'cuda_visible_devices': '0',

@@ -15,14 +15,13 @@ from playwright.sync_api import expect
 from test_train_gpus import register_train_mount
 
 
-CURRENT = '/exports/20260924T233203Z'
-PAST = '/exports/20260924T211523Z'
+CURRENT = '20260924T233203Z'
+PAST = '20260924T211523Z'
 
 EXPORT_STATUS = {
     'status': 'success',
     'last_run': '2026-09-24T23:32:10Z',
-    'export_dir': CURRENT,
-    'path': CURRENT,
+    'export_name': CURRENT,
     'image_count': 174,
     'object_count': 174,
     'class_count': 84,
@@ -38,14 +37,14 @@ DATASETS = {
     'datasets': [
         {
             'kind': 'yolo',
-            'export_dir': CURRENT,
+            'export_name': CURRENT,
             'version_tag': 'v2',
             'image_count': 174,
             'is_current': True,
         },
         {
             'kind': 'yolo',
-            'export_dir': PAST,
+            'export_name': PAST,
             'version_tag': 'v1',
             'image_count': 174,
             'is_current': False,

@@ -25,7 +25,9 @@ class _Started(dict[str, dict[str, Any]]):
 
 
 @pytest.fixture
-def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
+def env(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, project_export_root: Path
+) -> dict[str, Any]:
     """Point every bake-off / training dir at tmp_path and stub the job service.
 
     ``env['started']`` records the ``bakeoff`` jobs the route started (their parameters are the
@@ -35,12 +37,12 @@ def env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
     from src.services.curation import bakeoff_jobs, bakeoff_resolve, eval_datasets
 
     dirs: dict[str, Any] = {
-        'exports': tmp_path / 'exports',
+        'exports': project_export_root,
         'external': tmp_path / 'bakeoff_eval',
         'runs': tmp_path / 'runs',
         'out': tmp_path / 'bakeoff_out',
     }
-    for key in ('exports', 'external', 'runs'):
+    for key in ('external', 'runs'):
         dirs[key].mkdir()
     monkeypatch.setattr(eval_datasets, 'export_root', lambda: dirs['exports'])
     monkeypatch.setattr(eval_datasets, 'external_root', lambda: dirs['external'])

@@ -14,18 +14,22 @@ mapping and :mod:`~src.services.curation.bakeoff_jobs` for the job spec.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
+
 from scripts.curation.bakeoff import class_map as cmap
 from src.config import get_curation_config
 from src.config.env import env_path
 from src.core.logging import get_logger
 from src.schemas.bakeoff.models import BaselineModel
-from src.services.curation import eval_datasets as evd
+from src.schemas.curation.exports import ExportRef
+from src.services.curation.export_support import ExportNotFoundError, resolve_export
 from src.services.training import job_manifest, jobs as train_jobs
 from src.services.training.class_remap import resolve_class_remap
 from src.services.training.promote_errors import ClassRemapUnreadableError
@@ -173,6 +177,28 @@ def _model_names(remap: ClassRemapResult, train_dir: Path | None) -> dict[int, s
     return train_names
 
 
+def _export_ref(raw: object) -> ExportRef | None:
+    try:
+        return None if raw is None else ExportRef.model_validate(raw)
+    except ValidationError:
+        return None
+
+
+async def _trained_export(raw: object) -> tuple[Path | None, str | None]:
+    """The folder and the ``export:`` dataset id of the export a run trained on (the id scheme of
+    :mod:`~src.services.curation.eval_datasets`); ``(None, None)`` when the run names none or the
+    project no longer has it."""
+    ref = _export_ref(raw)
+    if ref is None:
+        return None, None
+    try:
+        folder = await asyncio.to_thread(resolve_export, ref)
+    except ExportNotFoundError:
+        return None, None
+    rel = ref.export_name if ref.profile_name is None else f'{ref.profile_name}/{ref.export_name}'
+    return folder, f'export:{rel}'
+
+
 async def resolve_run_model(run_id: str) -> RunModel:
     """Status + manifest + class remap of a finished run with its checkpoint on disk."""
     try:
@@ -189,10 +215,10 @@ async def resolve_run_model(run_id: str) -> RunModel:
     manifest = await job_manifest.read_manifest(run_id) or {}
     lineage = manifest.get('lineage') or {}
     spec = manifest.get('spec') or {}
-    if not lineage.get('export_dir'):
+    if not lineage.get('export'):
         job = await job_manifest.read_job_spec(run_id) or {}
         lineage = {
-            'export_dir': job.get('dataset_export_dir'),
+            'export': job.get('dataset_export'),
             'single_cls': job.get('single_cls'),
             'include_classes': job.get('include_classes'),
             **lineage,
@@ -202,15 +228,7 @@ async def resolve_run_model(run_id: str) -> RunModel:
     except ClassRemapUnreadableError as exc:
         raise BakeoffRequestError(422, f'training run {run_id!r}: {exc}') from exc
 
-    train_dir: Path | None = None
-    train_id: str | None = None
-    if lineage.get('export_dir'):
-        try:
-            train_id = evd.export_id_for_dir(lineage['export_dir'])
-        except evd.UnknownDatasetError:
-            train_id = None
-        else:
-            train_dir = evd.export_root() / train_id.split(':', 1)[1]
+    train_dir, train_id = await _trained_export(lineage.get('export'))
     run_eval = status.eval or {}
     hyper = spec.get('hyperparameters') or {}
     return RunModel(

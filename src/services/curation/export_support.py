@@ -28,6 +28,7 @@ from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
 from src.domain.storage_keys import store_kind_key
+from src.schemas.curation.exports import ExportRef
 from src.services.curation.derived_files import (
     CropCut,
     DerivedPhoto,
@@ -35,6 +36,7 @@ from src.services.curation.derived_files import (
     crop_store_keys,
     derived_bytes,
 )
+from src.services.curation.export_models import ARTIFACT_FILENAMES
 from src.utils.task_group import run_all
 
 
@@ -403,14 +405,55 @@ async def copy_image_jobs(
     }
 
 
-def exports_key(*parts: str) -> str:
-    """The key of the bound project's exports folder, or of a part below it."""
-    return store_kind_key(str(current_project_key()), 'exports', *parts)
+def exports_key(*parts: str, project_key: int | None = None) -> str:
+    """The key of a project's exports folder (the bound project's by default), or of a part below it."""
+    key = current_project_key() if project_key is None else project_key
+    return store_kind_key(str(key), 'exports', *parts)
 
 
 def export_path(key: str, *, write: bool = False) -> Path:
     """The local path of an export key (the folder is on the local store)."""
     return build_rooted_store(storage_root_paths()).local_path_for(key, write=write)
+
+
+class ExportNotFoundError(LookupError):
+    """A ref names no export folder under the project's exports folder."""
+
+
+def resolve_export(ref: ExportRef, *, project_key: int | None = None) -> Path:
+    """The folder of ``ref`` under the project's exports folder (the bound project's by default).
+
+    Only a real export version is answered: a directory (neither it nor its profile folder a
+    symlink) inside the exports folder that holds a ``manifest.json``. The client never builds a
+    path; anything else is :class:`ExportNotFoundError`. Blocking file checks: async callers run
+    this in ``asyncio.to_thread``.
+    """
+    root = export_path(exports_key(project_key=project_key))
+    names = (ref.export_name,) if ref.profile_name is None else (ref.profile_name, ref.export_name)
+    where = '/'.join(names)
+    folder = root
+    for name in names:
+        folder = folder / name
+        if folder.is_symlink():
+            raise ExportNotFoundError(where)
+    if not folder.is_dir() or not folder.resolve().is_relative_to(root.resolve()):
+        raise ExportNotFoundError(where)
+    if not (folder / ARTIFACT_FILENAMES['manifest']).is_file():
+        raise ExportNotFoundError(where)
+    return folder
+
+
+def export_ref_of(folder: Path) -> ExportRef:
+    """The ref of an export folder of the bound project: depth one is multi-class, depth two is
+    a single-class profile's version. The inverse of :func:`resolve_export`."""
+    root = export_path(exports_key()).resolve()
+    relative = folder.resolve().relative_to(root).parts
+    if len(relative) == 1:
+        return ExportRef(export_name=relative[0])
+    if len(relative) == 2:
+        return ExportRef(profile_name=relative[0], export_name=relative[1])
+    msg = f'{folder} is not an export folder of this project'
+    raise ValueError(msg)
 
 
 def allocate_export_dir(parent_key: str, now: datetime) -> str:

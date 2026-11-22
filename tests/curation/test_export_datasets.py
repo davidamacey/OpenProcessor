@@ -93,7 +93,7 @@ def test_lists_both_kinds_newest_first(client: TestClient) -> None:
         assert set(row) == {
             'kind',
             'profile_name',
-            'export_dir',
+            'export_name',
             'version_tag',
             'image_count',
             'object_count',
@@ -104,6 +104,29 @@ def test_lists_both_kinds_newest_first(client: TestClient) -> None:
             'classes_with_objects',
             'is_current',
         }
+
+
+def test_rows_are_named_by_profile_and_folder_never_by_path(
+    client: TestClient, export_root: Path
+) -> None:
+    rows = {r['version_tag']: r for r in _rows(client)}
+    assert [
+        (r['profile_name'], r['export_name']) for r in (rows['v1'], rows['r1'], rows['s1'])
+    ] == [
+        (None, 'v1'),
+        ('regions_only', 'r1'),
+        ('subset_a', 's1'),
+    ]
+    assert all(str(export_root.parent) not in str(v) for r in rows.values() for v in r.values())
+    # every served row is a ref the server resolves back to the same folder
+    from src.schemas.curation.exports import ExportRef
+    from src.services.curation.export_support import resolve_export
+
+    for row in rows.values():
+        folder = resolve_export(
+            ExportRef(profile_name=row['profile_name'], export_name=row['export_name'])
+        )
+        assert folder.name == row['export_name']
 
 
 def test_kind_and_profile_per_row(client: TestClient) -> None:

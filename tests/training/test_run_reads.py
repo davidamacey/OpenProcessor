@@ -11,11 +11,16 @@ from fixtures.job_rows import sql
 from src.db.repos import training_runs as runs_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.training_keys import run_prefix
+from src.schemas.curation.exports import ExportRef
 from src.services.training import job_campaigns, job_manifest, jobs
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
+from src.services.training.jobs import ResolvedDataset
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+
+_E1 = ResolvedDataset(ExportRef(export_name='e1'), '/exports/e1')
 
 
 async def _start(**overrides) -> str:
@@ -130,12 +135,11 @@ async def test_the_run_log_tail_reads_the_stored_log(run_env) -> None:
 @pytest.mark.asyncio
 async def test_a_stop_when_hit_skips_the_queued_siblings_and_the_wire_says_skipped(run_env) -> None:
     campaign = TrainCampaignSpec(
-        dataset_export_dir='/exports/e1',
         cuda_visible_devices='0',
         runs=[CampaignRunSpec(profile='nano'), CampaignRunSpec(profile='small')],
     )
     async with async_session_factory()() as session:
-        campaign_id, [first, second] = await job_campaigns.write_campaign(session, campaign)
+        campaign_id, [first, second] = await job_campaigns.write_campaign(session, campaign, _E1)
     async with async_session_factory()() as session, project_tx(session, run_env.project):
         skipped = await session.run_sync(
             lambda s: runs_repo.skip_queued(

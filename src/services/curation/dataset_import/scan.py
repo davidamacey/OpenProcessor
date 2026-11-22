@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
+from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError, source_root
 
 
 if TYPE_CHECKING:
@@ -240,7 +240,7 @@ def _scan_once(
     from src.services.curation.dataset_import.coco import scan_coco
     from src.services.curation.dataset_import.yolo import scan_yolo
 
-    root = Path(source.path)
+    root = source_root(source)
     if not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     fmt: DatasetFormat = source.format if source.format != 'auto' else _auto_format(source, root)
