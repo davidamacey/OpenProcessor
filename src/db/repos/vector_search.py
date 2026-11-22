@@ -51,6 +51,8 @@ class ScanSettings:
 _ITEM_FROM = 'item_state s'
 _BOX_FROM = 'box_state bs JOIN item_state s ON s.item_key = bs.item_key'
 _PROJECT = 's.project_id = :search_project'
+"""The filter binds ``:flt_project`` too (the serving-partition probe of ``cluster_uids`` reads it), so
+every statement of a filtered search binds both names to the one project."""
 
 
 @dataclass(frozen=True)
@@ -140,7 +142,7 @@ async def count_filtered(
             f'AND EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
             'LIMIT :search_cap) c'
         ),
-        {**params, 'search_project': project_id, 'search_cap': cap},
+        {**params, 'search_project': project_id, 'flt_project': project_id, 'search_cap': cap},
     )
     return int(row.scalar_one())
 
@@ -165,7 +167,7 @@ async def count_unembedded(
             f'AND NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
             'LIMIT :search_cap) c'
         ),
-        {**params, 'search_project': project_id, 'search_cap': cap},
+        {**params, 'search_project': project_id, 'flt_project': project_id, 'search_cap': cap},
     )
     return int(row.scalar_one())
 
@@ -211,6 +213,7 @@ async def search_exact(
             **params,
             **extra,
             'search_project': project_id,
+            'flt_project': project_id,
             'search_vector': vector,
             'search_limit': limit,
         },
@@ -264,6 +267,7 @@ async def search_indexed(
             **params,
             **extra,
             'search_project': project_id,
+            'flt_project': project_id,
             'search_vector': vector,
             'search_limit': limit,
         },

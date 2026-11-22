@@ -36,6 +36,7 @@ from src.db.repos import (
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
+from src.domain.wire_ids import to_wire
 from src.services.clustering import activation as activation_service, fill
 from src.services.clustering.job import cluster_fill, cluster_run
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
@@ -380,3 +381,34 @@ async def test_a_region_box_run_writes_box_keys_and_serves_the_primary_box_space
             max_clusters=1000,
         )
     assert {c.cluster_uid: c.box_count for c in cards} == {u: len(m) for u, m in clusters.items()}
+
+
+def _crop_ids(pg: PgDatabase, keys: set[int]) -> set[str]:
+    """The wire ids of the items with these keys."""
+    rows = _rows(pg, 'SELECT crop_id FROM items WHERE item_key = ANY(%s)', sorted(keys))
+    return {to_wire(r[0]) for r in rows}
+
+
+@pytest.mark.asyncio
+async def test_a_diverse_selection_scoped_to_a_cluster_reads_that_clusters_vectors(
+    pg: PgDatabase, world: World
+) -> None:
+    """``POST /select/diverse`` with a ``cluster_uid`` scope: the pool statements bind the filter's
+    project (the serving-partition probe reads ``:flt_project``), so the count and the read answer
+    with the cluster's own items."""
+    from src.services.curation.selection.pool_fetch import fetch_pool, open_pool, pool_count
+    from src.services.curation.selection.scope import pool_scope
+
+    _result, partition = await _run_and_serve(pg, world, 'item', 'auto_when_safe')
+    clusters = _clusters(pg, partition)
+    uid = next(iter(clusters))
+    async with async_session_factory()() as session, project_tx(session, world.project):
+        query = await open_pool(
+            session,
+            world.project,
+            pool_scope(item_filter=None, review_tab=None, cluster_uid=cast('uuid.UUID', uid)),
+        )
+        assert await pool_count(session, world.project, query, cap=1000) == len(clusters[uid])
+        read = await fetch_pool(session, world.project, query, cap=1000)
+    assert not read.truncated
+    assert set(read.ids) == _crop_ids(pg, clusters[uid])
