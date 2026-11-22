@@ -183,6 +183,11 @@ def prepare_database(conn: Connection, settings: DatabaseSettings) -> None:
     schema = sql.Identifier(vector_ddl.SCHEMA)
     conn.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {}').format(schema, owner))
     conn.execute(sql.SQL('ALTER SCHEMA {} OWNER TO {}').format(schema, owner))
+    # The backups (pg_dump as the owner role) must read ``txt`` and ``vec`` tables the owner does not
+    # own; the predefined role gives USAGE and SELECT on every schema and table, read only
+    # (https://www.postgresql.org/docs/18/predefined-roles.html). Only a superuser can grant it,
+    # so it belongs here and not in a migration; the bootstrap runs on every upgrade.
+    conn.execute(sql.SQL('GRANT pg_read_all_data TO {}').format(owner))
     text_schema, text_owner = sql.Identifier(TEXT_SCHEMA), sql.Identifier(TEXT_OWNER)
     conn.execute(
         sql.SQL('CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {}').format(text_schema, text_owner)

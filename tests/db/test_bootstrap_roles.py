@@ -97,3 +97,22 @@ def test_a_rerun_of_the_bootstrap_changes_nothing(pg: PgDatabase) -> None:
         assert conn.execute(
             "SELECT count(*) FROM pg_namespace WHERE nspname = 'vec'"
         ).fetchone() == (1,)
+
+
+def test_the_owner_reads_every_schema_so_its_pg_dump_covers_txt_and_vec(
+    pg: PgDatabase, catalog
+) -> None:
+    """The backup runs as the owner role: ``pg_read_all_data`` gives it USAGE and SELECT on the
+    schemas it does not own (PostgreSQL 18, Predefined Roles)."""
+    owner = pg.settings.owner_user
+    assert catalog.execute(
+        "SELECT pg_has_role(%s, 'pg_read_all_data', 'MEMBER')", (owner,)
+    ).fetchone() == (True,)
+    tables = catalog.execute(
+        'SELECT n.nspname, c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace '
+        "WHERE n.nspname IN ('txt', 'vec') AND c.relkind IN ('r', 'p') ORDER BY 1, 2"
+    ).fetchall()
+    assert {schema for schema, _ in tables} >= {'txt'}
+    with psycopg.connect(pg.conninfo('owner'), autocommit=True) as conn:
+        for schema, table in tables:
+            conn.execute(f'SELECT 1 FROM "{schema}"."{table}" LIMIT 1')

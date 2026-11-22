@@ -46,7 +46,8 @@ _db_backup() {
     file="${dir}/openprocessor-$(date -u +%Y%m%dT%H%M%SZ).dump"
     part="${file}.part"
     # Socket connection inside the container: the image trusts local connections, so no password
-    # is needed and none is placed in argv.
+    # is needed and none is placed in argv. op_owner, which reads txt and vec through pg_read_all_data
+    # (src/db/roles.py), so the dump holds every schema; the restore runs as op_super.
     if ! ( umask 077; dc exec -T postgres pg_dump -U op_owner -d openprocessor -Fc > "$part" ) || [[ ! -s "$part" ]]; then
         rm -f -- "$part"
         log_error "pg_dump failed; no backup was written"
