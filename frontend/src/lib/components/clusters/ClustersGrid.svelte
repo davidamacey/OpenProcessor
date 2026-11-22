@@ -1,6 +1,8 @@
 <script lang="ts">
   import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
   import EmptyNextSteps from '$components/workspace/EmptyNextSteps.svelte';
   import { gridArrowKeys } from '$lib/actions/gridArrowKeys';
   import { infiniteScroll } from '$lib/actions/infiniteScroll';
@@ -223,17 +225,14 @@
          slotGalleryController.svelte.ts. -->
     <SlotGallery gallery={slotGallery} />
   {:else if list.clusterPager.loading && list.clusterPager.items.length === 0}
-    <p class="text-body text-fg-3" role="status">Loading clusters…</p>
+    <Skeleton lines={6} />
   {:else if list.clusterPager.error}
-    <div class="text-body text-danger-text" role="alert" data-testid="clusters-error">
-      <p>Could not load clusters: {list.clusterPager.error}</p>
-      <button
-        type="button"
-        class="btn-sm mt-2 border border-line-strong bg-surface-1 text-fg-1 hover:bg-surface-2"
-        onclick={() => void list.loadFirst()}
-      >
-        Retry
-      </button>
+    <div data-testid="clusters-error">
+      <ErrorState
+        title="Could not load clusters"
+        message={list.clusterPager.error}
+        onretry={() => void list.loadFirst()}
+      />
     </div>
   {:else if list.clusterPager.items.length === 0}
     {#if list.filterActive}
@@ -241,7 +240,7 @@
         <EmptyState
           icon="funnel"
           title="No clusters match these filters"
-          description="Nothing in the serving partition passes the refinements you set."
+          description="No cluster passes the filters you set. Clear them to see every cluster."
         >
           {#snippet action()}
             <button
