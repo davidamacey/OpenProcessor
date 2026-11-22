@@ -311,9 +311,8 @@ the by-key one for the second statement)."""
 def plan_project(pg: Any) -> Any:
     """``(project, item keys newest first)`` of a project built once for the module, ``ANALYZE``
     run, no planner setting changed. With ``OP_CH2_SEED_PROJECT`` the gate's project is read as it is."""
-    seeded = seeded_project()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = seeded
+        project = seeded_project(conn)
         if project is None:
             project = new_project(conn)
             seed_items(conn, project, rows=PLAN_ITEMS)

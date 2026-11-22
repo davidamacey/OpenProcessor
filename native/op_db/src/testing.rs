@@ -32,8 +32,10 @@ use crate::settings::{DbSettings, SslMode};
 use crate::statement::Statement;
 use crate::tls;
 
-/// The server version the stack runs (`docker-compose.yml`).
-const POSTGRES_TAG: &str = "18.6-trixie";
+/// The image the stack runs (`docker-compose.yml`, by tag; compose also pins the digest): PostgreSQL
+/// 18 with the `vector` extension, which the schema dump creates.
+const POSTGRES_IMAGE: &str = "pgvector/pgvector";
+const POSTGRES_TAG: &str = "0.8.7-pg18-trixie";
 const SUPER_PASSWORD: &str = "postgres";
 const ROLE_PASSWORD: &str = "op-test-password";
 
@@ -70,7 +72,10 @@ fn tls_start_script() -> String {
 }
 
 async fn start_container(tls: Option<&ServerTls>) -> (ContainerAsync<Postgres>, u16) {
-    let image = Postgres::default().with_host_auth().with_tag(POSTGRES_TAG);
+    let image = Postgres::default()
+        .with_host_auth()
+        .with_name(POSTGRES_IMAGE)
+        .with_tag(POSTGRES_TAG);
     let container = match tls {
         None => image.start().await,
         Some(tls) => {
@@ -115,17 +120,27 @@ fn manifest_dir() -> &'static Path {
 }
 
 /// The dump without the psql meta-commands (`\restrict`, `\unrestrict`) pg_dump 18 writes, which
-/// are not SQL, and without `CREATE SCHEMA public` (the container already has it).
+/// are not SQL, without `CREATE SCHEMA public` (the container already has it), and without the
+/// statements on the `vector` extension (the superuser installs it, see [`VECTOR_EXTENSION_SQL`]; only
+/// an extension's owner may comment on it, and the PostgreSQL manual does not promise that
+/// `CREATE EXTENSION IF NOT EXISTS` skips the privilege check for an extension that exists).
 fn sql_of_dump(dump: &str) -> String {
     dump.lines()
-        .filter(|line| !line.starts_with('\\') && *line != "CREATE SCHEMA public;")
+        .filter(|line| {
+            !line.starts_with('\\')
+                && *line != "CREATE SCHEMA public;"
+                && !line.starts_with("COMMENT ON EXTENSION vector ")
+                && !line.starts_with("CREATE EXTENSION IF NOT EXISTS vector ")
+        })
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-/// The numeric prefix of a revision or file name (`0009_x` gives 9).
+/// The numeric prefix of a revision or file name (`0009_x` gives 9). A letter after the digits
+/// (`0017e_x`, a revision inside migration 0017) belongs to the same number.
 fn number_of(name: &str) -> Option<u32> {
-    name.split('_').next()?.parse().ok()
+    let digits: String = name.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok()
 }
 
 /// `(file name, text)` of every migration SQL file newer than the dump's revision, in order.
@@ -242,6 +257,16 @@ impl TestDatabase {
             .await
             .unwrap_or_else(|e| panic!("cannot create the roles: {}", describe(&e)));
         let owner = connect(port, "op_owner", ROLE_PASSWORD).await;
+        // The dump creates the `vec` and `txt` schemas and the extensions `pg_trgm` and `btree_gin`
+        // (trusted: the owner may install them with CREATE on the database, taken back below);
+        // `vector` is not trusted, so the superuser installs it first. Production's bootstrap does
+        // all of it as the superuser (`src/db/roles.py`).
+        superuser
+            .batch_execute(&format!(
+                "{VECTOR_EXTENSION_SQL}GRANT CREATE ON DATABASE postgres TO op_owner"
+            ))
+            .await
+            .unwrap_or_else(|e| panic!("cannot let the owner create schemas: {}", describe(&e)));
         owner
             .batch_execute(&sql_of_dump(&dump))
             .await
@@ -257,6 +282,10 @@ impl TestDatabase {
                 .await
                 .unwrap_or_else(|e| panic!("migration {name} does not load: {}", describe(&e)));
         }
+        superuser
+            .batch_execute("REVOKE CREATE ON DATABASE postgres FROM op_owner")
+            .await
+            .unwrap_or_else(|e| panic!("cannot take CREATE back from the owner: {}", describe(&e)));
         owner.batch_execute(GRANTS_SQL).await.unwrap_or_else(|e| {
             panic!(
                 "cannot grant the application role its rights: {}",
@@ -360,9 +389,13 @@ fn roles_sql() -> String {
     )
 }
 
+const VECTOR_EXTENSION_SQL: &str = "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\n";
+
 /// `apply_grants` of `src/db/roles.py`.
 const GRANTS_SQL: &str = "\
 GRANT USAGE ON SCHEMA public TO op_app;\n\
+GRANT USAGE ON SCHEMA vec TO op_app;\n\
+GRANT USAGE ON SCHEMA txt TO op_app;\n\
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO op_app;\n\
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO op_app;\n\
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO op_app;\n\
@@ -382,9 +415,19 @@ mod tests {
     }
 
     #[test]
+    fn the_dump_loses_the_statements_on_the_vector_extension_only() {
+        let dump = "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\nCOMMENT ON EXTENSION vector IS 'v';\nCREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\nCOMMENT ON EXTENSION pg_trgm IS 't';\n";
+        assert_eq!(
+            sql_of_dump(dump),
+            "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\nCOMMENT ON EXTENSION pg_trgm IS 't';"
+        );
+    }
+
+    #[test]
     fn a_revision_and_a_file_name_order_by_their_number() {
         assert_eq!(number_of("0009_ingest_retry_at"), Some(9));
         assert_eq!(number_of("0010_core.sql"), Some(10));
+        assert_eq!(number_of("0017e_training_detectors"), Some(17));
         assert_eq!(number_of("readme.md"), None);
     }
 }

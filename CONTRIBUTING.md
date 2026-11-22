@@ -73,6 +73,13 @@ every worker migrates its own template database on it. To use a server you alrea
 The fixture raises when no database is reachable and never skips, so a green `-m db` run proves
 tests ran.
 
+The chapter 2 gate (`scripts/validation/ch2_gate.sh`) runs the plan tests over a project it seeded
+into a database of its own. It sets `OP_CH2_SEED_DATABASE` to that database's name (the seed's
+`OP_DB_NAME`, default `openprocessor`) and `OP_TEST_DATABASE_URL` to the same server; the `pg`
+fixture then yields that database as it is, with no copy and no drop, instead of a fresh copy of the
+migrated template. The role passwords are those of the stack (the `OP_DB_*_PASSWORD_FILE` files the gate
+runs with); the superuser's is the one in `OP_TEST_DATABASE_URL`.
+
 The event-cursor tests (`tests/events/`, `tests/db/test_events_*.py`) use a PostgreSQL server of
 their own, because the cursor waits for the oldest open transaction of the whole server. Every test
 that uses the `pg_events` fixture carries the `events_server` marker. Under xdist each worker

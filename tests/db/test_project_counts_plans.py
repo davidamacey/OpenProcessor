@@ -28,7 +28,7 @@ def planner(pg: Any) -> Any:
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = seeded_project()
+        project = seeded_project(conn)
         if project is None:
             project = seed_plan_world(conn)
             # a deployment of 300 more projects with the summary rows a library gives each

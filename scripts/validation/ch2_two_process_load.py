@@ -64,6 +64,7 @@ async def _write(project: uuid.UUID, order: list[int], ops: int, worker: int) ->
     from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
     from src.domain.claim_payloads import ClassSet
     from src.domain.claims import ClaimDraft, Subject
+    from src.domain.wire_ids import to_wire
     from src.services.record.apply import apply
     from src.services.record.context import fold_context
 
@@ -78,7 +79,7 @@ async def _write(project: uuid.UUID, order: list[int], ops: int, worker: int) ->
                 {'k': order},
             )
         ).all()
-    info = {r.item_key: (r.photo_key, str(r.crop_id)) for r in rows}
+    info = {r.item_key: (r.photo_key, to_wire(r.crop_id)) for r in rows}
     acked: list[str] = []
     for n in range(ops):
         key = order[n % len(order)]

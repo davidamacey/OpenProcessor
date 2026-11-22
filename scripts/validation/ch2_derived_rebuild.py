@@ -2,9 +2,12 @@
 """Chapter 2 acceptance steps 2 and 3: the derived tables come back from the record (plan 15c section 4).
 
 ``--step states`` (step 2): snapshot ``item_state`` and ``box_state`` (a hash per row, without
-``created_at`` and ``updated_at``), delete them with the summary tables and ``sum_deltas`` of the project,
-rebuild with ``rebuild_states``, then ``rebuild_tallies`` must correct no key, and every state row must
-equal its earlier hash. The vector tables are hashed before and after: the rebuild must not touch them.
+``created_at``, ``updated_at`` and identity columns) and every summary (its ``_now`` view, zero rows left out),
+delete them with the summary tables and ``sum_deltas`` of the project, rebuild with ``rebuild_states`` and
+``rebuild_tallies`` (the product's path for every summary kind), and every state row and every summary row must
+equal its earlier value. ``rebuild_tallies`` must correct no key of a kind the fold feeds; the photo summary
+(``KIND_PHOTOS``) comes from photo and capture rows the fold does not replay, so it is restored by a
+correction and only its result is compared. The vector tables are hashed before and after: the rebuild must not touch them.
 (There is no ``VectorIndex.rebuild`` in the tree yet; the approximate index is gate B's.)
 
 ``--step results`` (step 3): save every rebuildable result row (no ``op_id``, no ``import_id``) of the
@@ -12,8 +15,11 @@ tables in ``REPLAY_TABLES``, empty them, write them back, drop and rebuild the s
 claim must still attach to an item and every state row must equal its earlier hash. The analysers
 themselves are not run: this checks the record and the fold, the analysers' output is the saved copy.
 
-The snapshots live in the schema ``ch2_gate``, which a run drops at its start and its end. The script
-takes no lock and prints counts and differences, never a time. Exit 0 green, 1 a difference, 2 a usage error.
+The snapshots live in the schema ``ch2_gate``, which a run drops at its end. A schema found at the start is a
+killed run's (the timeout of ``ch2_gate.sh`` kills mid-rebuild, so no ``finally`` ran): the derived rows may be
+half built, so the run empties and rebuilds them from the record before it snapshots anything. The script takes
+no lock and prints progress lines, counts and differences, and no bar on a time. Exit 0 green, 1 a difference,
+2 a usage error.
 
 Usage: python scripts/validation/ch2_derived_rebuild.py --project <slug> [--step states|results|all]
 """
@@ -32,6 +38,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ch2_fold_ranges as fold
 import ch2_seed_rows as seed
 
 
@@ -85,8 +92,19 @@ def classify(pairs: Sequence[tuple[str, str | None, str | None]], total: int | N
     return diff
 
 
+def _hash_exclusions(conn: Any, table: str) -> list[str]:
+    """The columns a row's hash leaves out: the timestamps, and every identity column (a surrogate key
+    such as ``box_state.box_row_key`` is new whenever the row is inserted again)."""
+    identity = conn.execute(
+        'SELECT column_name FROM information_schema.columns WHERE table_schema = %s '
+        "AND table_name = %s AND is_identity = 'YES' ORDER BY ordinal_position",
+        ('public', table),
+    ).fetchall()
+    return [*VOLATILE, *(row[0] for row in identity)]
+
+
 def _snapshot(conn: Any, project: uuid.UUID, table: str, key: str, tag: str) -> None:
-    drops = ', '.join(f"'{c}'" for c in VOLATILE)
+    drops = ', '.join(f"'{c}'" for c in _hash_exclusions(conn, table))
     conn.execute(
         f'CREATE TABLE {SCHEMA}.{table}_{tag} AS SELECT {key} AS k, '  # nosec B608  fixed names
         f'md5((to_jsonb(t) - ARRAY[{drops}])::text) AS h FROM {table} t WHERE project_id = %s',
@@ -106,10 +124,12 @@ def _compare(conn: Any, table: str) -> Diff:
 
 
 def _vector_digest(conn: Any, project: uuid.UUID) -> dict[str, tuple[int, int]]:
-    """Per vector table of the project: row count and an order-free sum of row hashes."""
+    """Per vector table of the project: row count and an order-free sum of row hashes.
+
+    The name is the catalog's ``vector_table`` (``src/db/vector_ddl.py`` builds it); never rebuilt by hand.
+    """
     names = conn.execute(
-        "SELECT 'vec.v' || p.lock_key || '_' || s.space_key FROM embedding_spaces s "
-        'JOIN projects p ON p.id = s.project_id WHERE s.project_id = %s',
+        'SELECT s.vector_table FROM embedding_spaces s WHERE s.project_id = %s ORDER BY 1',
         (project,),
     ).fetchall()
     out = {}
@@ -121,12 +141,47 @@ def _vector_digest(conn: Any, project: uuid.UUID) -> dict[str, tuple[int, int]]:
 
 
 def _drop_derived(conn: Any, project: uuid.UUID) -> None:
-    """Empty the derived tables of the project: the state, the summaries and the delta log."""
+    """Empty the derived tables of the project: the state, every summary and the delta log."""
     from src.db.repos.sum_compact import SPECS
 
     tables = [*STATE_TABLES, *(spec.table for spec in SPECS), 'sum_deltas']
     for table in dict.fromkeys(tables):
         conn.execute(f'DELETE FROM {table} WHERE project_id = %s', (project,))  # nosec B608  names of the code
+
+
+def _summary_snapshot(conn: Any, project: uuid.UUID, tag: str) -> list[str]:
+    """Copy each summary's ``_now`` view, summed per key (keys with a non-zero measure), into ``ch2_gate``."""
+    from src.db.repos.sum_compact import SPECS
+
+    made = []
+    for spec in SPECS:
+        keys = ', '.join(spec.keys)
+        sums = ', '.join(f'sum({m}) AS {m}' for m in spec.measures)
+        live = ' OR '.join(f'sum({m}) <> 0' for m in spec.measures)
+        name = f'{SCHEMA}.s{spec.kind}_{tag}'
+        # the _now view is the base table and the delta rows, not grouped: the same counts can sit in
+        # different rows (a rebuild in key ranges leaves other delta rows than one in a single range)
+        conn.execute(
+            f'CREATE TABLE {name} AS SELECT {keys}, {sums} FROM {spec.view} '  # nosec B608  names of the code
+            f'WHERE project_id = %s GROUP BY {keys} HAVING {live}',
+            (project,),
+        )
+        made.append(f's{spec.kind}')
+    return made
+
+
+def _compare_summaries(conn: Any) -> dict[str, int]:
+    """Per summary: rows that differ between the ``before`` and ``after`` copies (either side only)."""
+    differ = {}
+    from src.db.repos.sum_compact import SPECS
+
+    for spec in SPECS:
+        b, a = f'{SCHEMA}.s{spec.kind}_before', f'{SCHEMA}.s{spec.kind}_after'
+        differ[spec.table] = conn.execute(
+            f'SELECT (SELECT count(*) FROM (SELECT * FROM {b} EXCEPT SELECT * FROM {a}) x) '  # nosec B608
+            f'+ (SELECT count(*) FROM (SELECT * FROM {a} EXCEPT SELECT * FROM {b}) y)'
+        ).fetchone()[0]
+    return differ
 
 
 def _anchor(conn: Any, project: uuid.UUID) -> int:
@@ -145,10 +200,42 @@ def _run_rebuild(project: uuid.UUID) -> tuple[Any, dict[int, int]]:
     from src.db.engine import run_with_engine
 
     async def both() -> tuple[Any, dict[int, int]]:
-        outcome = await seed.refold(project)
+        outcome = await fold.refold(project)
         return outcome, await seed.settle(project)
 
     return asyncio.run(run_with_engine(both(), 'op-ch2-rebuild'))
+
+
+def _say(message: str) -> None:
+    sys.stdout.write(f'.. {message}\n')
+    sys.stdout.flush()
+
+
+def _killed_run_left_state(conn: Any) -> bool:
+    return (
+        conn.execute(
+            'SELECT 1 FROM information_schema.schemata WHERE schema_name = %s', (SCHEMA,)
+        ).fetchone()
+        is not None
+    )
+
+
+def recover_killed_run(conn: Any, project: uuid.UUID) -> bool:
+    """Start clean: a ``ch2_gate`` schema is a killed run's, whose derived rows may be half built.
+
+    Drops the schema, empties the derived tables and rebuilds them from the record, so the next snapshot is
+    of a complete state. Returns whether a killed run was found.
+    """
+    if not _killed_run_left_state(conn):
+        return False
+    _say(f'schema {SCHEMA} exists: a killed run; emptying and rebuilding the derived rows first')
+    conn.rollback()
+    conn.execute(f'DROP SCHEMA {SCHEMA} CASCADE')
+    _drop_derived(conn, project)
+    conn.commit()
+    _run_rebuild(project)
+    conn.commit()
+    return True
 
 
 def _report(name: str, ok: bool, detail: str) -> bool:
@@ -159,15 +246,19 @@ def _report(name: str, ok: bool, detail: str) -> bool:
 def _states_round(
     conn: Any, project: uuid.UUID, disturb: Callable[[], None] | None = None
 ) -> list[bool]:
+    _say('snapshot of item_state and box_state, digest of the vector tables')
     for table, key in STATE_TABLES.items():
         _snapshot(conn, project, table, key, 'before')
+    _summary_snapshot(conn, project, 'before')
     vectors_before = _vector_digest(conn, project)
     states_before = {t: conn.execute(f'SELECT count(*) FROM {t} WHERE project_id = %s', (project,)).fetchone()[0]  # nosec B608
                      for t in STATE_TABLES}  # fmt: skip
     if disturb is not None:
         disturb()
+    _say('emptying the derived tables of the project')
     _drop_derived(conn, project)
     conn.commit()
+    _say('rebuilding from the record, then the tallies')
     outcome, corrected = _run_rebuild(project)
     conn.commit()
     results = [
@@ -185,11 +276,23 @@ def _states_round(
                 f'{table} equals before ({states_before[table]} rows)', diff.ok, diff.render(table)
             )
         )
+    from src.domain.tallies import KIND_PHOTOS
+
+    fold_kinds = {kind: n for kind, n in corrected.items() if kind != KIND_PHOTOS}
     results.append(
         _report(
-            'rebuild_tallies corrects no key',
-            not any(corrected.values()),
+            'rebuild_tallies corrects no key of a kind the fold feeds',
+            not any(fold_kinds.values()),
             f'corrected per kind: {corrected}',
+        )
+    )
+    _summary_snapshot(conn, project, 'after')
+    differ = _compare_summaries(conn)
+    results.append(
+        _report(
+            'every summary equals before (rebuild_tallies restored it)',
+            not any(differ.values()),
+            f'rows that differ per summary: {differ}',
         )
     )
     results.append(
@@ -252,6 +355,7 @@ def main(argv: list[str] | None = None) -> int:
         with seed.connect_super() as sa:
             conn = seed.raw_of(sa)
             project = seed.project_id_of(conn, slug)
+            recover_killed_run(conn, project)
             conn.execute(f'DROP SCHEMA IF EXISTS {SCHEMA} CASCADE')
             conn.execute(f'CREATE SCHEMA {SCHEMA}')
             results: list[bool] = []
