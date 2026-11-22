@@ -8,15 +8,18 @@ album of 100,000 member claims by photo: through ``ix_claims_photo``, never ``ix
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
+from collections.abc import Callable, Coroutine
 from typing import Any
 
 import _library_gf_seed as seed
 import psycopg
 import pytest
+from sqlalchemy.dialects.postgresql.psycopg import PGDialect_psycopg
 
-from src.db.repos import claims as claim_repo, entities, gallery_state
+from src.db.repos import claims as claim_repo, entities, gallery_state, photo_state
 
 
 pytestmark = pytest.mark.db
@@ -25,6 +28,34 @@ pytestmark = pytest.mark.db
 def _psycopg(statement: Any) -> str:
     """The text of a bound ``text()`` statement with psycopg placeholders."""
     return re.sub(r'(?<!:):(\w+)', r'%(\1)s', str(statement))
+
+
+class _Capture:
+    """A session that keeps the statement a repository function sends and answers no rows."""
+
+    def __init__(self) -> None:
+        self.statement: Any = None
+
+    async def execute(self, statement: Any, _params: Any = None) -> Any:
+        self.statement = statement
+        return self
+
+    def __iter__(self) -> Any:
+        return iter(())
+
+    def scalar_one_or_none(self) -> None:
+        return None
+
+
+type _Call = Callable[[Any, dict[str, Any]], Coroutine[Any, Any, Any]]
+
+
+def _orm(call: _Call, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The statement the repository function builds, compiled for psycopg, and its bound values."""
+    capture = _Capture()
+    asyncio.run(call(capture, params))
+    compiled = capture.statement.compile(dialect=PGDialect_psycopg())
+    return str(compiled), dict(compiled.params)
 
 
 # (case, index that must appear, index that must not, large table, statement)
@@ -41,28 +72,14 @@ CASES: tuple[tuple[str, str, str | None, str, str], ...] = (
     ('keyword children', 'ix_entity_state_parent_key', None, 'entity_state', _psycopg(gallery_state._CHILDREN)),
     ('keyword subtree', 'ix_entity_state_parent_key', None, 'entity_state', _psycopg(entities._SUBTREE)),
     ('merge chain', 'pk_entity_state', None, 'entity_state', _psycopg(gallery_state._MERGED_INTO)),
-    (
-        'photo revisions',
-        'pk_photo_state',
-        None,
-        'photo_state',
-        'SELECT photo_key, revision FROM photo_state WHERE project_id = %(p)s AND photo_key = ANY(%(photos)s)',
-    ),
-    (
-        'entity revisions',
-        'pk_entity_state',
-        None,
-        'entity_state',
-        'SELECT entity_key, revision FROM entity_state WHERE project_id = %(p)s AND entity_key = ANY(%(entities)s)',
-    ),
-    (
-        'keyword by name',
-        'uq_entity_state_keyword',
-        None,
-        'entity_state',
-        ("SELECT entity_key FROM entity_state WHERE project_id = %(p)s AND kind = 'keyword' "
-        "AND parent_key IS NULL AND name_key = 'name-7'"),
-    ),
+)  # fmt: skip
+
+# (case, index that must appear, large table, the repository call): the SQLAlchemy statement the code sends
+ORM_CASES: tuple[tuple[str, str, str, _Call], ...] = (
+    ('photo revisions', 'pk_photo_state', 'photo_state', lambda s, p: photo_state.photo_revisions(s, p['p'], p['photos'])),
+    ('entity revisions', 'pk_entity_state', 'entity_state', lambda s, p: gallery_state.entity_revisions(s, p['p'], p['keys'])),
+    ('keyword by name', 'uq_entity_state_keyword', 'entity_state', lambda s, p: entities.keyword_key_by_name(s, p['p'], 'name-7', None)),
+    ('entity keys by id', 'uq_entities_entity_id', 'entities', lambda s, p: entities.entity_keys_by_id(s, p['p'], p['entity_ids'])),
 )  # fmt: skip
 
 
@@ -89,6 +106,14 @@ def planner(pg):
                 'faces': [uuid.uuid4() for _ in range(50)],
                 'face_keys': list(range(1, 51)),
                 'keys': entity_keys,
+                'entity_ids': [
+                    str(r[0])
+                    for r in conn.execute(
+                        'SELECT entity_id FROM entities WHERE project_id = %s ORDER BY entity_key '
+                        'LIMIT 50',
+                        (gallery.project,),
+                    )
+                ],
                 'op': gallery.op,
                 'after': 0,
                 'n': 1000,
@@ -111,4 +136,17 @@ def test_each_gallery_read_uses_its_index_and_never_scans_its_table(
     assert index in plan, f'{case}: {index} is not used:\n{plan}'
     if never is not None:
         assert never not in plan.replace(index, ''), f'{case}: {never} is used:\n{plan}'
+    assert f'Seq Scan on {table}' not in plan, plan
+
+
+@pytest.mark.parametrize(
+    ('case', 'index', 'table', 'call'), ORM_CASES, ids=[c[0] for c in ORM_CASES]
+)
+def test_each_orm_lookup_uses_its_index_and_never_scans_its_table(
+    planner, case: str, index: str, table: str, call: _Call
+) -> None:
+    conn, params = planner
+    statement, bound = _orm(call, params)
+    plan = explain(conn, statement, bound)
+    assert index in plan, f'{case}: {index} is not used:\n{plan}'
     assert f'Seq Scan on {table}' not in plan, plan
