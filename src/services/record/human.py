@@ -46,7 +46,6 @@ from src.db.repos.items import (
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import photo_revisions
 from src.db.repos.records import (
-    LIBRARY_OPERATION_KINDS,
     RecordNotFoundError,
     create_label_operation,
     get_label_operation,
@@ -60,6 +59,11 @@ from src.domain.claim_builders import ItemView, withdraw_claim
 from src.domain.claim_kinds import SubjectKind
 from src.domain.fold import fold_item
 from src.domain.fold_class import chosen_detection, present_opinions
+from src.domain.library_operations import (
+    LIBRARY_BULK_OPS_KEEP,
+    LIBRARY_OPERATION_KINDS,
+    LIBRARY_SINGLE_OPS_KEEP,
+)
 from src.services.record.apply import (
     ApplyOutcome,
     GalleryOutcome,
@@ -107,7 +111,7 @@ REVIEW_DISMISS_WRITER = 'human:review_dismiss'
 REVIEW_UNDISMISS_WRITER = 'human:review_undismiss'
 UNDO_WRITER = 'human:undo_crop'
 LIBRARY_WRITER = 'human:library'
-"""``created_by`` of a library act on many subjects: the bulk cap (:data:`LABEL_OPS_KEEP`) prunes it."""
+"""``created_by`` of a library act on many subjects: the library's bulk cap prunes it."""
 LIBRARY_ONE_WRITER = 'human:library_one'
 """``created_by`` of a library act on one subject: a one-photo heart never evicts a bulk act."""
 
@@ -200,8 +204,9 @@ async def open_operation(
     dataset_import_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Write the operation's row (status ``writing``) before any claim, and prune the oldest rows
-    beyond the caps. The claims carry its id as ``op_id``; the id is taken first when the caller
-    needs it to build them (``new_label_operation_id``)."""
+    beyond the caps of the opened kind's family (the library's own caps, or labelling's: neither
+    family evicts the other). The claims carry its id as ``op_id``; the id is taken first when the
+    caller needs it to build them (``new_label_operation_id``)."""
     key = op_id if op_id is not None else await new_label_operation_id(session)
     await create_label_operation(
         session,
@@ -213,13 +218,24 @@ async def open_operation(
         job_id=job_id,
         dataset_import_id=dataset_import_id,
     )
-    await prune_label_operations(
-        session,
-        project,
-        keep=LABEL_OPS_KEEP,
-        single_keep=SINGLE_LABEL_OPS_KEEP,
-        single_writers=SINGLE_ACT_WRITERS,
-    )
+    if kind in LIBRARY_OPERATION_KINDS:
+        await prune_label_operations(
+            session,
+            project,
+            keep=LIBRARY_BULK_OPS_KEEP,
+            single_keep=LIBRARY_SINGLE_OPS_KEEP,
+            single_writers=SINGLE_ACT_WRITERS,
+            kinds=LIBRARY_OPERATION_KINDS,
+        )
+    else:
+        await prune_label_operations(
+            session,
+            project,
+            keep=LABEL_OPS_KEEP,
+            single_keep=SINGLE_LABEL_OPS_KEEP,
+            single_writers=SINGLE_ACT_WRITERS,
+            exclude_kinds=LIBRARY_OPERATION_KINDS,
+        )
     return key
 
 

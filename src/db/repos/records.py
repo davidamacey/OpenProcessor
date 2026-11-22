@@ -21,13 +21,14 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, delete, func, select, text, update
+from sqlalchemy import ARRAY, BigInteger, and_, bindparam, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, insert as pg_insert
 
 from src.db.models import HoldoutFreeze, LabelOperation, Project, ProjectState
 from src.db.models.config import PROJECT_STATE_KEYS
 from src.db.models.datasets import LABEL_OPERATION_STATUSES
 from src.db.repos.upserts import any_of
+from src.domain.library_operations import LIBRARY_OPERATION_KINDS
 from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_uuid, to_wire
 
@@ -39,27 +40,6 @@ if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
 
-
-LIBRARY_OPERATION_KINDS = (
-    'capture_edit',
-    'location_edit',
-    'text_edit',
-    'keyword_edit',
-    'keyword_tag',
-    'gpx_geotag',
-    'annotate',
-    'trash',
-    'restore',
-    'album_edit',
-    'album_add',
-    'album_remove',
-    'person_edit',
-    'person_merge',
-    'person_split',
-    'face_confirm',
-)
-"""The operations of a library's gallery acts (INTERFACE 3.3): undone by
-``undo_gallery_operation``, never by the item undo walk."""
 
 LABEL_OPERATION_KINDS = (
     'label',
@@ -512,16 +492,23 @@ async def prune_label_operations(
     keep: int,
     single_keep: int,
     single_writers: Collection[str],
+    kinds: Collection[str] | None = None,
+    exclude_kinds: Collection[str] | None = None,
 ) -> int:
     """Delete the oldest operations beyond the caps; one writing or undoing is never deleted.
 
     The operations written by ``single_writers`` (one item each, a person's act) are capped at
     ``single_keep`` and every other operation at ``keep``, so a run of single acts never
-    evicts a bulk operation."""
+    evicts a bulk operation. ``kinds`` restricts the rows counted and pruned to those kinds and
+    ``exclude_kinds`` leaves those kinds out: a family of operations is capped by its own count and
+    never pushes another family out."""
+    scope = [LabelOperation.kind.in_(kinds)] if kinds is not None else []
+    if exclude_kinds is not None:
+        scope.append(LabelOperation.kind.notin_(exclude_kinds))
     single = LabelOperation.created_by.in_(single_writers)
-    return await _prune_group(session, project_id, keep=keep, group=~single) + await _prune_group(
-        session, project_id, keep=single_keep, group=single
-    )
+    return await _prune_group(
+        session, project_id, keep=keep, group=and_(~single, *scope)
+    ) + await _prune_group(session, project_id, keep=single_keep, group=and_(single, *scope))
 
 
 # --- project state ----------------------------------------------------------------------------

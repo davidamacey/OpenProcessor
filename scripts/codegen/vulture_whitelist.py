@@ -283,3 +283,4 @@ _.import_read_keywords  # src/services/library/metadata/keyword_import.py: first
 _.tag_photos  # src/services/library/metadata/keywords.py: first caller the media/keywords route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.kept_preview  # src/services/erasure/kept.py read-only dry run of what an erase keeps for models: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.OPERATION_SENTENCES  # src/domain/library_operations.py the served line of each kind: first caller lane L-A1 (chapter 4), the operations list of its next commit; entry removed by that commit

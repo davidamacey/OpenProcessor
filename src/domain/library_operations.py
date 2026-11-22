@@ -1,0 +1,107 @@
+"""The operations of a library's gallery acts: their kinds, retention caps and served sentences.
+
+Pure. ``label_operations`` holds the operations of labelling and of the gallery side by side; the
+kinds here are the gallery's, so a list of the library's operations (``kind = ANY(...)``) and the
+retention of each family (``src.services.record.human.open_operation``) tell them apart.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+
+LIBRARY_OPERATION_KINDS = (
+    'capture_edit',
+    'location_edit',
+    'text_edit',
+    'keyword_edit',
+    'keyword_tag',
+    'gpx_geotag',
+    'annotate',
+    'trash',
+    'restore',
+    'album_edit',
+    'album_add',
+    'album_remove',
+    'person_edit',
+    'person_merge',
+    'person_split',
+    'face_confirm',
+)
+"""The operations of a library's gallery acts (INTERFACE 3.3): undone by
+``undo_gallery_operation``, never by the item undo walk."""
+
+LIBRARY_SINGLE_OPS_KEEP = 5_000
+"""One-photo library operations kept per project (a person's hearts and picks, one each)."""
+
+LIBRARY_BULK_OPS_KEEP = 1_000
+"""Multi-photo library operations kept per project. Both caps are the library's own: labelling
+batches never evict a 50,000-photo archive, and hearts never evict a bulk act."""
+
+type Sentence = Callable[[Mapping[str, Any]], str]
+
+
+def photo_count(params: Mapping[str, Any]) -> int:
+    """Photos an operation changed: ``n_photos``, which every library operation records (an
+    operation written by the act path before its job finished records ``count``)."""
+    value = params.get('n_photos', params.get('count', 0))
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _photos(params: Mapping[str, Any]) -> str:
+    n = photo_count(params)
+    return f'{n:,} photo' if n == 1 else f'{n:,} photos'
+
+
+def _fixed(template: str) -> Sentence:
+    return lambda params: template.format(photos=_photos(params))
+
+
+_ANNOTATE_WORDS: dict[tuple[str, object], str] = {
+    ('favourite', True): 'Added {photos} to Favourites',
+    ('favourite', False): 'Removed {photos} from Favourites',
+    ('pick', 'pick'): 'Marked {photos} as picks',
+    ('pick', 'reject'): 'Marked {photos} as rejects',
+    ('pick', 'none'): 'Cleared the pick mark of {photos}',
+    ('archived', True): 'Archived {photos}',
+    ('archived', False): 'Moved {photos} out of the archive',
+    ('hidden', True): 'Hid {photos}',
+    ('hidden', False): 'Unhid {photos}',
+}
+
+
+def _annotate(params: Mapping[str, Any]) -> str:
+    asked = params.get('set')
+    if isinstance(asked, dict) and len(asked) == 1:
+        ((field, value),) = asked.items()
+        template = _ANNOTATE_WORDS.get((field, value))
+        if template is not None:
+            return template.format(photos=_photos(params))
+    return f'Changed the marks of {_photos(params)}'
+
+
+OPERATION_SENTENCES: dict[str, Sentence] = {
+    'capture_edit': _fixed('Corrected the date of {photos}'),
+    'location_edit': _fixed('Changed the place of {photos}'),
+    'text_edit': _fixed('Edited the title or caption of {photos}'),
+    'keyword_edit': _fixed('Edited a keyword'),
+    'keyword_tag': _fixed('Changed the keywords of {photos}'),
+    'gpx_geotag': _fixed('Placed {photos} from a GPS track'),
+    'annotate': _annotate,
+    'trash': _fixed('Moved {photos} to the trash'),
+    'restore': _fixed('Restored {photos} from the trash'),
+    'album_edit': _fixed('Edited an album'),
+    'album_add': _fixed('Added {photos} to an album'),
+    'album_remove': _fixed('Removed {photos} from an album'),
+    'person_edit': _fixed('Edited a person'),
+    'person_merge': _fixed('Merged people'),
+    'person_split': _fixed('Split a person'),
+    'face_confirm': _fixed('Confirmed faces on {photos}'),
+}
+"""The line the operations list serves for each kind, built from the operation's ``params``. A lane
+that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no
+line: looking it up is a bug, not a blank."""
