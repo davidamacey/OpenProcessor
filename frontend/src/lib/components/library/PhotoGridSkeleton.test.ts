@@ -22,4 +22,24 @@ describe('PhotoGridSkeleton', () => {
       el.querySelectorAll('[data-testid="grid-skeleton-row"]').length,
     ).toBeGreaterThan(0);
   });
+
+  it('draws uniform squares with a caption strip for the trash grid', () => {
+    const el = mountUi(PhotoGridSkeleton, { layout: 'squares', headings: false });
+    expect(el.querySelectorAll('[data-testid="grid-skeleton-row"]')).toHaveLength(0);
+    const tiles = el.querySelectorAll('[data-testid="grid-skeleton-tile"]');
+    expect(tiles.length).toBeGreaterThanOrEqual(5);
+    expect(el.querySelector('[data-testid="grid-skeleton-grid"]')!.className).toContain(
+      'md:grid-cols-5',
+    );
+    expect(el.querySelectorAll('[role="status"]')).toHaveLength(1);
+  });
+
+  it('draws group cards with a count line for the duplicates grid', () => {
+    const el = mountUi(PhotoGridSkeleton, { layout: 'cards', headings: false });
+    const cards = el.querySelectorAll('[data-testid="grid-skeleton-tile"]');
+    expect(cards.length).toBeGreaterThanOrEqual(5);
+    expect(
+      cards[0]!.querySelector('[data-testid="grid-skeleton-caption"]'),
+    ).not.toBeNull();
+  });
 });

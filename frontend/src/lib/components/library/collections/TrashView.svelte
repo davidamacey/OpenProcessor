@@ -158,6 +158,8 @@
 <PageShell width="full" data-testid="trash-page">
   <PageHeader
     title="Trash"
+    describing={status === 'loading'}
+    describingLines={2}
     description={status === 'ready' && photos.length > 0
       ? `${plural(total, 'photo')}${totalCapped ? ' or more' : ''}. Photos are erased ${plural(retentionDays, 'day')} after they were trashed.`
       : undefined}
@@ -198,13 +200,36 @@
           onclick={() => void askEmpty()}
           data-testid="empty-trash">Empty trash</Button
         >
+      {:else if status === 'loading'}
+        <span
+          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          aria-hidden="true"
+          data-testid="action-skeleton"
+        ></span>
+        <span
+          class="h-8 w-28 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          aria-hidden="true"
+          data-testid="action-skeleton"
+        ></span>
       {/if}
     {/snippet}
   </PageHeader>
 
   {#if status === 'loading'}
     <div data-testid="trash-loading">
-      <PhotoGridSkeleton sections={1} headings={false} />
+      <div class="mb-3 text-meta" aria-hidden="true">
+        <p>
+          <span
+            class="inline-block h-3 w-96 max-w-full animate-pulse rounded-chip bg-surface-2"
+          ></span>
+        </p>
+        <p class="md:hidden">
+          <span
+            class="inline-block h-3 w-64 max-w-full animate-pulse rounded-chip bg-surface-2"
+          ></span>
+        </p>
+      </div>
+      <PhotoGridSkeleton sections={1} headings={false} layout="squares" />
     </div>
   {:else if status === 'failed'}
     <ErrorState title="Your trash did not load" {error} onretry={() => void load()} />
