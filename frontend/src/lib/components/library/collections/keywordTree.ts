@@ -11,6 +11,23 @@ export interface KeywordRow {
   hasChildren: boolean;
 }
 
+/** The keywords whose path holds `query` (any letter case), each with the keywords it sits
+ *  inside, so a match is shown in its place in the tree. An empty query keeps every keyword. */
+export function matchingKeywords(keywords: readonly Keyword[], query: string): Keyword[] {
+  const q = query.trim().toLocaleLowerCase();
+  if (!q) return [...keywords];
+  const byId = new Map(keywords.map((k) => [k.keyword_id, k]));
+  const keep = new Set<string>();
+  for (const k of keywords) {
+    if (!k.path.toLocaleLowerCase().includes(q)) continue;
+    for (let at: Keyword | undefined = k; at && !keep.has(at.keyword_id);) {
+      keep.add(at.keyword_id);
+      at = at.parent_id === null ? undefined : byId.get(at.parent_id);
+    }
+  }
+  return keywords.filter((k) => keep.has(k.keyword_id));
+}
+
 export function keywordRows(
   keywords: readonly Keyword[],
   collapsed: ReadonlySet<string>,

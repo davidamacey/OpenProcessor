@@ -27,6 +27,21 @@ describe('DataTable', () => {
     expect(th('Class').getAttribute('aria-sort')).toBe('descending');
   });
 
+  it('every sortable header is a 24px target with a sort cue, the sorted one an arrow', () => {
+    const el = mountUi(DataTableHarness);
+    const buttons = [...el.querySelectorAll<HTMLButtonElement>('thead th button')];
+    expect(buttons.length).toBeGreaterThan(1);
+    for (const b of buttons) {
+      expect(b.className).toContain('min-h-6');
+      expect(b.querySelector('svg')).not.toBeNull();
+    }
+    const before = buttons[0]!.querySelector('svg')!.innerHTML;
+    buttons[0]!.click();
+    flushSync();
+    const after = el.querySelector('thead th button svg')!.innerHTML;
+    expect(after).not.toBe(before);
+  });
+
   it('a numeric column sorts descending first and numerically', () => {
     const el = mountUi(DataTableHarness);
     [...el.querySelectorAll('th')]

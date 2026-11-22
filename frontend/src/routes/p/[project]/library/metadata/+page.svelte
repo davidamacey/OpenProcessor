@@ -94,9 +94,16 @@
   </PageHeader>
 
   {#if view.phase === 'loading'}
-    <div data-testid="report-loading" class="flex flex-col gap-4">
-      <Skeleton block class="h-24" />
-      <Skeleton lines={6} />
+    <div data-testid="report-loading">
+      <ul
+        class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        data-testid="report-stats-skeleton"
+      >
+        {#each Array.from({ length: 4 }, (_, i) => i) as i (i)}
+          <li data-testid="report-stat-skeleton"><Skeleton block class="h-24" /></li>
+        {/each}
+      </ul>
+      <div data-testid="report-rows-skeleton"><Skeleton lines={6} /></div>
     </div>
   {:else if view.phase === 'failed'}
     <ErrorState

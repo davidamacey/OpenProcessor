@@ -7,6 +7,7 @@
   import type { CameraRow } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
   import { formatDateOnly } from '$lib/format/date';
+  import { middleTruncate } from '$lib/format/middleTruncate';
   import { formatLocalTime } from '$lib/library/metadataFormat';
   import { breakdown, cameraName, OFFSET_LABELS, SOURCE_LABELS } from './reportRows';
 
@@ -49,7 +50,9 @@
 >
   {#snippet cell(row, col)}
     {#if col.id === 'camera'}
-      <span class="font-medium text-fg-1">{cameraName(row)}</span>
+      <span class="font-medium text-fg-1" title={cameraName(row)}
+        >{middleTruncate(cameraName(row), 28)}</span
+      >
     {:else if col.id === 'serial'}
       {row.serial_suffix ?? '—'}
     {:else if col.id === 'photos'}

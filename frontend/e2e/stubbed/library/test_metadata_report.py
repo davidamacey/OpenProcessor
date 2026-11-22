@@ -61,7 +61,9 @@ def test_the_first_and_last_taken_tooltips_read_in_the_locale_not_as_iso(stub, p
     _open(page, app_url)
     _ready(page)
     first_row = page.get_by_role('table', name='Cameras in the library').locator('tbody tr').first
-    titles = first_row.locator('td span[title]').evaluate_all('(els) => els.map((e) => e.title)')
+    titles = first_row.locator('td span[title]').evaluate_all('(els) => els.map((e) => e.title)')[
+        -2:
+    ]
     assert len(titles) == 2
     for title in titles:
         assert 'T' not in title, title

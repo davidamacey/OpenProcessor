@@ -14,11 +14,13 @@
    * A compact table for many rows: a sticky header inside a scrolling frame, click-to-sort
    * headers (`aria-sort`, ascending then descending), and one `cell` snippet that renders each
    * body cell. Sorting is by the column's `value(row)`; filtering and what a row is are the
-   * caller's. The frame scrolls both ways, so a wide matrix never widens the page; below `md`
-   * the first column stays pinned while the rest scrolls. Right-aligned (numeric) columns use
-   * tabular figures so digits line up.
+   * caller's. Every sortable header shows a sort cue (the arrow of the current sort, a
+   * neutral up-down mark on the others) and is a 24px target. The frame scrolls both ways, so a
+   * wide matrix never widens the page; below `md` the first column stays pinned while the rest
+   * scrolls, and a fade at the right edge says there is more. Right-aligned (numeric) columns
+   * use tabular figures so digits line up.
    */
-  import { untrack, type Snippet } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -62,6 +64,21 @@
     });
   });
 
+  // The fade at the right edge, while the frame has more to the right (narrow screens).
+  let frame = $state<HTMLDivElement | null>(null);
+  let moreRight = $state(false);
+  function measure(): void {
+    if (!frame) return;
+    moreRight = frame.scrollWidth - frame.clientWidth - frame.scrollLeft > 1;
+  }
+  onMount(() => {
+    measure();
+    if (!frame || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(frame);
+    return () => watch.disconnect();
+  });
+
   const PINNED_HEAD = 'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-2';
   const PINNED_CELL =
     'max-md:sticky max-md:left-0 max-md:z-[1] max-md:bg-surface-1 max-md:group-hover:bg-surface-2';
@@ -83,55 +100,71 @@
         : undefined;
 </script>
 
-<div
-  class="overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass}"
-  data-testid="data-table"
->
-  <table class="w-full border-collapse text-body" aria-label={label}>
-    <thead class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2">
-      <tr>
-        {#each columns as col, i (col.id)}
-          <th
-            scope="col"
-            class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.align ===
-            'right'
-              ? 'text-right tabular-nums'
-              : 'text-left'} {i === 0 ? PINNED_HEAD : ''}"
-            aria-sort={ariaSort(col)}
-            title={col.title}
-          >
-            {#if col.value}
-              <button
-                type="button"
-                class="inline-flex items-center gap-1 hover:text-fg-1"
-                onclick={() => toggle(col)}
-              >
-                {col.label}
-                {#if sort?.column === col.id}
-                  <Icon name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size={12} />
-                {/if}
-              </button>
-            {:else}
-              {col.label}
-            {/if}
-          </th>
-        {/each}
-      </tr>
-    </thead>
-    <tbody>
-      {#each sorted as row (rowKey(row))}
-        <tr class="group border-b border-line last:border-b-0 hover:bg-surface-2">
+<div class="relative">
+  <div
+    bind:this={frame}
+    class="overflow-auto rounded-card border border-line bg-surface-1 {maxHeightClass}"
+    data-testid="data-table"
+    onscroll={measure}
+  >
+    <table class="w-full border-collapse text-body" aria-label={label}>
+      <thead class="sticky top-0 z-10 bg-surface-2 text-meta text-fg-2">
+        <tr>
           {#each columns as col, i (col.id)}
-            <td
-              class="px-3 py-1 {col.align === 'right'
+            <th
+              scope="col"
+              class="border-b border-line px-3 py-1.5 font-medium whitespace-nowrap {col.align ===
+              'right'
                 ? 'text-right tabular-nums'
-                : ''} {i === 0 ? PINNED_CELL : ''}"
+                : 'text-left'} {i === 0 ? PINNED_HEAD : ''}"
+              aria-sort={ariaSort(col)}
+              title={col.title}
             >
-              {@render cell(row, col)}
-            </td>
+              {#if col.value}
+                <button
+                  type="button"
+                  class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1"
+                  onclick={() => toggle(col)}
+                >
+                  {col.label}
+                  {#if sort?.column === col.id}
+                    <Icon
+                      name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'}
+                      size={12}
+                    />
+                  {:else}
+                    <Icon name="chevrons-up-down" size={12} class="text-fg-3" />
+                  {/if}
+                </button>
+              {:else}
+                {col.label}
+              {/if}
+            </th>
           {/each}
         </tr>
-      {/each}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {#each sorted as row (rowKey(row))}
+          <tr class="group border-b border-line last:border-b-0 hover:bg-surface-2">
+            {#each columns as col, i (col.id)}
+              <td
+                class="px-3 py-1 {col.align === 'right'
+                  ? 'text-right tabular-nums'
+                  : ''} {i === 0 ? PINNED_CELL : ''}"
+              >
+                {@render cell(row, col)}
+              </td>
+            {/each}
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+  {#if moreRight}
+    <div
+      class="pointer-events-none absolute inset-y-px right-px w-8 rounded-r-card bg-gradient-to-l from-surface-1 md:hidden"
+      aria-hidden="true"
+      data-testid="data-table-fade"
+    ></div>
+  {/if}
 </div>
