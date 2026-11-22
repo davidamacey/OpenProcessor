@@ -46,7 +46,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -178,6 +178,22 @@ COHORTS: tuple[Cohort, ...] = (
 def _fail(message: str) -> None:
     print(f'FATAL: {message}')
     raise SystemExit(2)
+
+
+#: What the harness's PostgreSQL server calls itself (``-c cluster_name=`` in
+#: ``docker/test/compose.yml``); no other stack sets it.
+HARNESS_CLUSTER_NAME = 'op-live-harness'
+
+
+async def require_harness_database(session: Any) -> None:
+    """Refuse unless the server this session is connected to is the live harness's."""
+    found = await session.scalar(text("SELECT current_setting('cluster_name')"))
+    if found != HARNESS_CLUSTER_NAME:
+        _fail(
+            f'this database is not the live harness (cluster_name {found!r}, expected '
+            f'{HARNESS_CLUSTER_NAME!r}): the seed writes the bound project, so it runs only '
+            'against docker/test/compose.yml'
+        )
 
 
 def _unit_vectors(rng: Any, count: int, dim: int) -> Any:
@@ -684,6 +700,8 @@ async def _seed(args: argparse.Namespace) -> int:
     from src.config import get_curation_config
     from src.services.classes.registry import get_class_registry
 
+    async with async_session_factory()() as session:
+        await require_harness_database(session)
     cfg = get_curation_config()
     if args.wipe:
         for sub in ('projects', 'state'):
@@ -741,7 +759,7 @@ def main() -> int:
     parser.add_argument(
         '--wipe',
         action='store_true',
-        help='Delete the verify_* indexes, registry and job files first.',
+        help='Delete the harness state and job files first.',
     )
     add_project_argument(parser)
     args = parser.parse_args()
