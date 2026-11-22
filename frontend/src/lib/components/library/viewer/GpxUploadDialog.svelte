@@ -178,10 +178,10 @@
                 <span class="block truncate text-body text-fg-1" title={t.file_name}
                   >{t.file_name}</span
                 >
-                <span class="block text-fg-3 tabular-nums"
+                <span class="block text-fg-2 tabular-nums"
                   >{formatLocalTime(t.start_utc)} to {formatLocalTime(t.end_utc)}</span
                 >
-                <span class="block text-fg-3 tabular-nums"
+                <span class="block text-fg-2 tabular-nums"
                   >{plural(t.n_points, 'point')}{t.device ? `, ${t.device}` : ''}</span
                 >
               </span>

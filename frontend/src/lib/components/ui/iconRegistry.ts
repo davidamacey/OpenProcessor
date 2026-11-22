@@ -43,6 +43,7 @@ import Menu from '@lucide/svelte/icons/menu';
 import Minus from '@lucide/svelte/icons/minus';
 import MousePointer2 from '@lucide/svelte/icons/mouse-pointer-2';
 import Pencil from '@lucide/svelte/icons/pencil';
+import Pin from '@lucide/svelte/icons/pin';
 import Plus from '@lucide/svelte/icons/plus';
 import Redo2 from '@lucide/svelte/icons/redo-2';
 import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -126,6 +127,7 @@ export const ICONS = {
   minus: Minus,
   'mouse-pointer-2': MousePointer2,
   pencil: Pencil,
+  pin: Pin,
   plus: Plus,
   'redo-2': Redo2,
   'refresh-cw': RefreshCw,

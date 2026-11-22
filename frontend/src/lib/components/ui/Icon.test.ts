@@ -25,6 +25,13 @@ describe('Icon', () => {
     expect(svg.getAttribute('class')).toContain('shrink-0');
   });
 
+  it('has the pin icon, apart from the select circle', () => {
+    expect('pin' in ICONS).toBe(true);
+    const html = (name: 'pin' | 'circle') =>
+      mountUi(Icon, { name }).querySelector('svg')!.innerHTML;
+    expect(html('pin')).not.toBe(html('circle'));
+  });
+
   it('draws a different shape for each name', () => {
     const shapes = new Set(
       (Object.keys(ICONS) as Array<keyof typeof ICONS>).map(

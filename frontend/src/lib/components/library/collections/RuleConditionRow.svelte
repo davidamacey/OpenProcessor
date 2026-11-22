@@ -103,21 +103,24 @@
       oninput={(e) => onvalue(e.currentTarget.valueAsNumber || 0)}
     />
   {:else if spec?.value_kind === 'date_range'}
-    <input
-      class="input-sm"
-      type="date"
-      aria-label="{name}: from"
-      value={list[0] ?? ''}
-      oninput={(e) => onvalue([e.currentTarget.value, list[1] ?? ''])}
-    />
-    <span class="py-1 text-meta text-fg-2">to</span>
-    <input
-      class="input-sm"
-      type="date"
-      aria-label="{name}: to"
-      value={list[1] ?? ''}
-      oninput={(e) => onvalue([list[0] ?? '', e.currentTarget.value])}
-    />
+    <!-- One unit, so a narrow screen never leaves the word "to" alone at the end of a line. -->
+    <div class="flex items-center gap-2" data-testid="rule-date-range">
+      <input
+        class="input-sm min-w-0 flex-1"
+        type="date"
+        aria-label="{name}: from"
+        value={list[0] ?? ''}
+        oninput={(e) => onvalue([e.currentTarget.value, list[1] ?? ''])}
+      />
+      <span class="text-meta text-fg-2">to</span>
+      <input
+        class="input-sm min-w-0 flex-1"
+        type="date"
+        aria-label="{name}: to"
+        value={list[1] ?? ''}
+        oninput={(e) => onvalue([list[0] ?? '', e.currentTarget.value])}
+      />
+    </div>
   {:else if spec?.value_kind === 'string_list'}
     <div class="flex min-w-0 flex-wrap items-center gap-1">
       {#each list as word (word)}
