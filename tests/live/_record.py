@@ -110,6 +110,20 @@ def newest_claim_payload(crop_id: str, kind: str, slug: str = PROJECT_SLUG) -> d
     return dict(json.loads(out)) if out else {}
 
 
+def newest_vlm_raw_label(crop_id: str, slug: str = PROJECT_SLUG) -> str | None:
+    """The answer text of the newest VLM class opinion of an item, as the model gave it (the item
+    wire serves ``vlm_raw_class`` only for a name outside the registry); ``None`` without one."""
+    slug = slug.replace("'", "''")
+    out = psql(
+        'SELECT o.raw_label FROM class_opinions o '  # nosec B608
+        f"WHERE o.project_id = (SELECT id FROM projects WHERE slug = '{slug}') "
+        "AND o.source = 'vlm' AND o.item_key = (SELECT item_key FROM items "
+        f"WHERE project_id = o.project_id AND crop_id = '{crop_id}'::uuid) "
+        'ORDER BY o.created_at DESC LIMIT 1'
+    )
+    return out or None
+
+
 def placements(slug: str) -> dict[str, dict[str, Any]]:
     """The serving item partition's placement of every placed item of a project, by wire crop id
     (``partition_id``, ``cluster_uid``, ``state``)."""
