@@ -415,6 +415,19 @@ button {
   a.chip,
   summary.chip {
     margin: 0.125rem;
+    min-height: 1.5rem;
+  }
+  /* A standalone text link in a header or toolbar: a 24px target (WCAG 2.2, 2.5.8). */
+  .link-meta {
+    display: inline-flex;
+    align-items: center;
+    min-height: 1.5rem;
+    font-size: var(--text-meta);
+    line-height: var(--text-meta--line-height);
+    color: var(--color-accent-text);
+  }
+  .link-meta:hover {
+    text-decoration: underline;
   }
   /* Chip tones (ui/Chip.svelte `tone`). */
   .chip-accent {

@@ -75,7 +75,7 @@
     </ul>
     {#if pending > crops.length}
       <a
-        class="text-meta text-accent-text hover:underline"
+        class="link-meta"
         href={resolve(projectHref('/workspace?view=detections&queue=audit'))}
         data-testid="audit-see-all">See all {plural(pending, 'waiting crop')}</a
       >
