@@ -1,4 +1,4 @@
--- alembic revision: 0018c_region_rejected_index
+-- alembic revision: 0019_library
 --
 -- PostgreSQL database dump
 --
@@ -601,7 +601,7 @@ CREATE TABLE public.analysers (
     config_sha256 text NOT NULL,
     config_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_analysers_kind CHECK ((kind = ANY (ARRAY['detector'::text, 'open_vocab'::text, 'region_stage'::text, 'text_reader'::text, 'vlm'::text, 'classifier'::text, 'probe'::text, 'score'::text, 'projection'::text, 'capture_parser'::text, 'encoder'::text, 'face_detector'::text, 'assist'::text, 'raw_label_clustering'::text, 'import'::text, 'renditions'::text])))
+    CONSTRAINT ck_analysers_kind CHECK ((kind = ANY (ARRAY['detector'::text, 'open_vocab'::text, 'region_stage'::text, 'text_reader'::text, 'vlm'::text, 'classifier'::text, 'probe'::text, 'score'::text, 'projection'::text, 'capture_parser'::text, 'encoder'::text, 'face_detector'::text, 'assist'::text, 'raw_label_clustering'::text, 'import'::text, 'renditions'::text, 'face_grouping'::text, 'geocoder'::text])))
 );
 
 
@@ -1700,7 +1700,7 @@ CREATE TABLE public.embedding_spaces (
     CONSTRAINT ck_embedding_spaces_role CHECK ((role = ANY (ARRAY['primary'::text, 'optional'::text, 'candidate'::text]))),
     CONSTRAINT ck_embedding_spaces_space_key CHECK ((space_key ~ '^[a-z][a-z0-9_]{2,47}$'::text)),
     CONSTRAINT ck_embedding_spaces_status CHECK ((status = ANY (ARRAY['pending'::text, 'building'::text, 'ready'::text, 'retiring'::text, 'retired'::text, 'failed'::text]))),
-    CONSTRAINT ck_embedding_spaces_target CHECK ((target = ANY (ARRAY['item'::text, 'box'::text, 'frame'::text, 'item_text'::text])))
+    CONSTRAINT ck_embedding_spaces_target CHECK ((target = ANY (ARRAY['item'::text, 'box'::text, 'frame'::text, 'item_text'::text, 'face'::text])))
 );
 
 ALTER TABLE ONLY public.embedding_spaces FORCE ROW LEVEL SECURITY;
@@ -1798,8 +1798,9 @@ CREATE TABLE public.erasure_jobs (
     job_id uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
+    pending_files text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT ck_erasure_jobs_state CHECK ((state = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text]))),
-    CONSTRAINT ck_erasure_jobs_subject_kind CHECK ((subject_kind = ANY (ARRAY['photo'::text, 'person'::text, 'project'::text])))
+    CONSTRAINT ck_erasure_jobs_subject_kind CHECK ((subject_kind = ANY (ARRAY['photo'::text, 'person'::text, 'project'::text, 'identity_text'::text])))
 );
 
 ALTER TABLE ONLY public.erasure_jobs FORCE ROW LEVEL SECURITY;
@@ -1890,6 +1891,25 @@ ALTER TABLE public.faces ALTER COLUMN face_key ADD GENERATED ALWAYS AS IDENTITY 
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+--
+-- Name: geo_places; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.geo_places (
+    geonames_id integer NOT NULL,
+    name text NOT NULL,
+    ascii_name text NOT NULL,
+    country_code character(2) NOT NULL,
+    admin1_code text,
+    admin1_name text,
+    admin2_name text,
+    lat double precision NOT NULL,
+    lon double precision NOT NULL,
+    population integer,
+    dataset_version text NOT NULL
 );
 
 
@@ -2366,6 +2386,119 @@ ALTER TABLE ONLY public.label_operations FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: library_videos; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.library_videos (
+    video_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    video_id uuid DEFAULT uuidv7() NOT NULL,
+    content_key text NOT NULL,
+    path text NOT NULL,
+    size_bytes bigint NOT NULL,
+    duration_s real,
+    codec text,
+    width integer,
+    height integer,
+    capture jsonb,
+    has_track boolean DEFAULT false NOT NULL,
+    source_state text DEFAULT 'present'::text NOT NULL,
+    scanned_at timestamp with time zone DEFAULT now() NOT NULL,
+    start_utc timestamp with time zone,
+    end_utc timestamp with time zone,
+    container text,
+    codec_string text,
+    audio_codec text,
+    bit_depth smallint,
+    transfer text,
+    frame_rate real,
+    rotation_deg smallint,
+    CONSTRAINT ck_library_videos_rotation_deg CHECK (((rotation_deg IS NULL) OR (rotation_deg = ANY (ARRAY[0, 90, 180, 270])))),
+    CONSTRAINT ck_library_videos_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text]))),
+    CONSTRAINT ck_library_videos_transfer CHECK (((transfer IS NULL) OR (transfer = ANY (ARRAY['sdr'::text, 'hlg'::text, 'pq'::text]))))
+);
+
+ALTER TABLE ONLY public.library_videos FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: library_videos_video_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_videos ALTER COLUMN video_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.library_videos_video_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
+-- Name: media_track_points; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.media_track_points (
+    track_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    seq integer NOT NULL,
+    t_utc timestamp with time zone NOT NULL,
+    lat double precision NOT NULL,
+    lon double precision NOT NULL,
+    alt_m real,
+    speed_mps real,
+    heading_deg real,
+    t_media_s real
+);
+
+ALTER TABLE ONLY public.media_track_points FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: media_tracks; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.media_tracks (
+    track_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    track_id uuid DEFAULT uuidv7() NOT NULL,
+    source_kind text NOT NULL,
+    video_key bigint,
+    file_name text NOT NULL,
+    device text,
+    start_utc timestamp with time zone NOT NULL,
+    end_utc timestamp with time zone NOT NULL,
+    n_points integer NOT NULL,
+    min_lat real NOT NULL,
+    min_lon real NOT NULL,
+    max_lat real NOT NULL,
+    max_lon real NOT NULL,
+    simplified jsonb NOT NULL,
+    policy_applied text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_media_tracks_policy_applied CHECK ((policy_applied = ANY (ARRAY['store'::text, 'store_coarse'::text]))),
+    CONSTRAINT ck_media_tracks_source_kind CHECK ((source_kind = ANY (ARRAY['video_embedded'::text, 'gpx_file'::text, 'gpx_upload'::text])))
+);
+
+ALTER TABLE ONLY public.media_tracks FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: media_tracks_track_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.media_tracks ALTER COLUMN track_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.media_tracks_track_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: membership_state; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2609,6 +2742,39 @@ ALTER TABLE ONLY public.near_dup_runs FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: orphan_files; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.orphan_files (
+    orphan_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    role text NOT NULL,
+    storage_key text NOT NULL,
+    size_bytes bigint NOT NULL,
+    source_state text DEFAULT 'present'::text NOT NULL,
+    found_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_orphan_files_role CHECK ((role = ANY (ARRAY['motion'::text, 'edited'::text, 'recipe'::text, 'raw'::text, 'sidecar'::text]))),
+    CONSTRAINT ck_orphan_files_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text])))
+);
+
+ALTER TABLE ONLY public.orphan_files FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: orphan_files_orphan_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.orphan_files ALTER COLUMN orphan_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.orphan_files_orphan_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+--
 -- Name: partition_clusters; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -2659,6 +2825,14 @@ CREATE TABLE public.photo_capture (
     heading_deg real,
     location_precision text,
     burst_id text,
+    camera_serial text,
+    software text,
+    title text,
+    caption text,
+    keywords_read text[],
+    gps_speed_mps real,
+    gps_direction_ref text,
+    gps_datum text,
     CONSTRAINT ck_photo_capture_position_pair CHECK (((lat IS NULL) = (lon IS NULL)))
 );
 
@@ -2714,7 +2888,9 @@ CREATE TABLE public.sum_deltas (
     n bigint NOT NULL,
     m integer[],
     conf_sum double precision,
-    max_updated timestamp with time zone
+    max_updated timestamp with time zone,
+    bucket date,
+    vis smallint
 )
 WITH (fillfactor='100', autovacuum_vacuum_scale_factor='0', autovacuum_vacuum_threshold='10000');
 
@@ -2775,6 +2951,7 @@ CREATE TABLE public.photo_files (
     size_bytes bigint NOT NULL,
     content_sha256 bytea,
     source_state text DEFAULT 'present'::text NOT NULL,
+    recipe jsonb,
     CONSTRAINT ck_photo_files_role CHECK ((role = ANY (ARRAY['motion'::text, 'edited'::text, 'recipe'::text, 'raw'::text, 'sidecar'::text]))),
     CONSTRAINT ck_photo_files_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text])))
 );
@@ -2840,6 +3017,19 @@ ALTER TABLE public.photo_provenance ALTER COLUMN provenance_key ADD GENERATED AL
     NO MAXVALUE
     CACHE 1
 );
+
+
+--
+-- Name: photo_search; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.photo_search (
+    photo_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    doc tsvector NOT NULL
+);
+
+ALTER TABLE ONLY public.photo_search FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -2949,7 +3139,7 @@ CREATE TABLE public.privacy_purges (
     actor text NOT NULL,
     host text NOT NULL,
     CONSTRAINT ck_privacy_purges_counts_only CHECK (((jsonb_typeof(counts) = 'object'::text) AND (NOT jsonb_path_exists(counts, '$.*?(@.type() != "number" && @.type() != "boolean")'::jsonpath)))),
-    CONSTRAINT ck_privacy_purges_kind CHECK ((kind = ANY (ARRAY['faces'::text, 'ocr'::text])))
+    CONSTRAINT ck_privacy_purges_kind CHECK ((kind = ANY (ARRAY['faces'::text, 'ocr'::text, 'photos'::text, 'person'::text, 'project'::text, 'identity_text'::text])))
 );
 
 
@@ -3109,7 +3299,10 @@ CREATE TABLE public.projects (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     created_by text NOT NULL,
     created_by_user_id uuid,
+    kind text DEFAULT 'workspace'::text NOT NULL,
+    reserved boolean DEFAULT false NOT NULL,
     CONSTRAINT ck_projects_deleting_has_prior_status CHECK (((status = 'deleting'::text) = (pre_delete_status IS NOT NULL))),
+    CONSTRAINT ck_projects_kind CHECK ((kind = ANY (ARRAY['workspace'::text, 'library'::text]))),
     CONSTRAINT ck_projects_pre_delete_status CHECK ((pre_delete_status = ANY (ARRAY['active'::text, 'archived'::text, 'failed'::text]))),
     CONSTRAINT ck_projects_slug_reserved CHECK ((NOT (slug = ANY (ARRAY['combine'::text, 'new'::text, 'all'::text, 'none'::text, 'projects'::text, 'global'::text, 'settings'::text, 'vlm'::text, 'health'::text])))),
     CONSTRAINT ck_projects_status CHECK ((status = ANY (ARRAY['building'::text, 'active'::text, 'archived'::text, 'deleting'::text, 'failed'::text])))
@@ -3290,6 +3483,42 @@ CREATE TABLE public.serving_reports (
     device_mib integer,
     seen_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_serving_reports_state CHECK ((state = ANY (ARRAY['ready'::text, 'unavailable'::text, 'loading'::text, 'unloading'::text])))
+);
+
+
+--
+-- Name: smart_albums; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.smart_albums (
+    smart_album_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    smart_album_id uuid DEFAULT uuidv7() NOT NULL,
+    title text NOT NULL,
+    kind text NOT NULL,
+    rule jsonb NOT NULL,
+    rule_version integer NOT NULL,
+    pinned boolean DEFAULT false NOT NULL,
+    revision bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_smart_albums_kind CHECK ((kind = ANY (ARRAY['smart_album'::text, 'saved_search'::text])))
+);
+
+ALTER TABLE ONLY public.smart_albums FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: smart_albums_smart_album_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.smart_albums ALTER COLUMN smart_album_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.smart_albums_smart_album_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
 );
 
 
@@ -3723,6 +3952,40 @@ UNION ALL
 
 
 --
+-- Name: sum_timeline; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.sum_timeline (
+    project_id uuid NOT NULL,
+    bucket date NOT NULL,
+    vis smallint NOT NULL,
+    n bigint NOT NULL
+)
+WITH (fillfactor='50', autovacuum_vacuum_scale_factor='0', autovacuum_vacuum_threshold='2000');
+
+ALTER TABLE ONLY public.sum_timeline FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: sum_timeline_now; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.sum_timeline_now WITH (security_invoker='true') AS
+ SELECT sum_timeline.project_id,
+    sum_timeline.bucket,
+    sum_timeline.vis,
+    sum_timeline.n
+   FROM public.sum_timeline
+UNION ALL
+ SELECT sum_deltas.project_id,
+    sum_deltas.bucket,
+    sum_deltas.vis,
+    sum_deltas.n
+   FROM public.sum_deltas
+  WHERE (sum_deltas.kind = 11);
+
+
+--
 -- Name: text_lines; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3816,6 +4079,45 @@ CREATE TABLE public.vector_gaps (
 );
 
 ALTER TABLE ONLY public.vector_gaps FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_playables; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.video_playables (
+    playable_key bigint NOT NULL,
+    project_id uuid NOT NULL,
+    video_key bigint NOT NULL,
+    mode text NOT NULL,
+    state text NOT NULL,
+    job_id uuid,
+    ready_s real,
+    bytes bigint DEFAULT 0 NOT NULL,
+    failure text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    last_played_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT ck_video_playables_failure CHECK (((failure IS NULL) OR (failure = ANY (ARRAY['source_unreadable'::text, 'unsupported_input'::text, 'out_of_space'::text, 'timeout'::text, 'encoder_unavailable'::text, 'cancelled'::text, 'job_lost'::text])))),
+    CONSTRAINT ck_video_playables_mode CHECK ((mode = ANY (ARRAY['remux'::text, 'transcode'::text]))),
+    CONSTRAINT ck_video_playables_state CHECK ((state = ANY (ARRAY['preparing'::text, 'ready'::text, 'failed'::text])))
+);
+
+ALTER TABLE ONLY public.video_playables FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: video_playables_playable_key_seq; Type: SEQUENCE; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_playables ALTER COLUMN playable_key ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME public.video_playables_playable_key_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
 
 
 --
@@ -4262,7 +4564,7 @@ ALTER TABLE ONLY public.entities
 --
 
 ALTER TABLE ONLY public.entity_edges
-    ADD CONSTRAINT pk_entity_edges PRIMARY KEY (entity_key, subject_kind, subject_key);
+    ADD CONSTRAINT pk_entity_edges PRIMARY KEY (entity_key, subject_kind, subject_key, analyser_id);
 
 
 --
@@ -4303,6 +4605,14 @@ ALTER TABLE ONLY public.face_state
 
 ALTER TABLE ONLY public.faces
     ADD CONSTRAINT pk_faces PRIMARY KEY (face_key);
+
+
+--
+-- Name: geo_places pk_geo_places; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.geo_places
+    ADD CONSTRAINT pk_geo_places PRIMARY KEY (geonames_id);
 
 
 --
@@ -4442,6 +4752,30 @@ ALTER TABLE ONLY public.label_operations
 
 
 --
+-- Name: library_videos pk_library_videos; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_videos
+    ADD CONSTRAINT pk_library_videos PRIMARY KEY (video_key);
+
+
+--
+-- Name: media_track_points pk_media_track_points; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_track_points
+    ADD CONSTRAINT pk_media_track_points PRIMARY KEY (track_key, seq);
+
+
+--
+-- Name: media_tracks pk_media_tracks; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_tracks
+    ADD CONSTRAINT pk_media_tracks PRIMARY KEY (track_key);
+
+
+--
 -- Name: membership_state pk_membership_state; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4514,6 +4848,14 @@ ALTER TABLE ONLY public.near_dup_runs
 
 
 --
+-- Name: orphan_files pk_orphan_files; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orphan_files
+    ADD CONSTRAINT pk_orphan_files PRIMARY KEY (orphan_key);
+
+
+--
 -- Name: partition_clusters pk_partition_clusters; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4567,6 +4909,14 @@ ALTER TABLE ONLY public.photo_places
 
 ALTER TABLE ONLY public.photo_provenance
     ADD CONSTRAINT pk_photo_provenance PRIMARY KEY (provenance_key);
+
+
+--
+-- Name: photo_search pk_photo_search; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_search
+    ADD CONSTRAINT pk_photo_search PRIMARY KEY (photo_key);
 
 
 --
@@ -4722,6 +5072,14 @@ ALTER TABLE ONLY public.serving_reports
 
 
 --
+-- Name: smart_albums pk_smart_albums; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_albums
+    ADD CONSTRAINT pk_smart_albums PRIMARY KEY (smart_album_key);
+
+
+--
 -- Name: stream_worker_claims pk_stream_worker_claims; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4818,6 +5176,14 @@ ALTER TABLE ONLY public.sum_review
 
 
 --
+-- Name: sum_timeline pk_sum_timeline; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sum_timeline
+    ADD CONSTRAINT pk_sum_timeline PRIMARY KEY (project_id, bucket, vis);
+
+
+--
 -- Name: text_lines pk_text_lines; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4847,6 +5213,14 @@ ALTER TABLE ONLY public.upgrade_runs
 
 ALTER TABLE ONLY public.vector_gaps
     ADD CONSTRAINT pk_vector_gaps PRIMARY KEY (space_id, subject_key);
+
+
+--
+-- Name: video_playables pk_video_playables; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_playables
+    ADD CONSTRAINT pk_video_playables PRIMARY KEY (playable_key);
 
 
 --
@@ -5066,6 +5440,30 @@ ALTER TABLE ONLY public.job_items
 
 
 --
+-- Name: library_videos uq_library_videos_content_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_videos
+    ADD CONSTRAINT uq_library_videos_content_key UNIQUE (project_id, content_key);
+
+
+--
+-- Name: library_videos uq_library_videos_video_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_videos
+    ADD CONSTRAINT uq_library_videos_video_id UNIQUE (project_id, video_id);
+
+
+--
+-- Name: media_tracks uq_media_tracks_track_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_tracks
+    ADD CONSTRAINT uq_media_tracks_track_id UNIQUE (project_id, track_id);
+
+
+--
 -- Name: model_engines uq_model_engines_build_key; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -5111,6 +5509,14 @@ ALTER TABLE ONLY public.near_dup_pending
 
 ALTER TABLE ONLY public.near_dup_runs
     ADD CONSTRAINT uq_near_dup_runs_id_project_id UNIQUE (id, project_id);
+
+
+--
+-- Name: orphan_files uq_orphan_files_storage_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orphan_files
+    ADD CONSTRAINT uq_orphan_files_storage_key UNIQUE (project_id, storage_key);
 
 
 --
@@ -5178,11 +5584,27 @@ ALTER TABLE ONLY public.region_text_runs
 
 
 --
+-- Name: smart_albums uq_smart_albums_smart_album_id; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_albums
+    ADD CONSTRAINT uq_smart_albums_smart_album_id UNIQUE (project_id, smart_album_id);
+
+
+--
 -- Name: training_runs uq_training_runs_job_id; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.training_runs
     ADD CONSTRAINT uq_training_runs_job_id UNIQUE (job_id);
+
+
+--
+-- Name: video_playables uq_video_playables_video_mode; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_playables
+    ADD CONSTRAINT uq_video_playables_video_mode UNIQUE (project_id, video_key, mode);
 
 
 --
@@ -5318,6 +5740,13 @@ CREATE INDEX ix_claims_dup_verdict ON public.claims USING btree (project_id, cla
 --
 
 CREATE INDEX ix_claims_entity ON public.claims USING btree (subject_entity_key, claim_id) WHERE (subject_entity_key IS NOT NULL);
+
+
+--
+-- Name: ix_claims_entity_fields; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_claims_entity_fields ON public.claims USING btree (subject_entity_key, claim_id) WHERE ((subject_kind = 'entity'::text) AND (kind <> ALL (ARRAY['member_added'::text, 'member_removed'::text])));
 
 
 --
@@ -5475,10 +5904,10 @@ CREATE INDEX ix_entities_cluster_uid ON public.entities USING btree (cluster_uid
 
 
 --
--- Name: ix_entity_edges_project_id; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_entity_edges_subject; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_entity_edges_project_id ON public.entity_edges USING btree (project_id);
+CREATE INDEX ix_entity_edges_subject ON public.entity_edges USING btree (project_id, subject_kind, subject_key);
 
 
 --
@@ -5489,17 +5918,17 @@ CREATE INDEX ix_entity_state_cover_photo_key ON public.entity_state USING btree 
 
 
 --
+-- Name: ix_entity_state_list; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_entity_state_list ON public.entity_state USING btree (project_id, kind, member_count DESC, entity_key);
+
+
+--
 -- Name: ix_entity_state_parent_key; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_entity_state_parent_key ON public.entity_state USING btree (parent_key) WHERE (parent_key IS NOT NULL);
-
-
---
--- Name: ix_entity_state_project_id; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_entity_state_project_id ON public.entity_state USING btree (project_id);
 
 
 --
@@ -5563,6 +5992,13 @@ CREATE INDEX ix_faces_person_item_key ON public.faces USING btree (person_item_k
 --
 
 CREATE INDEX ix_faces_photo_key ON public.faces USING btree (photo_key);
+
+
+--
+-- Name: ix_geo_places_point; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_geo_places_point ON public.geo_places USING gist (point(lon, lat));
 
 
 --
@@ -5790,10 +6226,59 @@ CREATE INDEX ix_label_operations_dataset_import_id ON public.label_operations US
 
 
 --
--- Name: ix_membership_state_project_id; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_label_operations_recent; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_membership_state_project_id ON public.membership_state USING btree (project_id);
+CREATE INDEX ix_label_operations_recent ON public.label_operations USING btree (project_id, created_at DESC, id DESC);
+
+
+--
+-- Name: ix_library_videos_recent; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_videos_recent ON public.library_videos USING btree (project_id, video_key DESC);
+
+
+--
+-- Name: ix_library_videos_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_videos_time ON public.library_videos USING btree (project_id, start_utc, video_key) WHERE (start_utc IS NOT NULL);
+
+
+--
+-- Name: ix_media_track_points_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_media_track_points_project_id ON public.media_track_points USING btree (project_id);
+
+
+--
+-- Name: ix_media_track_points_time; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_media_track_points_time ON public.media_track_points USING btree (track_key, t_utc);
+
+
+--
+-- Name: ix_media_tracks_start; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_media_tracks_start ON public.media_tracks USING btree (project_id, start_utc DESC, track_key DESC);
+
+
+--
+-- Name: ix_media_tracks_video; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_media_tracks_video ON public.media_tracks USING btree (video_key);
+
+
+--
+-- Name: ix_membership_state_subject; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_membership_state_subject ON public.membership_state USING btree (project_id, subject_kind, subject_key);
 
 
 --
@@ -5860,6 +6345,13 @@ CREATE INDEX ix_photo_capture_project_id ON public.photo_capture USING btree (pr
 
 
 --
+-- Name: ix_photo_capture_serial; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_capture_serial ON public.photo_capture USING btree (project_id, camera_serial) WHERE (camera_serial IS NOT NULL);
+
+
+--
 -- Name: ix_photo_capture_taken; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -5885,6 +6377,20 @@ CREATE INDEX ix_photo_derivatives_project_id ON public.photo_derivatives USING b
 --
 
 CREATE INDEX ix_photo_files_project_id ON public.photo_files USING btree (project_id);
+
+
+--
+-- Name: ix_photo_files_sha256; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_files_sha256 ON public.photo_files USING btree (project_id, content_sha256) WHERE (content_sha256 IS NOT NULL);
+
+
+--
+-- Name: ix_photo_places_filter; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_places_filter ON public.photo_places USING btree (project_id, country_code, admin1, geonames_id);
 
 
 --
@@ -5916,10 +6422,31 @@ CREATE INDEX ix_photo_provenance_import_walk ON public.photo_provenance USING bt
 
 
 --
+-- Name: ix_photo_provenance_origin; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_provenance_origin ON public.photo_provenance USING btree (origin_project_slug, origin_image_id) WHERE (origin_image_id IS NOT NULL);
+
+
+--
 -- Name: ix_photo_provenance_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_photo_provenance_project_id ON public.photo_provenance USING btree (project_id);
+
+
+--
+-- Name: ix_photo_search_doc; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_search_doc ON public.photo_search USING gin (doc);
+
+
+--
+-- Name: ix_photo_search_project_id; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_search_project_id ON public.photo_search USING btree (project_id);
 
 
 --
@@ -5930,10 +6457,45 @@ CREATE INDEX ix_photo_signals_project_id ON public.photo_signals USING btree (pr
 
 
 --
--- Name: ix_photo_state_project_id; Type: INDEX; Schema: public; Owner: -
+-- Name: ix_photo_state_added; Type: INDEX; Schema: public; Owner: -
 --
 
-CREATE INDEX ix_photo_state_project_id ON public.photo_state USING btree (project_id);
+CREATE INDEX ix_photo_state_added ON public.photo_state USING btree (project_id, photo_key DESC);
+
+
+--
+-- Name: ix_photo_state_favourite; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_favourite ON public.photo_state USING btree (project_id, taken_local DESC NULLS LAST, photo_key DESC) WHERE favourite;
+
+
+--
+-- Name: ix_photo_state_hidden_archived; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_hidden_archived ON public.photo_state USING btree (project_id, taken_local DESC NULLS LAST, photo_key DESC) WHERE (hidden OR archived);
+
+
+--
+-- Name: ix_photo_state_location; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_location ON public.photo_state USING gist (point(lon, lat)) WHERE (lat IS NOT NULL);
+
+
+--
+-- Name: ix_photo_state_taken; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_taken ON public.photo_state USING btree (project_id, taken_local DESC NULLS LAST, photo_key DESC);
+
+
+--
+-- Name: ix_photo_state_trashed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_photo_state_trashed ON public.photo_state USING btree (project_id, trashed_at DESC, photo_key DESC) WHERE (trashed_at IS NOT NULL);
 
 
 --
@@ -6130,6 +6692,20 @@ CREATE INDEX ix_training_runs_dataset_export_id ON public.training_runs USING bt
 --
 
 CREATE INDEX ix_vector_gaps_project_id ON public.vector_gaps USING btree (project_id);
+
+
+--
+-- Name: ix_video_playables_lru; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_playables_lru ON public.video_playables USING btree (last_played_at, playable_key) WHERE (state = 'ready'::text);
+
+
+--
+-- Name: ix_video_playables_video_key; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_video_playables_video_key ON public.video_playables USING btree (video_key);
 
 
 --
@@ -7594,6 +8170,46 @@ ALTER TABLE ONLY public.label_operations
 
 
 --
+-- Name: library_videos fk_library_videos_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.library_videos
+    ADD CONSTRAINT fk_library_videos_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: media_track_points fk_media_track_points_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_track_points
+    ADD CONSTRAINT fk_media_track_points_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: media_track_points fk_media_track_points_track_key_media_tracks; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_track_points
+    ADD CONSTRAINT fk_media_track_points_track_key_media_tracks FOREIGN KEY (track_key) REFERENCES public.media_tracks(track_key) ON DELETE CASCADE;
+
+
+--
+-- Name: media_tracks fk_media_tracks_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_tracks
+    ADD CONSTRAINT fk_media_tracks_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: media_tracks fk_media_tracks_video_key_library_videos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.media_tracks
+    ADD CONSTRAINT fk_media_tracks_video_key_library_videos FOREIGN KEY (video_key) REFERENCES public.library_videos(video_key) ON DELETE CASCADE;
+
+
+--
 -- Name: membership_state fk_membership_state_entity_key_entities; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7754,6 +8370,14 @@ ALTER TABLE ONLY public.near_dup_runs
 
 
 --
+-- Name: orphan_files fk_orphan_files_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.orphan_files
+    ADD CONSTRAINT fk_orphan_files_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: partition_clusters fk_partition_clusters_cluster_uid_cluster_identities; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7911,6 +8535,22 @@ ALTER TABLE ONLY public.photo_provenance
 
 ALTER TABLE ONLY public.photo_provenance
     ADD CONSTRAINT fk_photo_provenance_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_search fk_photo_search_photo_key_photos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_search
+    ADD CONSTRAINT fk_photo_search_photo_key_photos FOREIGN KEY (photo_key) REFERENCES public.photos(photo_key) ON DELETE CASCADE;
+
+
+--
+-- Name: photo_search fk_photo_search_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.photo_search
+    ADD CONSTRAINT fk_photo_search_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8186,6 +8826,14 @@ ALTER TABLE ONLY public.region_text_runs
 
 
 --
+-- Name: smart_albums fk_smart_albums_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.smart_albums
+    ADD CONSTRAINT fk_smart_albums_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: stream_worker_claims fk_stream_worker_claims_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8346,6 +8994,14 @@ ALTER TABLE ONLY public.sum_review
 
 
 --
+-- Name: sum_timeline fk_sum_timeline_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.sum_timeline
+    ADD CONSTRAINT fk_sum_timeline_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: text_lines fk_text_lines_analyser_id_analysers; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8415,6 +9071,22 @@ ALTER TABLE ONLY public.vector_gaps
 
 ALTER TABLE ONLY public.vector_gaps
     ADD CONSTRAINT fk_vector_gaps_space_id_embedding_spaces FOREIGN KEY (space_id) REFERENCES public.embedding_spaces(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_playables fk_video_playables_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_playables
+    ADD CONSTRAINT fk_video_playables_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
+-- Name: video_playables fk_video_playables_video_key_library_videos; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.video_playables
+    ADD CONSTRAINT fk_video_playables_video_key_library_videos FOREIGN KEY (video_key) REFERENCES public.library_videos(video_key) ON DELETE CASCADE;
 
 
 --
@@ -8848,6 +9520,24 @@ ALTER TABLE public.jobs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.label_operations ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: library_videos; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.library_videos ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: media_track_points; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.media_track_points ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: media_tracks; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.media_tracks ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: membership_state; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -8900,6 +9590,12 @@ ALTER TABLE public.near_dup_pending ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.near_dup_runs ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: orphan_files; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.orphan_files ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: analysis_ledger p_analysis_ledger_project; Type: POLICY; Schema: public; Owner: -
@@ -9392,6 +10088,27 @@ CREATE POLICY p_label_operations_project ON public.label_operations USING ((( SE
 
 
 --
+-- Name: library_videos p_library_videos_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_library_videos_project ON public.library_videos USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: media_track_points p_media_track_points_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_media_track_points_project ON public.media_track_points USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: media_tracks p_media_tracks_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_media_tracks_project ON public.media_tracks USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: membership_state p_membership_state_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9480,6 +10197,13 @@ CREATE POLICY p_near_dup_runs_project ON public.near_dup_runs USING ((( SELECT p
 
 
 --
+-- Name: orphan_files p_orphan_files_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_orphan_files_project ON public.orphan_files USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: partition_clusters p_partition_clusters_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9526,6 +10250,13 @@ CREATE POLICY p_photo_places_project ON public.photo_places USING ((( SELECT pub
 --
 
 CREATE POLICY p_photo_provenance_project ON public.photo_provenance USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: photo_search p_photo_search_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_photo_search_project ON public.photo_search USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -9634,6 +10365,13 @@ CREATE POLICY p_region_text_runs_project ON public.region_text_runs USING ((( SE
 
 
 --
+-- Name: smart_albums p_smart_albums_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_smart_albums_project ON public.smart_albums USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: stream_worker_claims p_stream_worker_claims_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9718,6 +10456,13 @@ CREATE POLICY p_sum_review_project ON public.sum_review USING ((( SELECT public.
 
 
 --
+-- Name: sum_timeline p_sum_timeline_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_sum_timeline_project ON public.sum_timeline USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: text_lines p_text_lines_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9736,6 +10481,13 @@ CREATE POLICY p_training_runs_project ON public.training_runs USING ((( SELECT p
 --
 
 CREATE POLICY p_vector_gaps_project ON public.vector_gaps USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: video_playables p_video_playables_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_video_playables_project ON public.video_playables USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -9797,6 +10549,12 @@ ALTER TABLE public.photo_places ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.photo_provenance ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: photo_search; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.photo_search ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: photo_signals; Type: ROW SECURITY; Schema: public; Owner: -
@@ -9889,6 +10647,12 @@ ALTER TABLE public.region_text_consensus_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.region_text_runs ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: smart_albums; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.smart_albums ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: stream_worker_claims; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9961,6 +10725,12 @@ ALTER TABLE public.sum_region ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sum_review ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: sum_timeline; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.sum_timeline ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: text_lines; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9977,6 +10747,12 @@ ALTER TABLE public.training_runs ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.vector_gaps ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: video_playables; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.video_playables ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: vlm_endpoint_probes; Type: ROW SECURITY; Schema: public; Owner: -
