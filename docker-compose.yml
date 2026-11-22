@@ -79,6 +79,9 @@ x-media-env: &media-env
   OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
   OP_SOURCE_ROOT: ${OP_SOURCE_ROOT:-/data/source}
   OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
+  # The media workers have no env_file: the media settings reach them here, or they would run on defaults.
+  OP_MEDIA_TRANSCODE: ${OP_MEDIA_TRANSCODE:-nvenc}
+  OP_MEDIA_CACHE_MAX_GB: ${OP_MEDIA_CACHE_MAX_GB:-50}
 
 x-media-worker: &media-worker
   image: ${OP_MEDIA_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-media:${OP_IMAGE_TAG:-0.6.0}}
