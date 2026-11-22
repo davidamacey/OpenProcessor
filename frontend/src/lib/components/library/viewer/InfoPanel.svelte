@@ -7,12 +7,15 @@
    * empty, and shows nothing, until a filler is added.
    */
   import ClassChip from '$components/library/ClassChip.svelte';
+  import RenamePersonDialog from '$components/library/people/RenamePersonDialog.svelte';
   import TextFields from '$components/library/viewer/TextFields.svelte';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { MediaMetadata, PhotoDetail } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
   import { getMediaMetadata } from '$lib/api_libraryMetadata';
+  import { getPerson, patchPerson } from '$lib/api_libraryPeople';
   import { resolve } from '$app/paths';
   import { libraryHref } from '$lib/library/libraryUrl';
   import {
@@ -24,6 +27,7 @@
     timeSource,
   } from '$lib/library/metadataFormat';
   import { SLOTS } from '$lib/library/slots';
+  import { toastStore } from '$stores/toast.svelte';
 
   export type EditKind = 'time' | 'place' | 'keywords' | 'gpx';
   interface Props {
@@ -58,6 +62,28 @@
     );
     return () => ctrl.abort();
   });
+
+  /** The person being named, from a face with no name yet. */
+  let naming = $state<string | null>(null);
+
+  async function name(value: string): Promise<boolean> {
+    if (!naming) return false;
+    try {
+      const current = await getPerson(naming);
+      await patchPerson(naming, {
+        name: value,
+        hidden: null,
+        cover_face_id: null,
+        expected_revision: current.revision,
+      });
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+      return false;
+    }
+    toastStore.success(`Named ${value}`);
+    onchanged();
+    return true;
+  }
 
   const overrides = $derived(meta?.overrides ?? []);
   const known = $derived(metaStatus === 'ready');
@@ -268,20 +294,35 @@
 
   <section class="px-4 py-3" aria-labelledby="info-people">
     {@render heading('info-people', 'People')}
-    {#if photo.people.length === 0}
+    {#if photo.faces.length === 0}
       <p class="text-body text-fg-3" data-testid="info-people">
         No people were recognised
       </p>
     {:else}
       <ul class="flex flex-col gap-1" data-testid="info-people">
-        {#each photo.people as p (p.person_id)}
-          <li>
-            <a
-              class="text-body text-accent-text hover:underline"
-              href={resolve(
-                libraryHref(`/library/people/${encodeURIComponent(p.person_id)}`) as '/',
-              )}>{p.name ?? 'Unnamed person'}</a
-            >
+        {#each photo.faces as f (f.face_id)}
+          <li class="flex flex-wrap items-center gap-x-2" data-testid="info-face">
+            {#if f.person_id && f.name}
+              <a
+                class="block min-h-6 py-0.5 text-body text-accent-text hover:underline max-md:min-h-11 max-md:py-2.5"
+                href={resolve(
+                  libraryHref(
+                    `/library/people/${encodeURIComponent(f.person_id)}`,
+                  ) as '/',
+                )}>{f.name}</a
+              >
+            {:else}
+              <span class="text-body text-fg-2">Unnamed person</span>
+              {#if f.person_id}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="pencil"
+                  data-testid="name-person"
+                  onclick={() => (naming = f.person_id)}>Name this person</Button
+                >
+              {/if}
+            {/if}
           </li>
         {/each}
       </ul>
@@ -297,7 +338,7 @@
         {#each photo.albums as a (a.album_id)}
           <li>
             <a
-              class="text-body text-accent-text hover:underline"
+              class="block min-h-6 py-0.5 text-body text-accent-text hover:underline max-md:min-h-11 max-md:py-2.5"
               href={resolve(
                 libraryHref(`/library/albums/${encodeURIComponent(a.album_id)}`) as '/',
               )}>{a.title}</a
@@ -331,3 +372,7 @@
   {/if}
   {#each SLOTS['info.panel'] as Filler, i (i)}<Filler {photo} />{/each}
 </div>
+
+{#if naming}
+  <RenamePersonDialog name={null} onsave={name} onclose={() => (naming = null)} />
+{/if}

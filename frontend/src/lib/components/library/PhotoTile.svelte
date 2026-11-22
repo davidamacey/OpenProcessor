@@ -4,7 +4,8 @@
    * ThumbHash placeholder shows at once, the served 360 px thumbnail fades in over it. One badge
    * per served `badges` value that has an icon in the registry (a value without one shows
    * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
-   * it shows on hover and focus, and on every tile while something is selected.
+   * it shows on hover, on focus in the tile, on a touch screen, and on every tile while something
+   * is selected.
    */
   import { badgeTitle } from '$components/library/bundles/bundleView';
   import Icon from '$components/ui/Icon.svelte';
@@ -12,6 +13,7 @@
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { placeholderUrl } from '$lib/library/placeholder';
+  import { CHECK_SHOWN_ON_REACH, checkClass } from '$lib/library/selectCheck';
   import { SLOTS } from '$lib/library/slots';
   import type { Box } from '$lib/library/timelineLayout';
 
@@ -78,7 +80,7 @@
     class="absolute top-0 left-0 flex size-8 items-center justify-center text-white drop-shadow transition-opacity max-md:size-11 max-md:items-start max-md:justify-start max-md:p-1.5 {selected ||
     selecting
       ? 'opacity-100'
-      : 'opacity-0 group-hover:opacity-100'}"
+      : CHECK_SHOWN_ON_REACH}"
     aria-label="Select {photo.alt}"
     aria-pressed={selected}
     tabindex={-1}
@@ -89,7 +91,7 @@
     <Icon
       name={selected ? 'circle-check' : 'circle'}
       size={20}
-      class={selected ? 'rounded-full bg-accent' : ''}
+      class={checkClass(selected)}
     />
   </button>
   {#if badges.length > 0 || fillers.length > 0}

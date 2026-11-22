@@ -4,6 +4,7 @@
    * restore them. Empty trash first reads what it would erase (the served counts and, when a
    * trained model still uses copies, the served sentence about it), then asks once.
    */
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -128,6 +129,14 @@
     } finally {
       busy = false;
     }
+  }
+
+  /** The act button is disabled while the dialog's counts load, so the dialog has nothing to
+   *  hand focus back to: Empty trash takes it. */
+  async function closeEmpty(): Promise<void> {
+    emptying = null;
+    await tick();
+    document.querySelector<HTMLElement>('[data-testid="empty-trash"]')?.focus();
   }
 
   async function confirmEmpty(): Promise<void> {
@@ -264,7 +273,7 @@
     {busy}
     focusConfirm={false}
     onconfirm={() => void confirmEmpty()}
-    oncancel={() => (emptying = null)}
+    oncancel={() => void closeEmpty()}
   >
     <div class="flex flex-col gap-2 text-body text-fg-1" data-testid="empty-dialog">
       <p>
