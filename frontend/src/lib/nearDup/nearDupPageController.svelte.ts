@@ -80,6 +80,7 @@ export function createNearDupPageController() {
     if (append && !nextCursor) return;
     const token = ++groupsToken;
     abort ??= new AbortController();
+    const signal = abort.signal;
     groupsLoading = true;
     groupsError = null;
     const forLevel = level;
@@ -91,7 +92,7 @@ export function createNearDupPageController() {
           limit: GROUP_PAGE,
           ...(append && nextCursor ? { cursor: nextCursor } : {}),
         },
-        abort.signal,
+        signal,
       );
       if (token !== groupsToken) return;
       groups = append ? [...groups, ...page.items] : page.items;
@@ -99,7 +100,7 @@ export function createNearDupPageController() {
       emptyReason = page.empty_reason;
       groupsLoaded = true;
     } catch (e) {
-      if (token === groupsToken && !abort.signal.aborted) groupsError = apiErrorText(e);
+      if (token === groupsToken && !signal.aborted) groupsError = apiErrorText(e);
     } finally {
       if (token === groupsToken) groupsLoading = false;
     }
