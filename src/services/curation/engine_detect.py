@@ -82,23 +82,29 @@ class FileSize:
 
 
 async def photo_file_for_path(path: str, *, dimensions: bool = False) -> PhotoFile | None:
-    """The stored photo as the Rust front describes it (key, size and hashes; with ``dimensions``
-    also the oriented size of its header, which :func:`oriented_size` reads, at the cost of one
-    ExifTool read), for the engine to read by its key; ``None`` when the path is unservable or its
-    file is gone (the caller reports the photo as unreadable, as an unreadable file always was). A
-    front that is down raises
-    :class:`~src.clients.photo_path.PhotoPathUnavailableError`: nothing is known about the photo."""
+    """The stored photo at ``path`` as the Rust front describes it (see :func:`photo_file_for_key`);
+    ``None`` when the path is unservable or its file is gone (the caller reports the photo as
+    unreadable, as an unreadable file always was)."""
     try:
         key = await asyncio.to_thread(photo_path.file_key, path)
     except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
         logger.warning('photo_file_unreadable', path=path, error=str(exc))
         return None
+    return await photo_file_for_key(key, dimensions=dimensions)
+
+
+async def photo_file_for_key(key: str, *, dimensions: bool = False) -> PhotoFile | None:
+    """The stored photo ``key`` as the Rust front describes it (key, size and hashes; with
+    ``dimensions`` also the oriented size of its header, which :func:`oriented_size` reads, at the
+    cost of one ExifTool read), for the engine to read by its key; ``None`` when its file is gone.
+    A front that is down raises :class:`~src.clients.photo_path.PhotoPathUnavailableError`: nothing
+    is known about the photo."""
     front = photo_path.get_photo_path_client()
     [answer] = await (
         front.fingerprint([key], dimensions=True) if dimensions else front.fingerprint([key])
     )
     if isinstance(answer, photo_path.PhotoPathError):
-        logger.warning('photo_file_unreadable', path=path, error=f'{answer.kind}: {answer.detail}')
+        logger.warning('photo_file_unreadable', key=key, error=f'{answer.kind}: {answer.detail}')
         return None
     return PhotoFile(key, answer)
 
@@ -304,6 +310,7 @@ __all__ = [
     'detect_file',
     'frame_for_items',
     'oriented_size',
+    'photo_file_for_key',
     'photo_file_for_path',
     'reprocess_context',
     'size_of_file',

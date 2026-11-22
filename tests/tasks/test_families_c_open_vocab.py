@@ -12,8 +12,8 @@ from curation.open_vocab_fixtures import (
     cand,
     ingested_world,
     make_set,
+    mark_open_vocab_pending,
 )
-from curation.reprocess_fixtures import images_index
 from fixtures.job_rows import sql
 from projects.conftest import seed_default_project
 
@@ -50,8 +50,8 @@ def test_the_registered_task_drains_every_pending_image_once(
     record = asyncio.run(seed_default_project())
     with bind_project(record):
         fake, service, ids = asyncio.run(ingested_world(tmp_path, monkeypatch, n=3))
-    for image_id in ids:
-        fake.docs(images_index())[image_id]['open_vocab_status'] = 'pending'
+    with bind_project(record):
+        asyncio.run(mark_open_vocab_pending(ids, make_set(run_on_ingest=True), 2))
     seg = FakeSegmenter()
     seg.default = [cand()]
 
@@ -90,7 +90,7 @@ def test_the_registered_task_drains_every_pending_image_once(
 
     [(status, result)] = sql(pg, 'SELECT status, result FROM jobs WHERE id = %s', job_id)
     assert (status, result) == ('completed', {'drained': 3, 'segmenter_down': 0})
-    assert {fake.docs(images_index())[i]['open_vocab_status'] for i in ids} == {'done'}
+    assert sql(pg, "SELECT state FROM analysis_ledger WHERE kind = 'open_vocab'") == [('done',)] * 3
     assert len(seg.calls) == 3
     # the ingested images carry no detection, so the three items are the hits of the run, on the record
     assert sql(pg, 'SELECT count(*) FROM items') == [(3,)]
