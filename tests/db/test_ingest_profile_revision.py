@@ -14,6 +14,7 @@ from _config_fixtures import make_project
 from alembic import command
 from psycopg import errors
 from psycopg.types.json import Jsonb
+from sqlalchemy import text
 
 from scripts.db import migrate
 from src.db import schema_check
@@ -59,6 +60,9 @@ def test_the_revision_rewrites_stored_profiles_once_and_changes_nothing_else(
     with engine.connect() as conn:
         cfg.attributes['connection'] = conn
         command.downgrade(cfg, BEFORE)
+        # 0018's downgrade restores ``projects.index_prefix`` as NOT NULL with no default, the column
+        # the revision's own writer filled; the shared project insert does not know it
+        conn.execute(text("ALTER TABLE projects ALTER COLUMN index_prefix SET DEFAULT ''"))
         conn.commit()
     engine.dispose()
 
