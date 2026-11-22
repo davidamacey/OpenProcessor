@@ -35,7 +35,7 @@ def test_backup_runs_pg_dump_custom_format_into_the_default_directory(
     done = cli(shimmed, inst, 'db', 'backup')
     assert done.returncode == 0, done.stderr + done.stdout
     calls = ' '.join(_docker_calls(shimmed))
-    assert 'exec -T postgres pg_dump -U op_super -d openprocessor -Fc' in calls
+    assert 'exec -T postgres pg_dump -U op_owner -d openprocessor -Fc' in calls
     files = _dumps(inst / 'backups' / 'postgres')
     assert len(files) == 1
     path = inst / 'backups' / 'postgres' / files[0]
@@ -165,7 +165,7 @@ def test_a_rerun_of_the_installer_dumps_a_running_postgres_first(
     assert done.returncode == 0, done.stderr
     assert len(_dumps(inst / 'backups' / 'postgres')) == 1
     calls = ' '.join(_docker_calls(shimmed))
-    assert 'pg_dump -U op_super -d openprocessor -Fc' in calls
+    assert 'pg_dump -U op_owner -d openprocessor -Fc' in calls
 
 
 def test_an_install_without_postgres_takes_no_dump(shimmed: Shimmed, inst: Path) -> None:
