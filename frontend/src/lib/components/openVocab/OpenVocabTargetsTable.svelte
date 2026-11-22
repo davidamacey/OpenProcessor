@@ -184,7 +184,7 @@
         {#if advanced.length > 0}
           <button
             type="button"
-            class="mt-2 text-meta text-accent-text hover:underline"
+            class="mt-2 inline-flex min-h-6 items-center text-meta text-accent-text hover:underline"
             data-testid="target-advanced-toggle"
             onclick={() => (open[i] = !open[i])}
             >{open[i] ? 'Hide' : 'Show'} advanced ({advanced.length})</button

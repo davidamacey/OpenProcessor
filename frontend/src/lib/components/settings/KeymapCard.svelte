@@ -104,7 +104,7 @@
 
   <div class="mt-3">
     <button
-      class="text-body text-fg-2 underline hover:text-fg-1"
+      class="min-h-6 text-body text-fg-2 underline hover:text-fg-1"
       onclick={() => (ctl.resetAllOpen = true)}
     >
       Reset all to defaults

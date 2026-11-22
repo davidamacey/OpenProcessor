@@ -260,7 +260,8 @@
       {#each SIZES as s (s)}
         <button
           type="button"
-          class="rounded-md border px-2 py-1 text-body transition {modelSize === s
+          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition {modelSize ===
+          s
             ? 'border-accent bg-accent/15 text-white'
             : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
           onclick={() => (modelSize = s)}
@@ -277,7 +278,8 @@
         {@const desc = profiles.find((x) => x.name === p)?.description ?? ''}
         <button
           type="button"
-          class="rounded-md border px-2 py-1 text-body transition {profileName === p
+          class="min-h-6 min-w-6 rounded-md border px-2 py-1 text-body transition {profileName ===
+          p
             ? 'border-accent bg-accent/15 text-white'
             : 'border-line-strong bg-surface-0 text-fg-2 hover:border-fg-3'}"
           onclick={() => applyProfile(p)}

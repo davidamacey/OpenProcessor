@@ -49,7 +49,7 @@
     </button>
   {:else}
     <button
-      class="rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:text-white"
+      class="min-h-6 rounded border border-line-strong px-1.5 py-0.5 text-fg-2 hover:text-white"
       onclick={onstart}
     >
       Change

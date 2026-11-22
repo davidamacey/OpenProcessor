@@ -111,6 +111,7 @@
     </span>
     <input
       type="text"
+      aria-label="Search by description"
       value={box.query}
       oninput={(e) => {
         const v = (e.currentTarget as HTMLInputElement).value;
