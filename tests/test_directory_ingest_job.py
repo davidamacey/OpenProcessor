@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -361,7 +362,8 @@ async def test_a_broker_that_is_down_is_503_queue_unavailable(
     reply = await client.post('/ingest/directory', params={'directory': str(photo_front.root)})
     assert reply.status_code == 503
     assert reply.json()['detail']['error'] == 'queue_unavailable'
-    assert sql(pg, "SELECT status FROM jobs WHERE kind = 'directory_ingest'")[-1] == ('failed',)
+    job_id = uuid.UUID(reply.json()['detail']['job_id'])
+    assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job_id) == [('failed',)]
 
 
 @pytest.mark.asyncio

@@ -54,6 +54,8 @@ def _row(conn: Any, doc: uuid.UUID) -> tuple[Any, str]:
 def test_the_revision_rewrites_stored_profiles_once_and_changes_nothing_else(
     pg: PgDatabase,
 ) -> None:
+    # the project exists when the chain is downgraded, as on an install that holds projects
+    project = make_project(pg, 'revision-detectors')
     engine = pg.engine('owner')
     cfg = migrate.alembic_config()
     with engine.connect() as conn:
@@ -62,7 +64,6 @@ def test_the_revision_rewrites_stored_profiles_once_and_changes_nothing_else(
         conn.commit()
     engine.dispose()
 
-    project = make_project(pg, 'revision-detectors')
     pack_body = {'primary': MAIN, 'note': 'not an ingest profile'}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         main_only = _add(conn, project, 'ingest_profile', 'main_only', {'primary': MAIN})

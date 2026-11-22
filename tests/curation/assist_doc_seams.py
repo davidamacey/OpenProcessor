@@ -19,7 +19,15 @@ from src.db.repos.photo_reads import CropSource, PhotoSource
 from src.db.repos.region_fp_rows import ItemBoxRow
 from src.domain.region_boxes import read_boxes
 from src.services.curation import vlm_class_batch
-from src.services.curation.assist import box_attributes, chunk, member_reads, scope, segment, verify
+from src.services.curation.assist import (
+    box_attributes,
+    chunk,
+    member_reads,
+    runner,
+    scope,
+    segment,
+    verify,
+)
 from src.services.curation.assist.member_reads import Members
 from src.services.curation.assist_loop import audit
 from src.services.curation.derived_files import DerivedPhoto
@@ -140,6 +148,21 @@ class DocSeams:
         by_key = {self.key(c): d for c, d in self.docs().items()}
         return [by_key[k].get('region_status') for k in keys]
 
+    async def requeue_for_run(self, ids: Sequence[str], *, run_id: str, verify: str) -> int:
+        """The segment stage's requeue over the documents: a validated region set is left out (the
+        lock rule), every other item is stamped with the run and its verify choice and goes back to
+        pending, as ``region_requeue`` does on the record."""
+        queued = 0
+        for crop_id in ids:
+            doc = self.docs()[crop_id]
+            if doc.get('region_validated') and doc.get('region_verifier') in ('human', 'import'):
+                continue
+            doc.update(
+                region_run_id=run_id, region_run_verify=verify, region_status='pending_detection'
+            )
+            queued += 1
+        return queued
+
     async def read_item_boxes(self, item_keys: Sequence[int]) -> dict[int, list[ItemBoxRow]]:
         by_key = {self.key(c): d for c, d in self.docs().items()}
         out: dict[int, list[ItemBoxRow]] = {}
@@ -222,6 +245,7 @@ class DocSeams:
             (audit, 'read_crops', self.read_crops),
             (verify, 'read_crops', self.read_crops),
             (box_attributes, 'read_crops', self.read_crops),
+            (runner, 'requeue_for_run', self.requeue_for_run),
             (segment, '_item_keys', self.item_keys),
             (segment, '_statuses', self.statuses),
             (scope, 'read_item_boxes', self.read_item_boxes),
