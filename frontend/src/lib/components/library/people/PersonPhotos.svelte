@@ -11,7 +11,7 @@
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -81,16 +81,11 @@
     parts={() => selection.parts(filter)}
   />
   {#if store.status === 'loading'}
-    <div
-      class="grid grid-cols-2 gap-1 px-3 md:grid-cols-5 md:px-4"
-      data-testid="photos-loading"
-    >
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-[3/2]" />
-      {/each}
+    <div class="px-4 md:px-gutter" data-testid="photos-loading">
+      <PhotoGridSkeleton />
     </div>
   {:else if store.status === 'failed'}
-    <div class="px-3 md:px-4">
+    <div class="px-4 md:px-gutter">
       <ErrorState
         title="The photos did not load"
         error={store.error}
@@ -98,7 +93,7 @@
       />
     </div>
   {:else if store.buckets.length === 0}
-    <div class="px-3 md:px-4">
+    <div class="px-4 md:px-gutter">
       <EmptyState
         icon="library"
         title="No photos of {name ?? 'this person'} yet"

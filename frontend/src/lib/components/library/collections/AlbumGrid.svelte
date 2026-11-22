@@ -9,6 +9,7 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { Album } from '$contracts/ts/libraryWire';
   import { listAlbums } from '$lib/api_libraryCollections';
   import { plural } from '$lib/format/plural';
@@ -62,7 +63,7 @@
   }
 </script>
 
-<div class="px-3 pt-4 pb-6 md:px-4" data-testid="albums-page">
+<PageShell width="full" data-testid="albums-page">
   <PageHeader
     title="Albums"
     description="Collections you make by hand. Photos stay in the library when they leave an album."
@@ -109,7 +110,7 @@
       {/each}
     </CollectionGrid>
   {/if}
-</div>
+</PageShell>
 
 {#if creating}
   <AlbumDialog onclose={() => (creating = false)} onsaved={made} />

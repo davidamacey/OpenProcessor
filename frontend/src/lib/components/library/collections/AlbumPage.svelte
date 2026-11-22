@@ -11,8 +11,9 @@
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { Album } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { deleteAlbum, getAlbum, listAlbums } from '$lib/api_libraryCollections';
@@ -84,19 +85,15 @@
 </script>
 
 {#if status === 'loading'}
-  <div class="px-3 pt-4 md:px-4" data-testid="album-loading">
+  <PageShell width="full" data-testid="album-loading">
     <PageHeader title="Album" />
-    <div class="grid grid-cols-2 gap-1 md:grid-cols-5">
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-[3/2]" />
-      {/each}
-    </div>
-  </div>
+    <PhotoGridSkeleton />
+  </PageShell>
 {:else if status === 'failed' || !album}
-  <div class="px-3 pt-4 md:px-4">
+  <PageShell width="full">
     <PageHeader title="Album" />
     <ErrorState title="This album did not load" {error} onretry={() => void load()} />
-  </div>
+  </PageShell>
 {:else}
   {@const current = album}
   <LibraryPhotoList

@@ -9,8 +9,9 @@
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
   import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
@@ -31,7 +32,7 @@
   }
 </script>
 
-<div class="px-3 pt-4 pb-6 md:px-4" data-testid="duplicates-page">
+<PageShell width="full" data-testid="duplicates-page">
   <PageHeader
     title="Duplicates"
     description={ctl.groupsLoaded && ctl.groups.length > 0
@@ -66,10 +67,8 @@
       onretry={() => void ctl.loadGroups()}
     />
   {:else if !ctl.groupsLoaded}
-    <div class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="duplicates-loading">
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-square" />
-      {/each}
+    <div data-testid="duplicates-loading">
+      <PhotoGridSkeleton sections={1} headings={false} />
     </div>
   {:else if ctl.groups.length === 0}
     <EmptyState
@@ -120,7 +119,7 @@
       </div>
     {/if}
   {/if}
-</div>
+</PageShell>
 
 {#if open}
   {#key open.group_id}

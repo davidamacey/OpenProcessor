@@ -11,8 +11,9 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { TrashEmptyResponse, TrashTile } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
@@ -145,7 +146,7 @@
   }
 </script>
 
-<div class="px-3 pt-4 pb-6 md:px-4" data-testid="trash-page">
+<PageShell width="full" data-testid="trash-page">
   <PageHeader
     title="Trash"
     description={status === 'ready' && photos.length > 0
@@ -186,10 +187,8 @@
   </PageHeader>
 
   {#if status === 'loading'}
-    <div class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-loading">
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-square" />
-      {/each}
+    <div data-testid="trash-loading">
+      <PhotoGridSkeleton sections={1} headings={false} />
     </div>
   {:else if status === 'failed'}
     <ErrorState title="Your trash did not load" {error} onretry={() => void load()} />
@@ -254,7 +253,7 @@
       </div>
     {/if}
   {/if}
-</div>
+</PageShell>
 
 {#if emptying}
   {@const counts = emptying}

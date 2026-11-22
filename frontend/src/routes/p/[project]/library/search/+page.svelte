@@ -22,8 +22,9 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Menu from '$components/ui/Menu.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { LibraryFilter, SearchTile, SuggestItem } from '$contracts/ts/libraryWire';
   import { getSearch } from '$lib/api_libraryPlaces';
   import {
@@ -190,7 +191,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="search-screen">
-  <div class="relative px-3 pt-4 md:px-4">
+  <PageShell width="full" class="relative pb-0">
     <PageHeader
       title="Search"
       description={searching && results.loaded && results.total > 0
@@ -216,9 +217,9 @@
         parts={() => selection.parts(search.filter)}
       />
     </div>
-  </div>
+  </PageShell>
 
-  <div class="px-3 pb-3 md:px-4">
+  <div class="px-4 pb-3 md:px-gutter">
     <SearchBar
       bind:value={words}
       {suggest}
@@ -251,7 +252,7 @@
 
   <div class="flex min-h-0 flex-1">
     <div
-      class="min-w-0 flex-1 overflow-y-auto px-3 pb-6 md:px-4"
+      class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
       data-testid="search-results"
     >
       {#if !searching}
@@ -261,11 +262,7 @@
           description="Type words such as a place or an object, or pick a filter beside the box. Suggestions appear as you type."
         />
       {:else if results.loading}
-        <div class="grid grid-cols-2 gap-1 md:grid-cols-5" data-testid="search-loading">
-          {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-            <Skeleton block class="aspect-[3/2]" />
-          {/each}
-        </div>
+        <div data-testid="search-loading"><PhotoGridSkeleton /></div>
       {:else if results.error}
         <ErrorState
           title="The search did not finish"

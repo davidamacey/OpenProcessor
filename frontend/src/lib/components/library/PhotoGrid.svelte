@@ -77,8 +77,8 @@
 
   let width = $state(0);
 
-  // The same side margin as the page title above the grid (`px-3 md:px-4`).
-  const sidePad = $derived(width < 768 ? 12 : 16);
+  // The same side margin as the page title above the grid (the PageShell gutter: `px-4 md:px-gutter`).
+  const sidePad = $derived(width < 768 ? 16 : 24);
   const inner = $derived(Math.max(0, width - 2 * sidePad));
   const rowHeight = $derived(rowHeightFor(inner));
 

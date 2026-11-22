@@ -14,6 +14,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { Keyword } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
@@ -160,7 +161,7 @@
     {/snippet}
   </LibraryPhotoList>
 {:else}
-  <div class="px-3 pt-4 pb-6 md:px-4" data-testid="keywords-page">
+  <PageShell width="full" data-testid="keywords-page">
     <PageHeader
       title="Keywords"
       description="Words you or your files attached to photos. Counts include the keywords inside."
@@ -245,7 +246,7 @@
         {/each}
       </ul>
     {/if}
-  </div>
+  </PageShell>
 
   {#if dialog}
     <KeywordNameDialog

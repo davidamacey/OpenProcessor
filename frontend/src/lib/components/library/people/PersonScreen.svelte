@@ -13,6 +13,7 @@
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
@@ -83,7 +84,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
-  <div class="px-3 pt-4 md:px-4">
+  <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
       <PageHeader title="Person" />
       <Skeleton lines={2} class="w-64" />
@@ -145,10 +146,10 @@
         {/snippet}
       </PageHeader>
     {/if}
-  </div>
+  </PageShell>
 
   {#if person}
-    <div class="px-3 md:px-4">
+    <div class="px-4 md:px-gutter">
       <Tabs
         label="Photos or faces"
         value={tab}

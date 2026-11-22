@@ -12,9 +12,9 @@
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
   import type { SmartAlbum } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { deleteSmartAlbum, getSmartAlbum } from '$lib/api_libraryCollections';
@@ -88,7 +88,7 @@
 {#if status === 'loading'}
   <PageShell width="full">
     <PageHeader title="Smart album" />
-    <div data-testid="smart-album-loading"><Skeleton lines={4} /></div>
+    <div data-testid="smart-album-loading"><PhotoGridSkeleton /></div>
   </PageShell>
 {:else if status === 'failed' || (!isNew && !album)}
   <PageShell width="full">

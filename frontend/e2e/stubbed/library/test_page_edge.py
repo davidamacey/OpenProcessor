@@ -1,0 +1,93 @@
+"""One page edge: every library screen's title starts at the same x and y (UX rule 1, 6.3), the
+gutter of `PageShell`, at desktop and at 430 px. The reference is the People screen, which
+already sits in the shell."""
+
+from __future__ import annotations
+
+from collections_stub import PORTUGAL_ID, serve_collections, serve_duplicates
+from harness.constants import ACTION_TIMEOUT_MS
+from people_stub import serve_people
+from playwright.sync_api import expect
+from stub_data import LIBRARY_URL, serve_library, serve_report
+from stub_places_search import serve_map, serve_places, serve_search
+
+
+LIB = LIBRARY_URL
+TITLE_BOX = """() => {
+  const r = document.querySelector('h1').getBoundingClientRect();
+  return { x: Math.round(r.left * 10) / 10, y: Math.round(r.top * 10) / 10 };
+}"""
+
+
+def _collections(stub):
+    serve_collections(stub)
+
+
+def _people_data(stub):
+    return serve_people(stub)
+
+
+def _search(stub):
+    serve_library(stub)
+    serve_search(stub)
+
+
+def _places(stub):
+    serve_library(stub)
+    serve_places(stub)
+    serve_search(stub)
+    serve_map(stub)
+
+
+def _report(stub):
+    serve_library(stub)
+    serve_report(stub)
+
+
+# (name, path, setup, element that says the screen is ready)
+ROUTES = [
+    ('people', f'{LIB}/people', _people_data, 'person-tile'),
+    ('timeline', LIB, _collections, 'photo-tile'),
+    ('recent', f'{LIB}/recent', _collections, 'photo-tile'),
+    ('hidden', f'{LIB}/hidden', _collections, 'photo-tile'),
+    ('archived', f'{LIB}/archived', _collections, 'photo-tile'),
+    ('album', f'{LIB}/albums/{PORTUGAL_ID}', _collections, 'photo-tile'),
+    ('favourites', f'{LIB}/albums/favourites', _collections, 'photo-tile'),
+    ('albums', f'{LIB}/albums', _collections, 'collections-grid'),
+    ('keywords', f'{LIB}/keywords', _collections, 'keywords-page'),
+    ('trash', f'{LIB}/trash', _collections, 'trash-grid'),
+    ('smart-albums', f'{LIB}/smart-albums', _collections, 'collections-grid'),
+    ('smart-album-new', f'{LIB}/smart-albums/new', _collections, 'smart-album-editor'),
+    ('duplicates', f'{LIB}/duplicates', serve_duplicates, 'duplicates-page'),
+    ('search', f'{LIB}/search?q=beach', _search, 'search-screen'),
+    ('places', f'{LIB}/places', _places, 'places-grid'),
+    ('metadata', f'{LIB}/metadata', _report, 'report-stats'),
+]
+
+
+def _title_boxes(stub, page, app_url, viewport):
+    page.set_viewport_size(viewport)
+    found = {}
+    for name, path, setup, ready in ROUTES:
+        setup(stub)
+        page.goto(f'{app_url}{path}')
+        expect(page.get_by_test_id(ready).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+        page.wait_for_load_state('networkidle')
+        found[name] = page.evaluate(TITLE_BOX)
+    return found
+
+
+def _assert_one_edge(found):
+    reference = found['people']
+    off = {name: box for name, box in found.items() if box != reference}
+    assert off == {}, f'titles not at the People title {reference}: {off}'
+
+
+def test_every_library_title_starts_at_the_same_place_at_1440(stub, page, app_url):
+    _assert_one_edge(_title_boxes(stub, page, app_url, {'width': 1440, 'height': 900}))
+
+
+def test_every_library_title_starts_at_the_same_place_at_430(stub, page, app_url):
+    found = _title_boxes(stub, page, app_url, {'width': 430, 'height': 900})
+    assert found['people']['x'] == 16
+    _assert_one_edge(found)
