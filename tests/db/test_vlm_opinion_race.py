@@ -18,6 +18,7 @@ import test_label_writes as labels
 from test_label_writes import CARS, TRUCKS, Seeded, _label
 
 from src.services.curation import vlm_record_write as writer
+from src.services.curation.label_ops import undo
 from src.services.curation.vlm_rows import opinion_row
 
 
@@ -105,3 +106,38 @@ def test_an_answer_for_an_item_whose_box_moved_during_the_call_is_dropped(
     row = opinion_row(outcome='matched', class_name='truck', class_id_hint=1, confidence_cat='high')
     assert asyncio.run(writer.write_vlm_opinions(_ctx(), {seeded.crops[0]: row}, crops)) == 0
     assert _opinion_of(seeded, 0) is None
+
+
+def test_undo_of_a_label_restores_the_vlm_class_validation_and_source_exactly(
+    seeded: Seeded, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _answer(seeded, monkeypatch, label_during_call=False)
+    before = seeded.state(0)
+    assert (before['class_id'], before['class_source'], before['class_validated']) == (
+        1,
+        'vlm',
+        False,
+    )
+    out = _label(CARS, seeded.crops[:1])
+    assert seeded.state(0)['class_source'] == 'human'
+    result = asyncio.run(undo.restore_op(out['op_id']))
+    assert result is not None
+    assert (result['restored'], result['kept_changed']) == (1, 0)
+    assert seeded.state(0) == before
+
+
+def test_undo_exposes_the_vlm_answer_that_landed_after_the_label(
+    seeded: Seeded, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The background VLM worker answers unlabelled crops: an answer stored after a person's
+    label is a machine opinion the undo shows once the person's claim is withdrawn."""
+    before = seeded.state(0)
+    out = _label(CARS, seeded.crops[:1])
+    _answer(seeded, monkeypatch, label_during_call=False)
+    assert seeded.state(0)['class_source'] == 'human'
+    result = asyncio.run(undo.restore_op(out['op_id']))
+    assert result is not None
+    assert (result['restored'], result['kept_changed']) == (1, 0)
+    after = seeded.state(0)
+    assert (after['class_id'], after['class_source'], after['class_validated']) == (1, 'vlm', False)
+    assert after != before
