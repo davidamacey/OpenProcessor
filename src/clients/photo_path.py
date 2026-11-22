@@ -14,8 +14,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import math
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
@@ -30,7 +32,7 @@ from tenacity import (
 
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config.curation_accessors import base_curation_config, get_curation_config
-from src.config.env import EnvError
+from src.config.env import EnvError, env_float
 from src.config.storage import (
     PROJECT_STATE_ROOT,
     SOURCE_ROOT_NAME,
@@ -40,6 +42,13 @@ from src.config.storage import (
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.derived_keys import check_image_id
+from src.domain.gps_track import (
+    AudioStreamFacts,
+    FileTracks,
+    StreamFacts,
+    TrackFix,
+    VideoStreamFacts,
+)
 from src.domain.storage_keys import STORE_ROOT, make_key, parse_key, python_key, rust_key
 
 
@@ -56,6 +65,14 @@ CONNECT_TIMEOUT_SECONDS = 5.0
 #: Hashing or reading 512 photos; a fetch of objects (``land``) gets its own, longer bound.
 READ_TIMEOUT_SECONDS = 120.0
 LAND_READ_TIMEOUT_SECONDS = 600.0
+#: The `tracks` call reads one video; the front bounds the read by the base plus the per-gigabyte
+#: part times the size (``OP_EXIFTOOL_TRACKS_TIMEOUT_*``, at most four hours), and this client
+#: waits that long plus a margin.
+TRACKS_TIMEOUT_BASE_VAR = 'OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S'
+TRACKS_TIMEOUT_PER_GB_VAR = 'OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S'
+TRACKS_MAX_BOUND_SECONDS = 4 * 3600.0
+TRACKS_READ_MARGIN_SECONDS = 30.0
+_GIB = 1024**3
 #: Retries after the first try, for a refused connection or a 503 (the front is starting or full).
 RETRIES = 3
 MAX_CONNECTIONS = 16
@@ -260,8 +277,94 @@ def _fingerprint_of(entry: Mapping[str, Any]) -> Fingerprint:
     )
 
 
-def _batches[T](items: Sequence[T]) -> list[Sequence[T]]:
-    return [items[start : start + MAX_ITEMS] for start in range(0, len(items), MAX_ITEMS)]
+_TRACKS_KEYS = {'has_track', 'device', 'content_identifier', 'streams', 'segments'}
+_STREAMS_KEYS = {
+    'duration_s',
+    'width',
+    'height',
+    'frame_rate',
+    'rotation_deg',
+    'container',
+    'video',
+    'audio',
+}
+_VIDEO_KEYS = {'fourcc', 'codec_string', 'bit_depth', 'transfer'}
+_AUDIO_KEYS = {'fourcc', 'codec_string'}
+_POINT_KEYS = {'t_utc', 't_media_s', 'lat', 'lon', 'alt_m', 'speed_mps', 'heading_deg'}
+
+
+def _closed(document: Mapping[str, Any], keys: set[str], what: str) -> None:
+    """Refuse a wire object whose keys are not exactly ``keys``: the front and this client are one
+    contract, so a difference is a bug on one side, not data to guess from."""
+    if set(document) != keys:
+        raise PhotoPathCallError(
+            f'the tracks answer has the wrong keys in {what}: '
+            f'unexpected {sorted(set(document) - keys)}, missing {sorted(keys - set(document))}'
+        )
+
+
+def _fix_of(point: Mapping[str, Any]) -> TrackFix:
+    _closed(point, _POINT_KEYS, 'a point')
+    return TrackFix(
+        t_utc=datetime.fromisoformat(point['t_utc']),
+        lat=point['lat'],
+        lon=point['lon'],
+        t_media_s=point['t_media_s'],
+        alt_m=point['alt_m'],
+        speed_mps=point['speed_mps'],
+        heading_deg=point['heading_deg'],
+    )
+
+
+def _streams_of(streams: Mapping[str, Any]) -> StreamFacts:
+    _closed(streams, _STREAMS_KEYS, 'streams')
+    video, audio = streams['video'], streams['audio']
+    if video is not None:
+        _closed(video, _VIDEO_KEYS, 'streams.video')
+    if audio is not None:
+        _closed(audio, _AUDIO_KEYS, 'streams.audio')
+    return StreamFacts(
+        duration_s=streams['duration_s'],
+        width=streams['width'],
+        height=streams['height'],
+        frame_rate=streams['frame_rate'],
+        rotation_deg=streams['rotation_deg'],
+        container=streams['container'],
+        video=None if video is None else VideoStreamFacts(**video),
+        audio=None if audio is None else AudioStreamFacts(**audio),
+    )
+
+
+def _tracks_from_document(document: Mapping[str, Any]) -> FileTracks:
+    try:
+        _closed(document, _TRACKS_KEYS, 'tracks')
+        segments = []
+        for segment in document['segments']:
+            _closed(segment, {'points'}, 'a segment')
+            segments.append(tuple(_fix_of(p) for p in segment['points']))
+        return FileTracks(
+            has_track=document['has_track'],
+            device=document['device'],
+            content_identifier=document['content_identifier'],
+            streams=_streams_of(document['streams']),
+            segments=tuple(segments),
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise PhotoPathCallError(f'the tracks answer does not fit FileTracks: {exc}') from exc
+
+
+def tracks_read_timeout(size_bytes: int) -> float:
+    """How long to wait for the front's ``tracks`` read of a file of ``size_bytes``: the front's own
+    bound for that size (``OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S`` plus ``..._PER_GB_S`` per gigabyte,
+    at most four hours) and a margin for the queue and the answer."""
+    base = env_float(TRACKS_TIMEOUT_BASE_VAR, 30.0, minimum=0.001, maximum=3600.0)
+    per_gb = env_float(TRACKS_TIMEOUT_PER_GB_VAR, 60.0, minimum=0.0, maximum=3600.0)
+    bound = min(base + per_gb * size_bytes / _GIB, TRACKS_MAX_BOUND_SECONDS)
+    return math.ceil(bound) + TRACKS_READ_MARGIN_SECONDS
+
+
+def _batches[T](items: Sequence[T], size: int = MAX_ITEMS) -> list[Sequence[T]]:
+    return [items[start : start + size] for start in range(0, len(items), size)]
 
 
 def _grouped(pairs: Sequence[tuple[str, str]], field: str = 'names') -> list[dict[str, Any]]:
@@ -358,10 +461,12 @@ class PhotoPathClient:
         items: Sequence[Any],
         *,
         read_timeout: float | None = None,
+        batch_size: int = MAX_ITEMS,
     ) -> list[dict[str, Any]]:
-        """The entries of ``call`` for ``items`` (several calls of at most ``MAX_ITEMS``), in input order."""
+        """The entries of ``call`` for ``items`` (several calls of at most ``batch_size``, by
+        default ``MAX_ITEMS``), in input order."""
         entries: list[dict[str, Any]] = []
-        for batch in _batches(items):
+        for batch in _batches(items, batch_size):
             answer = await self._post(
                 call, {**extra, field: list(batch)}, read_timeout=read_timeout
             )
@@ -407,6 +512,24 @@ class PhotoPathClient:
             _error_of(e, k) or _capture_from_document(e['capture'])
             for e, k in zip(entries, keys, strict=True)
         ]
+
+    async def tracks(self, key: str, size_bytes: int) -> FileTracks | PhotoPathError:
+        """The streams and the embedded GPS track of one video, before the location policy.
+
+        One key per call: a track read is long. ``size_bytes`` sets the read timeout (see
+        :func:`tracks_read_timeout`); an unreadable file or a timeout is a :class:`PhotoPathError`
+        value, a track of more than 50 segments is its ``too_large`` kind.
+        """
+        entries = await self._results(
+            'tracks',
+            {},
+            'keys',
+            [rust_key(key)],
+            read_timeout=tracks_read_timeout(size_bytes),
+            batch_size=1,
+        )
+        entry = entries[0]
+        return _error_of(entry, key) or _tracks_from_document(entry['tracks'])
 
     async def keep(self, project_key: int, keys: Sequence[str]) -> list[KeptFile | PhotoPathError]:
         """Keep each file in the project's part of the durable store under its content key."""
