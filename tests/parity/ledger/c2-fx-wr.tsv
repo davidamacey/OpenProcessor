@@ -1,0 +1,2 @@
+# Lane FX-WR (chapter 2): the item wire serves the record's provenance
+tests/curation/test_vlm_rows.py::test_the_vlm_analyser_is_the_model_and_the_pack_stamp	python: tests/curation/test_vlm_rows.py::test_the_vlm_analyser_is_the_model_the_pack_stamp_and_the_endpoint

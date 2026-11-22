@@ -111,6 +111,7 @@ class RecordStandIn:
         self.vectors: list[tuple[str, str, Sequence[float]]] = []
         self.analysers: dict[int, tuple[str, str, str]] = {}
         self.analyser_params: dict[int, dict[str, Any]] = {}
+        self.analyser_refs: dict[int, dict[str, Any]] = {}
         self.item_lines: dict[str, tuple[tuple[str, str, str], list[Any]]] = {}
         self._box_keys: dict[tuple[int, str], int] = {}
         self._jobs: list[_AssistJob] = []
@@ -256,6 +257,7 @@ class RecordStandIn:
                     return known
             self.analysers[len(self.analysers) + 1] = identity
             self.analyser_params[len(self.analysers)] = dict(kw.get('params') or {})
+            self.analyser_refs[len(self.analysers)] = dict(kw.get('config_ref') or {})
             return len(self.analysers)
 
         async def space(*_a: Any) -> Any:

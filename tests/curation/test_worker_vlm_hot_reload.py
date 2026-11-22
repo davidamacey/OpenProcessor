@@ -446,6 +446,10 @@ async def test_a_write_carries_the_identity_of_the_call_not_of_the_runtime_at_wr
 
     assert written == 1
     assert ('vlm', 'org/old-model', '1') in record.analysers.values()
+    answered = next(k for k, v in record.analysers.items() if v == ('vlm', 'org/old-model', '1'))
+    # the wire reads the endpoint back from the analyser's configuration, and it names the analyser
+    assert record.analyser_params[answered]['vlm_endpoint'] == 'old@3'
+    assert record.analyser_refs[answered] == record.analyser_params[answered]
     (opinion,) = record.writes_of('c1')[0].table('class_opinions')
     assert opinion['outcome'] == 'matched'
     assert opinion['analyser_id'] == next(

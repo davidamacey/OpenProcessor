@@ -164,8 +164,11 @@ def test_a_call_that_did_not_ask_the_class_has_no_opinion() -> None:
     assert combined_opinion(_reply(class_id=0), None, NAME_TO_ID) is None
 
 
-def test_the_vlm_analyser_is_the_model_and_the_pack_stamp() -> None:
-    assert vlm_analyser_key('qwen', 'pack@3') == (('vlm', 'qwen', '1'), {'prompt_pack': 'pack@3'})
+def test_the_vlm_analyser_is_the_model_the_pack_stamp_and_the_endpoint() -> None:
+    assert vlm_analyser_key('qwen', 'pack@3', 'ep@2') == (
+        ('vlm', 'qwen', '1'),
+        {'prompt_pack': 'pack@3', 'vlm_endpoint': 'ep@2'},
+    )
 
 
 RUN = uuid.uuid4()

@@ -31,7 +31,6 @@ export function crop(id: string, extra: Partial<Crop> = {}): Crop {
       state: 'assigned',
       score: null,
       margin: null,
-      assigned_by: 'run',
     },
     ...extra,
   } as Crop;
