@@ -11,7 +11,6 @@ from pydantic import BaseModel
 from src.routers.curation.projects import global_router
 from src.services.projects.combine import service
 from src.services.projects.combine.models import CombinePreview, CombineRequest, CombineStartRequest
-from src.services.projects.guard import make_curation_opensearch
 
 
 class CombineStartResponse(BaseModel):
@@ -37,15 +36,13 @@ class CombineJobResponse(BaseModel):
 @global_router.post('/projects/combine/preview', response_model=CombinePreview)
 async def combine_preview(body: CombineRequest) -> CombinePreview:
     """Dry run: what a combine would do. Writes nothing."""
-    client = await make_curation_opensearch()
-    result, _analysis = await service.preview(client, body)
+    result, _analysis = await service.preview(body)
     return result
 
 
 @global_router.post('/projects/combine', response_model=CombineStartResponse, status_code=202)
 async def combine_start(body: CombineStartRequest) -> CombineStartResponse:
-    client = await make_curation_opensearch()
-    return CombineStartResponse(**await service.start(client, body))
+    return CombineStartResponse(**await service.start(body))
 
 
 @global_router.get('/projects/combine/{job_id}', response_model=CombineJobResponse)

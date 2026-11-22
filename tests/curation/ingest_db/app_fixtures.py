@@ -78,7 +78,7 @@ def store(monkeypatch: pytest.MonkeyPatch) -> FakeObjectStore:
 def app(pg, pg_env, monkeypatch: pytest.MonkeyPatch):
     from src.routers import curation as curation_package
     from src.routers.curation import ingest_sources
-    from src.routers.curation._common import _raw_opensearch_dep, _registry_dep
+    from src.routers.curation._common import _registry_dep
     from src.routers.curation._project_deps import bind_path_project
 
     records: dict[str, ProjectRecord] = {}
@@ -91,7 +91,6 @@ def app(pg, pg_env, monkeypatch: pytest.MonkeyPatch):
         return None
 
     application.dependency_overrides[bind_path_project] = bind
-    application.dependency_overrides[_raw_opensearch_dep] = lambda: None
     application.dependency_overrides[_registry_dep] = lambda: None
     monkeypatch.setattr(ingest_sources, 'get_ingest_service', no_service)
     application.include_router(

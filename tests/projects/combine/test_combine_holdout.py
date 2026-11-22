@@ -118,7 +118,7 @@ async def test_recompute_warns_and_picks_a_fresh_deterministic_split(
     world = record_world
     await build(world)
     request = world.request(['cars-a', 'cars-b'], MAPPING, holdout='recompute')
-    preview, _ = await service.preview(None, request)
+    preview, _ = await service.preview(request)
     assert 'holdout_recompute_contamination' in [w.code for w in preview.warnings]
     run = await run_job(world, request)
     assert run.status == 'completed', run.error

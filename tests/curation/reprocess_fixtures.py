@@ -346,7 +346,6 @@ def make_service(
         batch_limit=8,
     )
     svc = CurationIngestService(
-        opensearch=fake,
         triton_pool=triton,
         registry=cast('Any', FakeRegistry()),
         profile=profile,

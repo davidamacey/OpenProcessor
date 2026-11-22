@@ -55,9 +55,8 @@ def rec(monkeypatch: pytest.MonkeyPatch) -> Recorder:
 def client(rec: Recorder) -> TestClient:
     from _curation_app import mount_curation_routers
 
-    from curation.query_fakes import QueryFakeOpenSearch
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     async def no_database() -> Any:
         yield None
@@ -65,7 +64,6 @@ def client(rec: Recorder) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_db] = no_database
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: QueryFakeOpenSearch({})
     return TestClient(app)
 
 

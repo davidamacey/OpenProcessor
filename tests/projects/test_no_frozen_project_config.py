@@ -28,7 +28,7 @@ _INDEX_CONST_NAMES = {
 }
 
 # The only places allowed to construct an OpenSearch client: the shared
-# API client wrapper (guarded by make_curation_opensearch) and the guard
+# API client wrapper and the guard
 # module's own factories.
 _CLIENT_FACTORIES = frozenset(
     {

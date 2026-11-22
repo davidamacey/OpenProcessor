@@ -49,7 +49,7 @@ class WorkerIngest:
         self._engine: Any = None
         self._executor: ThreadPoolExecutor | None = None
 
-    async def service(self, opensearch: Any) -> Any:
+    async def service(self) -> Any:
         from src.app.resources import AppResources
         from src.clients.pe_encoder import PEEncoder
         from src.services.classes.registry import get_class_registry
@@ -76,7 +76,6 @@ class WorkerIngest:
                 'no detector is configured for ingest; activate an ingest profile for this project'
             )
         return CurationIngestService(
-            opensearch=opensearch,
             triton_pool=self._pool,
             registry=await get_class_registry().snapshot(),
             profile=profile,

@@ -1,20 +1,17 @@
-"""What a curation job handler needs around its body: the bound project and the OpenSearch client.
+"""What a curation job handler needs around its body: the bound project.
 
 A handler runs in a worker with no request, so nothing is bound. ``bound_job_project`` binds the
 job's project for the block (and refuses a project that is gone or not bindable, fail closed) and
-routes VLM usage rows through the job's own session. ``opensearch_client`` is the guarded client
-factory the image registers for ``ctx.client('opensearch')`` (the runtime package never imports
-an OpenSearch client).
+routes VLM usage rows through the job's own session.
 """
 
 from __future__ import annotations
 
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.config.project_context import bind_project
 from src.services.labeling.vlm_usage import usage_sessions
-from src.services.projects import guard
 from src.services.projects.registry import ProjectRegistry
 
 
@@ -42,14 +39,3 @@ async def project_record(ctx: JobContext) -> ProjectRecord:
 def bound_job_project(ctx: JobContext, record: ProjectRecord) -> Iterator[None]:
     with bind_project(record, read_only=record.status == 'archived'), usage_sessions(ctx.session):
         yield
-
-
-async def opensearch_client(timeout: float | None = None) -> Any:
-    """The one project-guarded worker client; ``timeout`` defaults to ``opensearch_timeout``."""
-    from src.config.settings import get_settings
-
-    settings = get_settings()
-    return guard.make_script_opensearch(
-        [settings.opensearch_url],
-        timeout=settings.opensearch_timeout if timeout is None else timeout,
-    )

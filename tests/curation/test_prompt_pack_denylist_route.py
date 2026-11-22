@@ -27,12 +27,10 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    fake_os = object()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     return TestClient(app)
 
 

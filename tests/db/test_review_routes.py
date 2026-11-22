@@ -58,7 +58,7 @@ def _coverage_search(**kw: Any) -> dict[str, Any]:
 @pytest.fixture
 def client(world):
     from src.core.dependencies import get_opensearch
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     fake = AsyncMock()
     fake.search = AsyncMock(side_effect=lambda **kw: _coverage_search(**kw))
@@ -67,7 +67,6 @@ def client(world):
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_opensearch] = lambda: fake
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as c:
         c.crops = seed_items(world, _states())  # type: ignore[attr-defined]
         yield c

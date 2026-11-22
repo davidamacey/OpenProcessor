@@ -61,14 +61,12 @@ def app_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     fake.count = AsyncMock(return_value={'count': 0})
 
     from src.core.db_session import get_db
-    from src.routers.curation._common import _raw_opensearch_dep
     from src.routers.curation.train import router as train_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     app.dependency_overrides[get_db] = lambda: None  # the run fakes never touch a session
     with TestClient(app) as client:
         client.runs = runs  # type: ignore[attr-defined]

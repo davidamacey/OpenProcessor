@@ -37,10 +37,6 @@ def fake_os(tmp_path, monkeypatch):
     set_project_registry(ProjectRegistry())
     client = FakeLifecycleOpenSearch()
 
-    async def _make():
-        return client
-
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _make)
     monkeypatch.setattr(
         'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: client
     )

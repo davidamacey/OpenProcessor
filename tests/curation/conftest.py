@@ -113,7 +113,7 @@ def _no_network(monkeypatch: pytest.MonkeyPatch) -> None:
 def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     from _curation_app import API as _API
 
-    from src.routers.curation import _raw_opensearch_dep, vlm_catalog, vlm_endpoints
+    from src.routers.curation import vlm_catalog, vlm_endpoints
     from src.routers.curation._mounting import curation_scoped_routers, mount_curation
     from src.routers.curation._project_deps import install_project_exception_handlers
     from src.routers.curation.projects import global_router
@@ -151,7 +151,6 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
         scoped_routers=list(curation_scoped_routers()),
     )
     install_project_exception_handlers(app)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: None
     # No database in these tests: a route that needs a session gets none and must not touch it.
     app.dependency_overrides[get_db] = lambda: None
     scripted_impact(app, monkeypatch)

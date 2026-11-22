@@ -41,11 +41,6 @@ def app_client():
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation._common import _raw_opensearch_dep
-
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        object()
-    )  # FastAPI parses a class here as a dependency with parameters
     mount_curation_routers(app, models_mod.router)
     with TestClient(app) as client:
         yield client

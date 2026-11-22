@@ -13,7 +13,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._vlm_test_support import empty_registry_reads
 from src.config.curation import CurationConfig
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
@@ -28,7 +27,7 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, list[Any]]:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router, vlm
+    from src.routers.curation import router as curation_router, vlm
 
     paths = {}
     for name in ('pallet_v1', 'food_v2'):
@@ -63,7 +62,6 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient,
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: empty_registry_reads(AsyncMock())
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

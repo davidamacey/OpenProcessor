@@ -13,7 +13,7 @@ report for the full rationale):
 
 * Idle-project probing is a **simple per-project poll with backoff**,
   not a batched ``_msearch``. Each idle project independently tracks
-  its own next-due time, so the number of actual OpenSearch calls per
+  its own next-due time, so the number of actual record-store reads per
   cycle is bounded by "idle projects due this cycle", not "all idle
   projects" -- this keeps the O(idle) cost claim in the plan (no
   per-cycle blowup) without wiring a new ``_msearch``-shaped call

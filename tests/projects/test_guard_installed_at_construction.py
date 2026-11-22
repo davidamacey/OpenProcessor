@@ -1,6 +1,6 @@
 """The project guard is installed when the shared OpenSearch client is
 built, not as a side effect of some later call (P1 review M2): the very
-first request to a route that reads OpenSearch on a fresh app already goes through
+first request to a route that pings OpenSearch on a fresh app already goes through
 it, and the lifespan never binds a project for its background work (M3).
 """
 
@@ -10,7 +10,8 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from opensearchpy import AsyncOpenSearch
+
+from src.clients.opensearch.client import OpenSearchClient
 
 
 class _Bottom:
@@ -27,23 +28,17 @@ class _Bottom:
         return None
 
 
-class _FreshClient:
-    """Stands in for ``OpenSearchClient``: a real ``AsyncOpenSearch`` whose
-    network transport is replaced by a recorder."""
+class _FreshClient(OpenSearchClient):
+    """The real ``OpenSearchClient`` (which installs the guard in its constructor) with the
+    network below the guard replaced by a recorder."""
 
     instances: list[_FreshClient] = []
 
     def __init__(self, *_a: Any, **_k: Any) -> None:
-        self.client = AsyncOpenSearch(hosts=['http://127.0.0.1:9'])
+        super().__init__(hosts=['http://127.0.0.1:9'])
         self.bottom = _Bottom()
-        self.client.transport = self.bottom  # type: ignore[assignment]
+        self.client.transport._inner = self.bottom  # type: ignore[attr-defined]
         _FreshClient.instances.append(self)
-
-    async def ping(self) -> bool:
-        return bool(await self.client.ping())
-
-    async def close(self) -> None:
-        return None
 
 
 def test_first_opensearch_read_on_a_fresh_app_is_guarded(
@@ -61,8 +56,8 @@ def test_first_opensearch_read_on_a_fresh_app_is_guarded(
 
     (fresh,) = _FreshClient.instances
     assert isinstance(fresh.client.transport, ProjectGuardedTransport)
-    # The ping and the first read both went through the guard to the bottom (the recorder's
-    # answer is not a search result, so the route's own status is not what this test is about).
+    # The factory's ping and the route's own reachability probe both went through the guard to
+    # the bottom.
     assert fresh.bottom.calls[0] == 'HEAD /'
     assert len(fresh.bottom.calls) > 1
 

@@ -381,7 +381,7 @@ async def test_a_run_writes_opinions_and_assist_answers_and_leaves_a_decision_al
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
 
-    summary = await pipeline_auto_label(opensearch=object(), run_vlm=True, vlm_attributes=True)
+    summary = await pipeline_auto_label(run_vlm=True, vlm_attributes=True)
 
     wanted = {'plain', 'import_guess'}
     assert set(labeler.sent) == wanted

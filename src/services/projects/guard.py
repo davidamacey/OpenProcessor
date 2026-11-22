@@ -97,16 +97,3 @@ def make_script_opensearch(hosts: list[str], **kwargs: Any) -> Any:
     client = AsyncOpenSearch(hosts=hosts, **kwargs)
     install_project_guard(client)
     return client
-
-
-async def make_curation_opensearch() -> Any:
-    """The raw ``AsyncOpenSearch`` behind the shared client
-    (``src.core.dependencies.get_opensearch()``). The guard is installed
-    when that client is constructed; this only unwraps it."""
-    from src.core.dependencies import get_opensearch
-
-    wrapper = await get_opensearch()
-    raw: Any = getattr(wrapper, 'client', wrapper)
-    if not getattr(raw.transport, 'project_guarded', False):
-        install_project_guard(raw)
-    return raw

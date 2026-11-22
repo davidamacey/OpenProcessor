@@ -44,7 +44,6 @@ class _Registry:
 def app_client(monkeypatch: pytest.MonkeyPatch):
     import src.routers.curation._models_sharing as sharing_mod
     import src.routers.curation.models as models_mod
-    from src.routers.curation import _raw_opensearch_dep
 
     monkeypatch.setattr(sharing_mod, 'current_project_id', lambda: OWNER_ID)
     monkeypatch.setattr(sharing_mod, 'get_project_registry', _Registry)
@@ -52,7 +51,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch):
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, models_mod.router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: None
     with TestClient(app) as client:
         yield client
 

@@ -14,9 +14,8 @@ from fastapi import FastAPI
 from fixtures.job_rows import sql
 
 from src.config.project_context import current_project
-from src.routers.curation import projects_combine
 from src.routers.curation._project_deps import install_project_exception_handlers
-from src.routers.curation.projects import global_router
+from src.routers.curation.projects_combine import global_router
 from src.services.projects import lifecycle
 from src.services.projects.combine import execute
 
@@ -44,9 +43,6 @@ async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, 
     await build(world)
     calls: dict[str, list[Any]] = {'create': [], 'finish': [], 'bound': []}
 
-    async def make_client() -> None:
-        return None
-
     async def create_project(**kwargs: Any):
         calls['create'].append(kwargs)
         return await world.project(kwargs['slug'], [], status='building'), []
@@ -62,7 +58,6 @@ async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, 
         return await real_copy(ctx, source_index, page)
 
     monkeypatch.setattr(execute.record_copy, 'copy_page', spying_copy)
-    monkeypatch.setattr(projects_combine, 'make_curation_opensearch', make_client)
     monkeypatch.setattr(lifecycle, 'create_project', create_project)
     monkeypatch.setattr(lifecycle, 'finish_building', finish_building)
     app = FastAPI()

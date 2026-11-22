@@ -47,7 +47,7 @@ FULL_MAPPING = {
 
 
 async def _preview(world: RecordWorld, request: CombineRequest):
-    result, _analysis = await service.preview(None, request)
+    result, _analysis = await service.preview(request)
     return result
 
 
@@ -198,7 +198,7 @@ async def test_a_stale_sha_is_a_409_on_start(record_world: RecordWorld) -> None:
     request = world.request(['cars-a', 'cars-b'], FULL_MAPPING)
     stale = CombineStartRequest(**request.model_dump(), expected_preview_sha='0' * 64)
     with pytest.raises(RequestRejectedError) as exc:
-        await service.start(None, stale)
+        await service.start(stale)
     assert exc.value.status_code == 409
     assert exc.value.detail['error'] == 'preview_stale'
     assert 'combined' not in world.records  # no target project was created
@@ -211,7 +211,7 @@ async def test_start_refuses_an_invalid_request_as_422(record_world: RecordWorld
     request = world.request(['cars-a', 'cars-b'], {})
     body = CombineStartRequest(**request.model_dump(), expected_preview_sha='x')
     with pytest.raises(RequestRejectedError) as exc:
-        await service.start(None, body)
+        await service.start(body)
     assert exc.value.status_code == 422
     assert exc.value.detail['error'] == 'combine_invalid'
     assert exc.value.detail['report']['errors']

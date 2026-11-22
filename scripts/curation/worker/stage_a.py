@@ -95,7 +95,7 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
             return
         # §5.1.5: bind this item's own project for the duration of
         # its processing on this consumer, so every downstream
-        # config/OpenSearch/registry read below resolves against
+        # config/store/registry read below resolves against
         # the item's project, not whatever project a previous item
         # on this consumer happened to be. No-op (stays unbound)
         # for legacy single-project tasks with ``project is None``.

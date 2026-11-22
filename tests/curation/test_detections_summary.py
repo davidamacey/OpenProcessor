@@ -11,7 +11,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.db.queries.item_filter import FilterScope
 from src.db.repos.vector_state_counts import LabelStateCounts, StateCounts
 from src.domain.item_filter import ItemFilter
@@ -23,39 +22,15 @@ from src.services.curation.detections_summary import suggested_embed_request
 P = f'{_common.config.api_prefix}/projects/default'
 
 
-def _doc(
-    crop_id: str, name: str | None, state: str | None, *, vector: bool = False
-) -> dict[str, Any]:
-    doc: dict[str, Any] = {'crop_id': crop_id, 'confidence': 0.6}
-    if name:
-        doc['proposal_name'] = name
-    if state:
-        doc['embedding_state'] = state
-    if vector:
-        doc['pe_embedding'] = [1.0]
-    return doc
-
-
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    docs = [
-        _doc('a', 'person', 'embedded', vector=True),
-        _doc('b', 'person', 'not_selected'),
-        _doc('c', 'person', 'not_selected'),
-        _doc('d', 'car', 'embedded', vector=True),
-        _doc('e', 'car', 'failed'),
-        _doc('f', 'dog', None),
-        _doc('g', None, 'deferred'),
-    ]
-    fake = QueryFakeOpenSearch({'items': {d['crop_id']: d for d in docs}})
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
 
     async def no_database() -> Any:  # a dry run enqueues no job, so it opens no session
         yield None

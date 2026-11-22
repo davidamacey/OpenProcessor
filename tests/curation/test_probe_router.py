@@ -17,15 +17,12 @@ if TYPE_CHECKING:
 
 def _client() -> TestClient:
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        AsyncMock()
-    )  # FastAPI parses a class here as a dependency with parameters
 
     async def no_database():  # the refusals under test come before any job row
         yield None

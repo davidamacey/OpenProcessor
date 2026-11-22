@@ -44,7 +44,7 @@ def client(monkeypatch: pytest.MonkeyPatch):
 
     import src.config.curation_accessors as accessors
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.services.curation import semantic_search_image
 
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
@@ -70,7 +70,6 @@ def client(monkeypatch: pytest.MonkeyPatch):
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()
     app.dependency_overrides[get_db] = no_database
     c = TestClient(app)
     c.calls = calls  # type: ignore[attr-defined]

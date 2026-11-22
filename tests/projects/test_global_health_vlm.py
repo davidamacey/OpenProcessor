@@ -20,8 +20,8 @@ class _Labeler:
 
 
 class _Store:
-    async def ensure_fresh(self, _client: Any) -> None:
-        return None
+    async def ensure_fresh(self, max_age_s: float = 1.0) -> None:
+        assert isinstance(max_age_s, int | float), 'ensure_fresh takes an age in seconds'
 
 
 @pytest.mark.asyncio
@@ -38,6 +38,6 @@ async def test_global_vlm_status_needs_no_bound_project(monkeypatch: pytest.Monk
     monkeypatch.setattr('src.services.config_store.get_global_config_store', _Store)
     monkeypatch.setattr(vlm_factory, 'labeler_for', lambda _endpoint, _pack, **_kw: _Labeler())
 
-    status = await health.vlm_status(object(), scoped=False)
+    status = await health.vlm_status(scoped=False)
 
     assert status == {'reachable': True, 'model': 'served-model'}

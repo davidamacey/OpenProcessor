@@ -52,7 +52,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> _Client:
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
     calls = search_fakes.install(monkeypatch)
@@ -64,7 +64,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> _Client:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.state.pe_encoder = _fake_pe_encoder()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()
     app.dependency_overrides[get_db] = no_database
     client = _Client(app)
     client.fake_encoder = app.state.pe_encoder

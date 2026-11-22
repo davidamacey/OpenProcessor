@@ -74,8 +74,6 @@ from src.services.near_duplicates.content_key import content_image_id
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Sequence
 
-    from opensearchpy import AsyncOpenSearch
-
     from src.clients.pe_encoder import PEEncoder
     from src.clients.triton_pool_core import AsyncTritonPool
     from src.config import CurationConfig, DetectionProfile
@@ -119,7 +117,6 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         registry: ClassRegistryFile,
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
-        opensearch: AsyncOpenSearch | Any | None = None,
         later_profiles: Sequence[DetectionProfile] = (),
         config: CurationConfig | None = None,
         policy: IngestPolicy | None = None,
@@ -127,8 +124,6 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         class_ensurer: ClassEnsurer | None = None,
         frame_engine: AsyncTritonPool | Any | None = None,
     ) -> None:
-        # Accept either a wrapper exposing `.client` or a raw AsyncOpenSearch.
-        self.opensearch = getattr(opensearch, 'client', opensearch)
         self.triton_pool = triton_pool
         # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.
         self.frame_engine = frame_engine

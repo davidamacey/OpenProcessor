@@ -59,7 +59,7 @@ def _bound(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_run_is_called_once_with_the_params_the_client_and_a_progress(
+async def test_the_run_is_called_once_with_the_params_and_a_progress(
     monkeypatch,
 ) -> None:
     calls: list[dict[str, Any]] = []
@@ -75,7 +75,6 @@ async def test_the_run_is_called_once_with_the_params_the_client_and_a_progress(
     ctx = _Ctx({'run_vlm': True})
     assert await trigger.autolabel(ctx) == {'stages': {}}  # type: ignore[arg-type]
     assert len(calls) == 1
-    assert calls[0]['opensearch'] == 'client:opensearch'
     assert calls[0]['run_vlm'] is True
     assert ctx.snapshots[-1] == (4, 10, 'vlm')
 
@@ -128,7 +127,7 @@ class _Progress:
 
 def _run(progress: _Progress) -> Run:
     return Run(
-        opensearch=None, progress=progress, class_id=None, cluster_uid=None, item_filter=None,
+        progress=progress, class_id=None, cluster_uid=None, item_filter=None,
         scope_filter=None,  # type: ignore[arg-type]
     )  # fmt: skip
 

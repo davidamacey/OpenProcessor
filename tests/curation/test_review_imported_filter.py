@@ -10,12 +10,10 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _msearch_fake import install_msearch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import BASE
-from curation.query_fakes import QueryFakeOpenSearch
 
 
 ITEMS = 'items'
@@ -25,15 +23,13 @@ ITEMS = 'items'
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     async def _noop(*_a: Any, **_k: Any) -> None:
         return None
 
-    fake = install_msearch(QueryFakeOpenSearch({ITEMS: {}}))
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as c:
         yield c
 

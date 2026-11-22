@@ -78,7 +78,7 @@ def test_delete_last_active_project_refused() -> None:
     default_record = asyncio.run(seed_default_project(client))
     asyncio.run(lifecycle.create_project(slug='only', display_name='Only'))
     asyncio.run(
-        lifecycle.archive_project(client, slug='default', expected_revision=default_record.revision)
+        lifecycle.archive_project(slug='default', expected_revision=default_record.revision)
     )
     asyncio.run(registry.ensure_fresh())
     with pytest.raises(RequestRejectedError) as exc_info:
@@ -218,7 +218,6 @@ def test_drain_timeout_rollback_preserves_a_concurrent_patch(monkeypatch) -> Non
     async def _patch_mid_drain():
         await asyncio.sleep(0.06)  # after finish's initial read, before its timeout
         return await lifecycle.patch_project(
-            client,
             slug='alpha',
             display_name='Renamed mid-drain',
             description=None,

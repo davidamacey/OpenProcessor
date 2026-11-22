@@ -204,7 +204,7 @@ def build_env(
     from _curation_app import SCOPED, mount_curation_routers
 
     import src.config.curation_accessors as accessors
-    from src.routers.curation import _common, _raw_opensearch_dep, crops_write, router
+    from src.routers.curation import _common, crops_write, router
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setattr(accessors, '_default_curation_config', None)
@@ -214,6 +214,5 @@ def build_env(
     fake = InstrumentedFake({items_index(): docs or {}})
     app = mount_curation_routers(FastAPI(), router)
     app.exception_handler(OCCFinalConflictError)(occ_final_conflict_response)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     app.dependency_overrides[_common._registry_dep] = lambda: registry
     return OpsEnv(TestClient(app, raise_server_exceptions=False), fake, registry, class_ids, SCOPED)

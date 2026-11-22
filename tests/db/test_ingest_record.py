@@ -139,11 +139,9 @@ def _get(project_slug: str, route: str) -> Any:
     from _curation_app import mount_curation_routers
 
     from src.routers.curation import crops_list, images_view
-    from src.routers.curation._common import OpenSearchDep
 
     app = FastAPI()
     mount_curation_routers(app, crops_list.router, images_view.router)
-    app.dependency_overrides[OpenSearchDep.__metadata__[0].dependency] = lambda: None
     with TestClient(app) as client:
         return client.get(f'/curation/projects/{project_slug}/{route}')
 

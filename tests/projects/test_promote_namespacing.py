@@ -160,13 +160,9 @@ def test_requested_name_with_reserved_separator_is_rejected(
     from _curation_app import SCOPED, curation_test_app
     from fastapi.testclient import TestClient
 
-    from src.routers.curation._common import _raw_opensearch_dep
     from src.routers.curation.train import router as curation_train_router
 
     app = curation_test_app(curation_train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        AsyncMock()
-    )  # FastAPI parses a class here as a dependency with parameters
 
     with TestClient(app) as client:
         resp = client.post(

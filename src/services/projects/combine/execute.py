@@ -158,7 +158,6 @@ async def _close_operation(
 
 async def run_combine(
     ctx: JobContext,
-    client: Any,
     *,
     plan: Plan,
     sources: list[ProjectRecord],
@@ -172,10 +171,8 @@ async def run_combine(
     ``settle(ok)`` moves the target out of ``building`` and runs before the job ends. A failure
     settles the target as failed and re-raises, so the wrapper records the job as ``failed``
     with the error; a cancelled run settles it failed as well (cancel is terminal) and returns
-    ``None``. A run that lost its lease writes nothing more. ``client`` is only what ``settle``
-    passes on to the lifecycle.
+    ``None``. A run that lost its lease writes nothing more.
     """
-    del client
     try:
         with bind_project(target):
             return await _run(ctx, plan, sources, target, settle, location_policy)

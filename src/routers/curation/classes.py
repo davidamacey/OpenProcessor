@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
+from fastapi import HTTPException
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._class_hotkeys import project_reserved_hotkeys
 from src.routers.curation._class_models import ClassEntry, ClassListResponse
-from src.routers.curation._common import _raw_opensearch_dep, get_class_registry, router
+from src.routers.curation._common import get_class_registry, router
 from src.schemas.curation.classes import ClassSourceList
 from src.services.curation.class_counts import read_class_counts
 from src.services.curation.class_sources import class_source_catalog
 from src.services.curation.dataset_thresholds import adequacy, dataset_thresholds
 
 
-@router.get(
-    '/class_sources', dependencies=[Depends(_raw_opensearch_dep)], response_model=ClassSourceList
-)
+@router.get('/class_sources', response_model=ClassSourceList)
 async def list_class_sources() -> dict[str, list[dict[str, str]]]:
     """Every ``class_source`` value this deployment can write.
 

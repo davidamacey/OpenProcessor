@@ -39,13 +39,12 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     monkeypatch.setenv('OP_SEMANTIC_SEARCH_ENABLED', 'true')
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.state.pe_encoder = PEEncoder(triton_client_factory=_NotReadyClient)
-    app.dependency_overrides[_raw_opensearch_dep] = _opensearch
     app.dependency_overrides[get_db] = no_database
     return TestClient(app)
 

@@ -9,14 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import functools
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.core.logging import get_logger
 from src.db.session import async_session_factory
-from src.services.curation.job_binding import opensearch_client
 from src.tasks.runtime.context import JobResult
 from src.tasks.runtime.register import register_job
 
@@ -26,11 +24,7 @@ if TYPE_CHECKING:
 
     from src.tasks.runtime.context import JobContext
 
-OPENSEARCH_TIMEOUT_S = 60
 logger = get_logger(__name__)
-
-
-_opensearch = functools.partial(opensearch_client, OPENSEARCH_TIMEOUT_S)
 
 
 async def bound_project(ctx: JobContext) -> AbstractContextManager[Any]:
@@ -75,8 +69,7 @@ async def open_vocab_drain(ctx: JobContext) -> dict[str, Any]:
     from src.services.detection.segmenter_http import segment_image_http
 
     with await bound_project(ctx):
-        opensearch = await ctx.client('opensearch')
-        service = await (await ctx.client('ingest')).service(opensearch)
+        service = await (await ctx.client('ingest')).service()
 
         async def batch_done(tried: int) -> None:
             await ctx.progress(tried, None, 'drain')
@@ -227,7 +220,7 @@ register_job('project_delete', project_delete)
 register_job(
     'open_vocab_drain',
     open_vocab_drain,
-    client_factories={'opensearch': _opensearch, 'ingest': _ingest},
+    client_factories={'ingest': _ingest},
 )
 register_job(
     'directory_ingest', directory_ingest, client_factories={'opensearch_client': _search_service}

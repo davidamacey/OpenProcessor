@@ -437,7 +437,6 @@ def _dedup_stats(
 
 
 async def analyze(
-    client: Any,
     request: CombineRequest,
     records: list[ProjectRecord],
     *,
@@ -445,7 +444,6 @@ async def analyze(
 ) -> Analysis:
     """Read the sources and compute the whole plan. ``records`` are in
     ``request.sources`` order, every source present."""
-    del client
     from src.config.curation_accessors import base_curation_config
     from src.config.projects import new_project_record
 

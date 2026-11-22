@@ -35,11 +35,6 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any):
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.app.resources.get_async_triton_pool', Pool)
 
-    # The real dependency (it refreshes the project's config store) over a fake client.
-    async def _make() -> Any:
-        return object()
-
-    monkeypatch.setattr('src.services.projects.guard.make_curation_opensearch', _make)
     from _curation_app import mount_curation_routers
 
     app = FastAPI()
