@@ -7,10 +7,11 @@ Pure: no database, no clock, no network.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, Literal
 
+from src.domain.capture_metadata import CaptureMetadata, _gps_offset
 from src.domain.location_policy import COARSE_DECIMALS, LOCATION_POLICIES
 
 
@@ -76,6 +77,44 @@ class FileTracks:
     content_identifier: str | None
     streams: StreamFacts
     segments: tuple[tuple[TrackFix, ...], ...]
+
+
+def _naive_iso(moment: datetime) -> str:
+    return (
+        moment.astimezone(UTC)
+        .replace(tzinfo=None)
+        .isoformat(timespec='milliseconds' if moment.microsecond else 'seconds')
+    )
+
+
+def video_clock(
+    capture: CaptureMetadata, tracks: FileTracks
+) -> tuple[CaptureMetadata, datetime | None]:
+    """The capture of a video once its own GPS track has been asked, and the UTC time of media time 0.
+
+    A video whose offset source is ``none`` or ``make_table`` has no zone it can trust: its first
+    fix gives the start (the fix's UTC time minus its place on the media timeline, a missing one
+    counting as 0, because a GPS lock takes seconds), and with the container's local time the offset
+    (``track_utc_delta``, rounded as the capture reader rounds a GPS offset). Any other offset source
+    already has its UTC time and keeps it. ``None`` is a floating time: no start, no end."""
+    fixes = [fix for segment in tracks.segments for fix in segment]
+    if capture.offset_source in {'none', 'make_table'} and fixes:
+        first = min(fixes, key=lambda f: f.t_utc)
+        start = first.t_utc - timedelta(seconds=first.t_media_s or 0.0)
+        local = None if capture.taken_local is None else datetime.fromisoformat(capture.taken_local)
+        offset = None if local is None else _gps_offset(local.replace(tzinfo=UTC), start)
+        return (
+            replace(
+                capture,
+                taken_utc=_naive_iso(start),
+                offset_minutes=offset,
+                offset_source='track_utc_delta',
+            ),
+            start,
+        )
+    if capture.taken_utc is None:
+        return capture, None
+    return capture, datetime.fromisoformat(capture.taken_utc).replace(tzinfo=UTC)
 
 
 # --- thinning and the location policy ------------------------------------------------------------

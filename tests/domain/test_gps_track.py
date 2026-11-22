@@ -8,16 +8,20 @@ from itertools import pairwise
 import pytest
 
 from src.core.upload_limits import GPX_MAX_BYTES
+from src.domain.capture_metadata import CaptureMetadata
 from src.domain.gps_track import (
     MAX_SEGMENTS,
     SEGMENT_MAX_POINTS,
+    FileTracks,
     GpxRefusedError,
+    StreamFacts,
     TrackFix,
     apply_track_policy,
     cut_segments,
     parse_gpx,
     summarise,
     thin_per_second,
+    video_clock,
 )
 
 
@@ -131,3 +135,59 @@ def test_segments_become_rows_and_bad_points_are_dropped() -> None:
 def test_something_that_is_not_gpx_is_refused() -> None:
     with pytest.raises(GpxRefusedError, match='not a GPX'):
         parse_gpx(b'<html></html>', max_bytes=GPX_MAX_BYTES)
+
+
+_STREAMS = StreamFacts(None, None, None, None, None, 'mp4', None, None)
+
+
+def _tracks(*fixes: TrackFix) -> FileTracks:
+    return FileTracks(bool(fixes), None, None, _STREAMS, (tuple(fixes),) if fixes else ())
+
+
+def _capture(local: str | None, offset_source: str, utc: str | None = None) -> CaptureMetadata:
+    return CaptureMetadata(
+        exif_status='ok',
+        taken_local=local,
+        taken_utc=utc,
+        offset_source=offset_source,  # type: ignore[arg-type]
+        time_source='container',
+    )
+
+
+def test_the_start_of_a_video_is_the_first_fix_minus_its_media_time() -> None:
+    capture = _capture('2023-10-10T14:00:02', 'none')
+
+    clock, start = video_clock(capture, _tracks(_fix(10, t_media_s=8.0), _fix(11, t_media_s=9.0)))
+
+    assert start == START + timedelta(seconds=2), 'a GPS lock at media time 8 s is not the start'
+    assert clock.taken_utc == '2023-10-10T12:00:02'
+    assert clock.offset_minutes == 120
+    assert clock.offset_source == 'track_utc_delta'
+
+
+def test_a_fix_without_media_time_counts_as_the_start() -> None:
+    _, start = video_clock(_capture('2023-10-10T12:00:00', 'make_table'), _tracks(_fix(0)))
+    assert start == START
+
+
+def test_a_known_offset_keeps_its_utc_time_and_ignores_the_track() -> None:
+    capture = _capture('2023-10-10T14:00:00', 'container_offset', utc='2023-10-10T12:00:00')
+
+    clock, start = video_clock(capture, _tracks(_fix(500, t_media_s=0.0)))
+
+    assert clock is capture
+    assert start == START
+
+
+def test_a_floating_time_without_a_track_has_no_start() -> None:
+    clock, start = video_clock(_capture('2023-10-10T14:00:00', 'none'), _tracks())
+    assert start is None
+    assert clock.offset_source == 'none'
+
+
+def test_a_track_whose_clock_is_no_zone_away_gives_a_start_but_no_offset() -> None:
+    clock, start = video_clock(
+        _capture('2023-10-12T14:00:00', 'none'), _tracks(_fix(0, t_media_s=0.0))
+    )
+    assert start == START
+    assert clock.offset_minutes is None

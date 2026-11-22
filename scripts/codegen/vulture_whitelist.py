@@ -291,6 +291,3 @@ _.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: 
 _.playable_folder  # src/domain/video_keys.py the store folder of one prepared video version: first caller lane L-V3a-2 (chapter 4); entry removed by that lane
 _.remux_file  # src/domain/video_keys.py the remuxed MP4 inside a folder: first caller lane L-V3a-2 (chapter 4); entry removed by that lane
 _.hls_file  # src/domain/video_keys.py a file of an HLS folder: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.tracks  # PhotoPathClient.tracks: first caller lane L-M1b step 3 (chapter 4); entry removed by that step
-_.GPX_MAX_BYTES  # src/core/upload_limits.py the GPX upload bound: first caller lane L-M1b step 5 (chapter 4); entry removed by that step
-_.apply_track_policy  # src/domain/gps_track.py the location policy over a track: first caller lane L-M1b step 3 (chapter 4); entry removed by that step
