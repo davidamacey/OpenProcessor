@@ -121,14 +121,16 @@ fn manifest_dir() -> &'static Path {
 
 /// The dump without the psql meta-commands (`\restrict`, `\unrestrict`) pg_dump 18 writes, which
 /// are not SQL, without `CREATE SCHEMA public` (the container already has it), and without the
-/// comment on the `vector` extension (the superuser installs it, see [`VECTOR_EXTENSION_SQL`], and
-/// only an extension's owner may comment on it).
+/// statements on the `vector` extension (the superuser installs it, see [`VECTOR_EXTENSION_SQL`]; only
+/// an extension's owner may comment on it, and the PostgreSQL manual does not promise that
+/// `CREATE EXTENSION IF NOT EXISTS` skips the privilege check for an extension that exists).
 fn sql_of_dump(dump: &str) -> String {
     dump.lines()
         .filter(|line| {
             !line.starts_with('\\')
                 && *line != "CREATE SCHEMA public;"
                 && !line.starts_with("COMMENT ON EXTENSION vector ")
+                && !line.starts_with("CREATE EXTENSION IF NOT EXISTS vector ")
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -413,9 +415,12 @@ mod tests {
     }
 
     #[test]
-    fn the_dump_loses_the_comment_on_the_vector_extension_only() {
-        let dump = "COMMENT ON EXTENSION vector IS 'v';\nCOMMENT ON EXTENSION pg_trgm IS 't';\n";
-        assert_eq!(sql_of_dump(dump), "COMMENT ON EXTENSION pg_trgm IS 't';");
+    fn the_dump_loses_the_statements_on_the_vector_extension_only() {
+        let dump = "CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;\nCOMMENT ON EXTENSION vector IS 'v';\nCREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\nCOMMENT ON EXTENSION pg_trgm IS 't';\n";
+        assert_eq!(
+            sql_of_dump(dump),
+            "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;\nCOMMENT ON EXTENSION pg_trgm IS 't';"
+        );
     }
 
     #[test]
