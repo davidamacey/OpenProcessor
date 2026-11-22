@@ -1,0 +1,320 @@
+"""Time every budgeted library read against a library project and compare it with its budget.
+
+The budgets are those of ``00_photo_library_plan.md`` section 10 (p95 server time, warm, one replica),
+for the server reads that are a database statement: the constants in :data:`BUDGETS` give the 500k and
+the 5M column. Each row runs its statement ``--runs`` times in each of ``--repetitions`` repetitions
+(three by default) after one warm-up run, as the application role inside the project's scope, and records
+the 50th, 95th and 99th percentile, the load average at the row, and the statement's
+``EXPLAIN (ANALYZE, BUFFERS)`` (https://www.postgresql.org/docs/18/sql-explain.html) in
+``<out>/explain/<row>.txt``. The verdict is the worst repetition's p95 against the budget. Statements are
+the reads of INTERFACE section 5 written against the tables; they are not the route code, so a lane that
+changes its read changes the row here too. Client times, thumbnails, previews, ingest and render
+budgets are measured by other benches. The OpenSearch heap is not recorded: the library reads do not use it.
+
+    library_bench_budgets.py --project bench-main --scale 5m --out artifacts_local/bench/lib-5m
+    library_bench_budgets.py --project bench-main --scale 5m --rows people --out ...   # gate row 8
+
+Exit code 1 when a row is over its budget. Run it under the host lock; label every result "replica".
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import math
+import os
+import sys
+import time
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+REPO_ROOT: Final = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+SCALES: Final = ('500k', '5m')
+GROUPS: Final = ('all', 'people')
+WARM_UP_RUNS: Final = 1
+HOST_FIELDS: Final = ('server_version', 'shared_buffers', 'work_mem', 'effective_cache_size')
+
+
+@dataclass(frozen=True)
+class Budget:
+    """One budgeted read: the p95 budget in milliseconds at 500k and at 5M rows, and its statement."""
+
+    name: str
+    route: str
+    ms_500k: float
+    ms_5m: float
+    statement: str
+    group: str = 'all'
+    needs: tuple[str, ...] = ()
+    """Probe values the statement takes; a row whose probe finds nothing is skipped and says so."""
+
+    def budget(self, scale: str) -> float:
+        return self.ms_500k if scale == '500k' else self.ms_5m
+
+
+# the statements are fixed text with bind parameters only; nothing here is built from input
+BUDGETS: Final = (
+    Budget(
+        'timeline_buckets', '{L}/timeline/buckets', 150, 400,
+        'SELECT bucket, sum(n) AS n FROM sum_timeline_now WHERE project_id = :p AND vis = 0 '
+        'GROUP BY bucket HAVING sum(n) > 0 ORDER BY bucket DESC',
+    ),
+    Budget(
+        'timeline_photos', '{L}/timeline/photos (one month, 200 tiles)', 120, 250,
+        'SELECT photo_key, taken_local FROM photo_state WHERE project_id = :p '
+        'AND taken_local >= :month AND taken_local < :next_month '
+        'AND NOT hidden AND NOT archived AND trashed_at IS NULL '
+        'ORDER BY taken_local DESC NULLS LAST, photo_key DESC LIMIT 200',
+        needs=('month', 'next_month'),
+    ),
+    Budget(
+        'search', '{L}/search text + 3 filters, page 100', 300, 600,
+        'SELECT st.photo_key FROM photo_search s JOIN photo_state st ON st.photo_key = s.photo_key '
+        "WHERE s.project_id = :p AND st.project_id = :p AND s.doc @@ websearch_to_tsquery('simple', :word) "
+        'AND st.taken_local >= :since AND st.lat IS NOT NULL '
+        'AND NOT st.hidden AND NOT st.archived AND st.trashed_at IS NULL '
+        'ORDER BY st.taken_local DESC NULLS LAST, st.photo_key DESC LIMIT 100',
+        needs=('word', 'since'),
+    ),
+    Budget(
+        'smart_album_preview', '{L}/smart_albums/preview', 300, 800,
+        'SELECT count(*) AS n FROM photo_state WHERE project_id = :p AND favourite AND taken_local >= :since',
+        needs=('since',),
+    ),
+    Budget(
+        'facets', '{L}/facets (6 facets)', 250, 600,
+        "SELECT 'make' AS facet, camera_make AS value, count(*) AS n FROM photo_capture WHERE project_id = :p GROUP BY 2 "
+        "UNION ALL SELECT 'model', camera_model, count(*) FROM photo_capture WHERE project_id = :p GROUP BY 2 "
+        "UNION ALL SELECT 'lens', lens_model, count(*) FROM photo_capture WHERE project_id = :p GROUP BY 2 "
+        "UNION ALL SELECT 'year', date_part('year', taken_local)::text, count(*) FROM photo_capture WHERE project_id = :p GROUP BY 2 "
+        "UNION ALL SELECT 'orientation', orientation::text, count(*) FROM photo_capture WHERE project_id = :p GROUP BY 2 "
+        "UNION ALL SELECT 'located', has_location::text, count(*) FROM photo_capture WHERE project_id = :p GROUP BY 2",
+    ),
+    Budget(
+        'map_cells', '{P}/map/cells with a library filter', 300, 700,
+        'SELECT floor(lat / 0.5) AS cy, floor(lon / 0.5) AS cx, count(*) AS n FROM photo_state '
+        'WHERE project_id = :p AND lat IS NOT NULL '
+        'AND point(lon, lat) <@ box(point(:west, :south), point(:east, :north)) GROUP BY 1, 2',
+        needs=('west', 'south', 'east', 'north'),
+    ),
+    Budget(
+        'track', '{L}/tracks/{track_id}', 200, 300,
+        'SELECT s.photo_key FROM media_tracks t JOIN photo_state s ON s.project_id = t.project_id '
+        'AND s.lat IS NOT NULL AND point(s.lon, s.lat) <@ box(point(t.min_lon, t.min_lat), point(t.max_lon, t.max_lat)) '
+        'WHERE t.project_id = :p AND t.track_key = :track ORDER BY s.taken_local DESC NULLS LAST, s.photo_key DESC LIMIT 200',
+        needs=('track',),
+    ),
+    Budget(
+        'people', '{L}/people', 200, 400,
+        "SELECT entity_key, name, member_count FROM entity_state WHERE project_id = :p AND kind = 'person' "
+        "AND state = 'active' AND NOT hidden ORDER BY member_count DESC, entity_key LIMIT 100",
+        group='people',
+    ),
+    Budget(
+        'person_photos', '{L}/people/{person_id}/photos page', 150, 300,
+        'SELECT st.photo_key FROM membership_state m JOIN photo_state st ON st.photo_key = m.subject_key '
+        "WHERE m.project_id = :p AND m.entity_key = :person AND m.subject_kind = 'photo' "
+        'ORDER BY st.taken_local DESC NULLS LAST, st.photo_key DESC LIMIT 100',
+        group='people',
+        needs=('person',),
+    ),
+)  # fmt: skip
+
+# one probe: the statement that finds the value, and the names it gives (None rows mean "not there")
+PROBES: Final = {
+    'month': (
+        "SELECT bucket AS month, (bucket + interval '1 month')::date AS next_month FROM sum_timeline_now "
+        "WHERE project_id = :p AND vis = 0 AND bucket > DATE '0001-01-01' GROUP BY bucket HAVING sum(n) > 0 "
+        'ORDER BY sum(n) DESC, bucket LIMIT 1 OFFSET 0'
+    ),
+    'since': (
+        "SELECT (max(taken_local) - interval '3 years')::date AS since FROM photo_state WHERE project_id = :p"
+    ),
+    'word': (
+        "SELECT word FROM ts_stat('SELECT doc FROM photo_search WHERE project_id = ''' || :p || ''' LIMIT 20000') "
+        'ORDER BY ndoc DESC, word OFFSET 10 LIMIT 1'
+    ),
+    'box': (
+        'SELECT percentile_cont(0.25) WITHIN GROUP (ORDER BY lon) AS west, '
+        'percentile_cont(0.25) WITHIN GROUP (ORDER BY lat) AS south, '
+        'percentile_cont(0.75) WITHIN GROUP (ORDER BY lon) AS east, '
+        'percentile_cont(0.75) WITHIN GROUP (ORDER BY lat) AS north '
+        'FROM (SELECT lat, lon FROM photo_state WHERE project_id = :p AND lat IS NOT NULL LIMIT 20000) g'
+    ),
+    'track': 'SELECT track_key AS track FROM media_tracks WHERE project_id = :p ORDER BY track_key LIMIT 1',
+    'person': (
+        "SELECT entity_key AS person FROM entity_state WHERE project_id = :p AND kind = 'person' "
+        'ORDER BY member_count DESC, entity_key LIMIT 1'
+    ),
+}
+PROBE_OF: Final = {
+    'month': 'month', 'next_month': 'month', 'since': 'since', 'word': 'word',
+    'west': 'box', 'south': 'box', 'east': 'box', 'north': 'box', 'track': 'track', 'person': 'person',
+}  # fmt: skip
+
+
+def percentile(values: Sequence[float], q: float) -> float:
+    """The nearest-rank ``q`` quantile (0 < q <= 1) of ``values``."""
+    if not values:
+        raise ValueError('no values')
+    if not 0 < q <= 1:
+        raise ValueError(f'quantile {q} is not in (0, 1]')
+    ordered = sorted(values)
+    return ordered[max(0, math.ceil(q * len(ordered)) - 1)]
+
+
+def verdict(p95_by_repetition: Sequence[float], budget_ms: float) -> str:
+    """``pass`` when every repetition's p95 is within the budget, else ``over``."""
+    return 'pass' if max(p95_by_repetition) <= budget_ms else 'over'
+
+
+def select_rows(group: str) -> tuple[Budget, ...]:
+    if group not in GROUPS:
+        raise ValueError(f'--rows must be one of {GROUPS}, not {group!r}')
+    return tuple(b for b in BUDGETS if group in ('all', b.group))
+
+
+def probes_needed(rows: Sequence[Budget]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(PROBE_OF[n] for b in rows for n in b.needs))
+
+
+def row_summary(
+    budget: Budget, scale: str, repetitions: Sequence[Sequence[float]], load: float
+) -> dict[str, Any]:
+    """The report row of one budget from the timings (milliseconds) of each repetition."""
+    pooled = [t for rep in repetitions for t in rep]
+    p95s = [percentile(rep, 0.95) for rep in repetitions]
+    return {
+        'row': budget.name,
+        'route': budget.route,
+        'budget_p95_ms': budget.budget(scale),
+        'p50_ms': round(percentile(pooled, 0.5), 2),
+        'p95_ms': round(percentile(pooled, 0.95), 2),
+        'p99_ms': round(percentile(pooled, 0.99), 2),
+        'p95_by_repetition_ms': [round(v, 2) for v in p95s],
+        'runs': len(pooled),
+        'load_avg_1m': round(load, 2),
+        'verdict': verdict(p95s, budget.budget(scale)),
+    }
+
+
+async def find_probes(session: Any, project: uuid.UUID, names: Sequence[str]) -> dict[str, Any]:
+    """The probe values the rows need, read from the project's own data."""
+    found: dict[str, Any] = {}
+    for name in names:
+        row = (await session.execute(text(PROBES[name]), {'p': str(project)})).mappings().first()
+        if row is not None and all(v is not None for v in row.values()):
+            found.update(row)
+    return found
+
+
+async def time_row(
+    session: Any, budget: Budget, params: Mapping[str, Any], runs: int
+) -> list[float]:
+    """``runs`` timings in milliseconds of the statement (the first, warm-up run is not kept)."""
+    statement = text(budget.statement)
+    for _ in range(WARM_UP_RUNS):
+        await session.execute(statement, params)
+    timings: list[float] = []
+    for _ in range(runs):
+        started = time.perf_counter()
+        await session.execute(statement, params)
+        timings.append((time.perf_counter() - started) * 1000)
+    return timings
+
+
+async def explain_row(session: Any, budget: Budget, params: Mapping[str, Any]) -> str:
+    result = await session.execute(text(f'EXPLAIN (ANALYZE, BUFFERS) {budget.statement}'), params)
+    return '\n'.join(r[0] for r in result.all())
+
+
+async def host_header(session: Any, project: uuid.UUID) -> dict[str, Any]:
+    header: dict[str, Any] = {'cpus': os.cpu_count(), 'load_avg': os.getloadavg()}
+    for name in HOST_FIELDS:
+        header[name] = (await session.execute(text(f'SHOW {name}'))).scalar_one()
+    header['photo_state_rows'] = (
+        await session.execute(
+            text('SELECT count(*) FROM photo_state WHERE project_id = :p'), {'p': str(project)}
+        )
+    ).scalar_one()
+    return header
+
+
+async def run(a: argparse.Namespace, project: uuid.UUID) -> dict[str, Any]:
+    from src.db.session import async_session_factory, project_tx
+
+    rows = select_rows(a.rows)
+    out = Path(a.out)
+    (out / 'explain').mkdir(parents=True, exist_ok=True)
+    report: dict[str, Any] = {'label': 'replica', 'scale': a.scale, 'rows': []}
+    async with async_session_factory()() as session, project_tx(session, project):
+        report['header'] = await host_header(session, project)
+        values = await find_probes(session, project, probes_needed(rows))
+        for budget in rows:
+            params = {'p': str(project), **{n: values.get(n) for n in budget.needs}}
+            if any(params[n] is None for n in budget.needs):
+                report['rows'].append(
+                    {
+                        'row': budget.name,
+                        'verdict': 'skipped',
+                        'reason': f'no data for {budget.needs}',
+                    }
+                )
+                continue
+            repetitions = [
+                await time_row(session, budget, params, a.runs) for _ in range(a.repetitions)
+            ]
+            summary = row_summary(budget, a.scale, repetitions, os.getloadavg()[0])
+            (out / 'explain' / f'{budget.name}.txt').write_text(
+                await explain_row(session, budget, params)
+            )
+            report['rows'].append(summary)
+    (out / 'bench.json').write_text(json.dumps(report, indent=2, default=str) + '\n')
+    return report
+
+
+def parse(argv: Sequence[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--project', required=True, help='slug of the library project to time')
+    parser.add_argument(
+        '--scale', choices=SCALES, required=True, help='which budget column applies'
+    )
+    parser.add_argument(
+        '--rows', choices=GROUPS, default='all', help='"people" runs the people rows only'
+    )
+    parser.add_argument('--runs', type=int, default=30, help='timed runs per repetition')
+    parser.add_argument('--repetitions', type=int, default=3)
+    parser.add_argument('--out', required=True, help='folder for bench.json and the EXPLAIN files')
+    a = parser.parse_args(argv)
+    if a.runs < 1 or a.repetitions < 1:
+        parser.error('--runs and --repetitions must be at least 1')
+    return a
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    from scripts.validation.ch2_seed_rows import connect_super, project_id_of, raw_of
+    from src.db.engine import run_with_engine
+
+    a = parse(argv)
+    with connect_super() as sa:
+        project = project_id_of(raw_of(sa), a.project)
+    report = asyncio.run(run_with_engine(run(a, project), 'op-library-bench'))
+    for row in report['rows']:
+        sys.stdout.write(json.dumps(row) + '\n')
+    return 1 if any(r['verdict'] == 'over' for r in report['rows']) else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
