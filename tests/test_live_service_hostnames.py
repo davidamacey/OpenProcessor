@@ -23,5 +23,5 @@ def test_all_replicas_of_a_service_are_named(monkeypatch: pytest.MonkeyPatch) ->
         return subprocess.CompletedProcess(argv, 0, stdout='host-a\nhost-b\n', stderr='')
 
     monkeypatch.setattr(_compose, 'compose', fake_compose)
-    monkeypatch.setattr(_compose.subprocess, 'run', fake_run)
+    monkeypatch.setattr(_compose, 'run_logged', fake_run)
     assert _compose.service_hostnames('jobs-worker') == {'host-a', 'host-b'}
