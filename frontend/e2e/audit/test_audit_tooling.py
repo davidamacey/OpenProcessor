@@ -737,3 +737,41 @@ def test_the_many_state_of_a_photo_list_serves_a_capped_total_and_full_does_not(
     page.unroute_all()
     open_served_state(page, view_id, 'full')
     assert json.loads(answer_of(page, path)[1])['total_capped'] is False
+
+
+# ---- the library stubs answer every address a press can reach (A11)
+
+
+def post_status(page, path: str) -> int:
+    return page.evaluate(
+        "async (p) => (await fetch(p, {method: 'POST', headers: {'content-type': "
+        "'application/json'}, body: JSON.stringify({selection: null, destination: 'x'})})).status",
+        path,
+    )
+
+
+def test_the_library_stubs_serve_what_a_press_on_a_photo_album_person_or_track_opens(page):
+    serve_site(page, {'/': '<main>fixture</main>'})
+    page.goto(f'{SITE}/')
+    stub = states.load('harness.stub').Stub(page)
+    states.baseline.serve_library_family(stub)
+    data = states.load('library.stub_data')
+    base = data.LIBRARY_PREFIX
+    photo = data.photo_id('2024-12', 3)
+    detail = json.loads(answer_of(page, f'{base}/library/photos/{photo}')[1])
+    # The links of a served photo lead to a served album and person.
+    faces_photo = detail['albums'][0]['album_id']
+    assert answer_of(page, f'{base}/library/albums/{faces_photo}')[0] == 200
+    for path in (
+        f'{base}/library/photos/along-3',
+        f'{base}/library/photos/along-3/neighbours',
+        f'{base}/library/photos/by_content/{photo}',
+        f'{base}/library/tracks/trk-2',
+        f'{base}/library/people/person-000',
+    ):
+        assert answer_of(page, path)[0] == 200, path
+    assert json.loads(answer_of(page, f'{base}/library/tracks/trk-2')[1])['track_id'] == 'trk-2'
+    assert post_status(page, f'{base}/library/sidecars/export') == 202
+    assert answer_of(page, f'{base}/jobs/job-sidecars')[0] == 200
+    assert stub.handler_errors == []
+    assert stub.unhandled == []

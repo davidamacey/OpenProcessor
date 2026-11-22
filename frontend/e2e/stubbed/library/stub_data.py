@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from fixtures.contract import job
 from fixtures.wire import project, projects_response
 from harness.constants import API_PREFIX
 
@@ -244,4 +245,24 @@ def serve_report(stub: Any, report: dict[str, Any] | None = None) -> dict[str, A
     served = report if report is not None else metadata_report()
     serve_library(stub)
     stub.on('GET', r'/library/metadata/report$', served)
+    # Exporting the sidecars queues one job that has finished by the time it is read.
+    stub.on(
+        'POST',
+        r'/library/sidecars/export$',
+        (
+            202,
+            {
+                'kind': 'library_sidecar_export',
+                'kind_label': 'Sidecar export',
+                'id': 'job-sidecars',
+                'label': 'Sidecar export',
+                'started_at': None,
+            },
+        ),
+    )
+    stub.on(
+        'GET',
+        r'/jobs/job-sidecars$',
+        job('job-sidecars', 'completed', kind='library_sidecar_export'),
+    )
     return served

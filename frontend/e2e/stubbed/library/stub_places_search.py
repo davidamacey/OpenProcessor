@@ -242,7 +242,7 @@ def serve_tracks(
         items, nxt = _page(TRACK_CARDS, _query(request), None)
         return _counted(items, nxt, total=len(TRACK_CARDS), tracks=items)
 
-    def one(request: Any, _m: Any) -> dict[str, Any]:
+    def one(request: Any, match: Any) -> dict[str, Any]:
         query = _query(request)
         cursor = query.get('points_cursor', [None])[0]
         cursors.append(cursor)
@@ -252,12 +252,13 @@ def serve_tracks(
         end = min(len(every), start + points_per_page)
         return {
             **full,
+            'track_id': match.group(1),
             'points': every[start:end],
             'next_points_cursor': str(end) if end < len(every) else None,
         }
 
     stub.on('GET', r'/library/tracks$', tracks)
-    stub.on('GET', rf'/library/tracks/{TRACK_ID}$', one)
+    stub.on('GET', r'/library/tracks/([^/]+)$', one)
     return cursors
 
 
