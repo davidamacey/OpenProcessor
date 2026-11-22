@@ -57,6 +57,19 @@ async def _default_primary(session, project, target=Target.ITEM):
         await repo.add_spaces(session, rows)
 
 
+async def test_the_default_spaces_name_distinct_vector_fields(pg_env, catalog) -> None:
+    """The first primary item and box spaces keep the 0.6.0 names the cluster tables carry; a
+    frame space is named by its table (it once shared the item name, told apart by a search index)."""
+    project, _ = make_project(pg_env.conninfo('super'))
+    async with async_session_factory()() as session:
+        await _default_primary(session, project)
+        async with project_tx(session, project):
+            rows = {r.target: r for r in await repo.list_spaces(session, project)}
+    assert rows[Target.ITEM].vector_field == 'pe_embedding'
+    assert rows[Target.BOX].vector_field == 'region_box_embeddings.embedding'
+    assert rows[Target.FRAME].vector_field == rows[Target.FRAME].vector_table
+
+
 async def test_register_and_read_back(pg_env, catalog) -> None:
     project, _ = make_project(pg_env.conninfo('super'))
     async with async_session_factory()() as session:

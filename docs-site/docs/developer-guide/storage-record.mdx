@@ -57,6 +57,12 @@ An embedding space (`embedding_spaces`) names its table in `vector_table`. The t
 from) and a `halfvec` `embedding`. Row-level security applies to every vector table. A subject
 deleted by the fold deletes its vectors in the same transaction.
 
+A space carries no search-index field: it has no index role, state field or nested path, because
+no project owns a search index. Its `vector_field` is only the name the cluster tables record as
+`embedding_field`. It is unique per project; the first primary item and box spaces keep their
+older names (`pe_embedding`, `region_box_embeddings.embedding`) and every other space, a frame
+space included, is named by its `vector_table`.
+
 ## Rebuilding derived data
 
 The state and the summaries are derived, so they can be recomputed without touching a claim.

@@ -57,8 +57,8 @@ def test_a_vector_table_name_belongs_to_one_space(conn, project, version) -> Non
             'AND project_id = %s',
             (project, project),
         )
-    # a box and an item space may share a key: the target is in the table name (the legacy
-    # vector_field stays unique until S9a drops it, so this row names its own)
+    # a box and an item space may share a key: the target is in the table name (vector_field is
+    # unique per project, so this row names its own)
     make_space(
         conn,
         project,
@@ -122,3 +122,30 @@ def test_an_evaluation_of_a_space_against_itself_is_refused(conn, project, versi
     conn.execute(insert, (project, base, cand))
     with pytest.raises(errors.CheckViolation, match='distinct_spaces'):
         conn.execute(insert, (project, base, base))
+
+
+def test_a_space_has_no_search_index_columns(conn) -> None:
+    columns = {
+        r[0]
+        for r in conn.execute(
+            "SELECT column_name FROM information_schema.columns WHERE table_name = 'embedding_spaces'"
+        )
+    }
+    assert 'vector_field' in columns
+    assert not {'index_role', 'state_field', 'nested_path'} & columns
+
+
+def test_two_spaces_of_one_project_cannot_share_a_vector_field(conn, project, version) -> None:
+    make_space(conn, project, version, 'first_v1', role='optional', vector_field='shared')
+    with pytest.raises(errors.UniqueViolation, match='uq_embedding_spaces_vector_field'):
+        make_space(
+            conn,
+            project,
+            version,
+            'frame_v1',
+            target='frame',
+            role='optional',
+            vector_field='shared',
+        )
+    other = make_project(conn, f'p{uuid.uuid4().hex[:12]}')
+    make_space(conn, other, version, 'first_v1', role='optional', vector_field='shared')

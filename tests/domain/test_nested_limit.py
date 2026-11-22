@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.domain.embedding_spaces import Target
+from src.domain.embedding_spaces import BOX_SPACE_NESTED_PREFIX
 from src.domain.nested_limit import (
     ASSIST_FIELD,
     NESTED_DOCS_LIMIT,
@@ -15,16 +15,13 @@ from src.domain.nested_limit import (
     max_boxes_per_item,
     nested_doc_count,
 )
-from tests._legacy_space_names import physical_names
 
 
 EXCLUDES = ['pe_embedding', 'region_box_embeddings']
 
 
 def _extra_path() -> str:
-    path = physical_names('k', Target.BOX).nested_path
-    assert path is not None
-    return path
+    return f'{BOX_SPACE_NESTED_PREFIX}k'
 
 
 def _boxes(n: int) -> list[dict]:

@@ -19,7 +19,6 @@ MODEL_VERSION_STATUSES = ('available', 'deprecated', 'retired')
 SPACE_TARGETS = ('item', 'box', 'frame', 'item_text')
 SPACE_ROLES = ('primary', 'optional', 'candidate')
 SPACE_STATUSES = ('pending', 'building', 'ready', 'retiring', 'retired', 'failed')
-SPACE_INDEX_ROLES = ('images', 'items')
 REINDEX_MODES = ('build', 'backfill', 'clear')
 EVALUATION_PROTOCOLS = ('label_consistency_v1', 'query_set_v1')
 EVALUATION_VERDICTS = ('better', 'tie', 'worse', 'inconclusive')
@@ -71,16 +70,13 @@ class EmbeddingSpace(Base):
         UniqueConstraint(
             'project_id', 'target', 'space_key', name='uq_embedding_spaces_target_space_key'
         ),
-        UniqueConstraint(
-            'project_id', 'index_role', 'vector_field', name='uq_embedding_spaces_vector_field'
-        ),
+        UniqueConstraint('project_id', 'vector_field', name='uq_embedding_spaces_vector_field'),
         UniqueConstraint('vector_table', name='uq_embedding_spaces_vector_table'),
         check('space_key', "space_key ~ '^[a-z][a-z0-9_]{2,47}$'"),
         check('target', in_list('target', SPACE_TARGETS)),
         check('dim', 'dim BETWEEN 8 AND 4096'),
         check('role', in_list('role', SPACE_ROLES)),
         check('status', in_list('status', SPACE_STATUSES)),
-        check('index_role', in_list('index_role', SPACE_INDEX_ROLES)),
         check('primary_is_ready', "role <> 'primary' OR status = 'ready'"),
         Index(
             'uq_embedding_spaces_one_primary',
@@ -105,10 +101,7 @@ class EmbeddingSpace(Base):
     dim: Mapped[int] = mapped_column(Integer)
     role: Mapped[str]
     status: Mapped[str]
-    index_role: Mapped[str]
     vector_field: Mapped[str]
-    state_field: Mapped[str | None]
-    nested_path: Mapped[str | None]
     vector_table: Mapped[str]
     vector_index: Mapped[Any] = mapped_column(JSONB)
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')

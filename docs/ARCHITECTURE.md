@@ -476,7 +476,9 @@ modalities, native dimension, distance, precision, the Triton models that serve 
 parity against the reference, licence). One vector table of one project, written by one
 model version for one target at one dimension, is a **space** (`embedding_spaces`). The registry
 stores the table's name (`vector_table`, `vec.v<lock_key>_<target code>_<space_key>`); every reader
-takes it from a resolved space and never computes it (`src/domain/embedding_spaces.py`).
+takes it from a resolved space and never computes it (`src/domain/embedding_spaces.py`). A space
+has no search-index columns; `vector_field`, unique per project, is only the name the cluster
+tables record as `embedding_field`.
 
 - **Targets and roles.** A space targets `item`, `box`, `frame` or `item_text`. Per target one
   space is `primary` (always `ready`; search and clustering read it), others are `optional` or

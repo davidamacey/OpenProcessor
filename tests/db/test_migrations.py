@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0018_reads_cutover'
+HEAD = '0018a_embedding_space_columns'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -154,4 +154,55 @@ def test_downgrading_0018_gives_a_stored_project_the_prefix_its_index_names_were
     assert sql(pg, 'SELECT index_prefix FROM projects WHERE id = %s', project) == [('op_prj_',)]
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert sql(pg, 'SELECT count(*) FROM projects WHERE id = %s', project) == [(1,)]
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_downgrading_0018a_restores_the_search_columns_of_stored_spaces(pg) -> None:
+    """The restored ``index_role`` is NOT NULL and the old unique key holds, so a database that holds
+    spaces when 0018a is downgraded gets every column filled with what the code derived before it
+    (the index from the target, the box nested path from the field, the item state field); the
+    upgrade then drops them again and renames a frame space that shares its item space's field."""
+    from alembic import command
+    from fixtures.job_rows import make_project, seed_default_spaces, sql
+
+    project = make_project(pg)
+    seed_default_spaces(pg, project)
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0018_reads_cutover')
+        conn.commit()
+    engine.dispose()
+    rows = sql(
+        pg,
+        'SELECT target, index_role, state_field, nested_path FROM embedding_spaces '
+        'WHERE project_id = %s ORDER BY target',
+        project,
+    )
+    assert rows == [
+        ('box', 'items', None, 'region_box_embeddings'),
+        ('frame', 'images', None, None),
+        ('item', 'items', 'embedding_state', None),
+    ]
+    assert sql(
+        pg,
+        "SELECT count(*) FROM pg_constraint WHERE conrelid = 'embedding_spaces'::regclass "
+        "AND conname IN ('ck_embedding_spaces_index_role', 'uq_embedding_spaces_vector_field')",
+    ) == [(2,)]
+    # the old key told an item and a frame space with one field apart by ``index_role``
+    sql(
+        pg,
+        "UPDATE embedding_spaces SET vector_field = 'pe_embedding' "
+        "WHERE project_id = %s AND target = 'frame'",
+        project,
+    )
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(
+        pg,
+        'SELECT target, vector_field = vector_table FROM embedding_spaces '
+        'WHERE project_id = %s ORDER BY target',
+        project,
+    ) == [('box', False), ('frame', True), ('item', False)]
     assert migrate.current(pg.settings) == HEAD

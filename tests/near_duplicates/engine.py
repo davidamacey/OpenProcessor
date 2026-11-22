@@ -115,7 +115,6 @@ async def patch_space_resolution(monkeypatch: pytest.MonkeyPatch, project: uuid.
         row = rows[target]
         return SimpleNamespace(
             space_key=row.space_key,
-            index_role=row.index_role,
             vector_field=row.vector_field,
             vector_table=row.vector_table,
         )
