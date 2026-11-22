@@ -23,6 +23,10 @@
 #   postgres_stopped_container   (any <service>_stopped_container) present -> `compose ps -a -q <service>`
 #                       prints a container id although `compose ps -q <service>` (running only) prints none
 #                       (`up postgres` then makes it run, `stop postgres` stops it again)
+#   postgres_volume     present -> `docker volume ls --filter label=com.docker.compose.volume=openprocessor-pg`
+#                       lists the data volume (a `compose down` removed the container, the data stayed);
+#                       `up postgres` then starts a container, `rm -s -f postgres` removes it
+#   pg_up_fail          present -> `compose up ... postgres` fails
 #   pg_dump_fail        present -> `compose exec ... pg_dump` prints nothing and fails
 #   pg_dump / pg_restore / psql: `compose exec ... pg_dump` prints a fake custom-format header;
 #                       pg_restore and psql read stdin and need allow_mutations (they change data)
@@ -121,7 +125,8 @@ cmd_compose() {
             -p) project="$2"; shift 2 ;;
             --env-file) envfile="$2"; shift 2 ;;
             --profile) cli_profiles+="$2,"; shift 2 ;;
-            --project-directory|-f) shift 2 ;;
+            --project-directory) shift 2 ;;
+            -f) if [[ -z "$sub" ]]; then shift 2; else args+=("$1"); shift; fi ;;
             -*) args+=("$1"); shift ;;
             *) if [[ -z "$sub" ]]; then sub="$1"; else args+=("$1"); fi; shift ;;
         esac
@@ -271,8 +276,9 @@ JSON
             ;;
         up)
             refuse compose up
+            if [[ " ${args[*]:-} " == *" postgres "* && -e "${state}/pg_up_fail" ]]; then exit 1; fi
             # `up postgres` of a stopped postgres container starts it: `ps -q` lists it from now on
-            if [[ " ${args[*]:-} " == *" postgres "* && -e "${state}/postgres_stopped_container" ]]; then
+            if [[ " ${args[*]:-} " == *" postgres "* ]]; then
                 : > "${state}/postgres_container"
             fi
             if [[ -e "${state}/up_hangs" ]]; then : > "${state}/up_started"; sleep 30; fi
@@ -282,6 +288,10 @@ JSON
             ;;
         stop)
             refuse compose stop
+            if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
+            ;;
+        rm)
+            refuse compose rm
             if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
             ;;
         images|ls|logs|port|top)
@@ -336,6 +346,10 @@ case "${1:-}" in
         refuse rmi
         ;;
     volume)
+        if [[ "$*" == *"compose.volume=openprocessor-pg"* ]]; then
+            [[ -e "${state}/postgres_volume" ]] && echo "${SHIM_PROJECT:-openprocessor}_openprocessor-pg"
+            exit 0
+        fi
         cat "${state}/volumes.txt" 2>/dev/null || true
         ;;
     *)

@@ -566,22 +566,39 @@ manifest_installed_files() {
 # _place_file SRC DEST -- replace by rename: a running bash script keeps its old inode
 _place_file() { cp -p "$1" "$2.op-new" && mv -f "$2.op-new" "$2"; }
 
+# postgres_holds_data -- true when the install has a database, whatever happened to its container.
+# `openprocessor stop` runs `compose down`, which removes the container and keeps the data, so the
+# container's existence says nothing. The data is in the named volume `openprocessor-pg` of this
+# compose project, or in ${OP_DATA_DIR}/postgres of a data-dir install (docker-compose.data-dir.yml).
+# The directory is checked for existing only: it is owned by the postgres uid and may be unreadable.
+postgres_holds_data() {
+    local data_dir vols
+    data_dir="$(read_env_var "${OP_DIR}/.env" OP_DATA_DIR || true)"
+    if [[ -n "$data_dir" ]]; then [[ -d "${data_dir}/postgres" ]]; return; fi
+    vols="$(docker volume ls -q --filter "label=com.docker.compose.project=${OP_PROJECT}" \
+        --filter "label=com.docker.compose.volume=openprocessor-pg" 2>/dev/null)" || return 1
+    [[ -n "$vols" ]]
+}
+
 # dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the dump taken here
-# is the way back. A postgres that is running is dumped as it is. One that is stopped
-# (`openprocessor stop`, then upgrade) is started alone from the current files, dumped and stopped
-# again; `compose ps -q` lists running containers only, `-a` also the stopped ones. An install whose
-# postgres container never existed has no database. A failed dump fails the upgrade.
+# is the way back. A postgres that is running is dumped as it is. Otherwise, when the data volume
+# (or data dir) exists, postgres is started alone from the current files, dumped and put back the
+# way it was: stopped if its container existed (`docker stop`), removed if it did not (`openprocessor
+# stop` removes it). An install with no data has no database. A failed start or dump fails the upgrade.
 dump_database_before_upgrade() {
     [[ "${OP_DRY_RUN:-0}" == 1 ]] && return 0
-    local started=0 rc=0
+    local started=0 existed=0 rc=0
     if [[ -z "$(dc ps -q postgres 2>/dev/null)" ]]; then
-        [[ -n "$(dc ps -a -q postgres 2>/dev/null)" ]] || return 0
-        log_info "postgres is stopped: starting it alone for the dump taken before the upgrade"
-        dc up -d --wait postgres >&2 || return 1
+        [[ -n "$(dc ps -a -q postgres 2>/dev/null)" ]] && existed=1
+        (( existed )) || postgres_holds_data || return 0
+        log_info "postgres is not running: starting it alone for the dump taken before the upgrade"
         started=1
+        dc up -d --wait postgres >&2 || rc=1
     fi
-    "${OP_DIR}/openprocessor" db backup >&2 || rc=1
-    if (( started )); then dc stop postgres >&2 || rc=1; fi
+    (( rc )) || "${OP_DIR}/openprocessor" db backup >&2 || rc=1
+    if (( started )); then
+        if (( existed )); then dc stop postgres >&2 || rc=1; else dc rm -s -f postgres >&2 || rc=1; fi
+    fi
     return "$rc"
 }
 

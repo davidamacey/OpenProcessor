@@ -86,3 +86,46 @@ def test_a_failed_dump_stops_the_upgrade_before_anything_changes(
     assert 'nothing was changed' in done.stderr + done.stdout
     assert _installed_version(shimmed.root / 'inst') == RELEASE
     assert any(c.endswith(' stop postgres') for c in _compose_calls(shimmed))
+
+
+def test_a_stopped_stack_whose_container_was_removed_is_still_dumped(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    """`openprocessor stop` is `compose down`: no container, the data volume stays."""
+    shimmed.flag('postgres_volume')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert len(_dumps(shimmed.root / 'inst')) == 1
+    calls = _compose_calls(shimmed)
+    up = next(i for i, c in enumerate(calls) if c.endswith(' up -d --wait postgres'))
+    dump = next(i for i, c in enumerate(calls) if 'exec -T postgres pg_dump' in c)
+    rm = next(i for i, c in enumerate(calls) if c.endswith(' rm -s -f postgres'))
+    assert up < dump < rm
+    assert not any(c.endswith(' stop postgres') for c in calls)
+    assert not (shimmed.state / 'postgres_container').exists()
+
+
+def test_a_data_dir_install_with_no_container_is_dumped(shimmed: Shimmed, tmp_path: Path) -> None:
+    data = tmp_path / 'opdata'
+    (data / 'postgres').mkdir(parents=True)
+    _add_release(shimmed, tmp_path, NEXT)
+    assert install(shimmed).returncode == 0
+    with (shimmed.root / 'inst' / '.env').open('a') as fh:
+        fh.write(f'OP_DATA_DIR={data}\n')
+    shimmed.log.write_text('')
+    done = install(shimmed, '--version', NEXT, '--yes')
+    assert done.returncode == 0, done.stderr[-2000:]
+    assert len(_dumps(shimmed.root / 'inst')) == 1
+
+
+def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    shimmed.flag('postgres_volume')
+    shimmed.flag('pg_up_fail')
+    done = _upgrade(shimmed, tmp_path)
+    assert done.returncode != 0
+    assert 'nothing was changed' in done.stderr + done.stdout
+    assert _installed_version(shimmed.root / 'inst') == RELEASE
+    assert not _dumps(shimmed.root / 'inst')
+    assert any(c.endswith(' rm -s -f postgres') for c in _compose_calls(shimmed))
