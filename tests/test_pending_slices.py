@@ -51,7 +51,7 @@ def test_a_listed_test_that_passes_fails_the_run() -> None:
     """The marker is strict: an entry cannot outlive the slice that fixes it (pytest xfail, strict)."""
 
     class Item:
-        nodeid = 'tests/live/test_live_train.py::test_preflight_reports_checks_and_queues_no_run'
+        nodeid = 'tests/live/test_live_train.py::test_fake_trainer_drives_the_run_to_finished'
         path = ROOT / 'tests/live/test_live_train.py'
         marks: list[pytest.MarkDecorator] = []
 
