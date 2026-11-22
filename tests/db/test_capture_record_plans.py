@@ -74,8 +74,8 @@ LARGE = ('photos', 'photo_capture', 'analysis_ledger', 'items', 'item_state')
 """The tables that hold a row per photo or item."""
 
 
-def _assert_indexed(plan: str, index: str) -> None:
-    assert index in plan, plan
+def _assert_indexed(plan: str, *indexes: str) -> None:
+    assert any(i in plan for i in indexes), plan
     for table in LARGE:
         assert f'Seq Scan on {table}' not in plan, plan
 
@@ -93,9 +93,10 @@ def test_the_capture_work_list_pages_photos_by_the_project_key_index(planner) ->
 def test_a_page_of_storage_keys_is_read_by_the_photo_primary_key(planner) -> None:
     conn, project = planner
     statement = select(Photo).where(Photo.project_id == project, any_of(Photo.photo_key, [1, 2]))
-    # the read is project scoped: (project_id, photo_key) answers it; pk_photos (photo_key alone) is
-    # the foreign keys' target, so the two indexes do two jobs
-    _assert_indexed(_explain(conn, statement), 'ix_photos_project_photo')
+    # photo_key is unique across projects, so a page of keys is a handful of rows on either index: the
+    # project index checks the project in the index, pk_photos filters it on the rows it fetched. The
+    # planner takes the cheaper of the two (the primary key on a library of a million photos).
+    _assert_indexed(_explain(conn, statement), 'pk_photos', 'ix_photos_project_photo')
 
 
 def test_the_purge_pages_photo_keys_by_the_project_key_index(planner) -> None:
