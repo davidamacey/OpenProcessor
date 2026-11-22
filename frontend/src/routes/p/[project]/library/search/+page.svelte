@@ -12,6 +12,8 @@
   import { page } from '$app/state';
   import ClassChip from '$components/library/ClassChip.svelte';
   import FilterBar from '$components/library/FilterBar.svelte';
+  import FilterChip from '$components/library/FilterChip.svelte';
+  import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
@@ -21,7 +23,6 @@
   import Drawer from '$components/ui/Drawer.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Menu from '$components/ui/Menu.svelte';
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
@@ -30,10 +31,12 @@
   import {
     applySuggestion,
     filterTerms,
+    termText,
     toggleFacet,
     valuesOf,
     type FacetFieldName,
   } from '$lib/library/facets';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -233,21 +236,13 @@
       {#if term.kind === 'class'}
         <ClassChip className={term.label} onremove={() => go(withFilter(term.without))} />
       {:else}
-        <Menu
-          label={term.label}
-          items={[
-            {
-              id: 'remove',
-              label: 'Remove filter',
-              icon: 'x',
-              onselect: () => go(withFilter(term.without)),
-            },
-          ]}
-          triggerClass="chip chip-accent min-h-6 gap-1"
-          triggerTestid="filter-chip"
-        />
+        <FilterChip text={termText(term)} onremove={() => go(withFilter(term.without))} />
       {/if}
     {/each}
+    <FilterClearAll
+      count={terms.length}
+      onclear={() => go({ q: search.q, filter: NO_FILTER })}
+    />
   </FilterBar>
 
   <div class="flex min-h-0 flex-1">

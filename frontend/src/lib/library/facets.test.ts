@@ -4,6 +4,7 @@ import {
   applySuggestion,
   filterTerms,
   isFacetOn,
+  termText,
   toggleFacet,
 } from '$lib/library/facets';
 
@@ -54,10 +55,10 @@ describe('a facet value as a library filter term', () => {
     const terms = filterTerms(filter, (f, v) =>
       f === 'place_country' && v === 'country:PT' ? 'Portugal' : undefined,
     );
-    expect(terms.map((t) => [t.kind, t.label])).toEqual([
-      ['other', '2019'],
-      ['class', 'tree'],
-      ['other', 'Portugal'],
+    expect(terms.map((t) => [t.kind, termText(t)])).toEqual([
+      ['other', 'Year: 2019'],
+      ['class', 'Object: tree'],
+      ['other', 'Place: Portugal'],
       ['other', 'Text: exit'],
       ['other', 'Map area'],
     ]);

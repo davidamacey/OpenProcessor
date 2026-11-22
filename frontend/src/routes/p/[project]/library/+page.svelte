@@ -7,6 +7,7 @@
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
   import ClassChip from '$components/library/ClassChip.svelte';
+  import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import { filterOf, libraryHref, withoutClass } from '$lib/library/libraryUrl';
@@ -24,6 +25,10 @@
           onremove={() => void goto(resolve(withoutClass(page.url, name) as '/'))}
         />
       {/each}
+      <FilterClearAll
+        count={filter.class_name.length}
+        onclear={() => void goto(resolve(libraryHref('/library') as '/'))}
+      />
     {/if}
   {/snippet}
   {#snippet empty()}
