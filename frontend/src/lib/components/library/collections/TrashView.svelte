@@ -185,6 +185,13 @@
         />
       {:else if status === 'ready' && photos.length > 0}
         <Button
+          icon="circle-check"
+          title="Select every photo shown"
+          data-testid="trash-select-all"
+          onclick={() => photos.forEach((p) => selected.add(p.image_id))}
+          >Select all</Button
+        >
+        <Button
           variant="danger"
           icon="trash"
           loading={busy}
@@ -214,6 +221,9 @@
       {/snippet}
     </EmptyState>
   {:else}
+    <p class="mb-3 text-meta text-fg-2" data-testid="trash-help">
+      Select photos to restore them, or empty the trash to erase everything now.
+    </p>
     <ul class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-grid">
       {#each photos as p (p.image_id)}
         {@const on = selected.has(p.image_id)}

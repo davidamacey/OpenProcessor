@@ -103,6 +103,13 @@
     keyOf: (p) => p.image_id,
   });
 
+  // The footer of the filters drawer says what pressing it shows: the photos found so far.
+  const showLabel = $derived(
+    results.loaded && results.total > 0
+      ? `Show ${results.totalText} ${results.total === 1 && !results.totalCapped ? 'photo' : 'photos'}`
+      : 'Done',
+  );
+
   const selection = new LibrarySelection({ buckets: [], photosOf: () => null });
   let busy = $state<string | null>(null);
   let filtersOpen = $state(false);
@@ -324,13 +331,32 @@
 
 {#if filtersOpen}
   <Drawer label="Filters" side="right" onclose={() => (filtersOpen = false)}>
-    <FacetPanel
-      facets={facets.facets}
-      status={facets.status}
-      error={facets.error}
-      filter={search.filter}
-      {ontoggle}
-      onretry={() => void facets.show(search.filter)}
-    />
+    <div class="flex min-h-full flex-col">
+      <FacetPanel
+        facets={facets.facets}
+        status={facets.status}
+        error={facets.error}
+        filter={search.filter}
+        {ontoggle}
+        onretry={() => void facets.show(search.filter)}
+      />
+      <div
+        class="sticky bottom-0 mt-auto flex gap-2 border-t border-line bg-surface-1 p-3"
+        data-testid="facets-footer"
+      >
+        <Button
+          variant="primary"
+          class="flex-1"
+          data-testid="facets-done"
+          onclick={() => (filtersOpen = false)}>{showLabel}</Button
+        >
+        <Button
+          disabled={terms.length === 0}
+          title={terms.length === 0 ? 'No filters are on' : 'Remove every filter'}
+          data-testid="facets-clear-all"
+          onclick={() => go({ q: search.q, filter: NO_FILTER })}>Clear all</Button
+        >
+      </div>
+    </div>
   </Drawer>
 {/if}
