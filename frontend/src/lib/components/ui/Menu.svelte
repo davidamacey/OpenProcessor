@@ -26,6 +26,9 @@
     align?: 'start' | 'end';
     triggerClass?: string;
     triggerTestid?: string;
+    /** The button is off; `disabledReason` is its tooltip, saying why. */
+    disabled?: boolean;
+    disabledReason?: string;
   }
   let {
     label,
@@ -34,6 +37,8 @@
     align = 'start',
     triggerClass = 'btn-sm btn-ghost',
     triggerTestid,
+    disabled = false,
+    disabledReason,
   }: Props = $props();
 
   let open = $state(false);
@@ -74,7 +79,14 @@
 
 <Popover {label} {align} bind:open panelClass="min-w-48 py-1">
   {#snippet trigger({ open: isOpen, attrs })}
-    <button type="button" class={triggerClass} data-testid={triggerTestid} {...attrs}>
+    <button
+      type="button"
+      class={triggerClass}
+      data-testid={triggerTestid}
+      {disabled}
+      title={disabled ? disabledReason : undefined}
+      {...attrs}
+    >
       {label}
       <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={14} />
     </button>

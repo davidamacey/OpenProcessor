@@ -82,6 +82,32 @@ def test_a_plain_photo_lists_no_member_files(stub, page, app_url):
     expect(page.get_by_test_id('member-files')).to_have_count(0)
 
 
+CONTRAST = """(el) => {
+  const px = (css) => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    x.fillStyle = css;
+    x.fillRect(0, 0, 1, 1);
+    const d = x.getImageData(0, 0, 1, 1).data;
+    return [d[0], d[1], d[2], d[3] / 255];
+  };
+  const lum = ([r, g, b]) => {
+    const c = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * c(r) + 0.7152 * c(g) + 0.0722 * c(b);
+  };
+  const style = getComputedStyle(el);
+  const fg = px(style.color);
+  const bg = px(style.backgroundColor);
+  // Over the picture the surface must be solid: an alpha below 1 is mixed with white, the
+  // worst case under it.
+  const alpha = bg[3];
+  const solid = bg.slice(0, 3).map((v) => v * alpha + 255 * (1 - alpha));
+  const [hi, lo] = [lum(fg), lum(solid)].sort((a, b) => b - a);
+  return (hi + 0.05) / (lo + 0.05);
+}"""
+
+
 def _playing(page):
     return page.evaluate(
         "() => { const v = document.querySelector('[data-testid=motion-video]');"
@@ -103,17 +129,45 @@ def test_a_live_photo_plays_muted_on_hover_and_stops_when_the_pointer_leaves(stu
     expect(page.get_by_test_id('motion-video')).to_have_count(0)
 
 
-def test_the_live_button_plays_and_pauses_for_a_keyboard_or_a_press(stub, page, app_url):
+def test_the_live_button_plays_and_stops_for_a_keyboard(stub, page, app_url):
     _open(stub, page, app_url, LIVE, NARROW)
     toggle = page.get_by_test_id('motion-toggle')
     expect(toggle).to_have_attribute('aria-pressed', 'false')
-    toggle.click()
+    toggle.focus()
+    page.keyboard.press('Enter')
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('Enter')
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_a_second_press_stops_the_clip_even_while_the_pointer_is_over_the_picture(
+    stub, page, app_url
+):
+    _open(stub, page, app_url, LIVE, NARROW)
+    toggle = page.get_by_test_id('motion-toggle')
+    toggle.hover()
+    # The pointer over the picture plays the clip: the button shows it pressed.
     expect(toggle).to_have_attribute('aria-pressed', 'true')
     expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     toggle.click()
     expect(toggle).to_have_attribute('aria-pressed', 'false')
-    page.mouse.move(2, 2)
     expect(page.get_by_test_id('motion-video')).to_have_count(0)
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.mouse.move(2, 2)
+    expect(page.get_by_test_id('motion-video')).to_be_visible()
+    toggle.click()
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_the_live_button_shows_pressed_while_the_clip_plays_from_a_hover(stub, page, app_url):
+    _open(stub, page, app_url, LIVE)
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('motion-toggle')).to_have_attribute('aria-pressed', 'true')
 
 
 def test_a_clip_that_cannot_play_leaves_the_still_and_says_so(stub, page, app_url):
@@ -121,6 +175,9 @@ def test_a_clip_that_cannot_play_leaves_the_still_and_says_so(stub, page, app_ur
     page.get_by_test_id('motion-player').hover()
     expect(page.get_by_test_id('motion-failed')).to_contain_text('could not be played')
     expect(page.get_by_test_id('viewer-image')).to_be_visible()
+    # The line is readable text on a solid surface and stays inside the picture (UX rule 6.4).
+    ratio = page.get_by_test_id('motion-failed').evaluate(CONTRAST)
+    assert ratio >= 4.5, ratio
     expect(page.get_by_test_id('motion-video')).to_have_count(0)
 
 

@@ -10,6 +10,7 @@ from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
+from stub_places_search import hold
 from viewer_stub import serve_viewer
 
 
@@ -201,6 +202,59 @@ def test_faces_draw_on_request_named_by_person(stub, page, app_url):
     expect(boxes).to_have_count(0)
 
 
+def _photo_with_three_faces(stub, page, app_url):
+    v = serve_viewer(stub)
+    first = v.lib.months[0].key
+    v.faces[photo_id(first, 3)] = [
+        {'face_id': 'f1', 'box': [0.1, 0.2, 0.3, 0.5], 'person_id': 'per-1', 'name': 'Ana'},
+        {'face_id': 'f2', 'box': [0.4, 0.2, 0.5, 0.5], 'person_id': 'per-2', 'name': None},
+        {'face_id': 'f3', 'box': [0.6, 0.2, 0.8, 0.5], 'person_id': None, 'name': None},
+    ]
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(first, 3)))
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    return v
+
+
+def test_tab_reaches_a_face_box_that_belongs_to_a_person(stub, page, app_url):
+    _photo_with_three_faces(stub, page, app_url)
+    page.get_by_test_id('viewer-faces').click()
+    boxes = page.get_by_test_id('face-box')
+    expect(boxes).to_have_count(3)
+    expect(boxes.first).to_have_attribute('title', 'Ana')
+    page.get_by_test_id('viewer-faces').focus()
+    reached = []
+    for _ in range(25):
+        page.keyboard.press('Tab')
+        reached.append(page.evaluate('document.activeElement.dataset.testid ?? null'))
+        if reached[-1] == 'face-box':
+            break
+    assert 'face-box' in reached, reached
+    assert page.evaluate("document.activeElement.getAttribute('href')").endswith(
+        '/library/people/per-1'
+    )
+
+
+def test_the_people_section_lists_every_face_and_an_unnamed_one_can_be_named(stub, page, app_url):
+    _photo_with_three_faces(stub, page, app_url)
+    stub.on('GET', r'/library/people/per-2$', {'revision': 3})
+    stub.on('PATCH', r'/library/people/per-2$', {'revision': 4})
+    faces = page.get_by_test_id('info-people').get_by_test_id('info-face')
+    expect(faces).to_have_count(3)
+    expect(faces.nth(0)).to_contain_text('Ana')
+    expect(faces.nth(1)).to_contain_text('Unnamed person')
+    expect(faces.nth(2)).to_contain_text('Unnamed person')
+    naming = page.get_by_test_id('name-person')
+    expect(naming).to_have_count(1)
+    naming.click()
+    dialog = page.get_by_role('dialog', name='Name this person')
+    dialog.get_by_test_id('person-name-input').fill('Bruno')
+    dialog.get_by_test_id('person-name-save').click()
+    expect(page.get_by_text('Named Bruno')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    patch = next(c for c in stub.calls if c[0] == 'PATCH')
+    assert patch[2]['name'] == 'Bruno' and patch[2]['expected_revision'] == 3
+
+
 def test_a_photo_without_faces_says_so(stub, page, app_url):
     _open(stub, page, app_url)
     faces = page.get_by_test_id('viewer-faces')
@@ -306,3 +360,64 @@ def test_at_430_the_panel_is_closed_and_opens_over_the_picture(stub, page, app_u
     expect(page.get_by_test_id('viewer-info')).to_be_visible()
     expect(page.get_by_test_id('info-time')).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth') <= 430
+
+
+PHOTO_READS = r'/library/photos/[^/]+(?:/neighbours)?$'
+
+
+def _open_held(stub, page, app_url, *, fail, viewport=DESKTOP):
+    v = serve_viewer(stub)
+    hold(stub, PHOTO_READS, fail=fail)
+    page.set_viewport_size(viewport)
+    page.goto(_photo_url(app_url, photo_id(v.lib.months[0].key, 3)))
+
+
+def test_a_loading_photo_shows_the_real_layout_not_a_lone_box(stub, page, app_url):
+    _open_held(stub, page, app_url, fail=False)
+    expect(page.get_by_test_id('viewer-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('filmstrip-skeleton')).to_be_visible()
+    panel = page.get_by_test_id('viewer-info')
+    expect(panel.get_by_test_id('info-skeleton-heading')).to_have_count(9)
+    expect(page.get_by_test_id('viewer-more')).to_be_disabled()
+    expect(page.get_by_test_id('viewer-more')).to_have_attribute(
+        'title', 'Available once the photo has loaded'
+    )
+
+
+def test_a_photo_that_did_not_load_is_centred_and_says_what_is_off_and_why(stub, page, app_url):
+    _open_held(stub, page, app_url, fail=True)
+    failed = page.get_by_test_id('viewer-failed')
+    expect(failed).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    stage = page.get_by_test_id('viewer-stage').bounding_box()
+    box = page.get_by_test_id('error-state').bounding_box()
+    assert abs((box['x'] + box['width'] / 2) - (stage['x'] + stage['width'] / 2)) <= 8
+    assert abs((box['y'] + box['height'] / 2) - (stage['y'] + stage['height'] / 2)) <= 8
+    expect(page.get_by_test_id('info-missing')).to_have_text(
+        'No details while the photo is missing'
+    )
+    reason = 'The photo did not load, so there is nothing to act on'
+    for testid in ('viewer-more', 'viewer-favourite', 'viewer-info-toggle'):
+        expect(page.get_by_test_id(testid)).to_be_disabled()
+        expect(page.get_by_test_id(testid)).to_have_attribute('title', reason)
+
+
+def test_at_430_the_zoom_acts_are_in_the_more_menu_and_zoom(stub, page, app_url):
+    _open(stub, page, app_url, viewport=NARROW)
+    expect(page.get_by_role('group', name='Zoom')).to_be_hidden()
+    image = page.get_by_test_id('viewer-image')
+    before = image.bounding_box()['width']
+    page.get_by_test_id('viewer-more').click()
+    for name in ('Zoom in', 'Zoom out', 'Fit to screen (100%)'):
+        expect(page.get_by_role('menuitem', name=name)).to_be_visible()
+    expect(page.get_by_role('menuitem', name='Zoom out')).to_be_disabled()
+    page.get_by_role('menuitem', name='Zoom in').click()
+    page.wait_for_function(
+        '(w) => document.querySelector("[data-testid=viewer-image]").getBoundingClientRect().width > w',
+        arg=before,
+    )
+    page.get_by_test_id('viewer-more').click()
+    page.get_by_role('menuitem', name='Fit to screen (100%)').click()
+    page.wait_for_function(
+        '(w) => Math.abs(document.querySelector("[data-testid=viewer-image]").getBoundingClientRect().width - w) < 2',
+        arg=before,
+    )
