@@ -26,6 +26,8 @@ export interface LibraryNavEntry {
   icon: IconName;
   group: LibraryNavGroupId;
   count?: SummaryCount & keyof LibrarySummary;
+  /** Other paths this entry owns besides its own (a track page belongs to Places). */
+  owns?: readonly LibraryPath[];
 }
 
 export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
@@ -49,9 +51,11 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     id: 'places',
     label: 'Places',
     path: '/library/places',
-    icon: 'map',
+    // The Places segment of the Places screen uses the same icon; `map` is only the Map view.
+    icon: 'location',
     group: 'library',
     count: 'places_total',
+    owns: ['/library/tracks'],
   },
   {
     id: 'search',
@@ -137,9 +141,15 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
  *  `/library/albums/abc` is Albums and `/library/albums/favourites` is Favourites. */
 export function entryOf(path: string): LibraryNavEntry | null {
   let best: LibraryNavEntry | null = null;
+  let bestLength = -1;
   for (const e of NAV_ENTRIES) {
-    const hit = path === e.path || path.startsWith(`${e.path}/`);
-    if (hit && (!best || e.path.length > best.path.length)) best = e;
+    for (const own of [e.path, ...(e.owns ?? [])]) {
+      const hit = path === own || path.startsWith(`${own}/`);
+      if (hit && own.length > bestLength) {
+        best = e;
+        bestLength = own.length;
+      }
+    }
   }
   return best;
 }
