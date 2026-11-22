@@ -400,9 +400,21 @@ services:
   # worker with `--scale jobs-worker=2`: no service here has a container_name.
   jobs-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
+    # The api mounts plus the op_vector password: project_create and the re-index build create the
+    # per-space vector tables as that role (no other service opens it). A YAML list cannot extend
+    # an anchor, so the list is written out.
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
     environment:
       <<: *process-env
+      OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
       # As in docker-compose.yml: Docker's SIGTERM becomes Celery's soft-shutdown path.
       REMAP_SIGTERM: SIGQUIT
     command: celery -A src.tasks.app worker -Q jobs --concurrency=2 --hostname jobs@%h -E
