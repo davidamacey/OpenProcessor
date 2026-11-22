@@ -6,9 +6,11 @@ file gets a row in ``MANIFEST.json``: path, bytes, SHA-256, source, licence, lic
 
 Sources (``--source``):
 
-* ``exiftool-samples``: the per-make sample JPEGs linked from https://exiftool.org/sample_images.html.
-  The page states no licence, so the rows say ``none stated, local only``. At most ``--per-make``
-  files per make folder of the link.
+* ``pixls``: camera RAW samples of https://raw.pixls.us (listing: its ``json/getrepository.php?set=all``).
+  The site's rule is that uploaders release a file under CC0; the listing carries a licence per file
+  (CC0 for most, CC BY-NC-SA 4.0 for the rest) and each row records the one the listing gives. The
+  smallest file of every camera model first, then the smallest remaining files, up to ``--limit``;
+  one request per ``PIXLS_DELAY_S`` seconds, the User-Agent names the project.
 * ``gpmf``: sample MP4 files with GPMF GPS from https://github.com/gopro/gpmf-parser (the repository
   licence is read from the GitHub API at fetch time and written to every row).
 * ``commons``: geotagged originals from Wikimedia Commons through the existing
@@ -21,8 +23,8 @@ Sources (``--source``):
 ExifTool and fails when it holds fewer than ``--min-files`` files or ``--min-models`` camera models
 (the card's stop condition).
 
-    fetch_metadata_testset.py fetch --source exiftool-samples --out DIR --list-only
-    fetch_metadata_testset.py fetch --source exiftool-samples --out DIR --per-make 40
+    fetch_metadata_testset.py fetch --source pixls --out DIR --list-only
+    fetch_metadata_testset.py fetch --source pixls --out DIR --limit 1950
     fetch_metadata_testset.py check --out DIR
 """
 
@@ -34,6 +36,7 @@ import logging
 import re
 import subprocess  # nosec B404  fixed argv, no shell
 import sys
+import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -52,15 +55,21 @@ from scripts.datasets._common import (
 
 logger = logging.getLogger('datasets.metadata_testset')
 
-EXIFTOOL_SAMPLES_PAGE = 'https://exiftool.org/sample_images.html'
+PIXLS_LISTING = 'https://raw.pixls.us/json/getrepository.php?set=all'
+PIXLS_DELAY_S = 1.0
 GPMF_CONTENTS_API = 'https://api.github.com/repos/gopro/gpmf-parser/contents/samples'
 GPMF_REPO_API = 'https://api.github.com/repos/gopro/gpmf-parser'
-NO_LICENCE = 'none stated, local only'
-PHOTO_EXT = ('.jpg', '.jpeg', '.heic', '.tif', '.tiff', '.dng', '.cr2', '.nef', '.arw', '.orf')
 VIDEO_EXT = ('.mp4', '.mov')
 HTTP_TIMEOUT_S = 60
 EXIFTOOL_TIMEOUT_S = 900
-_HREF = re.compile(r'href="([^"#?]+)"', re.IGNORECASE)
+_HREF = re.compile(r"href='([^']+)'")
+_SIZE = re.compile(r'\(([\d.]+)\s*(KB|MB|GB)\)', re.IGNORECASE)
+_SHA = re.compile(r'\b([0-9a-f]{64})\b')
+_SIZE_MB = {'kb': 1e-3, 'mb': 1.0, 'gb': 1e3}
+_LICENCE_NAMES = {
+    'publicdomain/zero/1.0': 'CC0-1.0',
+    'licenses/by-nc-sa/4.0': 'CC-BY-NC-SA-4.0',
+}
 
 
 def http_text(url: str) -> str:
@@ -71,49 +80,56 @@ def http_text(url: str) -> str:
         return resp.read().decode('utf-8', 'replace')  # type: ignore[no-any-return]
 
 
-def sample_links(html: str, base: str, exts: tuple[str, ...]) -> list[str]:
-    """Absolute URLs of the sample files linked from ``html`` (deduplicated, page order)."""
-    seen: dict[str, None] = {}
-    for href in _HREF.findall(html):
-        if href.lower().endswith(exts):
-            seen[urllib.parse.urljoin(base, href)] = None
-    return list(seen)
+def parse_pixls_listing(text: str) -> list[dict[str, Any]]:
+    """Candidate rows of the raw.pixls.us listing JSON; a row with no readable licence is refused.
+
+    Each listing row is ``[make, model, mode, mpix, remark, licence html, date, file html, exif html]``.
+    """
+    out = []
+    for row in json.loads(text)['data']:
+        licence_url = _first_href(row[5])
+        licence = next((n for k, n in _LICENCE_NAMES.items() if k in licence_url), None)
+        file_url = _first_href(row[7])
+        size = _SIZE.search(row[7])
+        sha = _SHA.search(row[7])
+        if licence is None or not file_url or size is None or sha is None:
+            raise FetchError(
+                f'raw.pixls.us row without a known licence, url, size or sha256: {row[:3]}'
+            )
+        out.append(
+            {
+                'url': urllib.parse.quote(file_url, safe=':/'),
+                'source': 'raw.pixls.us',
+                'licence': licence,
+                'licence_url': licence_url.replace('http://', 'https://'),
+                'sha256': sha.group(1),
+                'size_mb': float(size.group(1)) * _SIZE_MB[size.group(2).lower()],
+                'make': row[0],
+                'model': row[1],
+            }
+        )
+    return out
 
 
-def make_of(url: str) -> str:
-    """The make folder of a sample link: the path segment after ``sample_images``, else ``unknown``."""
-    parts = urllib.parse.urlparse(url).path.split('/')
-    if 'sample_images' in parts:
-        rest = parts[parts.index('sample_images') + 1 :]
-        if len(rest) > 1:
-            return rest[0]
-    return 'unknown'
+def _first_href(html: str) -> str:
+    found = _HREF.search(html)
+    return found.group(1) if found else ''
 
 
-def limit_per_make(urls: list[str], per_make: int) -> list[str]:
-    counts: dict[str, int] = {}
-    keep = []
-    for url in urls:
-        make = make_of(url)
-        if counts.get(make, 0) < per_make:
-            counts[make] = counts.get(make, 0) + 1
-            keep.append(url)
-    return keep
+def select_pixls(rows: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    """The smallest file of every camera model, then the smallest of the rest, ``limit`` in all."""
+    by_size = sorted(rows, key=lambda r: (r['size_mb'], r['url']))
+    first: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in by_size:
+        first.setdefault((r['make'], r['model']), r)
+    chosen = list(first.values())[:limit]
+    taken = {r['url'] for r in chosen}
+    chosen += [r for r in by_size if r['url'] not in taken][: max(0, limit - len(chosen))]
+    return sorted(chosen, key=lambda r: r['url'])
 
 
-def candidates_exiftool(per_make: int) -> list[dict[str, str]]:
-    urls = limit_per_make(
-        sample_links(http_text(EXIFTOOL_SAMPLES_PAGE), EXIFTOOL_SAMPLES_PAGE, PHOTO_EXT), per_make
-    )
-    return [
-        {
-            'url': u,
-            'source': 'exiftool-samples',
-            'licence': NO_LICENCE,
-            'licence_url': EXIFTOOL_SAMPLES_PAGE,
-        }
-        for u in urls
-    ]
+def candidates_pixls(limit: int) -> list[dict[str, Any]]:
+    return select_pixls(parse_pixls_listing(http_text(PIXLS_LISTING)), limit)
 
 
 def candidates_gpmf() -> list[dict[str, str]]:
@@ -145,30 +161,32 @@ def candidates_extra(path: Path) -> list[dict[str, str]]:
 
 
 def local_name(cand: dict[str, str]) -> str:
-    """``<make>__<file>`` so two makes' ``IMG_0001.JPG`` never collide."""
-    name = require_basename(
-        Path(urllib.parse.unquote(urllib.parse.urlparse(cand['url']).path)).name
-    )
-    make = make_of(cand['url']) if cand['source'] == 'exiftool-samples' else cand['source']
-    return f'{make}__{name}'
+    """``<prefix>__<file>`` so two sources' ``IMG_0001.JPG`` never collide (raw.pixls.us: its file id)."""
+    path = Path(urllib.parse.unquote(urllib.parse.urlparse(cand['url']).path))
+    name = require_basename(path.name)
+    prefix = path.parts[-3] if cand['source'] == 'raw.pixls.us' else cand['source']
+    return f'{prefix}__{name}'
 
 
-def fetch_candidates(cands: list[dict[str, str]], out: Path) -> list[dict[str, Any]]:
+def fetch_candidates(cands: list[dict[str, Any]], out: Path) -> list[dict[str, Any]]:
     """Download each candidate; a file the server no longer has is skipped and logged."""
     rows = []
     for cand in cands:
         dest = out / cand['source'] / local_name(cand)
+        fresh = not dest.is_file()
         try:
-            download(cand['url'], dest)
+            download(cand['url'], dest, expected_sha256=cand.get('sha256'))
         except MissingUpstreamError as exc:
             logger.warning('skipped: %s', exc)
             continue
+        if fresh and cand['source'] == 'raw.pixls.us':
+            time.sleep(PIXLS_DELAY_S)
         rows.append(
             {
+                **cand,
                 'path': dest.relative_to(out).as_posix(),
                 'bytes': dest.stat().st_size,
                 'sha256': sha256_file(dest),
-                **cand,
             }
         )
     return rows
@@ -242,11 +260,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = p.add_subparsers(dest='cmd', required=True)
     f = sub.add_parser('fetch')
-    f.add_argument(
-        '--source', choices=['exiftool-samples', 'gpmf', 'commons', 'extra'], required=True
-    )
+    f.add_argument('--source', choices=['pixls', 'gpmf', 'commons', 'extra'], required=True)
     f.add_argument('--out', type=Path, required=True)
-    f.add_argument('--per-make', type=int, default=40)
+    f.add_argument('--limit', type=int, default=1950)
     f.add_argument('--extra-manifest', type=Path)
     f.add_argument('--list-only', action='store_true')
     c = sub.add_parser('check')
@@ -264,8 +280,8 @@ def run_fetch(args: argparse.Namespace) -> int:
             )
         rows = fetch_commons(args.out)
     else:
-        if args.source == 'exiftool-samples':
-            cands = candidates_exiftool(args.per_make)
+        if args.source == 'pixls':
+            cands = candidates_pixls(args.limit)
         elif args.source == 'gpmf':
             cands = candidates_gpmf()
         elif args.extra_manifest:
