@@ -9,7 +9,7 @@ title: Health and stall reasons
 
 | Route | Use | Behavior |
 |---|---|---|
-| `GET /live` | Liveness (container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or OpenSearch doesn't restart the API |
+| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or OpenSearch doesn't restart the API |
 | `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when Triton responds, every required model is `READY` in Triton, and OpenSearch responds; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
 | `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
@@ -26,8 +26,22 @@ or fails to load leaves the server live while that model is `UNAVAILABLE`.
 failing models are named in `services.models.not_ready`
 (`{name, state, reason}`; `state` is `MISSING` for a model Triton does not
 list) and in `services.models.detail`. When Triton itself is unreachable the
-`models` entry is absent: `services.triton` already fails. `/live` and `GET /`
-stay `200` either way.
+`models` entry is absent: `services.triton` already fails. `services.models.required`
+is the number of required models, so a client can show `READY n of required`.
+`/live` and `GET /` stay `200` either way.
+
+### Starting while the models load
+
+The container healthcheck of `api-py` asks `/live` and the front's asks `GET /`
+(both free of dependencies), so a stack that is up but still loading its Triton
+models is healthy to Docker: `docker compose up` and the services that wait on the
+API do not fail. Loading TensorRT engines can take minutes (about 31 minutes on
+a loaded host). `./openprocessor start` and the installer then wait on `/ready`,
+printing `models READY n of m: waiting for ...`, for at most `OP_READY_TIMEOUT`
+seconds (default 3600). At the bound they say the models are still loading and
+exit 2 (`start`) or 8 (installer); the services keep loading, and
+`./openprocessor status` shows where they are. A model that is missing or whose
+load failed ends the wait at once with its reason.
 
 Required models default to the YOLO detector, SCRFD, ArcFace, the MobileCLIP
 image and text encoders, and the PE image encoder. OCR is not required (the

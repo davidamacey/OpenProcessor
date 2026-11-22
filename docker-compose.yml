@@ -272,10 +272,13 @@ services:
       - ALL
     read_only: true
     healthcheck:
-      # Asks through the front: healthy means the front is up and the Python API answers /health.
-      # The probe waits 9 s, inside the 10 s timeout: /health asks Triton and OpenSearch and is slow
-      # under load (the check this replaces ran under the same 10 s).
-      test: ["CMD", "op-server", "health", "--path", "/health", "--timeout-s", "9"]
+      # Asks through the front: healthy means the front is up and the Python API answers `/`, which
+      # asks no dependency (the front answers /live itself, so it would not reach the Python API).
+      # Whether the Triton models are READY is readiness, not health: `/ready`, which
+      # `./openprocessor start` waits for with progress. A container that is up while the models
+      # load must not be "unhealthy": `compose up` and `service_healthy` dependents would fail.
+      # The probe waits 9 s, inside the 10 s timeout, because a loaded host answers slowly.
+      test: ["CMD", "op-server", "health", "--path", "/", "--timeout-s", "9"]
       interval: 30s
       timeout: 10s
       start_period: 60s
@@ -434,8 +437,11 @@ services:
     healthcheck:
       # S-7: curation workers gate startup on `condition: service_healthy`
       # against the front (api), which waits for this service's health; without a healthcheck here
-      # that condition can never resolve.
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4613/health')\" || exit 1"]
+      # that condition can never resolve. /live is process liveness only: /ready (and its alias
+      # /health) answers 503 until the required Triton models are READY, which on a first start
+      # outlasts any healthcheck window (about 31 minutes on a loaded host) and left the container
+      # "unhealthy" while it only waited. See `scripts/lib/api_ready.sh` for the readiness wait.
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4613/live')\" || exit 1"]
       interval: 30s
       timeout: 10s
       start_period: 60s

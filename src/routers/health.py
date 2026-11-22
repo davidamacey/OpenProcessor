@@ -293,7 +293,12 @@ async def _readiness_payload() -> tuple[int, dict[str, Any]]:
         # Without a reachable Triton the models cannot be judged; the triton
         # entry already fails the probe.
         models_ok, models_detail, not_ready = await _probe_required_models()
-        services['models'] = {'ok': models_ok, 'detail': models_detail, 'not_ready': not_ready}
+        services['models'] = {
+            'ok': models_ok,
+            'detail': models_detail,
+            'not_ready': not_ready,
+            'required': len(required_model_names()),
+        }
         all_ok = all_ok and models_ok
     services['faces'] = await _faces_entry()
     services['disk'] = await _disk_entry(settings.opensearch_url, opensearch_up=opensearch_ok)

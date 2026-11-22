@@ -58,6 +58,8 @@
 #   OP_CONFIRM_PURGE_SECRETS=<project>  unattended consent to also delete secrets/
 #   HF_TOKEN_FILE / HF_TOKEN         HuggingFace token for gated tiers (segmenter)
 #   OP_HEALTH_TIMEOUT                cap (seconds) on every health wait
+#   OP_READY_TIMEOUT                 seconds to wait for the models to load and the API to be
+#                                    ready (default 3600; OP_HEALTH_TIMEOUT still caps it)
 #
 # Exit codes:
 #   0 ok | 1 failure | 2 usage | 3 project or container-name collision
@@ -1953,8 +1955,13 @@ run_health() {
     fi
     log_step "Health"
     p="$(read_env_var "$ENV_FILE" API_PORT)"
-    local tp
+    local tp api_rc=0
     tp="$(read_env_var "$ENV_FILE" TRITON_HTTP_PORT)"
+    # Models still loading (a first start, an upgrade right after one) are waited for first, with
+    # progress; the per-model checks below then ask a Triton that has finished loading.
+    if [[ "$OP_SKIP_MODELS" != 1 ]]; then
+        api_ready_wait "http://${h}:${p}" "${OP_READY_TIMEOUT:-$API_READY_DEFAULT_TIMEOUT_S}" || api_rc=$?
+    fi
     if wait_http "http://${h}:${tp}/v2/health/ready" 180; then
         models=()
         [[ "$OP_SKIP_MODELS" == 1 ]] || read -ra models <<< "$(model_setup_all_models "$SELECTED_TIERS")"
@@ -1983,8 +1990,10 @@ run_health() {
         wait_http "http://${h}:${p}/health" 240 '"opensearch":{"ok":true' -sS \
             && log_warn "API is up but not ready (expected without Triton models: --skip-models)" \
             || fails+=("API /health not ready: ./openprocessor logs api-py")
-    elif ! wait_http "http://${h}:${p}/health" 240 '"status":"ready"'; then
-        fails+=("API /health not ready: ./openprocessor logs api-py")
+    elif (( api_rc == 2 )); then
+        fails+=("API still loading its models after the wait (OP_READY_TIMEOUT): ./openprocessor status; it keeps loading, run ./openprocessor start to wait again")
+    elif (( api_rc != 0 )); then
+        fails+=("API not ready, a model cannot load: ./openprocessor models install; ./openprocessor logs api-py")
     else
         local cur=0 vlm_on=0 faces_on=1
         _has_tier curation && cur=1; model_setup_faces_enabled || faces_on=0
@@ -2682,6 +2691,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/data_dir.sh"
     # shellcheck source=scripts/lib/install_summary.sh
     source "${OP_DIR}/scripts/lib/install_summary.sh"
+    # shellcheck source=scripts/lib/api_ready.sh
+    source "${OP_DIR}/scripts/lib/api_ready.sh"
     refuse_retired_env "$ENV_FILE"
 
     _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"

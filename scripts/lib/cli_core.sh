@@ -347,7 +347,9 @@ OpenProcessor Management CLI
 Usage: ./scripts/openprocessor.sh <command> [options]
 
 Service Commands:
-  start               Start all services
+  start               Start all services, then wait until the models are loaded and the API
+                      is ready (bound: OP_READY_TIMEOUT seconds, default 3600; exit 2 when
+                      they are still loading, the services keep going)
   stop                Stop all services
   restart [service]   Restart service(s)
   logs [service] [-f] View logs (optionally follow)
