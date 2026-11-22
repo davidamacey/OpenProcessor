@@ -3,6 +3,11 @@
 ffmpeg reads untrusted files (a library folder holds whatever the person put there) in a container
 that holds the database and queue secrets, so every run goes through this module:
 
+* :func:`input_args` is the only builder of an input. It forces the ``mov`` demuxer family with
+  ``-f`` and allows only the ``file`` protocol with ``-protocol_whitelist`` (ffmpeg-protocols,
+  "Protocol Options"; ffmpeg-formats, "mov": ``enable_drefs`` is off by default and never set), so a
+  text file saved as ``x.mp4`` is not read by the ``hls`` or ``concat`` demuxer, which would open the
+  ``http://`` and ``file://`` URLs it names.
 * :func:`run` starts ffmpeg under ``setpriv --pdeathsig TERM`` (the pattern of
   ``src/clients/exiftool_client.py``) in its own session, so a Celery hard limit or a ``SIGKILL`` of
   the pool process takes the child with it (Python ``subprocess``: ``start_new_session`` runs
@@ -26,17 +31,26 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import IO, Final, Literal
+from typing import IO, TYPE_CHECKING, Final, Literal
 
 from src.config.env import env_names_with_prefix, env_raw
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 FFMPEG: Final = '/opt/ffmpeg/ffmpeg'
 #: ``setpriv`` sets the parent-death signal, then executes ffmpeg in place (setpriv(1)).
 PDEATHSIG: Final = ('--pdeathsig', 'TERM', '--')
 BASE_FLAGS: Final = ('-nostdin', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1')
+#: ``mov`` is the demuxer of the family ``mov,mp4,m4a,3gp,3g2,mj2``: every stored container reads with it.
+INPUT_FORMAT: Final = 'mov'
+PROTOCOL_WHITELIST: Final = 'file'
+
 TERM_GRACE_S: Final = 5.0
 STDERR_KEEP_BYTES: Final = 64 * 1024
+FIRST_LINE_CHARS: Final = 256
 POLL_S: Final = 0.5
 _READ_BYTES: Final = 64 * 1024
 _ENV_PREFIXES: Final = ('NVIDIA_', 'CUDA_')
@@ -77,18 +91,40 @@ class FfmpegUnavailableError(RuntimeError):
     """ffmpeg or ``setpriv`` cannot be executed here: the media image is wrong, not the file."""
 
 
+class InputRefusedError(ValueError):
+    """The input cannot be built into a safe argv; ``reason`` is the failure to store."""
+
+    reason: FailureReason = 'unsupported_input'
+
+
 @dataclass(frozen=True)
 class RunResult:
-    """How a run ended. ``stderr_tail`` is for the job log only."""
+    """How a run ended. ``stderr_tail`` is for the job log only; ``first_line`` is the first line
+    ffmpeg wrote to stdout (the version line of ``-version``)."""
 
     returncode: int
     stderr_tail: str
     timed_out: bool
     cancelled: bool
+    first_line: str = ''
 
     @property
     def ok(self) -> bool:
         return self.returncode == 0 and not self.timed_out and not self.cancelled
+
+
+def input_args(container: str | None, src: Path) -> list[str]:
+    """``-protocol_whitelist file -f mov -i <src>``: the only way an argv names an input.
+
+    Raises:
+        InputRefusedError: ``container`` is null (the scan could not read the file as a video) or
+            ``src`` is not an absolute path (a relative one could read as an option or a protocol).
+    """
+    if not container:
+        raise InputRefusedError('the scan stored no container for this video')
+    if not src.is_absolute():
+        raise InputRefusedError('the input must be an absolute path')
+    return ['-protocol_whitelist', PROTOCOL_WHITELIST, '-f', INPUT_FORMAT, '-i', str(src)]
 
 
 def command_line(argv: list[str]) -> list[str]:
@@ -160,13 +196,21 @@ def _stop_group(process: subprocess.Popen[bytes]) -> None:
     process.wait()
 
 
+@dataclass
+class _Pumped:
+    timed_out: bool = False
+    cancelled: bool = False
+    first_line: str = ''
+
+
 def _pump(
     process: subprocess.Popen[bytes],
     deadline: float,
     on_progress: Callable[[float], None] | None,
     cancelled: Callable[[], bool] | None,
-) -> tuple[bool, bool]:
-    """Read progress until the child closes stdout; return ``(timed_out, cancelled)``."""
+    out: _Pumped,
+) -> None:
+    """Read progress until the child closes stdout, a timeout or a cancel; the outcome is in ``out``."""
     assert process.stdout is not None
     fd = process.stdout.fileno()
     pending = b''
@@ -175,17 +219,23 @@ def _pump(
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                return True, False
+                out.timed_out = True
+                return
             if cancelled is not None and cancelled():
-                return False, True
+                out.cancelled = True
+                return
             if not selector.select(min(POLL_S, remaining)):
                 continue
             chunk = os.read(fd, _READ_BYTES)
             if not chunk:
-                return False, False
+                return
             *lines, pending = (pending + chunk).split(b'\n')
             pending = pending[-_READ_BYTES:]
             for line in lines:
+                if not out.first_line:
+                    out.first_line = line.decode('utf-8', errors='replace').strip()[
+                        :FIRST_LINE_CHARS
+                    ]
                 seconds = _progress_seconds(line)
                 if seconds is not None and on_progress is not None:
                     on_progress(seconds)
@@ -225,22 +275,24 @@ def run(
     drain = threading.Thread(target=_drain, args=(process.stderr, tail), daemon=True)
     drain.start()
     deadline = time.monotonic() + timeout_s
-    timed_out = was_cancelled = False
+    pumped = _Pumped()
     try:
-        timed_out, was_cancelled = _pump(process, deadline, on_progress, cancelled)
-        if not (timed_out or was_cancelled):
+        _pump(process, deadline, on_progress, cancelled, pumped)
+        if not (pumped.timed_out or pumped.cancelled):
             try:
                 process.wait(timeout=max(0.1, deadline - time.monotonic()))
             except subprocess.TimeoutExpired:
-                timed_out = True
+                pumped.timed_out = True
     finally:
-        if process.poll() is None or timed_out or was_cancelled:
+        if process.poll() is None or pumped.timed_out or pumped.cancelled:
             _stop_group(process)
         drain.join(timeout=2.0)
         for stream in (process.stdout, process.stderr):
             if stream is not None:
                 stream.close()
-    return RunResult(process.returncode, tail.text(), timed_out, was_cancelled)
+    return RunResult(
+        process.returncode, tail.text(), pumped.timed_out, pumped.cancelled, pumped.first_line
+    )
 
 
 def classify(returncode: int, stderr_tail: str, timed_out: bool, cancelled: bool) -> FailureReason:

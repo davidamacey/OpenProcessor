@@ -25,6 +25,7 @@ def main() -> int:
         '--fake-progress', type=int, default=0, help='progress lines, 1 s apart in media time'
     )
     parser.add_argument('--fake-exit', type=int, default=0)
+    parser.add_argument('--fake-stdout', default='')
     parser.add_argument('--fake-stderr', default='')
     parser.add_argument('--fake-stderr-bytes', type=int, default=0)
     parser.add_argument('--fake-sleep', type=float, default=0.0)
@@ -54,6 +55,9 @@ def main() -> int:
         child = subprocess.Popen(['sleep', '60'])
         with Path(args.fake_grandchild).open('w') as out:
             out.write(str(child.pid))
+    if args.fake_stdout:
+        sys.stdout.write(args.fake_stdout + '\n')
+        sys.stdout.flush()
     if args.fake_stderr_bytes:
         sys.stderr.write('x' * args.fake_stderr_bytes)
         sys.stderr.flush()

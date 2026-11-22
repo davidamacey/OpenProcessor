@@ -44,6 +44,23 @@ def test_command_starts_with_the_parent_death_launcher_and_the_base_flags() -> N
     assert command[-2:] == ['-i', 'x']
 
 
+def test_input_args_whitelist_the_file_protocol_and_force_the_demuxer_before_the_input() -> None:
+    args = ffmpeg.input_args('mov', Path('/data/source/a.mp4'))
+    assert args == ['-protocol_whitelist', 'file', '-f', 'mov', '-i', '/data/source/a.mp4']
+    assert 'enable_drefs' not in ' '.join(args)
+
+
+def test_a_null_container_is_refused_before_any_argv_is_built() -> None:
+    with pytest.raises(ffmpeg.InputRefusedError) as refused:
+        ffmpeg.input_args(None, Path('/data/a.mp4'))
+    assert refused.value.reason == 'unsupported_input'
+
+
+def test_a_relative_input_is_refused() -> None:
+    with pytest.raises(ffmpeg.InputRefusedError):
+        ffmpeg.input_args('mp4', Path('-i'))
+
+
 def test_a_missing_launcher_or_binary_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ffmpeg, 'FFMPEG', '/nonexistent/ffmpeg')
     with pytest.raises(ffmpeg.FfmpegUnavailableError):
@@ -75,6 +92,11 @@ def test_nothing_is_read_from_stdin(tmp_path: Path) -> None:
     seen = tmp_path / 'stdin'
     assert _run('--fake-stdin-eof', str(seen)).ok
     assert seen.read_text() == 'eof'
+
+
+def test_the_first_stdout_line_is_kept_for_the_version_check() -> None:
+    result = _run('--fake-stdout', 'ffmpeg version 7.1', '--fake-progress', '1')
+    assert result.first_line == 'ffmpeg version 7.1'
 
 
 def test_progress_lines_become_seconds_and_other_lines_are_ignored() -> None:

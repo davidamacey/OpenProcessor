@@ -1,8 +1,8 @@
-"""A worker of a CPU-only queue says it is alive: ``worker_capabilities`` as a liveness table.
+"""A worker of a queue with no card inventory says it is alive: ``worker_capabilities`` as a liveness table.
 
 GPU workers write their ``worker_capabilities`` row from the card inventory
 (``src/tasks/runtime/inventory.py``). A consumer of a queue with no card behind it (``cluster``,
-``arbiter``) has none, yet the beat's ``cluster_refresh`` tick must know a consumer is there before
+``arbiter``, ``media_remux``, ``media_transcode``) has none, yet the beat's ``cluster_refresh`` tick must know a consumer is there before
 it queues a run (review RR-21: a fresh row, never a broadcast ``inspect()``), and the training
 preflight must know the GPU arbiter worker is there before it promises a stop. When such a worker is ready, a
 daemon thread upserts the row every ``worker_liveness.INTERVAL_S`` seconds; the reader accepts a
@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import socket
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from celery.signals import worker_ready, worker_shutting_down
@@ -25,12 +26,29 @@ from src.config.queue import TaskQueues
 
 logger = logging.getLogger(__name__)
 
-LIVENESS_QUEUES = (TaskQueues.CLUSTER, TaskQueues.ARBITER)
+LIVENESS_QUEUES = (
+    TaskQueues.CLUSTER,
+    TaskQueues.ARBITER,
+    TaskQueues.MEDIA_REMUX,
+    TaskQueues.MEDIA_TRANSCODE,
+)
 _stop = threading.Event()
 
 
-def touch(queue: str) -> None:
-    """Upsert this host's liveness row for ``queue`` on a one-off connection."""
+def _encoder_capabilities() -> dict[str, Any]:
+    from src.services.library.video import encoder_check
+
+    return encoder_check.self_test()
+
+
+#: What a queue's worker proves about itself at start, written into its liveness row.
+CAPABILITY_PROVIDERS: dict[str, Callable[[], dict[str, Any]]] = {
+    TaskQueues.MEDIA_TRANSCODE: _encoder_capabilities,
+}
+
+
+def touch(queue: str, capabilities: dict[str, Any] | None = None) -> None:
+    """Upsert this host's liveness row for ``queue`` (with ``capabilities``) on a one-off connection."""
     from sqlalchemy.orm import Session
 
     from src.db.engine import one_off_connection
@@ -42,7 +60,7 @@ def touch(queue: str) -> None:
         Session(bind=conn) as session,
         sync_deployment_tx(session, 'queue liveness'),
     ):
-        worker_liveness.touch(session, queue, socket.gethostname())
+        worker_liveness.touch(session, queue, socket.gethostname(), capabilities)
 
 
 def _beat(queues: tuple[str, ...]) -> None:
@@ -50,10 +68,15 @@ def _beat(queues: tuple[str, ...]) -> None:
 
     from src.db.repos import worker_liveness
 
+    capabilities: dict[str, dict[str, Any]] = {
+        queue: {} for queue in queues if queue not in CAPABILITY_PROVIDERS
+    }
     while True:
         for queue in queues:
+            if queue not in capabilities:
+                capabilities[queue] = CAPABILITY_PROVIDERS[queue]()
             try:
-                touch(queue)
+                touch(queue, capabilities[queue])
             except (SQLAlchemyError, OSError) as exc:  # a missed touch only ages the row
                 logger.warning('queue_liveness_failed queue=%s error=%s', queue, exc)
         if _stop.wait(worker_liveness.INTERVAL_S):
