@@ -346,7 +346,7 @@
       "dot": "emerald",
       "title": "Config, not forks",
       "items": [
-        "CurationConfig, RegionFields, DetectionProfile and RegionStatus hold everything domain-specific",
+        "CurationConfig, DetectionProfile and RegionStatus hold everything domain-specific",
         "Per-project prompt packs, profiles and VLM choice live in the config store, not in env vars",
         "Deployment OP_* variables are read at process start"
       ]

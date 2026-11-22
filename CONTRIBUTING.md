@@ -347,5 +347,4 @@ codebase, genericize it before it lands: no internal product names,
 internal namespace prefixes, internal host paths, or licensed-corpus
 names in anything committed. See
 `docs/design/curation_design_rationale.md` for the pattern this repo
-already follows (the `RegionFields` indirection, the frozen wire
-contract) when porting domain-specific code into a generic subsystem.
+already follows (the frozen wire contract) when porting domain-specific code into a generic subsystem.
