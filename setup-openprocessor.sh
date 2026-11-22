@@ -1913,15 +1913,19 @@ def upload(path):
     body = (f"--{b}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"p.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n").encode() + jpg + f"\r\n--{b}--\r\n".encode()
     return call(path, body, f"multipart/form-data; boundary={b}")
 fails = []
+served_dim = 0
 for path in ["/detect", "/embed/image", "/ocr/predict"] + (["/faces/detect"] if sys.argv[3] == "1" else []):
     try:
-        upload(path)
+        r = upload(path)
+        if path == "/embed/image":
+            served_dim = len(r.get("embedding") or [])
     except Exception as e:
         fails.append(f"{path}: {e}")
 try:
     r = call("/embed/text", json.dumps({"text": "a photo"}).encode(), "application/json")
-    if len(r.get("embedding") or []) != 512:
-        fails.append("/embed/text: not 512 dims")
+    n = len(r.get("embedding") or [])
+    if n == 0 or n != served_dim:
+        fails.append(f"/embed/text: {n} dims, the served image encoder gives {served_dim}")
 except Exception as e:
     fails.append(f"/embed/text: {e}")
 if sys.argv[1] == "1":
