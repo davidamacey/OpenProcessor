@@ -92,12 +92,18 @@ WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:fac
 
 async def _entity_views(session: AsyncSession, keys: Sequence[int]) -> dict[int, EntityView]:
     rows = await session.execute(
-        select(Entity.entity_key, Entity.entity_id, Entity.kind, Entity.analyser_id).where(
-            any_of(Entity.entity_key, keys)
-        )
+        select(
+            Entity.entity_key,
+            Entity.entity_id,
+            Entity.kind,
+            Entity.analyser_id,
+            Entity.machine_name,
+        ).where(any_of(Entity.entity_key, keys))
     )
     return {
-        r.entity_key: EntityView(r.entity_key, str(r.entity_id), r.kind, r.analyser_id)
+        r.entity_key: EntityView(
+            r.entity_key, str(r.entity_id), r.kind, r.analyser_id, r.machine_name
+        )
         for r in rows
     }
 
@@ -331,8 +337,8 @@ async def refresh_membership(
 async def create_machine_entity(
     session: AsyncSession, project: uuid.UUID, kind: str, name: str, body: Mapping[str, Any]
 ) -> EntityRef:
-    """Insert an entity a machine made (a keyword read from a file, a place) and its state row with
-    the stored ``name``, the base its human claims override. ``body`` holds the identity columns
+    """Insert an entity a machine made (a keyword read from a file, a place), its ``name`` kept on
+    the identity row (``machine_name``, the base its human claims override), and its state row. ``body`` holds the identity columns
     the machine sets: ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``, and
     ``parent_key`` for a keyword under another (its path follows the parent's)."""
     unknown = sorted(set(body) - MACHINE_BODY)
@@ -344,7 +350,7 @@ async def create_machine_entity(
     row = (
         await session.execute(
             insert(Entity)
-            .values(project_id=project, kind=kind, **identity)
+            .values(project_id=project, kind=kind, machine_name=name, **identity)
             .returning(Entity.entity_key, Entity.entity_id)
         )
     ).one()

@@ -278,3 +278,28 @@ def test_the_entity_edge_result_key_is_the_primary_key_the_upsert_conflicts_on()
 
     primary = tuple(Base.metadata.tables['entity_edges'].primary_key.columns.keys())
     assert RESULT_SPECS['entity_edges'].key == primary
+
+
+def test_0019a_adds_the_machine_name_backfills_machine_entities_and_drops_it_down() -> None:
+    name = 'src.db.migrations.versions.0019a_entity_machine_name'
+    module = importlib.import_module(name)
+    assert (module.revision, module.down_revision) == ('0019a_entity_machine_name', '0019_library')
+    rendered = {}
+    for step in ('upgrade', 'downgrade'):
+        buffer = io.StringIO()
+        context = MigrationContext.configure(
+            dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': buffer}
+        )
+        with Operations.context(context):
+            getattr(module, step)()
+        rendered[step] = ' '.join(buffer.getvalue().split())
+    assert 'ALTER TABLE entities ADD COLUMN machine_name text;' in rendered['upgrade']
+    assert (
+        'UPDATE entities e SET machine_name = s.name FROM entity_state s '
+        'WHERE s.entity_key = e.entity_key AND e.analyser_id IS NOT NULL;'
+    ) in rendered['upgrade']
+    assert rendered['upgrade'].index('ADD COLUMN') < rendered['upgrade'].index('UPDATE entities')
+    assert rendered['downgrade'] == 'ALTER TABLE entities DROP COLUMN machine_name;'
+    column = Base.metadata.tables['entities'].columns['machine_name']
+    assert column.nullable
+    assert column.server_default is None

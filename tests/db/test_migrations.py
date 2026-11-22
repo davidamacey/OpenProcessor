@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
@@ -12,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019_library'
+HEAD = '0019a_entity_machine_name'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -253,4 +255,72 @@ def test_0018c_builds_the_rejected_region_index_and_its_downgrade_drops_it(pg) -
     assert sql(pg, probe) == []
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert sql(pg, probe) == [(True,)]
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0019a_backfills_the_machine_name_and_its_downgrade_drops_it(pg) -> None:
+    """One revision down the column is gone; a machine entity stored there gets its stored name as
+    ``machine_name`` on the way up, a person's entity gets none."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    probe = (
+        'SELECT count(*) FROM information_schema.columns '
+        "WHERE table_name = 'entities' AND column_name = 'machine_name'"
+    )
+    assert sql(pg, probe) == [(1,)]
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0019_library')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, probe) == [(0,)]
+    project = uuid.uuid4()
+    slug = f'mn-{project.hex[:8]}'
+    sql(
+        pg,
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
+        "mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, 'test')",
+        project,
+        slug,
+        slug,
+        f'projects/{slug}',
+        f'{slug}__',
+        slug,
+    )
+    ((analyser,),) = sql(
+        pg,
+        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('score', %s, 'v1', %s) "
+        'RETURNING analyser_id',
+        slug,
+        uuid.uuid4().hex,
+    )
+    keys = {}
+    for name, made_by in (('Vacation', analyser), ('Mine', None)):
+        ((keys[name],),) = sql(
+            pg,
+            "INSERT INTO entities (project_id, kind, analyser_id) VALUES (%s, 'keyword', %s) "
+            'RETURNING entity_key',
+            project,
+            made_by,
+        )
+        sql(
+            pg,
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, path, state, '
+            "revision, updated_at) VALUES (%s, %s, 'keyword', %s, %s, %s, 'active', 0, now())",
+            keys[name],
+            project,
+            name,
+            name.lower(),
+            name,
+        )
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(
+        pg,
+        'SELECT entity_key, machine_name FROM entities WHERE project_id = %s ORDER BY entity_key',
+        project,
+    ) == [(keys['Vacation'], 'Vacation'), (keys['Mine'], None)]
     assert migrate.current(pg.settings) == HEAD

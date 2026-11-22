@@ -5,7 +5,8 @@ spaces collapsed), the parent keyword and the materialised ``path`` (the parent'
 name), ``merged_into`` (the writer follows the chain to its end), hidden, description, cover (the
 cover claim's ``photo_key``) and sort; ``state`` is ``merged`` once merged, else ``active``.
 ``revision`` is the number of the entity's field claims plus the withdraws naming them. A machine
-entity takes its stored name and place in the hierarchy as the base that human claims override.
+entity takes the name on its identity row (``machine_name``) and its stored place in the hierarchy
+as the base that human claims override.
 
 A claim names another entity by its wire id (a parent, a merge target); the writer turns the ids
 into keys once, by set, and hands them in (``entity_keys``). :func:`fold_membership` is the fold of
@@ -55,15 +56,15 @@ def _newest(live: Sequence[Claim], kind: ClaimKind) -> Claim | None:
 
 
 def _base(entity: EntityView, machine: EntityStateRow | None) -> EntityStateRow:
+    """A machine entity's base: the name on its identity row (so withdrawing a person's rename
+    brings it back) and the parent its writer stored; ``_named`` derives the path."""
     row = EntityStateRow(entity.entity_key, entity.kind)
-    if machine is None or entity.analyser_id is None:
+    if entity.analyser_id is None or entity.machine_name is None:
         return row
     return replace(
         row,
-        name=machine.name,
-        name_key=machine.name_key,
-        parent_key=machine.parent_key,
-        path=machine.path,
+        name=entity.machine_name,
+        parent_key=None if machine is None else machine.parent_key,
     )
 
 

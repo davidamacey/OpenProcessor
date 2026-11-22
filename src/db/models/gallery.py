@@ -72,6 +72,9 @@ class Entity(Base):
     )
     geonames_id: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    machine_name: Mapped[str | None]
+    """The name a machine gave the entity, written once with the row (``0019a``); ``NULL`` for a
+    person's entity."""
 
 
 class EntityEdge(Base):

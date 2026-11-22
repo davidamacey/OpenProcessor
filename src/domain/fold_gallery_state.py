@@ -54,12 +54,14 @@ class PhotoStateRow:
 
 @dataclass(frozen=True)
 class EntityView:
-    """An ``entities`` row: identity only. ``analyser_id`` is set when a machine made it."""
+    """An ``entities`` row: identity only. ``analyser_id`` is set when a machine made it, with the
+    name the machine gave it (``machine_name``), the base a person's rename overrides."""
 
     entity_key: int
     entity_id: str
     kind: str
     analyser_id: int | None = None
+    machine_name: str | None = None
 
 
 @dataclass(frozen=True)

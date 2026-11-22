@@ -104,7 +104,7 @@ def test_album_fields_hidden_description_cover_and_sort() -> None:
 
 
 def test_a_machine_entity_keeps_its_stored_name_until_a_person_renames_it() -> None:
-    place = EntityView(6, str(uuid.uuid4()), 'keyword', analyser_id=2)
+    place = EntityView(6, str(uuid.uuid4()), 'keyword', analyser_id=2, machine_name='Beach')
     stored = EntityStateRow(6, 'keyword', name='Beach', name_key='beach', path='Beach', hidden=True)
     row = fold_entity(place, [], None, stored)
     assert (row.name, row.path, row.hidden) == (
@@ -117,6 +117,18 @@ def test_a_machine_entity_keeps_its_stored_name_until_a_person_renames_it() -> N
     assert fold_entity(place, h.claims, None, stored).name == 'Seaside'
     person_made = EntityView(7, str(uuid.uuid4()), 'album')
     assert fold_entity(person_made, [], None, stored).name is None
+
+
+def test_withdrawing_a_rename_of_a_machine_entity_brings_the_machine_name_back() -> None:
+    read = EntityView(8, str(uuid.uuid4()), 'keyword', analyser_id=2, machine_name='Vacation')
+    renamed = EntityStateRow(8, 'keyword', name='Holiday', name_key='holiday', path='Holiday')
+    h = History()
+    rename = h.add(b.entity_named(8, name='Holiday', op_id=OP))
+    assert fold_entity(read, h.claims, None, renamed).name == 'Holiday'
+    h.withdraw(rename)
+    row = fold_entity(read, h.claims, None, renamed)  # the stored row still holds the rename
+    assert (row.name, row.name_key, row.path) == ('Vacation', 'vacation', 'Vacation')
+    assert fold_entity(read, [], None, None).name == 'Vacation'  # a rebuild with no stored row
 
 
 def test_member_claims_never_count_in_the_entity_fold() -> None:
