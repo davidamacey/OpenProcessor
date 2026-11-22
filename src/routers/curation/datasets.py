@@ -15,6 +15,7 @@ from fastapi import File, Query, Response, UploadFile
 from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
 from src.db.session import async_session_factory
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._dataset_import_models import (
@@ -127,7 +128,7 @@ async def upload_dataset(file: Annotated[UploadFile, File()]) -> DatasetUploadAc
 # ------------------------------------------------------------------ preview
 
 
-@router.post('/datasets/preview', response_model=DatasetPreview)
+@router.post('/datasets/preview', response_model=DatasetPreview, openapi_extra=READ_ONLY_POST)
 async def preview_dataset(body: DatasetPreviewRequest, registry: RegistryDep) -> DatasetPreview:
     prepared = await _prepare(body, registry)
     stored = await count_already_stored([e.abs_image_path for e in prepared.scan.entries])

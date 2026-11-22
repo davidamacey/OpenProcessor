@@ -6,6 +6,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from src.core.db_session import DbSessionDep
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation.train._export_ref import export_not_found
 from src.services.curation.export_support import ExportNotFoundError
 from src.services.training import jobs as train_jobs
@@ -17,7 +18,7 @@ from src.services.training.preflight_run import run_preflight
 router = APIRouter()
 
 
-@router.post('/preflight', response_model=PreflightReport)
+@router.post('/preflight', response_model=PreflightReport, openapi_extra=READ_ONLY_POST)
 async def preflight(request: TrainStartRequest, session: DbSessionDep) -> PreflightReport:
     """Run every preflight gate and return the bundled report.
 

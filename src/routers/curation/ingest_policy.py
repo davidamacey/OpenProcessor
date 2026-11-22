@@ -13,6 +13,7 @@ import contextlib
 from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._ingest_policy_models import (
@@ -77,7 +78,9 @@ async def put_policy(body: IngestPolicyUpdate) -> IngestPolicyPutResponse:
     )
 
 
-@router.post('/ingest/policy/preview', response_model=IngestPolicyPreview)
+@router.post(
+    '/ingest/policy/preview', response_model=IngestPolicyPreview, openapi_extra=READ_ONLY_POST
+)
 async def preview_policy(body: IngestPolicyBody, session: DbSessionDep) -> IngestPolicyPreview:
     """What ``body.embedding`` would embed over the stored items (one image's
     items at a time, the same function ingest runs). Read-only."""

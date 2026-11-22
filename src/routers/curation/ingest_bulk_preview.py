@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 from fastapi import Request
 
 from src.routers._errors import server_error
+from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._ingest_bulk_preview_models import (
@@ -151,7 +152,7 @@ async def _plan(
     return kind, path, extensions, run_path
 
 
-@router.post('/ingest/bulk/preview', response_model=BulkPreview)
+@router.post('/ingest/bulk/preview', response_model=BulkPreview, openapi_extra=READ_ONLY_POST)
 async def preview_bulk_ingest(body: BulkPreviewRequest, request: Request) -> BulkPreview:
     """Count the files, bytes and extensions of a source, sample image sizes, and estimate
     duration and index footprint from measured figures (``GET /ingest/bulk/config``).

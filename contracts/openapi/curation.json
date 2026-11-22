@@ -45375,7 +45375,8 @@
         "summary": "Combine Preview",
         "tags": [
           "Projects"
-        ]
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/combine/{job_id}": {
@@ -55132,7 +55133,8 @@
         "summary": "Preview Dataset",
         "tags": [
           "Curation"
-        ]
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/datasets/uploads": {
@@ -56997,7 +56999,8 @@
         "summary": "Preview Export Yolo",
         "tags": [
           "Curation"
-        ]
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/health": {
@@ -59174,7 +59177,8 @@
         "summary": "Preview Bulk Ingest",
         "tags": [
           "Curation"
-        ]
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/ingest/bulk/{run_id}": {
@@ -59764,7 +59768,8 @@
         "summary": "Preview Policy",
         "tags": [
           "Curation"
-        ]
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/ingest/region_drain": {
@@ -78408,7 +78413,8 @@
         "summary": "Preflight",
         "tags": [
           "Curation - Train"
-        ]
+        ],
+        "x-op-read-only": true
       }
     },
     "/curation/projects/{project}/train/presets": {
