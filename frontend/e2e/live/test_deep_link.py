@@ -1,8 +1,8 @@
-"""Live read-only tier: `/review?crop_id=` deep links actually land.
+"""Live read-only tier: Review deep links (`focus=item:<crop id>`) actually land.
 
 Takes the first `verify_rejected` crop id off the live backend (skips if
 there is none right now — a live dataset's cohort can be empty),
-opens `/review?tab=<region tab>&region_status=verify_rejected&crop_id=<id>`
+opens `/workspace?view=review&queue=<region queue>&region_status=verify_rejected&focus=item:<id>`
 and asserts the page resolves it: the "Locating crop…" placeholder
 clears, no "not in this review queue" toast appears, and the queue
 counter shows a real rank (not the empty "—" placeholder).
@@ -33,7 +33,7 @@ def test_deep_link_lands_on_the_requested_crop(
 
     page = guarded_page.page
     page.goto(
-        f'{live_url}{page_path(live_project, f"/review?tab={REGION_TAB_URL_ID}&region_status=verify_rejected&crop_id={crop_id}")}',
+        f'{live_url}{page_path(live_project, f"/workspace?view=review&queue={REGION_TAB_URL_ID}&region_status=verify_rejected&focus=item:{crop_id}")}',
         wait_until='domcontentloaded',
     )
 
@@ -48,7 +48,7 @@ def test_deep_link_lands_on_the_requested_crop(
         """
         () => {
           const el = document.querySelector('[data-testid="queue-counter"]');
-          return !!el && /^#\\d+ · \\d+ loaded/.test(el.textContent.trim());
+          return !!el && /^#[\\d,]+ of [\\d,]+/.test(el.textContent.trim());
         }
         """,
         timeout=15_000,

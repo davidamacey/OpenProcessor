@@ -22,13 +22,42 @@ from conftest import agrees_with_retry, api_get, int_field, page_path, wait_for_
 from fixtures.wire import REGION_TAB_URL_ID
 
 
-TOTAL_RE = re.compile(r'·\s*([\d,]+)\s*total')  # "#1 · 18 loaded · 18 total"
+COUNTER = '[data-testid="queue-counter"]'
+TOTAL_RE = re.compile(r'^#[\d,]+ of ([\d,]+)$')  # "#1 of 18"; an empty queue shows "—"
+
+
+def review_queue_path(queue: str, **query: str) -> str:
+    """The Workspace URL of one Review queue, with any queue-only filter."""
+    return '&'.join(
+        ['/workspace?view=review', f'queue={queue}', *(f'{k}={v}' for k, v in query.items())]
+    )
+
+
+def _wait_for_queue_total(page: Any, served_total: int) -> None:
+    """Wait until the Review header shows the queue's total (or, for an empty queue, the empty
+    state), then until its text stops changing: a URL-seeded filter arrives before the served
+    filter specs, and the counter first shows the unfiltered total."""
+    if served_total:
+        page.wait_for_function(
+            """
+            () => {
+              const el = document.querySelector('[data-testid="queue-counter"]');
+              return !!el && /^#[\\d,]+ of /.test(el.textContent.trim());
+            }
+            """,
+            timeout=15_000,
+        )
+    else:
+        page.wait_for_selector('[data-testid="queue-empty"]', timeout=15_000)
+    wait_for_stable_text(page, COUNTER)
 
 
 def _queue_total(page: Any) -> int:
-    text = page.locator('[data-testid="queue-counter"]').inner_text()
-    m = TOTAL_RE.search(text)
-    assert m, f"queue-counter text didn't match the expected '· N total' shape: {text!r}"
+    text = page.locator(COUNTER).inner_text().strip()
+    if text == '—':
+        return 0
+    m = TOTAL_RE.match(text)
+    assert m, f"queue-counter text didn't match the expected '#N of TOTAL' shape: {text!r}"
     return int(m.group(1).replace(',', ''))
 
 
@@ -102,29 +131,21 @@ def test_region_queue_total_agrees_with_review_regions(
     live_project: dict[str, Any],
     require_region_profile: dict[str, Any],
 ) -> None:
+    served = int_field(api_get(live_url, live_project, '/review/regions'), 'total')
     page = guarded_page.page
     page.goto(
-        f'{live_url}{page_path(live_project, f"/review?tab={REGION_TAB_URL_ID}")}',
+        f'{live_url}{page_path(live_project, review_queue_path(REGION_TAB_URL_ID))}',
         wait_until='domcontentloaded',
     )
-    page.wait_for_selector('[data-testid="queue-counter"]', timeout=15_000)
-    page.wait_for_function(
-        """
-        () => {
-          const el = document.querySelector('[data-testid="queue-counter"]');
-          return !!el && /total/.test(el.textContent);
-        }
-        """,
-        timeout=15_000,
-    )
-    wait_for_stable_text(page, '[data-testid="queue-counter"]')
+    page.wait_for_selector(COUNTER, timeout=15_000)
+    _wait_for_queue_total(page, served)
     displayed = _queue_total(page)
 
     ok, first, second = agrees_with_retry(
         live_url, live_project, '/review/regions', ('total',), displayed
     )
     assert ok, (
-        f'/review?tab={REGION_TAB_URL_ID} queue-counter showed total={displayed}, but '
+        f'the {REGION_TAB_URL_ID} queue-counter showed total={displayed}, but '
         f'GET {{prefix}}/review/regions total was {first} (and, on retry, {second})'
     )
 
@@ -135,26 +156,14 @@ def test_region_queue_total_agrees_with_filtered_region_status(
     live_project: dict[str, Any],
     require_region_profile: dict[str, Any],
 ) -> None:
+    served = int_field(
+        api_get(live_url, live_project, '/review/regions?region_status=verify_rejected'), 'total'
+    )
     page = guarded_page.page
-    page.goto(
-        f'{live_url}{page_path(live_project, f"/review?tab={REGION_TAB_URL_ID}&region_status=verify_rejected")}',
-        wait_until='domcontentloaded',
-    )
-    page.wait_for_selector('[data-testid="queue-counter"]', timeout=15_000)
-    page.wait_for_function(
-        """
-        () => {
-          const el = document.querySelector('[data-testid="queue-counter"]');
-          return !!el && /total/.test(el.textContent);
-        }
-        """,
-        timeout=15_000,
-    )
-    # ?region_status= only takes effect once GET {prefix}/review/tabs's
-    # filter_specs has loaded — the counter briefly shows the *unfiltered*
-    # total first (see CLAUDE.md's "Served per-tab filters"). Wait for it
-    # to settle before reading it.
-    wait_for_stable_text(page, '[data-testid="queue-counter"]')
+    path = review_queue_path(REGION_TAB_URL_ID, region_status='verify_rejected')
+    page.goto(f'{live_url}{page_path(live_project, path)}', wait_until='domcontentloaded')
+    page.wait_for_selector(COUNTER, timeout=15_000)
+    _wait_for_queue_total(page, served)
     displayed = _queue_total(page)
 
     ok, first, second = agrees_with_retry(
@@ -165,8 +174,7 @@ def test_region_queue_total_agrees_with_filtered_region_status(
         displayed,
     )
     assert ok, (
-        f'/review?tab={REGION_TAB_URL_ID}&region_status=verify_rejected queue-counter showed '
-        f'total={displayed}, but GET {{prefix}}/review/regions?'
+        f'{path} queue-counter showed total={displayed}, but GET {{prefix}}/review/regions?'
         f'region_status=verify_rejected total was {first} (and, on retry, {second})'
     )
 
@@ -177,49 +185,37 @@ def test_region_tab_label_is_the_served_display_name(
     live_project: dict[str, Any],
     live_region_profile: dict[str, Any] | None,
 ) -> None:
-    """naming-w2: the region tab exists exactly when the project's scoped
-    `/health` serves a region profile, and reads the served label (the
-    `/review/tabs` entry for `regions` when there is one, else the
-    profile's display_name)."""
+    """naming-w2: the region queue exists exactly when the project's scoped `/health` serves a
+    region profile, and its Review heading reads the served label (the `/review/tabs` entry for
+    `regions` when there is one, else the profile's display_name). With no region profile the
+    first served queue's heading is its served label."""
+    served = {
+        t['id']: t.get('label') for t in api_get(live_url, live_project, '/review/tabs')['tabs']
+    }
+    if live_region_profile is None:
+        assert served, 'the backend serves no review queue'
+        queue, expected = next(iter(served.items()))
+    else:
+        queue = REGION_TAB_URL_ID
+        expected = served.get(queue) or live_region_profile['display_name']
     page = guarded_page.page
-    page.goto(f'{live_url}{page_path(live_project, "/review")}', wait_until='domcontentloaded')
-    page.wait_for_selector('[data-testid="queue-counter"]', timeout=15_000)
-    # The tab bar first shows its static labels and swaps to the served ones
-    # once the vocabulary loads, so read it only after every label is served.
-    served_labels = [
-        t.get('label') for t in api_get(live_url, live_project, '/review/tabs')['tabs']
-    ]
-    if live_region_profile is not None:
-        served_labels.append(live_region_profile['display_name'])
+    page.goto(
+        f'{live_url}{page_path(live_project, review_queue_path(queue))}',
+        wait_until='domcontentloaded',
+    )
+    heading = page.get_by_test_id('review-queue-label')
+    heading.wait_for(state='attached', timeout=15_000)
+    # The heading first shows a static fallback and swaps to the served label once the
+    # vocabulary loads.
     page.wait_for_function(
-        """(served) => {
-          const labels = [...document.querySelectorAll('[data-testid="review-tabs"] button')]
-            .map((b) => b.innerText.trim().replace(/\\s+[\\d,]+$/, ''));
-          return labels.length > 0 && labels.every((l) => served.includes(l));
+        """(expected) => {
+          const el = document.querySelector('[data-testid="review-queue-label"]');
+          return !!el && el.textContent.trim() === expected;
         }""",
-        arg=served_labels,
+        arg=expected,
         timeout=15_000,
     )
-    labels = [
-        re.sub(r'\s+[\d,]+$', '', t.strip())
-        for t in page.get_by_test_id('review-tabs').locator('button').all_inner_texts()
-    ]
-    if live_region_profile is None:
-        # No region profile: every tab is a core tab the backend serves
-        # (a served `imported` tab included), never a region one.
-        served = {t.get('label') for t in api_get(live_url, live_project, '/review/tabs')['tabs']}
-        assert labels and set(labels) <= served, (labels, served)
-        return
-    served_tab = next(
-        (
-            t
-            for t in api_get(live_url, live_project, '/review/tabs')['tabs']
-            if t['id'] == 'regions'
-        ),
-        None,
-    )
-    expected = (served_tab or {}).get('label') or live_region_profile['display_name']
-    assert labels[-1] == expected, (labels, expected)
+    assert heading.text_content().strip() == expected, (heading.text_content(), expected)
 
 
 def test_regions_filter_spec_select_matches_served_options(
@@ -237,10 +233,10 @@ def test_regions_filter_spec_select_matches_served_options(
 
     page = guarded_page.page
     page.goto(
-        f'{live_url}{page_path(live_project, f"/review?tab={REGION_TAB_URL_ID}")}',
+        f'{live_url}{page_path(live_project, review_queue_path(REGION_TAB_URL_ID))}',
         wait_until='domcontentloaded',
     )
-    page.wait_for_selector('[data-testid="queue-counter"]', timeout=15_000)
+    page.wait_for_selector(COUNTER, timeout=15_000)
 
     for spec in specs:
         select = page.locator(f'label:has-text("{spec["label"]}") select')
@@ -309,11 +305,9 @@ def test_rejection_reason_label_renders_for_a_live_item(
         pytest.skip('no verify_rejected item resolves to a served rejection_reasons label')
 
     page = guarded_page.page
-    page.goto(
-        f'{live_url}{page_path(live_project, f"/review?tab={REGION_TAB_URL_ID}&region_status=verify_rejected")}',
-        wait_until='domcontentloaded',
-    )
-    page.wait_for_selector('[data-testid="queue-counter"]', timeout=15_000)
+    path = review_queue_path(REGION_TAB_URL_ID, region_status='verify_rejected')
+    page.goto(f'{live_url}{page_path(live_project, path)}', wait_until='domcontentloaded')
+    page.wait_for_selector(COUNTER, timeout=15_000)
     reason_dd = page.locator(
         'xpath=//dt[contains(text(),"Needs review") or contains(text(),"Rejection")]'
         '/following-sibling::dd[1]'
