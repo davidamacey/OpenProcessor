@@ -162,6 +162,24 @@ describe('VideoPlayer', () => {
     }
   });
 
+  it('sizes its frame by the served display size, so a portrait clip is not letterboxed', async () => {
+    const { root, skin } = await mountPlayer({ width: 360, height: 640 });
+    expect(skin.style.aspectRatio.replace(/\s/g, '')).toBe('360/640');
+    expect(skin.classList.contains('aspect-video')).toBe(false);
+    // The frame is as tall as the viewport leaves room for, and no wider than that height allows.
+    const frame = root.querySelector('[data-testid="video-player"]') as HTMLElement;
+    expect(frame.style.maxWidth).toContain('100dvh');
+    expect(frame.style.maxWidth).toContain('0.5625');
+  });
+
+  it('keeps 16:9 only while the size is not known', async () => {
+    const unknown = await mountPlayer({});
+    expect(unknown.skin.classList.contains('aspect-video')).toBe(true);
+    expect(unknown.skin.style.aspectRatio).toBe('');
+    const nulls = await mountPlayer({ width: null, height: null });
+    expect(nulls.skin.classList.contains('aspect-video')).toBe(true);
+  });
+
   it('mounts an HLS playlist through hlsjs-video as an on-demand stream', async () => {
     const root = mountUi(VideoPlayer, {
       src: '/hls/index.m3u8',

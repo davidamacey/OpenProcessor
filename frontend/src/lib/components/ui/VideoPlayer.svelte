@@ -35,6 +35,9 @@
     media: 'video' | 'hls';
     /** The accessible name of the player group. */
     label: string;
+    /** The served display size (rotation applied); the frame takes its shape. Unknown: 16:9. */
+    width?: number | null;
+    height?: number | null;
     /** Seconds the player may reach, while a transcode is still being prepared. */
     clampTo?: number | null;
     /** The playhead, each animation frame while playing and on every seek. */
@@ -47,6 +50,8 @@
     src,
     media,
     label,
+    width = null,
+    height = null,
     clampTo = null,
     ontime,
     onmetadata,
@@ -166,14 +171,29 @@
     group?.setAttribute('aria-label', label);
   });
 
+  const ratio = $derived(
+    width !== null && height !== null && width > 0 && height > 0 ? width / height : null,
+  );
+
   const showSkeleton = $derived(!loaded && !failed);
 </script>
 
-<div class="relative w-full" data-testid="video-player">
+<!-- The frame is as tall as the viewport leaves room for (page header and padding) and no wider
+     than that height allows at this shape, so a portrait clip fills a portrait frame. -->
+<div
+  class="relative w-full"
+  style:max-width={ratio === null
+    ? undefined
+    : `max(16rem, calc((100dvh - 12rem) * ${ratio}))`}
+  data-testid="video-player"
+>
   <video-player bind:this={player}>
     <video-skin
       bind:this={skin}
-      class="block aspect-video w-full overflow-hidden rounded-card"
+      class="block w-full overflow-hidden rounded-card {ratio === null
+        ? 'aspect-video'
+        : ''}"
+      style:aspect-ratio={ratio === null ? undefined : `${width} / ${height}`}
       style:--media-accent-color="var(--color-accent-fill)"
       style:--media-accent-text-color="white"
       style:--media-font-family="var(--font-sans)"

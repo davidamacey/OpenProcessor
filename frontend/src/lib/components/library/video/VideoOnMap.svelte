@@ -167,6 +167,8 @@
         bind:this={player}
         src={controller.src}
         media={controller.media}
+        width={video.width}
+        height={video.height}
         label={`Video ${video.file_name}`}
         clampTo={controller.clampTo}
         ontime={(t) => (playhead = t)}
