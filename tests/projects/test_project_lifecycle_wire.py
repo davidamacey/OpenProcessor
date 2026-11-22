@@ -18,7 +18,7 @@ from src.services.projects.records import record_from_row
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.projects.store import get_row
 
-from .conftest import FakeLifecycleOpenSearch, amutate_project, seed_default_project
+from .conftest import amutate_project, seed_default_project
 
 
 if TYPE_CHECKING:
@@ -28,28 +28,9 @@ if TYPE_CHECKING:
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
 
-class _CountingOpenSearch(FakeLifecycleOpenSearch):
-    """``count`` honours a ``term`` query, so a validated count is real."""
-
-    async def count(self, *, index: str, body: Any = None) -> dict[str, Any]:
-        docs = self.indexes.get(index, [])
-        term = ((body or {}).get('query') or {}).get('term')
-        if not term:
-            return {'count': len(docs)}
-        ((field, value),) = term.items()
-        return {'count': sum(1 for d in docs if d.get(field) == value)}
-
-
-@pytest.fixture
-def client(monkeypatch) -> _CountingOpenSearch:
-    fake = _CountingOpenSearch()
+@pytest.fixture(autouse=True)
+def _fresh_registry() -> None:
     set_project_registry(ProjectRegistry())
-
-    async def _make() -> _CountingOpenSearch:
-        return fake
-
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _make)
-    return fake
 
 
 def _app() -> FastAPI:
@@ -60,20 +41,20 @@ def _app() -> FastAPI:
 
 
 @pytest.fixture
-def http(client: _CountingOpenSearch) -> TestClient:
+def http() -> TestClient:
     return TestClient(_app())
 
 
-def _create(slug: str, client: _CountingOpenSearch) -> Any:
+def _create(slug: str) -> Any:
     record, _ = asyncio.run(lifecycle.create_project(slug=slug, display_name=slug))
     return record
 
 
-def _stored(client: _CountingOpenSearch, slug: str) -> Any:
+def _stored(slug: str) -> Any:
     return record_from_row(asyncio.run(get_row(slug)))
 
 
-def _set_status(client: _CountingOpenSearch, slug: str, status: ProjectStatus) -> None:
+def _set_status(slug: str, status: ProjectStatus) -> None:
     async def _run() -> None:
         await amutate_project(slug, status=status)
         await projects_router.get_project_registry().ensure_fresh()
@@ -117,11 +98,9 @@ def test_the_capacity_block_is_gone_from_the_contract() -> None:
 # --- 4. archivable / unarchivable + server-side transitions -----------------
 
 
-def test_summary_serves_archivable_and_unarchivable(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_summary_serves_archivable_and_unarchivable(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     active = http.get('/curation/projects/alpha').json()
     assert active['archivable'] is True
     assert active['unarchivable'] is False
@@ -133,39 +112,33 @@ def test_summary_serves_archivable_and_unarchivable(
 
 
 @pytest.mark.parametrize('status', ['building', 'failed', 'deleting', 'archived'])
-def test_archive_refuses_a_non_active_project(
-    status: ProjectStatus, http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
-    _set_status(client, 'alpha', status)
-    rev = _stored(client, 'alpha').revision
+def test_archive_refuses_a_non_active_project(status: ProjectStatus, http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
+    _set_status('alpha', status)
+    rev = _stored('alpha').revision
     r = http.post('/curation/projects/alpha/archive', json={'expected_revision': rev})
     assert r.status_code == 409, r.text
     assert r.json()['detail']['error'] == 'invalid_transition'
-    assert _stored(client, 'alpha').status == status
+    assert _stored('alpha').status == status
 
 
 @pytest.mark.parametrize('status', ['active', 'building', 'failed', 'deleting'])
-def test_unarchive_refuses_a_non_archived_project(
-    status: ProjectStatus, http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _set_status(client, 'alpha', status)
-    rev = _stored(client, 'alpha').revision
+def test_unarchive_refuses_a_non_archived_project(status: ProjectStatus, http: TestClient) -> None:
+    _create('alpha')
+    _set_status('alpha', status)
+    rev = _stored('alpha').revision
     r = http.post('/curation/projects/alpha/unarchive', json={'expected_revision': rev})
     assert r.status_code == 409, r.text
     assert r.json()['detail']['error'] == 'invalid_transition'
-    assert _stored(client, 'alpha').status == status
+    assert _stored('alpha').status == status
 
 
-def test_building_and_failed_are_neither_archivable_nor_unarchivable(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
+def test_building_and_failed_are_neither_archivable_nor_unarchivable(http: TestClient) -> None:
+    _create('alpha')
     statuses: tuple[ProjectStatus, ...] = ('building', 'failed')
     for status in statuses:
-        _set_status(client, 'alpha', status)
+        _set_status('alpha', status)
         body = http.get('/curation/projects?include_archived=true').json()
         (alpha,) = [p for p in body['projects'] if p['slug'] == 'alpha']
         assert alpha['archivable'] is False
@@ -188,11 +161,10 @@ def test_refused_clone_settings_keeps_the_revision(
     status: int,
     code: str,
     http: TestClient,
-    client: _CountingOpenSearch,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+    _create('alpha')
+    _create('beta')
 
     async def one_item(_record: Any) -> int:
         return 1  # the target holds an item, so the classes axis is refused
@@ -207,11 +179,9 @@ def test_refused_clone_settings_keeps_the_revision(
     assert _revision(http, 'beta') == before
 
 
-def test_accepted_clone_settings_bumps_the_revision_once(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_accepted_clone_settings_bumps_the_revision_once(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     before = _revision(http, 'beta')
     r = http.post(
         '/curation/projects/beta/clone_settings',
@@ -222,11 +192,9 @@ def test_accepted_clone_settings_bumps_the_revision_once(
     assert _revision(http, 'beta') == before + 1
 
 
-def test_clone_settings_revision_conflict_changes_nothing(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_clone_settings_revision_conflict_changes_nothing(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     before = _revision(http, 'beta')
     r = http.post(
         '/curation/projects/beta/clone_settings',
@@ -240,13 +208,11 @@ def test_clone_settings_revision_conflict_changes_nothing(
 # --- 6. counts.validated is computed, the same way on every route ----------
 
 
-def test_counts_validated_is_the_same_number_on_every_route(
-    http: TestClient, client: _CountingOpenSearch, pg: Any
-) -> None:
+def test_counts_validated_is_the_same_number_on_every_route(http: TestClient, pg: Any) -> None:
     import psycopg
 
-    alpha = _create('alpha', client)
-    _create('beta', client)
+    alpha = _create('alpha')
+    _create('beta')
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for validated, n in ((True, 2), (False, 1)):
             conn.execute(
@@ -272,11 +238,9 @@ def test_counts_validated_is_the_same_number_on_every_route(
 # --- 7. default is archive-only ---------------------------------------------
 
 
-def test_delete_default_dry_run_200_and_real_409(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    asyncio.run(seed_default_project(client))
-    _create('alpha', client)
+def test_delete_default_dry_run_200_and_real_409(http: TestClient) -> None:
+    asyncio.run(seed_default_project())
+    _create('alpha')
     dry = http.delete('/curation/projects/default', params={'dry_run': 'true'})
     assert dry.status_code == 200, dry.text
     assert dry.json()['blocking'] == ['project_protected']
@@ -285,17 +249,15 @@ def test_delete_default_dry_run_200_and_real_409(
         real = http.delete('/curation/projects/default', params=params)
         assert real.status_code == 409, (params, real.text)
         assert real.json()['detail']['error'] == 'project_protected'
-    assert _stored(client, 'default').status == 'active'
+    assert _stored('default').status == 'active'
 
 
 # --- 8. the dry run's last_active_project matches enforcement ---------------
 
 
-def test_last_active_project_excludes_archived_in_dry_run_and_enforcement(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+def test_last_active_project_excludes_archived_in_dry_run_and_enforcement(http: TestClient) -> None:
+    _create('alpha')
+    _create('beta')
     r = http.post('/curation/projects/alpha/archive', json={'expected_revision': 1})
     assert r.status_code == 200, r.text
 
@@ -313,10 +275,10 @@ def test_last_active_project_excludes_archived_in_dry_run_and_enforcement(
 
 
 def test_dry_run_and_delete_agree_when_another_project_is_active(
-    http: TestClient, client: _CountingOpenSearch, producer: Any
+    http: TestClient, producer: Any
 ) -> None:
-    _create('alpha', client)
-    _create('beta', client)
+    _create('alpha')
+    _create('beta')
     dry = http.delete('/curation/projects/beta', params={'dry_run': 'true'})
     assert dry.json()['blocking'] == []
     real = http.delete('/curation/projects/beta', params={'confirm': 'beta'})

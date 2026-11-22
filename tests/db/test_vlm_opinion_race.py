@@ -30,7 +30,10 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 def _ctx() -> Any:
     return SimpleNamespace(
-        labeler=SimpleNamespace(identity=SimpleNamespace(model='race-vlm')), pack_stamp='race@1'
+        labeler=SimpleNamespace(
+            identity=SimpleNamespace(model='race-vlm', endpoint_ref='race-endpoint@1')
+        ),
+        pack_stamp='race@1',
     )
 
 

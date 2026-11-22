@@ -197,7 +197,14 @@ async def test_the_clusters_are_read_once_per_chunk_of_items_never_per_box(
 ) -> None:
     _pg, project, *_ = world
     written = await _write(project, tmp_path / 'm.jsonl')
-    assert len(cluster_statements) == math.ceil(written / repo.MANIFEST_CHUNK)
+    chunks = math.ceil(written / repo.MANIFEST_CHUNK)
+    # a chunk of items reads the clusters of its boxes (the serving box partitions) once and the
+    # clusters of the items themselves (the serving item partition, the background frames' strata)
+    # once: two set reads a chunk, never one per box
+    by_box = [s for s in cluster_statements if 'partition_id = ANY' in s]
+    by_item = [s for s in cluster_statements if 'partition_id = ANY' not in s]
+    assert len(by_box) == chunks
+    assert len(by_item) == chunks
     assert len(cluster_statements) < written / 100
 
 
