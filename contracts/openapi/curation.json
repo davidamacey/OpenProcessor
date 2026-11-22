@@ -56128,13 +56128,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           },
           {
@@ -56219,13 +56219,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           }
         ],
@@ -56282,13 +56282,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           }
         ],
@@ -56355,13 +56355,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           }
         ],

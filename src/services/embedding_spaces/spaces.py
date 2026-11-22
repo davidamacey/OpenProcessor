@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
+from src.config.faces import FACE_SPACE_ENCODER
 from src.db.repos import embedding_spaces as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import (
@@ -48,17 +49,21 @@ def default_space_rows(
     crop: repo.ModelVersionRow,
     created_by: str,
     vector_index: VectorIndexSpec | None = None,
+    face: repo.ModelVersionRow | None = None,
 ) -> list[repo.NewSpace]:
     """The three ``primary``, ``ready`` default spaces (item, box, frame) of a project: the item
-    and box spaces are ``crop``'s (the crop encoder), the frame space is ``frame``'s.
+    and box spaces are ``crop``'s (the crop encoder), the frame space is ``frame``'s. A library
+    passes ``face``, the face encoder's version, and gets a fourth, the face space.
 
     The project create inserts these through ``add_spaces`` inside its own transaction; the
     repository names each space's table.
     """
     index = vector_index or VectorIndexSpec()
     rows = []
-    for target in DEFAULT_TARGETS:
-        version = frame if target is Target.FRAME else crop
+    targets = (*DEFAULT_TARGETS, Target.FACE) if face is not None else DEFAULT_TARGETS
+    for target in targets:
+        version = {Target.FRAME: frame, Target.FACE: face}.get(target, crop)
+        assert version is not None  # a face target is listed only when ``face`` is given
         rows.append(
             repo.NewSpace(
                 project_id=project_id,
@@ -100,6 +105,16 @@ async def register_space(
     """Create a ``pending`` space. A new space is never primary: the flip makes it so."""
     if role is Role.PRIMARY:
         raise EmbeddingSpaceError('embedding_space_role_invalid', 'a new space is not primary')
+    if target is Target.FACE:
+        raise EmbeddingSpaceError(
+            'embedding_space_target_fixed',
+            'the face space is made with a library project and is not registered by hand',
+        )
+    if model_key == FACE_SPACE_ENCODER[0]:
+        raise EmbeddingSpaceError(
+            'embedding_modality_mismatch',
+            f'{model_key} is the face encoder: it fills the face space of a library, no {target.value} space',
+        )
     async with project_tx(session, project_id):
         model = await _version(session, model_key, version)
         engines = (

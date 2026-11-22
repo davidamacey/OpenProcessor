@@ -44,6 +44,7 @@ from src.clients.pe_text_backends import (
     trim_text_tokens,
 )
 from src.config.env import env_str
+from src.config.faces import FACE_INPUT_SIZE, FRAME_ENGINE_FACE_RECOGNISER
 from src.config.settings import TritonModelConfig
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EncoderBuild, Target
@@ -71,9 +72,14 @@ def crop_encoder_build() -> EncoderBuild:
 
 def served_encoder_for(target: Target) -> EncoderBuild:
     """The image encoder build whose vectors fill a space of ``target``: the frame encoder (its
-    336 input) for frame vectors, the crop encoder for the vectors of items and boxes. A space is
-    registered for one such build and takes no other."""
-    return EncoderBuild(PE_IMAGE_MODEL, PE_SIZE) if target is Target.FRAME else crop_encoder_build()
+    336 input) for frame vectors, the face recogniser (its 112 input) for face vectors, the crop
+    encoder for the vectors of items and boxes. A space is registered for one such build and takes
+    no other."""
+    if target is Target.FRAME:
+        return EncoderBuild(PE_IMAGE_MODEL, PE_SIZE)
+    if target is Target.FACE:
+        return EncoderBuild(FRAME_ENGINE_FACE_RECOGNISER, FACE_INPUT_SIZE)
+    return crop_encoder_build()
 
 
 PE_EMBEDDING_DIM = 1024

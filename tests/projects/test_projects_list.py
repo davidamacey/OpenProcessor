@@ -228,6 +228,7 @@ SUMMARY_KEYS = {
     'description',
     'prefix',
     'status',
+    'kind',
     'writable',
     'selectable',
     'is_default',
