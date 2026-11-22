@@ -13,7 +13,6 @@ from _class_registry_fake import make_registry
 from _export_source_fake import FakeExportSource, rows_from_docs
 
 from src.config import CurationConfig
-from src.config.region_fields import RegionFields
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_single_class import SingleClassExportService
 
@@ -23,9 +22,6 @@ if TYPE_CHECKING:
 
     from src.config.region_state import RegionStatus
     from src.services.curation.export_models import SingleClassExportProfile
-
-
-FIELDS = RegionFields()
 
 
 def generic_service(
@@ -84,8 +80,8 @@ def make_region_item(
     test_holdout: bool = False,
 ) -> dict[str, Any]:
     doc = make_item(idx, class_id, test_holdout=test_holdout)
-    doc[FIELDS.status] = status.value
-    doc[FIELDS.boxes] = (
+    doc['region_status'] = status.value
+    doc['region_boxes'] = (
         [{'box_id': 'b1', 'bbox_norm': list(region_bbox), 'state': 'accepted'}]
         if region_bbox is not None
         else []

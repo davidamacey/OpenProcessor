@@ -26,8 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config.nested_limit import NESTED_DOCS_LIMIT, max_boxes_per_item
-from src.config.region_fields import RegionFields, get_region_fields
-from src.domain.embedding_spaces import BOX_SPACE_NESTED_PREFIX
+from src.domain.embedding_spaces import BOX_SPACE_NESTED_PREFIX, LEGACY_BOX_NESTED_PATH
 
 
 if TYPE_CHECKING:
@@ -71,19 +70,17 @@ class NestedLimitError(Exception):
         }
 
 
-def is_box_vector_path(path: str, F: RegionFields | None = None) -> bool:
+def is_box_vector_path(path: str) -> bool:
     """True for the nested field of a box-vector space: the 0.6.0 one or a ``boxvec_<key>``."""
-    F = F or get_region_fields()
-    return path == F.box_embeddings or path.startswith(BOX_SPACE_NESTED_PREFIX)
+    return path == LEGACY_BOX_NESTED_PATH or path.startswith(BOX_SPACE_NESTED_PREFIX)
 
 
-def box_vector_paths(excludes: Collection[str], F: RegionFields | None = None) -> frozenset[str]:
+def box_vector_paths(excludes: Collection[str]) -> frozenset[str]:
     """Every box-vector nested path of an item, from a ``_source`` exclude list.
 
     The 0.6.0 path is always one (the default box space keeps it); a further space adds its own.
     """
-    F = F or get_region_fields()
-    return frozenset({F.box_embeddings, *(p for p in excludes if is_box_vector_path(p, F))})
+    return frozenset({LEGACY_BOX_NESTED_PATH, *(p for p in excludes if is_box_vector_path(p))})
 
 
 def _length(value: Any) -> int:
@@ -106,7 +103,6 @@ def nested_doc_count(
     src: Mapping[str, Any],
     *,
     unread_box_vector_paths: Collection[str] = (),
-    F: RegionFields | None = None,
 ) -> int:
     """The nested documents the item document ``src`` holds.
 
@@ -114,10 +110,9 @@ def nested_doc_count(
     exclude every vector): each counts one entry per box, the most it can hold. A list that is
     present counts its real length.
     """
-    F = F or get_region_fields()
-    boxes = _length(src.get(F.boxes))
+    boxes = _length(src.get('region_boxes'))
     total = boxes
-    paths = {k for k in src if is_box_vector_path(k, F)} | set(unread_box_vector_paths)
+    paths = {k for k in src if is_box_vector_path(k)} | set(unread_box_vector_paths)
     for path in paths:
         total += _length(src[path]) if path in src else boxes
     return total + _assist_docs(src)
@@ -141,7 +136,6 @@ def guard_write(
     update: Mapping[str, Any],
     *,
     excludes: Collection[str] = (),
-    F: RegionFields | None = None,
 ) -> dict[str, Any]:
     """The update to write for ``update`` on ``current``, or :class:`NestedLimitError`.
 
@@ -159,12 +153,11 @@ def guard_write(
     """
     if not update:
         return dict(update)
-    F = F or get_region_fields()
-    paths = box_vector_paths(excludes, F)
+    paths = box_vector_paths(excludes)
     after = _merged(current, update)
-    before_docs = nested_doc_count(current, unread_box_vector_paths=paths, F=F)
-    after_docs = nested_doc_count(after, unread_box_vector_paths=paths, F=F)
-    boxes = _length(after.get(F.boxes))
+    before_docs = nested_doc_count(current, unread_box_vector_paths=paths)
+    after_docs = nested_doc_count(after, unread_box_vector_paths=paths)
+    boxes = _length(after.get('region_boxes'))
     if before_docs < NESTED_DOCS_LIMIT:
         if after_docs >= NESTED_DOCS_LIMIT:
             raise NestedLimitError(
@@ -174,7 +167,7 @@ def guard_write(
                 reason='the write would exceed the limit',
             )
         return dict(update)
-    if F.boxes in update and after_docs < NESTED_DOCS_LIMIT:
+    if 'region_boxes' in update and after_docs < NESTED_DOCS_LIMIT:
         return {**update, **{p: [] for p in paths}}
     raise NestedLimitError(
         doc_id,

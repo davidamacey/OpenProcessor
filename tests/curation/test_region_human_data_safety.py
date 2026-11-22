@@ -14,7 +14,6 @@ import pytest
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker
-from src.config import get_region_fields
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
@@ -28,7 +27,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
-F = get_region_fields()
 SECOND_BBOX = [0.5, 0.2, 0.8, 0.4]
 
 
@@ -102,16 +100,16 @@ def _seed_two_proposed() -> dict[str, Any]:
         'crop_id': 'c1',
         'image_path': '/nonexistent/source.jpg',
         'bbox_norm': [0.1, 0.1, 0.9, 0.9],
-        F.status: 'pending_verification',
+        'region_status': 'pending_verification',
         'class_name': 'sedan',
         'class_source': 'classifier_model',
         'confidence': 0.95,
-        F.boxes: [
+        'region_boxes': [
             {'box_id': 'b1', 'bbox_norm': PROPOSED_BBOX, 'state': 'proposed'},
             {'box_id': 'b2', 'bbox_norm': SECOND_BBOX, 'state': 'proposed'},
         ],
-        F.box_seq: 2,
-        F.revision: 1,
+        'region_box_seq': 2,
+        'region_revision': 1,
     }
 
 

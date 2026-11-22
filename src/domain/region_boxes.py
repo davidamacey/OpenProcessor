@@ -6,7 +6,7 @@ separate "single box" code path.
 This module is pure (no I/O): every OpenSearch reader/writer routes
 through :func:`read_boxes` / :func:`boxes_write_fields` so the list, the
 item-level summary fields (``region_count``, ``region_revision``, …) and
-the nested query builder (:func:`box_query`) can never disagree.
+the nested query path can never disagree.
 
 Scope note: this pass implements the core primitives only (storage
 element, read/write, id assignment, status derivation, nested-query
@@ -21,7 +21,6 @@ import dataclasses
 from dataclasses import dataclass, fields
 from typing import TYPE_CHECKING, Any, Protocol
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_rejection import REJECT_REASON_HUMAN
 from src.config.region_source import CANDIDATE_IMPORT
 from src.config.region_state import RegionStatus
@@ -45,7 +44,7 @@ BOX_STATES: tuple[str, ...] = (
 class RegionBox:
     """One element of the ``region_boxes`` nested list.
 
-    Element keys are fixed strings (not ``RegionFields``-indirected) —
+    Element keys are fixed strings —
     the list is new, so no deployment has legacy names for them.
     """
 
@@ -101,10 +100,9 @@ _BOX_FIELD_NAMES: tuple[str, ...] = tuple(f.name for f in fields(RegionBox))
 _BOX_FIELD_NAME_SET = frozenset(_BOX_FIELD_NAMES)
 
 
-def read_boxes(src: dict[str, Any], F: RegionFields | None = None) -> list[RegionBox]:
+def read_boxes(src: dict[str, Any]) -> list[RegionBox]:
     """Every OpenSearch reader goes through this. Order as stored."""
-    F = F or get_region_fields()
-    raw = src.get(F.boxes) or []
+    raw = src.get('region_boxes') or []
     return [RegionBox.from_doc(d) for d in raw]
 
 
@@ -354,7 +352,6 @@ def boxes_write_fields(
     boxes: Sequence[RegionBox],
     *,
     current_src: dict[str, Any] | None = None,
-    F: RegionFields | None = None,
     set_complete: Any = _UNCHANGED,
 ) -> dict[str, Any]:
     """The update-doc fields every box writer sets.
@@ -369,11 +366,10 @@ def boxes_write_fields(
     (see below), so it can't go stale on any writer: per-box PATCH, ``PUT
     .../regions``, ``POST regions/batch_box_state``, requeue, the worker.
     """
-    F = F or get_region_fields()
     current_src = current_src or {}
 
     scores = [b.score for b in boxes if b.score is not None]
-    current_seq = int(current_src.get(F.box_seq) or 0)
+    current_seq = int(current_src.get('region_box_seq') or 0)
     max_id_seen = 0
     for b in boxes:
         if b.box_id and b.box_id.startswith('b'):
@@ -383,12 +379,12 @@ def boxes_write_fields(
                 continue
 
     doc: dict[str, Any] = {
-        F.boxes: [b.to_doc() for b in boxes],
-        F.count: sum(1 for b in boxes if b.state == 'accepted'),
-        F.rejected_count: sum(1 for b in boxes if b.state == 'rejected'),
-        F.max_score: max(scores) if scores else None,
-        F.revision: int(current_src.get(F.revision) or 0) + 1,
-        F.box_seq: max(current_seq, max_id_seen),
+        'region_boxes': [b.to_doc() for b in boxes],
+        'region_count': sum(1 for b in boxes if b.state == 'accepted'),
+        'region_rejected_count': sum(1 for b in boxes if b.state == 'rejected'),
+        'region_max_score': max(scores) if scores else None,
+        'region_revision': int(current_src.get('region_revision') or 0) + 1,
+        'region_box_seq': max(current_seq, max_id_seen),
     }
     # `rejection_reason` mirrors the highest-scoring REJECTED box, but only
     # when the item has no accepted or false_positive box:
@@ -398,36 +394,16 @@ def boxes_write_fields(
     # actually needs human confirmation.
     has_live_box = any(b.state in ('accepted', RegionStatus.FALSE_POSITIVE.value) for b in boxes)
     rejected_rep = _best([b for b in boxes if b.state == 'rejected'])
-    doc[F.rejection_reason] = (
+    doc['region_rejection_reason'] = (
         rejected_rep.rejection_reason if (not has_live_box and rejected_rep) else None
     )
     if set_complete is not _UNCHANGED:
-        doc[F.set_complete] = set_complete
+        doc['region_set_complete'] = set_complete
     return doc
 
 
 class RegionBoxWriteError(ValueError):
     """A human box write the request can't satisfy (422)."""
-
-
-def box_query(clause: dict[str, Any], F: RegionFields | None = None) -> dict[str, Any]:
-    """Wrap a per-box clause in the one nested-query shape every reader uses."""
-    F = F or get_region_fields()
-    return {'nested': {'path': F.boxes, 'query': clause}}
-
-
-def has_any_box_query(F: RegionFields | None = None) -> dict[str, Any]:
-    """``region_count >= 1`` OR ``region_rejected_count >= 1``."""
-    F = F or get_region_fields()
-    return {
-        'bool': {
-            'should': [
-                {'range': {F.count: {'gte': 1}}},
-                {'range': {F.rejected_count: {'gte': 1}}},
-            ],
-            'minimum_should_match': 1,
-        }
-    }
 
 
 __all__ = [
@@ -436,12 +412,10 @@ __all__ = [
     'RegionBoxWriteError',
     'accepted',
     'box_id_number',
-    'box_query',
     'box_seq_floor',
     'boxes_write_fields',
     'derive_status',
     'finalize_box_ids',
-    'has_any_box_query',
     'has_human_text',
     'is_human_owned',
     'is_locked_box',

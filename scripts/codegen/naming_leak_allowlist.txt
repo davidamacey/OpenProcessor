@@ -122,7 +122,6 @@ scripts/curation/eval_regions_vs_gt.py # docstring YAML example (license_plate c
 export/pe_text_constants.py # public PE-Core text-encoder calibration prompt example
 tests/curation/test_pe_text_backends.py # exercises the same public calibration prompt example
 src/config/detection_profile.py # DetectionProfile docstring example value
-src/config/region_fields.py # RegionFields docstring example value
 src/config/region_state.py # RegionStatus docstring example value
 src/routers/curation/classes.py # comment naming the example profile's region_class_name value
 src/routers/curation/vlm.py # docstring example value

@@ -21,7 +21,6 @@ from src.services.labeling.vlm_reply_parse import (
 
 
 if TYPE_CHECKING:
-    from src.config import RegionFields
     from src.services.labeling.vlm_models import RegionCrop
 
 
@@ -176,13 +175,12 @@ class VisibilityOps(VlmLabelerCore):
             return {c.crop_id: True for c in chunk}
 
         raw = _strip_markdown_fences(extract_message_content(response))
-        return self._parse_region_visible_response(raw, chunk, self._fields)
+        return self._parse_region_visible_response(raw, chunk)
 
     @staticmethod
     def _parse_region_visible_response(
         raw: str,
         chunk: list[RegionCrop],
-        fields: RegionFields,
     ) -> dict[str, bool]:
         """Parse the visibility batch reply into ``{crop_id: bool}``.
 
@@ -239,7 +237,7 @@ class VisibilityOps(VlmLabelerCore):
             visible_raw = entry.get('visible')
             if visible_raw is None:
                 # Tolerate alternate keys callers might emit.
-                visible_raw = entry.get('is_region') or entry.get(fields.visible)
+                visible_raw = entry.get('is_region') or entry.get('region_visible')
             if isinstance(visible_raw, bool):
                 out[crop.crop_id] = visible_raw
             elif isinstance(visible_raw, str):

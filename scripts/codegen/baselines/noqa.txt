@@ -23,7 +23,6 @@ src/config/cluster_index.py	1	suppressions recorded when the ratchet landed; fix
 src/config/curation_accessors.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/gpu_arbiter.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/project_context.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/config/region_fields.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/region_state.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/core/dependencies.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/migrations/env.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

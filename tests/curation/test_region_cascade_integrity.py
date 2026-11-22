@@ -19,7 +19,6 @@ import pytest
 
 from scripts.curation.worker.bulk_writer import _bulk_update
 from scripts.curation.worker.state import _ItemTask
-from src.config import get_region_fields
 from src.config.project_context import current_project
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, PromptPack
@@ -103,8 +102,7 @@ class TestOnePassPerItem:
     ) -> None:
         """Backstop: a result computed from a pending state the item has
         already left (a duplicate consumer, or a human edit) never lands."""
-        F = get_region_fields()
-        record = RecordStandIn({'c1': {**_item(), F.status: 'detected'}})
+        record = RecordStandIn({'c1': {**_item(), 'region_status': 'detected'}})
         record.install(monkeypatch)
         task = _ItemTask(
             project=current_project().record,
@@ -115,7 +113,7 @@ class TestOnePassPerItem:
             class_name='sedan',
             group='cars',
         )
-        task.update_doc = {F.status: 'detected', F.reason: 'again'}
+        task.update_doc = {'region_status': 'detected', 'region_reason': 'again'}
         task.detection_trace = ['det:hit']
         n_written, _ = await _bulk_update([task])
         assert n_written == 0

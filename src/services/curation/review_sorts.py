@@ -28,7 +28,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.config.region_fields import get_region_fields
 from src.services.curation.crop_browse import CROP_SORT_LABELS
 
 
@@ -113,7 +112,6 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
     "read fresh each call" convention, needed so tests can
     ``monkeypatch.setenv`` around a ``build_sort()`` call without a module
     reload."""
-    fields = get_region_fields()
     entries: list[ReviewSort] = [
         ReviewSort(
             id='default',
@@ -209,7 +207,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
             id=REGION_SCORE_SORT,
             label='Region detection score',
             order=f'{REGION_SCORE_SORT}:desc',
-            requires_field=fields.max_score,
+            requires_field='region_max_score',
             status='stable',
             description=(
                 'Highest-confidence region detection first (falling back to a '

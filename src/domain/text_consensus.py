@@ -44,7 +44,7 @@ class OcrReading(Protocol):
     def char_min(self) -> float | None: ...
 
 
-# Where a region's stored text came from (``RegionFields.text_source``).
+# Where a region's stored text came from (the box's ``text_source``).
 TEXT_SOURCE_OCR = 'ocr'
 TEXT_SOURCE_VLM = 'vlm'
 
@@ -64,7 +64,7 @@ TEXT_READER_MODES = frozenset(
     }
 )
 
-# Why the chosen reading won (``RegionFields.text_choice``).
+# Why the chosen reading won (the box's ``text_choice``).
 TEXT_CHOICE_AGREE = 'readers_agree'
 TEXT_CHOICE_VLM_PREFERRED = 'vlm_preferred'
 TEXT_CHOICE_VLM_ONLY = 'vlm_only'
@@ -173,7 +173,7 @@ def resolve_region_text(
     confusables: Mapping[str, str],
     rules: TextRules | None = None,
 ) -> dict[str, Any]:
-    """Region text fields for one detected region, keyed by ``RegionFields``
+    """Region text fields for one detected region, keyed by the box
     attribute name (``text``, ``text_raw``, ``text_source``, …).
 
     Each reading is first checked against ``rules`` (placeholder, "no

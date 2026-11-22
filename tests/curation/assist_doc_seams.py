@@ -15,7 +15,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_region_fields
 from src.db.repos.photo_reads import CropSource, PhotoSource
 from src.db.repos.region_fp_rows import ItemBoxRow
 from src.domain.region_boxes import read_boxes
@@ -32,8 +31,6 @@ if TYPE_CHECKING:
     import pytest
 
     from src.services.curation.region_verify import BoxVerdict
-
-F = get_region_fields()
 
 
 def is_class_locked(doc: Mapping[str, Any]) -> bool:
@@ -141,7 +138,7 @@ class DocSeams:
 
     async def statuses(self, keys: Sequence[int]) -> list[str | None]:
         by_key = {self.key(c): d for c, d in self.docs().items()}
-        return [by_key[k].get(F.status) for k in keys]
+        return [by_key[k].get('region_status') for k in keys]
 
     async def read_item_boxes(self, item_keys: Sequence[int]) -> dict[int, list[ItemBoxRow]]:
         by_key = {self.key(c): d for c, d in self.docs().items()}
@@ -161,7 +158,7 @@ class DocSeams:
                     b.source == 'import',
                     None,
                 )
-                for n, b in enumerate(read_boxes(doc, F))
+                for n, b in enumerate(read_boxes(doc))
             ]
         return out
 

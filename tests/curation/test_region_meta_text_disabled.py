@@ -16,14 +16,10 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.config import get_region_fields
 from src.routers.curation import regions_boxes_edit, regions_edit
 from src.services.curation import region_writes
 
 from .test_regions_router import _FakeRegionOS
-
-
-F = get_region_fields()
 
 
 @pytest.fixture
@@ -42,9 +38,11 @@ def fake_os() -> _FakeRegionOS:
         {
             'crop-1': {
                 'crop_id': 'crop-1',
-                F.status: 'detected',
-                F.boxes: [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}],
-                F.count: 1,
+                'region_status': 'detected',
+                'region_boxes': [
+                    {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
+                ],
+                'region_count': 1,
             }
         }
     )

@@ -1,7 +1,7 @@
 """Tests for :mod:`src.services.detection.fp_store`.
 
 The centroids are objects of the storage layer, keyed
-``projects/<slug>/<RegionFields.prefix>_fp/...``; the prefix drives the key, it is not hardcoded.
+``projects/<slug>/region_fp/...``.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from src.clients.storage.roots import RootedStore
-from src.config import RegionFields
 from src.config.project_context import current_project
 from src.services.detection.fp_store import FalsePositiveCentroidStore, fp_store_area
 
@@ -27,11 +26,8 @@ def _slug() -> str:
 
 
 class TestFpStoreArea:
-    def test_default_area_follows_the_region_prefix(self) -> None:
-        assert fp_store_area() == f'{RegionFields().prefix}_fp'
-
-    def test_area_derives_from_the_injected_prefix(self) -> None:
-        assert fp_store_area(RegionFields(prefix='custom')) == 'custom_fp'
+    def test_area_is_the_region_fp_folder(self) -> None:
+        assert fp_store_area() == 'region_fp'
 
 
 class TestFalsePositiveCentroidStore:
@@ -64,8 +60,7 @@ class TestFalsePositiveCentroidStore:
 
     def test_save_then_load_round_trips_centroids_and_metadata(self, tmp_path: Path) -> None:
         rooted = RootedStore({'projects': tmp_path})
-        fields = RegionFields(prefix='region')
-        store = FalsePositiveCentroidStore(store=rooted, fields=fields)
+        store = FalsePositiveCentroidStore(store=rooted)
 
         centroids = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)
         metadata = {'subtypes': ['glare', 'occluded']}
@@ -75,7 +70,7 @@ class TestFalsePositiveCentroidStore:
         assert (tmp_path / _slug() / 'region_fp' / 'centroids.faiss').is_file()
         assert (tmp_path / _slug() / 'region_fp' / 'metadata.json').is_file()
 
-        reloaded = FalsePositiveCentroidStore(store=rooted, fields=fields)
+        reloaded = FalsePositiveCentroidStore(store=rooted)
         assert reloaded.load() is True
         assert reloaded.metadata == metadata
 
@@ -117,28 +112,3 @@ class TestFalsePositiveCentroidStore:
         # sqrt(2), not faiss's raw squared-L2 value of 2.0.
         dist_orthogonal, _idx = store.search(np.array([[0.0, 0.0, 1.0]], dtype=np.float32))
         assert dist_orthogonal[0] == pytest.approx(np.sqrt(2.0), abs=1e-4)
-
-    def test_two_deployments_with_different_prefixes_do_not_collide(self, tmp_path: Path) -> None:
-        rooted = RootedStore({'projects': tmp_path})
-        store_region = FalsePositiveCentroidStore(
-            store=rooted, fields=RegionFields(prefix='region')
-        )
-        store_legacy = FalsePositiveCentroidStore(
-            store=rooted, fields=RegionFields(prefix='legacy')
-        )
-
-        store_region.save(np.array([[1.0, 0.0]], dtype=np.float32), {'subtypes': ['region_a']})
-        store_legacy.save(np.array([[0.0, 1.0]], dtype=np.float32), {'subtypes': ['legacy_a']})
-
-        assert (tmp_path / _slug() / 'region_fp').is_dir()
-        assert (tmp_path / _slug() / 'legacy_fp').is_dir()
-        reloaded_region = FalsePositiveCentroidStore(
-            store=rooted, fields=RegionFields(prefix='region')
-        )
-        reloaded_legacy = FalsePositiveCentroidStore(
-            store=rooted, fields=RegionFields(prefix='legacy')
-        )
-        assert reloaded_region.load() is True
-        assert reloaded_legacy.load() is True
-        assert reloaded_region.metadata == {'subtypes': ['region_a']}
-        assert reloaded_legacy.metadata == {'subtypes': ['legacy_a']}

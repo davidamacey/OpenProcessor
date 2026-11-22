@@ -27,7 +27,6 @@ from scripts.curation.worker.verify import (
     item_verification_fields,
 )
 from scripts.curation.worker.verify_choice import dispatch_verification, effective_verify
-from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_SEGMENTER, CANDIDATE_SEGMENTER_TEXT_HINT
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
@@ -107,7 +106,6 @@ async def _leave_pending_segmenter_down(
 async def _route_item(ctx: PipelineContext, consumer_id: int, t: _ItemTask) -> None:
     """One task through the segmenter pass. Every path ends with exactly one
     ``sam_q.task_done()``, whichever queue (or release) the task leaves by."""
-    F = get_region_fields()
     rt = ctx.rt_for(t)
     if t.crop_jpeg is None:
         t.update_doc = unreadable_crop_update(t)
@@ -125,7 +123,7 @@ async def _route_item(ctx: PipelineContext, consumer_id: int, t: _ItemTask) -> N
             t,
             [],
             RegionStatus.NO_REGION_BOX,
-            extra={F.gate_skip: gate_verdict.label},
+            extra={'region_gate_skip': gate_verdict.label},
         )
         await ctx.out_q.put(t)
         ctx.sam_q.task_done()
@@ -206,7 +204,6 @@ async def _queue_for_verification(ctx: PipelineContext, rt: Any, t: _ItemTask) -
 async def _route_hits(
     ctx: PipelineContext, rt: Any, t: _ItemTask, sam_selected: list[TaskBoxInput]
 ) -> None:
-    F = get_region_fields()
     # High-conf-skip: bypass VLM verify entirely, but only
     # when there is exactly ONE candidate to auto-accept
     # -- with N>1 candidates the VLM is the adjudicator
@@ -252,7 +249,7 @@ async def _route_hits(
             [box],
             RegionStatus.DETECTED,
             extra={
-                F.skip_verify: True,
+                'region_skip_verify': True,
                 **item_verification_fields(verified=False, verifier=None),
             },
         )

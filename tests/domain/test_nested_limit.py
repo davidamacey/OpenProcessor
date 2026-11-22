@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import pytest
 
-from src.config.region_fields import get_region_fields
 from src.domain.embedding_spaces import Target
 from src.domain.nested_limit import (
     ASSIST_FIELD,
@@ -19,8 +18,7 @@ from src.domain.nested_limit import (
 from tests._legacy_space_names import physical_names
 
 
-F = get_region_fields()
-EXCLUDES = ['pe_embedding', F.box_embeddings]
+EXCLUDES = ['pe_embedding', 'region_box_embeddings']
 
 
 def _extra_path() -> str:
@@ -49,8 +47,8 @@ def test_max_boxes_per_item_follows_the_live_box_spaces(lists: int, expected: in
 
 def test_count_covers_boxes_vectors_and_assist() -> None:
     src = {
-        F.boxes: _boxes(3),
-        F.box_embeddings: _entries(3),
+        'region_boxes': _boxes(3),
+        'region_box_embeddings': _entries(3),
         'boxvec_x': _entries(2),
         ASSIST_FIELD: {
             'attributes': [{'key': 'k'}] * 2,
@@ -62,26 +60,32 @@ def test_count_covers_boxes_vectors_and_assist() -> None:
 
 def test_unread_box_vector_lists_count_one_entry_per_box() -> None:
     assert (
-        nested_doc_count({F.boxes: _boxes(74)}, unread_box_vector_paths=[F.box_embeddings]) == 148
+        nested_doc_count(
+            {'region_boxes': _boxes(74)}, unread_box_vector_paths=['region_box_embeddings']
+        )
+        == 148
     )
     assert (
-        nested_doc_count({F.boxes: _boxes(75)}, unread_box_vector_paths=[F.box_embeddings]) == 150
+        nested_doc_count(
+            {'region_boxes': _boxes(75)}, unread_box_vector_paths=['region_box_embeddings']
+        )
+        == 150
     )
 
 
 def test_box_vector_paths_include_the_default_and_extra_spaces() -> None:
     extra = _extra_path()
-    assert box_vector_paths(['pe_embedding', extra]) == {F.box_embeddings, extra}
+    assert box_vector_paths(['pe_embedding', extra]) == {'region_box_embeddings', extra}
 
 
 def test_write_just_below_the_limit_is_accepted() -> None:
-    update = {F.boxes: _boxes(74)}
-    assert guard_write('c1', {F.boxes: []}, update, excludes=EXCLUDES) == update
+    update = {'region_boxes': _boxes(74)}
+    assert guard_write('c1', {'region_boxes': []}, update, excludes=EXCLUDES) == update
 
 
 def test_write_at_the_limit_is_refused_and_nothing_is_returned() -> None:
     with pytest.raises(NestedLimitError) as err:
-        guard_write('c1', {F.boxes: []}, {F.boxes: _boxes(75)}, excludes=EXCLUDES)
+        guard_write('c1', {'region_boxes': []}, {'region_boxes': _boxes(75)}, excludes=EXCLUDES)
     assert err.value.nested_docs == 150
     assert err.value.detail()['limit'] == 150
     assert err.value.detail()['error'] == 'item_over_nested_limit'
@@ -90,19 +94,19 @@ def test_write_at_the_limit_is_refused_and_nothing_is_returned() -> None:
 def test_a_second_box_space_lowers_the_box_limit() -> None:
     extra = _extra_path()
     excludes = [*EXCLUDES, extra]
-    guard_write('c1', {}, {F.boxes: _boxes(49)}, excludes=excludes)
+    guard_write('c1', {}, {'region_boxes': _boxes(49)}, excludes=excludes)
     with pytest.raises(NestedLimitError):
-        guard_write('c1', {}, {F.boxes: _boxes(50)}, excludes=excludes)
+        guard_write('c1', {}, {'region_boxes': _boxes(50)}, excludes=excludes)
 
 
 def test_assist_attributes_count_against_the_limit() -> None:
-    current = {F.boxes: _boxes(70), ASSIST_FIELD: {'attributes': [{'key': 'k'}] * 10}}
+    current = {'region_boxes': _boxes(70), ASSIST_FIELD: {'attributes': [{'key': 'k'}] * 10}}
     with pytest.raises(NestedLimitError):
         guard_write('c1', current, {'class_id': 3}, excludes=EXCLUDES)
 
 
 def test_other_writes_on_an_over_limit_item_are_refused() -> None:
-    current = {F.boxes: _boxes(80)}
+    current = {'region_boxes': _boxes(80)}
     with pytest.raises(NestedLimitError) as err:
         guard_write('c1', current, {'cluster_uid': 'u'}, excludes=EXCLUDES)
     assert 'already holds' in str(err.value)
@@ -110,24 +114,26 @@ def test_other_writes_on_an_over_limit_item_are_refused() -> None:
 
 def test_repair_write_under_the_limit_drops_every_box_vector() -> None:
     extra = _extra_path()
-    current = {F.boxes: _boxes(80)}
-    update = {F.boxes: _boxes(40), F.revision: 3}
+    current = {'region_boxes': _boxes(80)}
+    update = {'region_boxes': _boxes(40), 'region_revision': 3}
     out = guard_write('c1', current, update, excludes=[*EXCLUDES, extra])
-    assert out[F.boxes] == update[F.boxes]
-    assert out[F.box_embeddings] == []
+    assert out['region_boxes'] == update['region_boxes']
+    assert out['region_box_embeddings'] == []
     assert out[extra] == []
 
 
 def test_a_box_write_that_stays_over_the_limit_is_not_a_repair() -> None:
     with pytest.raises(NestedLimitError):
-        guard_write('c1', {F.boxes: _boxes(80)}, {F.boxes: _boxes(76)}, excludes=EXCLUDES)
+        guard_write(
+            'c1', {'region_boxes': _boxes(80)}, {'region_boxes': _boxes(76)}, excludes=EXCLUDES
+        )
 
 
 def test_an_embedding_write_on_an_item_under_the_limit_counts_the_real_list() -> None:
-    current = {F.boxes: _boxes(74)}
-    update = {F.box_embeddings: _entries(74)}
+    current = {'region_boxes': _boxes(74)}
+    update = {'region_box_embeddings': _entries(74)}
     assert guard_write('c1', current, update, excludes=EXCLUDES) == update
 
 
 def test_an_empty_update_is_a_noop() -> None:
-    assert guard_write('c1', {F.boxes: _boxes(500)}, {}, excludes=EXCLUDES) == {}
+    assert guard_write('c1', {'region_boxes': _boxes(500)}, {}, excludes=EXCLUDES) == {}

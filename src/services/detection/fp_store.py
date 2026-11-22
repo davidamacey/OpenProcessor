@@ -7,8 +7,7 @@ serialised with ``faiss.serialize_index`` and written atomically by the store, s
 index is never loadable and no code here builds a path. Both the API process and any background
 worker read/write the same store, so it stays consistent across uvicorn workers.
 
-The area name is derived from :class:`~src.config.RegionFields.prefix` (default ``region`` ->
-``region_fp``) rather than hardcoded — see ``docs/design/curation_design_rationale.md`` §4.
+The store key area is ``region_fp``.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients.storage.roots import build_rooted_store
-from src.config import RegionFields, get_region_fields
 from src.config.project_context import current_project
 from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
@@ -35,22 +33,19 @@ INDEX_NAME = 'centroids.faiss'
 METADATA_NAME = 'metadata.json'
 
 
-def fp_store_area(fields: RegionFields | None = None) -> str:
-    """The store key area of the bound project's centroids: ``{fields.prefix}_fp``."""
-    return f'{(fields or get_region_fields()).prefix}_fp'
+def fp_store_area() -> str:
+    """The store key area of the bound project's centroids."""
+    return 'region_fp'
 
 
 class FalsePositiveCentroidStore:
     """FAISS-backed store of false-positive sub-type centroids of the bound project.
 
-    The store and the region fields can be injected; by default the deployment's storage roots
-    and the module-level :class:`RegionFields` are used.
+    The store can be injected; by default the deployment's storage roots are used.
     """
 
-    def __init__(
-        self, *, fields: RegionFields | None = None, store: RootedStore | None = None
-    ) -> None:
-        self._area = fp_store_area(fields)
+    def __init__(self, *, store: RootedStore | None = None) -> None:
+        self._area = fp_store_area()
         self._store = store if store is not None else build_rooted_store(storage_root_paths())
         self._index: Any = None
         self.metadata: dict[str, Any] = {}

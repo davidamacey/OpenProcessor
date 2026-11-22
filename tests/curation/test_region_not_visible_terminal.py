@@ -22,7 +22,7 @@ import pytest
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker
-from src.config import TERMINAL_STATUSES, get_region_fields
+from src.config import TERMINAL_STATUSES
 from src.config.region_state import RegionStatus
 from src.services.labeling.vlm_models import VlmCombinedReply
 
@@ -38,8 +38,6 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
-
-F = get_region_fields()
 
 
 class TestNotVisibleReachesTerminalStatus:

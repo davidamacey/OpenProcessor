@@ -14,7 +14,6 @@ from curation.dataset_import.harness import (
     write_yolo,
     write_yolo_splits,
 )
-from src.config.region_fields import get_region_fields
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 
@@ -160,13 +159,12 @@ async def test_suggestion_trust_is_not_locked_and_boxes_are_proposed(
     ]
     await h.run(h.request(root, mapping, label_trust='suggestion'))
     (item,) = h.items.values()
-    F = get_region_fields()
     assert item['class_validated'] is False
-    assert item[F.validated] is False
-    assert [b.state for b in read_boxes(item, F)] == ['proposed']
+    assert item['region_validated'] is False
+    assert [b.state for b in read_boxes(item)] == ['proposed']
     # the proposed box is the import's own: it carries no region result, so the region worker's
     # queue never sees it (tests/db/test_import_record.py proves the queue)
-    assert item[F.status] is None
+    assert item['region_status'] is None
 
 
 @pytest.mark.asyncio
@@ -186,16 +184,15 @@ async def test_region_undo_removes_import_boxes_but_keeps_a_human_box(
     store, _ = await h.run(h.request(root, mapping))
     by_stem = {d['import_source_stem']: cid for cid, d in h.items.items()}
     kept, untouched = by_stem['a'], by_stem['b']
-    F = get_region_fields()
     # A person adds a box to a's set: saving the set accepts the import's box with it (the set
     # is the person's now); b's set is only the import's.
     await h.person_region_box([kept], [0.2, 0.2, 0.25, 0.25])
-    held = [b.box_id for b in read_boxes(h.items[kept], F)]
+    held = [b.box_id for b in read_boxes(h.items[kept])]
     assert len(held) == 2
 
     report = await h.undo(store.import_id)
     assert report.boxes_removed == 1  # b's box, withdrawn with the import
     assert (report.boxes_kept_human_edited, report.items_kept_human_edited) == (1, 1)
     assert untouched not in h.items
-    assert [b.box_id for b in read_boxes(h.items[kept], F)] == held
-    assert h.items[kept][F.status] == 'detected'
+    assert [b.box_id for b in read_boxes(h.items[kept])] == held
+    assert h.items[kept]['region_status'] == 'detected'

@@ -10,14 +10,12 @@ from typing import Any
 import pytest
 
 from curation.config_test_stack import ITEM_BOX, profile_body, record_of
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import region_box_to_wire, serialize_record
 from src.services.detection.cascade_detect import region_detector as region_detector_module
 
 
-F = get_region_fields()
 URL = '/region_profiles/test'
 
 #: Crop-frame candidates as the segmenter serves them: the third is an NMS

@@ -23,7 +23,6 @@ ALLOWED: dict[str, str] = {
     'src/domain/embedding_spaces.py': 'the registry vocabulary: the 0.6.0 default names',
     'src/services/embedding_spaces/': 'the registry service and the re-index writer',
     'src/db/': 'registry rows and migrations',
-    'src/config/region_fields.py': 'the storage name of the nested box vectors (RegionFields)',
     'scripts/bench/export_project_embeddings.py': 'standalone httpx harness over a 0.6.0 export',
     'scripts/bench/replicate_items.py': 'standalone httpx harness over a 0.6.0 export',
     'scripts/db/': 'builders of the 0.6.0 fixture indexes',

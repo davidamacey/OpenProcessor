@@ -7,14 +7,12 @@ from typing import Any
 
 import pytest
 
-from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 
 
 pytest_plugins = ['curation.assist_queue']
 pytestmark = pytest.mark.db
 
-F = get_region_fields()
 RUNS = '/assist/runs'
 
 
@@ -41,7 +39,7 @@ def _seed(stack: Any, crop_id: str, *boxes: RegionBox, **doc: Any) -> None:
     stack.seed(
         crop_id,
         class_source='item_model',
-        **{F.status: 'pending_verification'},
+        region_status='pending_verification',
         **boxes_write_fields(list(boxes), current_src={}),
         **doc,
     )

@@ -18,7 +18,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from curation.record_stand_in import RecordStandIn
-from src.config import get_region_fields
 
 from .test_region_pending_verification import (
     PROPOSED_BBOX,
@@ -33,8 +32,6 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
-
-F = get_region_fields()
 
 
 class TestNoVlmPathReusesStoredBoxId:

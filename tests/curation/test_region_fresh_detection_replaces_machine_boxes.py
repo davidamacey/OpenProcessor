@@ -34,7 +34,6 @@ import pytest
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _accept, _drive_worker, _item
-from src.config import get_region_fields
 from src.config.region_state import RegionStatus
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -45,8 +44,6 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
-
-F = get_region_fields()
 
 
 def _stale_machine_box(box_id: str = 'b_stale') -> dict[str, Any]:
@@ -118,8 +115,8 @@ class TestFreshDetectionReplacesStaleMachineBox:
     ) -> None:
         seeded = {
             **_item(),
-            F.boxes: [_stale_machine_box()],
-            F.rejected_count: 1,
+            'region_boxes': [_stale_machine_box()],
+            'region_rejected_count': 1,
         }
         record = RecordStandIn({'c1': seeded})
 
@@ -152,8 +149,8 @@ class TestFreshDetectionReplacesStaleMachineBox:
         alongside it either."""
         seeded = {
             **_item(),
-            F.boxes: [_stale_machine_box()],
-            F.rejected_count: 1,
+            'region_boxes': [_stale_machine_box()],
+            'region_rejected_count': 1,
         }
         record = RecordStandIn({'c1': seeded})
 
@@ -184,9 +181,9 @@ class TestFreshDetectionKeepsHumanBoxAndReplacesMachineBox:
     ) -> None:
         seeded = {
             **_item(),
-            F.boxes: [_human_box(), _stale_machine_box()],
-            F.count: 1,
-            F.rejected_count: 1,
+            'region_boxes': [_human_box(), _stale_machine_box()],
+            'region_count': 1,
+            'region_rejected_count': 1,
         }
         record = RecordStandIn({'c1': seeded})
 

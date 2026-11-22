@@ -267,14 +267,11 @@ def _region_failed_item(env: LeakEnv, slug: str) -> None:
     machine box, not validated): earlier sweep calls may have validated it,
     and a reprocess skips a validated set, so it must be reset right before
     each reprocess route that acts on it."""
-    from src.config import get_region_fields
-
-    F = get_region_fields()
     index = fake_index(slug, 'items')
     doc = env.transport.store.setdefault(index, {}).setdefault(f'{slug}-item-0002', {})
-    doc[F.status] = 'detection_failed'
-    doc[F.validated] = False
-    doc[F.boxes] = [
+    doc['region_status'] = 'detection_failed'
+    doc['region_validated'] = False
+    doc['region_boxes'] = [
         {
             'box_id': 'b1',
             'bbox_norm': [0.1, 0.1, 0.4, 0.4],
@@ -284,8 +281,8 @@ def _region_failed_item(env: LeakEnv, slug: str) -> None:
             'source': 'detector',
         }
     ]
-    doc[F.count] = 0
-    doc[F.rejected_count] = 1
+    doc['region_count'] = 0
+    doc['region_rejected_count'] = 1
 
 
 # The VLM endpoint registry is deployment-wide (one endpoint both projects can

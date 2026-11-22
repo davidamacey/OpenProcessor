@@ -19,7 +19,6 @@ from scripts.curation.worker.client import SegmenterUnavailable
 from scripts.curation.worker.no_verdict import NoVerdictCounter
 from scripts.curation.worker.pipeline import PipelineContext
 from scripts.curation.worker.state import _ItemTask
-from src.config import get_region_fields
 from src.config.region_state import RegionStatus
 from src.services.detection.segmenter_gate import RUN, GateDecision
 
@@ -177,9 +176,6 @@ def h(monkeypatch: pytest.MonkeyPatch) -> Harness:
     return Harness(monkeypatch)
 
 
-F = get_region_fields()
-
-
 @pytest.mark.asyncio
 async def test_unreadable_crop_is_written_as_failed(h: Harness) -> None:
     t = _task(jpeg=None)
@@ -211,7 +207,7 @@ async def test_gate_skip_writes_no_region_box_with_the_gate_label(h: Harness) ->
     assert t.update_doc == {
         'boxes': [],
         'status': RegionStatus.NO_REGION_BOX,
-        'extra': {F.gate_skip: 'tier3_hit_rate'},
+        'extra': {'region_gate_skip': 'tier3_hit_rate'},
     }
     h.segmenter.segment_multi.assert_not_awaited()
 
@@ -271,9 +267,9 @@ async def test_confident_single_hit_skips_the_vlm_and_writes_an_accepted_box(h: 
     assert box.state == 'accepted'
     assert box.score == 0.99
     assert box.detector == SEG
-    assert doc['extra'][F.skip_verify] is True
-    assert doc['extra'][F.verified] is False
-    assert doc['extra'][F.verifier] is None
+    assert doc['extra']['region_skip_verify'] is True
+    assert doc['extra']['region_verified'] is False
+    assert doc['extra']['region_verifier'] is None
     text_call = dict(h.calls)['apply_text']
     assert text_call['region_in_crop'] == (0.2, 0.2, 0.6, 0.5)
     assert text_call['vlm_available'] is True

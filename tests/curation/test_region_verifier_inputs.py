@@ -20,7 +20,6 @@ from PIL import Image
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _chat, _drive_worker, _item
-from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import draw_region_overlay
 from src.services.labeling.vlm_labeler import VlmLabeler
@@ -29,9 +28,6 @@ from src.services.labeling.vlm_models import CombinedCrop, RegionCrop, VlmCombin
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-F = get_region_fields()
 
 
 def _gray_jpeg(w: int = 200, h: int = 100) -> bytes:
@@ -95,7 +91,7 @@ class TestDirective:
 class TestVisibilityNoVerdict:
     def test_empty_reply_is_no_verdict(self) -> None:
         crops = [RegionCrop(crop_id=c, jpeg_bytes=b'x') for c in ('a', 'b')]
-        assert VlmLabeler._parse_region_visible_response('', crops, F) == {}
+        assert VlmLabeler._parse_region_visible_response('', crops) == {}
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures('reference_region_profile')

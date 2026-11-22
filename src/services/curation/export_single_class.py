@@ -38,10 +38,7 @@ the resize worker and the atomic-write primitives.
 **Nothing here is domain-specific.** Which classes to export, what the
 region vocabulary is called, where the output lands — all of it comes
 from :class:`SingleClassExportProfile` and the call's arguments. Region
-document fields are read through :class:`~src.config.region_fields.RegionFields`
-and region states through :class:`~src.config.region_state.RegionStatus`,
-so a deployment whose index uses different field names configures them
-rather than forking this file.
+states are read through :class:`~src.config.region_state.RegionStatus`.
 """
 
 from __future__ import annotations

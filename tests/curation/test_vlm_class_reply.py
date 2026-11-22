@@ -19,7 +19,6 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from src.config import get_region_fields
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.labeling.vlm_models import CombinedCrop, ItemCrop
 from src.services.labeling.vlm_reply_parse import _combined_reply_from_entry
@@ -124,7 +123,6 @@ class TestCombinedClassAnswer:
         return _combined_reply_from_entry(
             {'region_visible': True, **entry},
             img_id='c1',
-            fields=get_region_fields(),
             class_names=self.NAMES,
             n_boxes=0,
         )
@@ -161,7 +159,6 @@ class TestCombinedClassAnswer:
         reply = _combined_reply_from_entry(
             {'region_visible': False, 'class_id': 'gadget'},
             img_id='c1',
-            fields=get_region_fields(),
             class_names=None,
             n_boxes=0,
         )
@@ -188,9 +185,7 @@ class TestCombinedNestedEntryUnwrap:
                 'model': None,
             },
         }
-        reply = _combined_reply_from_entry(
-            entry, img_id='c1', fields=get_region_fields(), class_names=None, n_boxes=1
-        )
+        reply = _combined_reply_from_entry(entry, img_id='c1', class_names=None, n_boxes=1)
         assert reply.region_visible is True
         assert reply.region_boxes[0].text_reply == '782CCB'
 
@@ -207,7 +202,6 @@ class TestCombinedNestedEntryUnwrap:
         reply = _combined_reply_from_entry(
             entry,
             img_id='c1',
-            fields=get_region_fields(),
             class_names=[f'c{i}' for i in range(20)],
             n_boxes=1,
         )
@@ -221,9 +215,7 @@ class TestCombinedNestedEntryUnwrap:
             'second_guess': {'region_visible': False},
         }
         with pytest.raises(ValueError, match='region_visible'):
-            _combined_reply_from_entry(
-                entry, img_id='c1', fields=get_region_fields(), class_names=None, n_boxes=0
-            )
+            _combined_reply_from_entry(entry, img_id='c1', class_names=None, n_boxes=0)
 
     def test_batch_parse_unwraps_nested_entries(self) -> None:
         raw = json.dumps(
@@ -251,9 +243,7 @@ class TestCombinedNestedEntryUnwrap:
             CombinedCrop(crop_id='c1', jpeg_bytes=b'x', region_bboxes_norm=[(0, 0, 1, 1)]),
             CombinedCrop(crop_id='c2', jpeg_bytes=b'x', region_bboxes_norm=[(0, 0, 1, 1)]),
         ]
-        out = VlmLabeler._parse_combined_batch_response(
-            raw, chunk, get_region_fields(), class_names=['widget']
-        )
+        out = VlmLabeler._parse_combined_batch_response(raw, chunk, class_names=['widget'])
         assert out['c1'] is not None
         assert out['c1'].region_boxes[0].text_reply == '782CCB'
         assert out['c2'] is not None
@@ -269,9 +259,7 @@ def test_batch_entry_failure_is_logged(monkeypatch: pytest.MonkeyPatch) -> None:
     chunk = [CombinedCrop(crop_id='c1', jpeg_bytes=b'x')]
     logged: list[tuple[str, dict[str, Any]]] = []
     monkeypatch.setattr(mod.logger, 'warning', lambda event, **kw: logged.append((event, kw)))
-    out = VlmLabeler._parse_combined_batch_response(
-        raw, chunk, get_region_fields(), class_names=['widget']
-    )
+    out = VlmLabeler._parse_combined_batch_response(raw, chunk, class_names=['widget'])
     assert out == {'c1': None}
     events = [e for e, _ in logged]
     assert 'vlm_labeler.combined_batch_entry_invalid' in events

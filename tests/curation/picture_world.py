@@ -13,7 +13,6 @@ from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.config import get_region_fields
 from src.core.db_session import get_db
 from src.core.exceptions import RequestRejectedError
 from src.domain.region_boxes import read_boxes
@@ -68,7 +67,7 @@ class PictureWorld:
     async def find_region_box(
         self, _session: Any, _project: Any, item_key: str, box_id: str
     ) -> tuple[float, float, float, float] | None:
-        boxes = read_boxes(self.items[item_key], get_region_fields())
+        boxes = read_boxes(self.items[item_key])
         return next((b.bbox_norm for b in boxes if b.box_id == box_id), None)
 
 

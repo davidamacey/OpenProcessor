@@ -18,7 +18,6 @@ import pytest
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker
-from src.config import get_region_fields
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
@@ -29,7 +28,6 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
-F = get_region_fields()
 
 ITEM_BBOX = [0.1, 0.1, 0.9, 0.9]
 # In SOURCE frame, inside the item bbox above.
@@ -44,12 +42,12 @@ def _seed_pending_verification() -> dict[str, Any]:
         'crop_id': 'c1',
         'image_path': '/nonexistent/source.jpg',
         'bbox_norm': ITEM_BBOX,
-        F.status: 'pending_verification',
+        'region_status': 'pending_verification',
         'class_name': 'sedan',
         'class_source': 'classifier_model',
         'confidence': 0.95,
         'created_at': '2026-09-24T00:00:00+00:00',
-        F.boxes: [
+        'region_boxes': [
             {
                 'box_id': 'b2',
                 'bbox_norm': SIBLING_BBOX,
@@ -59,8 +57,8 @@ def _seed_pending_verification() -> dict[str, Any]:
             },
             {'box_id': 'b3', 'bbox_norm': PROPOSED_BBOX, 'state': 'proposed'},
         ],
-        F.box_seq: 3,
-        F.revision: 1,
+        'region_box_seq': 3,
+        'region_revision': 1,
     }
 
 

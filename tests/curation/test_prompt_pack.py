@@ -3,7 +3,7 @@
 Exercises the generic ``PromptPack`` shape plus the shipped neutral
 ``GENERIC_ITEM_PACK`` example: the dataclass field set, that the shipped
 instance's templates are formattable, and that its prompt text uses the
-same wire-key vocabulary ``RegionFields`` defaults to (per the design
+same wire-key vocabulary the reply parser reads (per the design
 note in ``vlm_prompts.py``). Deliberately has no dependency on
 ``vlm_labeler.py``. The mechanism functions that *consume* a
 ``PromptPack`` (``format_class_catalog`` / ``resolve_class_name``, which
@@ -13,7 +13,6 @@ instead, landing with the second commit.
 
 from __future__ import annotations
 
-from src.config import get_region_fields
 from src.services.labeling.region_overlay import (
     REPLY_BBOX_CORRECT_KEY,
     REPLY_CONFIDENCE_KEY,
@@ -75,17 +74,16 @@ def test_generic_item_pack_templates_are_formattable() -> None:
     assert 'No candidate region.' in rendered
 
 
-def test_generic_item_pack_wire_keys_match_region_fields_defaults() -> None:
+def test_generic_item_pack_wire_keys_match_the_reply_parser_keys() -> None:
     """The shipped pack's combined-call prompts ask the VLM for the same
-    key names ``vlm_reply_parse.py``'s reply parser reads via ``RegionFields``
+    key names ``vlm_reply_parse.py``'s reply parser reads
     — see the design note in ``vlm_prompts.py``. This pins that
     agreement so the two can't silently drift apart."""
-    fields = get_region_fields()
     for prompt_text in (
         GENERIC_ITEM_PACK.combined_system,
         GENERIC_ITEM_PACK.combined_batch_system,
     ):
-        assert fields.visible in prompt_text
+        assert 'region_visible' in prompt_text
         assert REPLY_BBOX_CORRECT_KEY in prompt_text
         assert REPLY_TEXT_KEY in prompt_text
         assert REPLY_CONFIDENCE_KEY in prompt_text

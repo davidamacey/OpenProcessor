@@ -1,4 +1,4 @@
-"""Canonical ``RegionFields.rejection_reason`` values the pipeline writes.
+"""Canonical ``region_rejection_reason`` values the pipeline writes.
 
 The detection worker stamps one of these on every region it rejects
 (``verify_rejected`` / ``detection_failed``); a human reviewer may also

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from src.config import get_curation_config, get_region_fields
+from src.config import get_curation_config
 from src.domain.fold_locks import is_locked_class
 from src.domain.region_boxes import read_boxes
 from src.services.curation.region_box_pass import (
@@ -138,11 +138,10 @@ async def _combined(
     from src.services.detection.region_text_rules import region_text_rules
 
     _check_capacity(len(crops), capacity)
-    F = get_region_fields()
     jpegs = await _jpegs(crops, at_vlm_size=False)
     candidates = {
         c.crop_id: (
-            [task_box_from_stored(b, item_bbox_norm=c.bbox) for b in read_boxes(c.source, F)]
+            [task_box_from_stored(b, item_bbox_norm=c.bbox) for b in read_boxes(c.source)]
             if use_region_box == 'current'
             else []
         )
@@ -226,7 +225,7 @@ async def _combined(
                 resolution.boxes,
                 reverify=True,
                 merge_machine_boxes=False,
-                baseline=read_boxes(crop.source, F),
+                baseline=read_boxes(crop.source),
                 status=None,
                 empty_status=resolution.status,
             )
@@ -320,10 +319,9 @@ async def _assist(
 async def _region_verify(
     labeler: VlmLabeler, crops: list[CropInput], *, pack_stamp: str, capacity: int
 ) -> PackTestRun:
-    F = get_region_fields()
     owner: list[tuple[CropInput, Any]] = []
     for c in crops:
-        owner.extend((c, box) for box in verifiable_boxes(c.source, F))
+        owner.extend((c, box) for box in verifiable_boxes(c.source))
     if not owner:
         raise NoRegionBoxError
     _check_capacity(len(owner), capacity)

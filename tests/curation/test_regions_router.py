@@ -18,10 +18,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.config import get_region_fields
-
-
-F = get_region_fields()
 
 # No-profile gating contract: every route in this file requires an
 # active region profile (409 otherwise) -- this file tests the region
@@ -151,8 +147,10 @@ def fake_os() -> _FakeRegionOS:
         # 'detected', reject to 'verify_rejected', or mark 'false_positive'.
         return {
             'crop_id': crop_id,
-            F.status: 'pending_verification',
-            F.boxes: [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'proposed'}],
+            'region_status': 'pending_verification',
+            'region_boxes': [
+                {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'proposed'}
+            ],
         }
 
     return _FakeRegionOS(

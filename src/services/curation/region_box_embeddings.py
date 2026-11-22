@@ -21,9 +21,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
+from src.domain.embedding_spaces import LEGACY_BOX_NESTED_PATH
 from src.domain.region_boxes import RegionBox, read_boxes
 from src.services.curation.region_box_edits import same_box
 from src.utils.vectors import float_list
@@ -40,17 +40,6 @@ EMBEDDED_BOX_STATES: tuple[str, ...] = (
     'accepted',
     RegionStatus.FALSE_POSITIVE.value,
 )
-
-
-def box_vector_source_includes(F: RegionFields | None = None) -> list[str]:
-    """The ``_source`` includes that read the per-box vectors back.
-
-    A search (or scroll) whose ``_source`` names the nested field itself
-    (``region_box_embeddings``) gets the number ``1`` instead of each vector on
-    an index with derived source (OpenSearch 3.6); the leaf paths return the
-    real values. Every search that needs the vectors uses this list."""
-    F = F or get_region_fields()
-    return [f'{F.box_embeddings}.{leaf}' for leaf in ('box_id', 'bbox_norm', 'embedding')]
 
 
 def embeddable(boxes: Iterable[RegionBox]) -> list[RegionBox]:
@@ -71,32 +60,30 @@ def is_current(entry: dict[str, Any], box: RegionBox) -> bool:
     return entry.get('box_id') == box.box_id and same_box(entry.get('bbox_norm'), box.bbox_norm)
 
 
-def current_vectors(src: dict[str, Any], F: RegionFields | None = None) -> dict[str, list[float]]:
+def current_vectors(src: dict[str, Any]) -> dict[str, list[float]]:
     """``{box_id: vector}`` for every box of ``src`` whose stored vector is
     still valid: the entry exists and was computed from the box's present
     geometry. An orphan entry (no such box) and a stale one (the box moved)
     are skipped. ``src`` may carry the entries without their vectors (an
     ``_source`` include of ``box_id`` / ``bbox_norm`` only) when the caller
     just needs the ids."""
-    F = F or get_region_fields()
     entries = {
         e['box_id']: e
-        for e in src.get(F.box_embeddings) or []
+        for e in src.get(LEGACY_BOX_NESTED_PATH) or []
         if isinstance(e, dict) and e.get('box_id')
     }
     out: dict[str, list[float]] = {}
-    for box in read_boxes(src, F):
+    for box in read_boxes(src):
         entry = entries.get(box.box_id)
         if entry is not None and is_current(entry, box):
             out[box.box_id] = entry.get('embedding')  # type: ignore[assignment]
     return out
 
 
-def missing_boxes(src: dict[str, Any], F: RegionFields | None = None) -> list[RegionBox]:
+def missing_boxes(src: dict[str, Any]) -> list[RegionBox]:
     """The embeddable boxes of ``src`` with no valid stored vector."""
-    F = F or get_region_fields()
-    have = current_vectors(src, F)
-    return [b for b in embeddable(read_boxes(src, F)) if b.box_id not in have]
+    have = current_vectors(src)
+    return [b for b in embeddable(read_boxes(src)) if b.box_id not in have]
 
 
 def merge_box_embeddings(
@@ -122,19 +109,15 @@ def merge_box_embeddings(
     return [*kept, *(e for e in new if valid(e))]
 
 
-def join_box_vectors(
-    src: dict[str, Any], F: RegionFields | None = None
-) -> list[tuple[RegionBox, list[float]]]:
+def join_box_vectors(src: dict[str, Any]) -> list[tuple[RegionBox, list[float]]]:
     """``(box, vector)`` for every box of ``src`` with a valid stored
     vector (:func:`current_vectors`), in box order."""
-    F = F or get_region_fields()
-    vectors = current_vectors(src, F)
-    return [(b, vectors[b.box_id]) for b in read_boxes(src, F) if vectors.get(b.box_id) is not None]
+    vectors = current_vectors(src)
+    return [(b, vectors[b.box_id]) for b in read_boxes(src) if vectors.get(b.box_id) is not None]
 
 
 __all__ = [
     'EMBEDDED_BOX_STATES',
-    'box_vector_source_includes',
     'current_vectors',
     'embeddable',
     'entry_for',

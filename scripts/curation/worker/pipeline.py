@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 from scripts.curation.worker.combined_resolve import should_classify
 from scripts.curation.worker.state import RegionProfileNotConfiguredError, _ItemTask
 from scripts.curation.worker.verify import TaskBoxInput
-from src.config import get_region_fields
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.detection.region_candidates import select_region_candidates
 
@@ -170,7 +169,7 @@ def _box_list_doc(
     from ``boxes`` alone, so this is a no-op for the common (no stored
     siblings) case.
 
-    R-M1 fix (2026-09-27 re-review): also stash a PROVISIONAL ``F.status``
+    R-M1 fix (2026-09-27 re-review): also stash a PROVISIONAL ``region_status``
     directly onto ``doc`` (``t.update_doc``). The real, post-merge status
     is only known inside ``bulk_writer._merge`` (it can differ when a
     stored sibling box changes what the merged list derives to), but two
@@ -187,12 +186,11 @@ def _box_list_doc(
     sibling's own pass already wrote (and this worker never re-embeds)
     its embedding, so nothing is lost.
     """
-    F = get_region_fields()
     t.pending_boxes = list(boxes)
     t.pending_empty_status = status
-    doc: dict[str, Any] = {F.status: status}
+    doc: dict[str, Any] = {'region_status': status}
     if t.detection_trace:
-        doc[F.detector_chain] = list(t.detection_trace)
+        doc['region_detector_chain'] = list(t.detection_trace)
     if extra:
         doc.update(extra)
     return doc

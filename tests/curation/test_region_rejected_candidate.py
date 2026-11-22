@@ -21,7 +21,6 @@ import pytest
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker, _item, _profile
 from curation.seen_fakes import machine_inputs, refolded_after
-from src.config import get_region_fields
 from src.config.region_rejection import REJECT_REASON_HUMAN, REJECT_REASON_SANITY_PREFIX
 from src.domain.region_boxes import RegionBoxWriteError
 from src.domain.results import MachineBox
@@ -43,7 +42,6 @@ if TYPE_CHECKING:
     from src.domain.fold_state import BoxState, ItemFold
 
 
-F = get_region_fields()
 CANDIDATE = (0.3, 0.6, 0.4, 0.65)
 SANITY = f'{REJECT_REASON_SANITY_PREFIX}degenerate_zero_size'
 
@@ -236,9 +234,9 @@ class TestHumanReversal:
 
 
 def test_undo_of_an_older_snapshot_leaves_fields_it_never_recorded() -> None:
-    entry = {'kind': 'region', 'state': {F.status: 'detected'}}
-    restored = restore_edit_state(entry, EditKind.REGION, current={F.revision: 4})
-    assert restored[F.status] == 'detected'
-    assert F.boxes not in restored
+    entry = {'kind': 'region', 'state': {'region_status': 'detected'}}
+    restored = restore_edit_state(entry, EditKind.REGION, current={'region_revision': 4})
+    assert restored['region_status'] == 'detected'
+    assert 'region_boxes' not in restored
     # A restore is a write: the revision moves forward from the stored one.
-    assert restored[F.revision] == 5
+    assert restored['region_revision'] == 5

@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.dataset_import.harness import Harness, activate_region_profile, map_all, write_yolo
-from src.config.region_fields import get_region_fields
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import import control
 from src.services.curation.dataset_import.item_labels import plan_item_labels
@@ -98,7 +97,6 @@ async def test_region_boxes_are_never_written_over_a_human_box_or_verdict(
     write_yolo(root, names=['car', 'wheel'], images={'a': ['0 0.3 0.3 0.4 0.4']})
     await h.run(h.request(root, map_all(h.registry, 'car')))  # the parent exists, no boxes yet
     (cid,) = h.items
-    F = get_region_fields()
     await h.person_region_box([cid], [0.2, 0.2, 0.25, 0.25])
     root2 = tmp_path / 'ds2'
     write_yolo(
@@ -106,7 +104,7 @@ async def test_region_boxes_are_never_written_over_a_human_box_or_verdict(
     )
     (root2 / 'images/train/a.jpg').write_bytes((root / 'images/train/a.jpg').read_bytes())
     store, _ = await h.run(h.request(root2, mapping))
-    assert [b.source for b in read_boxes(h.items[cid], F)] == ['human']
+    assert [b.source for b in read_boxes(h.items[cid])] == ['human']
     assert store.job.read()['report']['label_conflicts_locked'] == 1
     assert store.job.read()['report']['boxes_written'] == 0
 

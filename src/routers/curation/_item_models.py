@@ -102,8 +102,7 @@ class ItemDoc(BaseModel):
     ``src.services.curation.wire.serialize_item`` output directly (a test
     pins this model's fields to that serializer's keys), so a stored value
     of an unexpected type never 500s a browse page. Region attributes use
-    the fixed ``region_<attr>`` wire names regardless of any
-    ``OP_REGION_FIELD_*`` storage override.
+    the fixed ``region_<attr>`` wire names.
     """
 
     id: str
@@ -271,7 +270,7 @@ class ItemDoc(BaseModel):
     # The per-item box list plus its item-level summary fields. A box's own
     # data (state, geometry in both frames, score, detector, text, cluster
     # placement, thumbnail_url) is an element; element keys are fixed
-    # strings, not RegionFields-indirected.
+    # strings.
     region_boxes: list[dict[str, Any]] = Field(default_factory=list)
     region_count: int = 0
     region_rejected_count: int = 0

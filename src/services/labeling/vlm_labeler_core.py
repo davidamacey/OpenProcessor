@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING, Any, Self
 
 import httpx
 
-from src.config import RegionFields, get_region_fields
 from src.core.logging import get_logger
 from src.services.curation.ops_metrics import record_vlm_request
 from src.services.labeling.vlm_client import (
@@ -91,7 +90,6 @@ class VlmLabelerCore:
         timeout_s: float = 240.0,
         client: httpx.AsyncClient | None = None,
         pack: PromptPack = GENERIC_ITEM_PACK,
-        fields: RegionFields | None = None,
         *,
         usage_source: str | None,
         hard_cap: int | None = None,
@@ -146,7 +144,6 @@ class VlmLabelerCore:
         self.requests_per_second = requests_per_second
         self.timeout_s = timeout_s
         self._pack = pack
-        self._fields = fields or get_region_fields()
         # Optional class-name list used by ``label_combined`` callers so
         # they don't have to thread the registry through every call
         # site. Set externally after init. ``name_to_id`` maps the

@@ -1,11 +1,7 @@
 """Live cohort-(a) scenarios: the region-of-interest human edit surface.
 
-The HTTP wire model spells these fields ``region_*``; the OpenSearch
-documents also spell them ``region_*`` via ``RegionFields``, but a
-deployment can override the *storage* key via ``RegionFields`` while the
-wire shape stays fixed. Every assertion below deliberately checks the
-*stored* name, because the whole point of the indirection is that the two
-can differ without anything silently falling through.
+The HTTP wire model spells these fields ``region_*``; so do the stored
+documents. Every assertion below deliberately checks the *stored* name.
 """
 
 from __future__ import annotations

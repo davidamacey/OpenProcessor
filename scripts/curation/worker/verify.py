@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scripts.curation.worker.cascade import _source_to_crop
 from scripts.curation.worker.state import region_profile
-from src.config import get_region_fields
 from src.config.region_rejection import (
     REJECT_REASON_NO_VERDICT,
     REJECT_REASON_SANITY_PREFIX,
@@ -141,7 +140,7 @@ def _combined_class_update(
             attributes=reply.attributes,
         )
     update = {
-        get_region_fields().visible: bool(reply.region_visible),
+        'region_visible': bool(reply.region_visible),
         'updated_at': now or now_iso(),
     }
     return CombinedParts(update, opinion, assist)
@@ -156,7 +155,7 @@ async def _auto_confirm_or_pending(
 ) -> bool:
     """Decide whether the worker's auto-confirm policy accepts the box.
 
-    The verdict is recorded as ``RegionFields.auto_confirmed`` -- never as
+    The verdict is recorded as ``region_auto_confirmed`` -- never as
     human validation -- so an auto-confirmed region is accepted
     (``detected``) yet still reviewable in the human region queue.
 
@@ -361,7 +360,7 @@ def verdicts_to_boxes(
 # Item-level verification fields for a box-list write.
 # =============================================================================
 #
-# Earlier, every combined-verify write set RegionFields.verified/verifier/
+# Earlier, every combined-verify write set region_verified/verifier/
 # verifier_version/verified_at/validated/auto_confirmed at the item level
 # (_region_write_doc above). The box-list write dropped these
 # entirely -- readers that still filter/sort on them (regions.py's
@@ -389,21 +388,20 @@ def item_verification_fields(
     fields for a box-list write.
 
     ``validated`` is always ``False`` here -- the worker never validates a
-    region, only a human does (``RegionFields.validated`` semantics,
+    region, only a human does (``region_validated`` semantics,
     unchanged). ``verifier``/``verifier_version`` are cleared
     (``None``) when ``verified`` is False, mirroring the earlier
     ``_region_write_doc`` behaviour.
     """
-    F = get_region_fields()
     doc: dict[str, Any] = {
-        F.validated: False,
-        F.auto_confirmed: auto_confirmed,
-        F.verified: verified,
-        F.verifier: verifier if verified else None,
-        F.verifier_version: '1' if verified else None,
+        'region_validated': False,
+        'region_auto_confirmed': auto_confirmed,
+        'region_verified': verified,
+        'region_verifier': verifier if verified else None,
+        'region_verifier_version': '1' if verified else None,
     }
     if verified:
-        doc[F.verified_at] = now or now_iso()
+        doc['region_verified_at'] = now or now_iso()
     return doc
 
 

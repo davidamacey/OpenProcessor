@@ -21,7 +21,6 @@ import pytest
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker, _item, _profile
-from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -33,8 +32,6 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
-
-F = get_region_fields()
 
 
 def _vlm_text(box: dict[str, Any]) -> str | None:

@@ -12,7 +12,6 @@ import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.config.region_state import RegionStatus
 from src.db.repos.results import ResultWrite
@@ -47,14 +46,14 @@ class BoxVerdict:
 
 
 def verifiable_boxes(
-    src: dict[str, Any], F: RegionFields | None = None, *, box_ids: Collection[str] | None = None
+    src: dict[str, Any], *, box_ids: Collection[str] | None = None
 ) -> list[RegionBox]:
     """The stored boxes the verifier may judge: ``proposed`` or
     ``accepted``, and never a box a human or an import owns (a locked box is
     never sent for a machine verdict). ``box_ids`` restricts it to those boxes."""
     return [
         b
-        for b in read_boxes(src, F)
+        for b in read_boxes(src)
         if b.state in _VERIFIABLE_STATES
         and not is_locked_box(b)
         and (box_ids is None or b.box_id in box_ids)
@@ -79,13 +78,12 @@ def verify_regions_update(
     verifier reason. ``region_verified`` follows whether any box is now
     accepted.
     """
-    F = get_region_fields()
-    if current.get(F.verifier) == 'human' or current.get(F.label_source) == 'human':
+    if current.get('region_verifier') == 'human' or current.get('region_label_source') == 'human':
         return {}
     by_id = {v.box_id: v for v in verdicts}
     boxes: list[RegionBox] = []
     applied: list[BoxVerdict] = []
-    for box in read_boxes(current, F):
+    for box in read_boxes(current):
         verdict = by_id.get(box.box_id)
         if (
             verdict is None
@@ -108,12 +106,12 @@ def verify_regions_update(
     if not applied:
         return {}
     rejected = [v for v in applied if not v.is_region]
-    update = dict(boxes_write_fields(boxes, current_src=current, F=F))
+    update = dict(boxes_write_fields(boxes, current_src=current))
     update.update(
         {
-            F.status: derive_status(boxes, empty_status=RegionStatus.NO_REGION_BOX).value,
-            F.verified: any(b.state == 'accepted' for b in boxes),
-            F.reason: (rejected or applied)[0].reason,
+            'region_status': derive_status(boxes, empty_status=RegionStatus.NO_REGION_BOX).value,
+            'region_verified': any(b.state == 'accepted' for b in boxes),
+            'region_reason': (rejected or applied)[0].reason,
             'updated_at': now,
         }
     )

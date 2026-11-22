@@ -12,7 +12,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
-from src.config.region_fields import RegionFields, get_region_fields
 from src.domain.region_boxes import (
     RegionBox,
     boxes_write_fields,
@@ -67,7 +66,7 @@ class BoxPassResult:
     #: embedding step aligns its entries by position with ``finalized``).
     merged: list[RegionBox]
     finalized: list[RegionBox]
-    #: ``{F.status, F.boxes, F.count, ...}``: the fields to write.
+    #: ``{'region_status', 'region_boxes', 'region_count', ...}``: the fields to write.
     update: dict[str, Any]
     #: Pass boxes whose verdict was dropped because a human changed that box
     #: after the pass read it. A caller writing item-level fields derived from
@@ -85,7 +84,6 @@ def box_pass_update(
     baseline: Sequence[RegionBox] | None,
     status: RegionStatus | None,
     empty_status: RegionStatus | None,
-    F: RegionFields | None = None,
 ) -> BoxPassResult:
     """Resolve ``pending`` against the stored doc ``current``.
 
@@ -107,8 +105,7 @@ def box_pass_update(
     if status is None and empty_status is None:
         msg = 'a box pass needs a status or an empty_status'
         raise ValueError(msg)
-    F = F or get_region_fields()
-    stored_now = read_boxes(current, F)
+    stored_now = read_boxes(current)
     dropped: frozenset[str] = frozenset()
     if reverify:
         dropped = stale_verdict_ids(stored_now, pending, baseline)
@@ -118,14 +115,16 @@ def box_pass_update(
         merged = [*keep, *pending]
     else:
         merged = list(pending)
-    finalized = finalize_box_ids(merged, existing=stored_now, seq=int(current.get(F.box_seq) or 0))
+    finalized = finalize_box_ids(
+        merged, existing=stored_now, seq=int(current.get('region_box_seq') or 0)
+    )
     resolved_status = (
         status
         if status is not None
         else derive_status(finalized, empty_status=cast('RegionStatus', empty_status))
     )
-    update: dict[str, Any] = {F.status: resolved_status}
-    update.update(boxes_write_fields(finalized, current_src=current, F=F))
+    update: dict[str, Any] = {'region_status': resolved_status}
+    update.update(boxes_write_fields(finalized, current_src=current))
     return BoxPassResult(merged=merged, finalized=finalized, update=update, dropped=dropped)
 
 
@@ -137,18 +136,16 @@ def worker_stamps(
     vlm_called: bool,
     vlm_endpoint: str | None,
     vlm_model: str | None,
-    F: RegionFields | None = None,
 ) -> dict[str, Any]:
     """The provenance a region write carries: which profile produced it and,
     only when a VLM actually answered this write, the prompt pack and who
     answered (``vlm_endpoint`` / ``vlm_model``, taken from the call itself,
     never from the store at write time). Shared by the bulk writer and the
     test-on-crop preview."""
-    F = F or get_region_fields()
     stamps: dict[str, Any] = {}
     if profile_name is not None:
-        stamps[F.profile] = profile_name
-        stamps[F.profile_revision] = profile_revision
+        stamps['region_profile'] = profile_name
+        stamps['region_profile_revision'] = profile_revision
     if vlm_called:
         if pack_stamp is not None:
             stamps['vlm_prompt_pack'] = pack_stamp
@@ -171,7 +168,6 @@ def finalize_region_write(
     *,
     trace: Sequence[str],
     stamps: Mapping[str, Any],
-    F: RegionFields | None = None,
 ) -> dict[str, Any]:
     """The guards and bookkeeping a region update carries, in order, against the item as stored
     (``current``). The two test-on-crop previews call it to show the write a pass would make:
@@ -183,15 +179,16 @@ def finalize_region_write(
     - the provenance ``stamps`` (only when something is being written: an update stripped to
       nothing stays nothing).
     """
-    F = F or get_region_fields()
     out = dict(update)
     if CLASS_WRITE_FIELDS & out.keys() and class_write_locked(current):
         out = {k: v for k, v in out.items() if k not in CLASS_WRITE_FIELDS}
     if out.get('class_source') == VLM_UNMATCHED_CLASS_SOURCE:
         out.update(unmatched_class_clear(current))
-    new_entries = list(trace) or list(out.get(F.detector_chain) or [])
+    new_entries = list(trace) or list(out.get('region_detector_chain') or [])
     if new_entries:
-        out[F.detector_chain] = merge_region_chain(current.get(F.detector_chain), new_entries)
+        out['region_detector_chain'] = merge_region_chain(
+            current.get('region_detector_chain'), new_entries
+        )
     if out:
         out.update(stamps)
     return out

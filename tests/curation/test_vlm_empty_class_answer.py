@@ -107,12 +107,10 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
     from curation.record_stand_in import RecordStandIn
     from scripts.curation.worker.bulk_writer import _bulk_update
     from scripts.curation.worker.state import _ItemTask
-    from src.config import get_region_fields
     from src.services.curation.vlm_rows import combined_opinion
 
-    F = get_region_fields()
     record = RecordStandIn(
-        {'crop-1': {F.status: 'pending_detection', 'class_source': 'det_proposal'}}
+        {'crop-1': {'region_status': 'pending_detection', 'class_source': 'det_proposal'}}
     )
     record.install(monkeypatch)
     t = _ItemTask(
@@ -124,7 +122,7 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
         class_name='',
         group='',
     )
-    t.update_doc = {F.status: 'detected'}
+    t.update_doc = {'region_status': 'detected'}
     t.opinion_row = combined_opinion(
         VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high'),
         ['camaro'],

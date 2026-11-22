@@ -204,7 +204,7 @@ class DetectionProfile:
         base: DetectionProfile | None = None,
     ) -> DetectionProfile:
         """Build a :class:`DetectionProfile` from ``{prefix}*`` env vars,
-        mirroring :meth:`CurationConfig.from_env` / :meth:`RegionFields.from_env`.
+        mirroring :meth:`CurationConfig.from_env`.
 
         Prefixes in use: ``OP_INGEST_PRIMARY_`` / ``OP_INGEST_SECONDARY_``
         (ingest item detectors, ``routers/curation/ingest.py``) and

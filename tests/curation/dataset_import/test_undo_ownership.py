@@ -14,7 +14,6 @@ from curation.dataset_import.harness import (
     write_yolo,
     write_yolo_splits,
 )
-from src.config.region_fields import get_region_fields
 from src.config.region_rejection import REJECT_REASON_HUMAN
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
@@ -24,7 +23,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 SAME = '0 0.3 0.3 0.4 0.4'
-F = get_region_fields()
 
 
 pytest_plugins = ['_records_world']
@@ -48,14 +46,14 @@ async def test_a_human_verdict_on_an_untouched_import_box_keeps_the_box(
     ]
     store, _ = await h.run(h.request(root, mapping))
     (cid,) = h.items
-    (imported,) = h.items[cid][F.boxes]
+    (imported,) = h.items[cid]['region_boxes']
     # A reject by a human is a claim on the box that is not the import's: undo withdraws the
     # import's claims and keeps the box the person decided on.
     await h.person_box_state([cid], imported['box_id'], 'rejected')
 
     report = await h.undo(store.import_id)
     assert (report.boxes_removed, report.boxes_kept_human_edited) == (0, 1)
-    kept = read_boxes(h.items[cid], F)
+    kept = read_boxes(h.items[cid])
     assert [(b.box_id, b.state, b.rejection_reason) for b in kept] == [
         (imported['box_id'], 'rejected', REJECT_REASON_HUMAN)
     ]

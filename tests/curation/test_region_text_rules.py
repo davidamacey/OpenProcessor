@@ -18,7 +18,7 @@ from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _item
 from curation.seen_fakes import machine_inputs, refolded_after
-from src.config import DetectionProfile, get_region_fields
+from src.config import DetectionProfile
 from src.domain.results import MachineBox, MachineText
 from src.domain.text_consensus import Reader, resolve_region_text
 from src.services.curation.region_box_edits import patch_builder
@@ -36,7 +36,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-F = get_region_fields()
 REF = NEUTRAL_REGION_PROFILE
 REF_RULES = RegionTextRules.from_profile(REF, prompt_examples=('ABC1234', 'DNV20'))
 REF_CFG = DominantTextConfig.from_profile(REF)
