@@ -311,9 +311,10 @@
     </div>
     {#if chosen.size > 0}
       <SelectionBar
-        summary="{plural(chosen.size, 'face')} chosen"
-        ariaLabel="Acts on the chosen faces"
+        summary="{plural(chosen.size, 'face')} selected"
+        ariaLabel="Acts on the selected faces"
         testid="review-bar"
+        onclear={() => chosen.clear()}
         {acts}
         {busy}
         onact={(id) => void judgeChosen(id)}

@@ -18,7 +18,7 @@
 
 {#if children || fillers.length > 0}
   <div
-    class="flex flex-wrap items-center gap-2 px-3 pb-2 md:px-4"
+    class="flex flex-wrap items-center gap-2 px-4 pb-2 md:px-gutter"
     role="toolbar"
     aria-label="Filters"
     data-testid="library-filter-bar"

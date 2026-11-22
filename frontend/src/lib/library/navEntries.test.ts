@@ -39,6 +39,13 @@ describe('the library sidebar entries', () => {
     expect(entryOf('/library/trashcan')?.id).toBe('photos');
   });
 
+  it('the Places entry uses the Places segment icon, and a track page belongs to it', () => {
+    expect(NAV_ENTRIES.find((e) => e.id === 'places')!.icon).toBe('location');
+    expect(entryOf('/library/places')?.id).toBe('places');
+    expect(entryOf('/library/tracks/x')?.id).toBe('places');
+    expect(entryOf('/library/tracks')?.id).toBe('places');
+  });
+
   it('reads the library part of a project pathname', () => {
     expect(libraryPathOf('/p/holiday/library')).toBe('/library');
     expect(libraryPathOf('/p/holiday/library/albums/a1')).toBe('/library/albums/a1');

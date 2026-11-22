@@ -97,8 +97,9 @@
     >
       <AppLogo class="h-6 w-6" label={appBadge} />
     </button>
-    <a href={resolve(projectHref('/dashboard'))} class="hidden hover:text-white lg:inline"
-      >{appName}</a
+    <a
+      href={resolve(projectHref('/dashboard'))}
+      class="hidden min-h-6 items-center hover:text-white lg:inline-flex">{appName}</a
     >
   </div>
 

@@ -13,6 +13,7 @@
   import CaptureTimeDialog from '$components/library/viewer/CaptureTimeDialog.svelte';
   import GpxUploadDialog from '$components/library/viewer/GpxUploadDialog.svelte';
   import InfoPanel, { type EditKind } from '$components/library/viewer/InfoPanel.svelte';
+  import InfoPanelSkeleton from '$components/library/viewer/InfoPanelSkeleton.svelte';
   import KeywordEditor from '$components/library/viewer/KeywordEditor.svelte';
   import LocationDialog from '$components/library/viewer/LocationDialog.svelte';
   import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
@@ -144,6 +145,12 @@
         onedit={(kind) => (dialog = kind)}
         onchanged={() => void viewer.refresh()}
       />
+    {:else if viewer.status === 'failed'}
+      <p class="px-4 py-3 text-body text-fg-2" data-testid="info-missing">
+        No details while the photo is missing
+      </p>
+    {:else}
+      <InfoPanelSkeleton />
     {/if}
   {/snippet}
 </PhotoViewer>

@@ -41,6 +41,23 @@ describe('Button', () => {
     expect(b.querySelector('svg')).not.toBeNull();
   });
 
+  it('an icon-only button without a title gets its aria-label as the tooltip', () => {
+    const b = mountUi(Button, { icon: 'x', 'aria-label': 'Close' }).querySelector(
+      'button',
+    )!;
+    expect(b.getAttribute('title')).toBe('Close');
+  });
+
+  it('keeps an explicit title, and a button with text gets no title of its own', () => {
+    const explicit = mountUi(Button, {
+      icon: 'x',
+      'aria-label': 'Close',
+      title: 'Close the panel',
+    }).querySelector('button')!;
+    expect(explicit.getAttribute('title')).toBe('Close the panel');
+    expect(btn({ 'aria-label': 'Save the file' }).hasAttribute('title')).toBe(false);
+  });
+
   it('calls onclick when enabled', () => {
     const onclick = vi.fn();
     btn({ onclick }).click();

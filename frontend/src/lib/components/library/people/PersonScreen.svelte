@@ -13,6 +13,8 @@
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import Tabs from '$components/ui/Tabs.svelte';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
@@ -83,10 +85,20 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
-  <div class="px-3 pt-4 md:px-4">
+  <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
-      <PageHeader title="Person" />
-      <Skeleton lines={2} class="w-64" />
+      <PageHeader title="Person">
+        {#snippet meta()}
+          <div class="size-10 shrink-0" data-testid="person-avatar-skeleton">
+            <Skeleton block class="rounded-full" />
+          </div>
+        {/snippet}
+        {#snippet actions()}
+          <div class="h-8 w-28" data-testid="person-actions-skeleton">
+            <Skeleton block />
+          </div>
+        {/snippet}
+      </PageHeader>
     {:else if store.status === 'failed' || !person}
       <PageHeader title="Person" />
       <ErrorState
@@ -145,10 +157,17 @@
         {/snippet}
       </PageHeader>
     {/if}
-  </div>
+  </PageShell>
 
-  {#if person}
-    <div class="px-3 md:px-4">
+  {#if store.status === 'loading'}
+    <div class="px-4 md:px-gutter" data-testid="person-loading">
+      <div class="mb-4 h-8 w-56" data-testid="person-tabs-skeleton">
+        <Skeleton block />
+      </div>
+      <PhotoGridSkeleton />
+    </div>
+  {:else if person}
+    <div class="px-4 md:px-gutter">
       <Tabs
         label="Photos or faces"
         value={tab}
@@ -164,7 +183,12 @@
       />
     </div>
     {#if tab === 'photos'}
-      <PersonPhotos {personId} name={person.name} />
+      <PersonPhotos
+        {personId}
+        name={person.name}
+        suggested={person.suggested_count}
+        faces={person.face_count}
+      />
     {:else}
       <div class="min-h-0 flex-1 overflow-y-auto pt-4">
         <PersonFaces

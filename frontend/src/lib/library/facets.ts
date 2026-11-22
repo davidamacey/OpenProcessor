@@ -79,20 +79,30 @@ export interface FilterTerm {
   id: string;
   /** An object class shows as a `ClassChip`; any other term as a plain chip. */
   kind: 'class' | 'other';
+  /** What the value is ("Object", "Camera"); null for a term that names itself ("Map area"). */
+  kindLabel: string | null;
   label: string;
   without: LibraryFilter;
+}
+
+/** The chip text of a term: "Object: widget", "Camera: Model A", "Map area". */
+export function termText(term: Pick<FilterTerm, 'kindLabel' | 'label'>): string {
+  return term.kindLabel ? `${term.kindLabel}: ${term.label}` : term.label;
 }
 
 /** Names a served value ("country:PT" is "Portugal"), from what the server has said so far. */
 export type LabelOf = (field: string, value: string) => string | undefined;
 
-const LIST_LABELS: Record<ListKey | 'person', { field: string; fallback: string }> = {
-  class_name: { field: 'class_name', fallback: '' },
-  place: { field: 'place_country', fallback: 'Selected place' },
-  camera_model: { field: 'camera_model', fallback: '' },
-  lens_model: { field: 'lens_model', fallback: '' },
-  keyword: { field: 'keyword', fallback: '' },
-  person: { field: 'person', fallback: 'Selected person' },
+const LIST_LABELS: Record<
+  ListKey | 'person',
+  { field: string; fallback: string; kindLabel: string }
+> = {
+  class_name: { field: 'class_name', fallback: '', kindLabel: 'Object' },
+  place: { field: 'place_country', fallback: 'Selected place', kindLabel: 'Place' },
+  camera_model: { field: 'camera_model', fallback: '', kindLabel: 'Camera' },
+  lens_model: { field: 'lens_model', fallback: '', kindLabel: 'Lens' },
+  keyword: { field: 'keyword', fallback: '', kindLabel: 'Keyword' },
+  person: { field: 'person', fallback: 'Selected person', kindLabel: 'Person' },
 };
 
 /** The terms a filter applies, in the order the chips show them. */
@@ -103,19 +113,21 @@ export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm
     out.push({
       id: `year:${year}`,
       kind: 'other',
+      kindLabel: 'Year',
       label: year,
       without: { ...filter, taken_from: null, taken_to: null },
     });
   }
-  for (const [key, { field, fallback }] of Object.entries(LIST_LABELS) as [
+  for (const [key, { field, fallback, kindLabel }] of Object.entries(LIST_LABELS) as [
     ListKey | 'person',
-    { field: string; fallback: string },
+    { field: string; fallback: string; kindLabel: string },
   ][]) {
     for (const value of filter[key] ?? []) {
       const rest = (filter[key] ?? []).filter((v) => v !== value);
       out.push({
         id: `${key}:${value}`,
         kind: key === 'class_name' ? 'class' : 'other',
+        kindLabel,
         label:
           key === 'class_name' ? value : (labelOf(field, value) ?? (fallback || value)),
         without: { ...filter, [key]: rest.length > 0 ? rest : null },
@@ -126,6 +138,7 @@ export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm
     out.push({
       id: `album:${filter.album}`,
       kind: 'other',
+      kindLabel: 'Album',
       label: labelOf('album', filter.album) ?? 'Selected album',
       without: { ...filter, album: null },
     });
@@ -134,7 +147,8 @@ export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm
     out.push({
       id: 'text',
       kind: 'other',
-      label: `Text: ${filter.text}`,
+      kindLabel: 'Text',
+      label: filter.text,
       without: { ...filter, text: null },
     });
   }
@@ -142,6 +156,7 @@ export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm
     out.push({
       id: 'bbox',
       kind: 'other',
+      kindLabel: null,
       label: 'Map area',
       without: { ...filter, geo_bbox: null },
     });

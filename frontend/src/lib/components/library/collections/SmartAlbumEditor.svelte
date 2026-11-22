@@ -143,7 +143,8 @@
 
   <div class="flex flex-wrap items-center gap-4">
     <Segmented
-      label="What to make"
+      label="Kind"
+      showLabel
       value={kind}
       onchange={(v) => (kind = v as SmartAlbumKind)}
       options={[
@@ -152,7 +153,7 @@
       ]}
     />
     <Button
-      icon={pinned ? 'circle-check' : 'circle'}
+      icon="pin"
       aria-pressed={pinned}
       title="A pinned album comes first in the list"
       onclick={() => (pinned = !pinned)}
@@ -179,45 +180,49 @@
     {/if}
   </section>
 
-  <section aria-labelledby="preview-heading" class="flex flex-col gap-2">
-    <h2 id="preview-heading" class="text-title font-semibold text-fg-1">Preview</h2>
-    {#if !complete}
-      <p class="text-body text-fg-2" data-testid="preview-incomplete">
-        Fill in every test to see which photos match.
-      </p>
-    {:else if previewError}
-      <p class="text-body text-danger-text" role="alert" data-testid="preview-error">
-        {previewError}
-      </p>
-    {:else if previewing && !preview}
-      <div data-testid="preview-loading"><Skeleton lines={2} /></div>
-    {:else if preview}
-      <p class="text-body text-fg-1 tabular-nums" data-testid="preview-count">
-        Matches {preview.count_capped
-          ? `${preview.count.toLocaleString()}+ photos`
-          : plural(preview.count, 'photo')}
-      </p>
-      {#if preview.photos.length === 0}
-        <p class="text-body text-fg-2">No photo matches this rule yet.</p>
-      {:else}
-        <ul class="flex flex-wrap gap-1" data-testid="preview-photos">
-          {#each preview.photos.slice(0, 12) as p (p.image_id)}
-            <li>
-              <img
-                src={resolveApiUrl(p.thumbnail_url)}
-                alt={p.alt}
-                loading="lazy"
-                class="size-16 rounded-control bg-surface-2 bg-cover bg-center object-cover"
-                style:background-image={placeholderUrl(p.thumbhash)
-                  ? `url(${placeholderUrl(p.thumbhash)})`
-                  : undefined}
-              />
-            </li>
-          {/each}
-        </ul>
+  <!-- The preview waits for the rule builder: there is nothing to preview, or to fill in, until
+       the rules have loaded. -->
+  {#if schema && rule}
+    <section aria-labelledby="preview-heading" class="flex flex-col gap-2">
+      <h2 id="preview-heading" class="text-title font-semibold text-fg-1">Preview</h2>
+      {#if !complete}
+        <p class="text-body text-fg-2" data-testid="preview-incomplete">
+          Fill in every test to see which photos match.
+        </p>
+      {:else if previewError}
+        <p class="text-body text-danger-text" role="alert" data-testid="preview-error">
+          {previewError}
+        </p>
+      {:else if previewing && !preview}
+        <div data-testid="preview-loading"><Skeleton lines={2} /></div>
+      {:else if preview}
+        <p class="text-body text-fg-1 tabular-nums" data-testid="preview-count">
+          Matches {preview.count_capped
+            ? `${preview.count.toLocaleString()}+ photos`
+            : plural(preview.count, 'photo')}
+        </p>
+        {#if preview.photos.length === 0}
+          <p class="text-body text-fg-2">No photo matches this rule yet.</p>
+        {:else}
+          <ul class="flex flex-wrap gap-1" data-testid="preview-photos">
+            {#each preview.photos.slice(0, 12) as p (p.image_id)}
+              <li>
+                <img
+                  src={resolveApiUrl(p.thumbnail_url)}
+                  alt={p.alt}
+                  loading="lazy"
+                  class="size-16 rounded-control bg-surface-2 bg-cover bg-center object-cover"
+                  style:background-image={placeholderUrl(p.thumbhash)
+                    ? `url(${placeholderUrl(p.thumbhash)})`
+                    : undefined}
+                />
+              </li>
+            {/each}
+          </ul>
+        {/if}
       {/if}
-    {/if}
-  </section>
+    </section>
+  {/if}
 
   {#if saveError}
     <p class="text-body text-danger-text" role="alert" data-testid="save-error">

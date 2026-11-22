@@ -4,6 +4,7 @@
    * restore them. Empty trash first reads what it would erase (the served counts and, when a
    * trained model still uses copies, the served sentence about it), then asks once.
    */
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { resolve } from '$app/paths';
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
@@ -11,8 +12,9 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { TrashEmptyResponse, TrashTile } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { apiErrorText } from '$lib/api_errors';
@@ -129,6 +131,14 @@
     }
   }
 
+  /** The act button is disabled while the dialog's counts load, so the dialog has nothing to
+   *  hand focus back to: Empty trash takes it. */
+  async function closeEmpty(): Promise<void> {
+    emptying = null;
+    await tick();
+    document.querySelector<HTMLElement>('[data-testid="empty-trash"]')?.focus();
+  }
+
   async function confirmEmpty(): Promise<void> {
     if (!emptying || busy) return;
     busy = true;
@@ -145,7 +155,7 @@
   }
 </script>
 
-<div class="px-3 pt-4 pb-6 md:px-4" data-testid="trash-page">
+<PageShell width="full" data-testid="trash-page">
   <PageHeader
     title="Trash"
     description={status === 'ready' && photos.length > 0
@@ -175,6 +185,13 @@
         />
       {:else if status === 'ready' && photos.length > 0}
         <Button
+          icon="circle-check"
+          title="Select every photo shown"
+          data-testid="trash-select-all"
+          onclick={() => photos.forEach((p) => selected.add(p.image_id))}
+          >Select all</Button
+        >
+        <Button
           variant="danger"
           icon="trash"
           loading={busy}
@@ -186,10 +203,8 @@
   </PageHeader>
 
   {#if status === 'loading'}
-    <div class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-loading">
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-square" />
-      {/each}
+    <div data-testid="trash-loading">
+      <PhotoGridSkeleton sections={1} headings={false} />
     </div>
   {:else if status === 'failed'}
     <ErrorState title="Your trash did not load" {error} onretry={() => void load()} />
@@ -206,6 +221,9 @@
       {/snippet}
     </EmptyState>
   {:else}
+    <p class="mb-3 text-meta text-fg-2" data-testid="trash-help">
+      Select photos to restore them, or empty the trash to erase everything now.
+    </p>
     <ul class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-grid">
       {#each photos as p (p.image_id)}
         {@const on = selected.has(p.image_id)}
@@ -254,7 +272,7 @@
       </div>
     {/if}
   {/if}
-</div>
+</PageShell>
 
 {#if emptying}
   {@const counts = emptying}
@@ -265,7 +283,7 @@
     {busy}
     focusConfirm={false}
     onconfirm={() => void confirmEmpty()}
-    oncancel={() => (emptying = null)}
+    oncancel={() => void closeEmpty()}
   >
     <div class="flex flex-col gap-2 text-body text-fg-1" data-testid="empty-dialog">
       <p>

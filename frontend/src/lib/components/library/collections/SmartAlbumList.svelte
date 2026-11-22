@@ -9,6 +9,7 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { SmartAlbum } from '$contracts/ts/libraryWire';
   import { listSmartAlbums } from '$lib/api_libraryCollections';
   import { plural } from '$lib/format/plural';
@@ -52,7 +53,7 @@
     a.count_capped ? `${a.count.toLocaleString()}+ photos` : plural(a.count, 'photo');
 </script>
 
-<div class="px-3 pt-4 pb-6 md:px-4" data-testid="smart-albums-page">
+<PageShell width="full" data-testid="smart-albums-page">
   <PageHeader
     title="Smart albums"
     description="Albums that fill themselves with every photo matching a rule, such as favourites from last summer."
@@ -106,4 +107,4 @@
       {/each}
     </CollectionGrid>
   {/if}
-</div>
+</PageShell>

@@ -154,6 +154,25 @@ def test_a_failed_read_shows_the_served_sentence_and_retries(stub, page, app_url
     expect(page.get_by_test_id('collections-grid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
 
 
+def test_a_failed_favourites_says_favourites_not_album(stub, page, app_url):
+    serve_collections(stub)
+    stub.on(
+        'GET', r'/library/timeline/buckets$', (500, {'detail': 'The photos could not be read.'})
+    )
+    _open(page, app_url, f'{ALBUMS}/favourites', 'error-state')
+    expect(page.get_by_test_id('error-state')).to_contain_text('Your favourites did not load')
+    stub.on('GET', r'/library/albums$', (500, {'detail': 'The albums could not be read.'}))
+    page.goto(f'{app_url}{ALBUMS}/favourites')
+    expect(page.get_by_test_id('error-state')).to_contain_text(
+        'Your favourites did not load', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_role('heading', level=1)).to_have_text('Favourites')
+    page.goto(f'{app_url}{ALBUMS}/{PORTUGAL_ID}')
+    stub.on('GET', rf'/library/albums/{PORTUGAL_ID}$', (500, {'detail': 'no'}))
+    page.reload()
+    expect(page.get_by_test_id('error-state')).to_contain_text('This album did not load')
+
+
 def test_the_screens_fit_430_px(stub, page, app_url):
     serve_collections(stub)
     _open(page, app_url, ALBUMS, 'collections-grid', NARROW)

@@ -9,6 +9,7 @@
   import type { FaceCard } from '$contracts/ts/libraryWire';
   import FaceImage from '$lib/components/library/people/FaceImage.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { CHECK_SHOWN_ON_REACH, checkClass } from '$lib/library/selectCheck';
 
   interface Props {
     face: FaceCard;
@@ -54,7 +55,7 @@
     <Icon
       name={selected ? 'circle-check' : 'circle'}
       size={20}
-      class={selected ? 'rounded-full bg-accent' : ''}
+      class={checkClass(selected)}
     />
   </span>
   {#if stateLabel}
@@ -65,7 +66,7 @@
   {/if}
   <a
     href={resolve(libraryHref(photoPath) as '/')}
-    class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded-full bg-black/60 text-white opacity-0 focus-visible:opacity-100 group-hover:opacity-100 max-md:size-9 max-md:opacity-100"
+    class="absolute right-1 bottom-1 flex size-8 items-center justify-center rounded-full bg-black/60 text-white max-md:size-9 {CHECK_SHOWN_ON_REACH}"
     aria-label="Open the photo of this face"
     title="Open the photo"
   >

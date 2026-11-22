@@ -11,8 +11,9 @@
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { Album } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { deleteAlbum, getAlbum, listAlbums } from '$lib/api_libraryCollections';
@@ -26,6 +27,7 @@
 
   let { albumId }: { albumId: string } = $props();
 
+  const isFavourites = $derived(albumId === 'favourites');
   let status = $state<'loading' | 'ready' | 'failed'>('loading');
   let error = $state<unknown>(null);
   let album = $state<Album | null>(null);
@@ -36,7 +38,7 @@
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
     try {
-      if (albumId === 'favourites') {
+      if (isFavourites) {
         const page = await listAlbums(null, signal);
         const found = page.albums.find((a) => a.kind === 'favourites');
         if (!found) throw new Error('The Favourites album was not served.');
@@ -84,19 +86,19 @@
 </script>
 
 {#if status === 'loading'}
-  <div class="px-3 pt-4 md:px-4" data-testid="album-loading">
+  <PageShell width="full" data-testid="album-loading">
     <PageHeader title="Album" />
-    <div class="grid grid-cols-2 gap-1 md:grid-cols-5">
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-[3/2]" />
-      {/each}
-    </div>
-  </div>
+    <PhotoGridSkeleton />
+  </PageShell>
 {:else if status === 'failed' || !album}
-  <div class="px-3 pt-4 md:px-4">
-    <PageHeader title="Album" />
-    <ErrorState title="This album did not load" {error} onretry={() => void load()} />
-  </div>
+  <PageShell width="full">
+    <PageHeader title={isFavourites ? 'Favourites' : 'Album'} />
+    <ErrorState
+      title={isFavourites ? 'Your favourites did not load' : 'This album did not load'}
+      {error}
+      onretry={() => void load()}
+    />
+  </PageShell>
 {:else}
   {@const current = album}
   <LibraryPhotoList
@@ -105,7 +107,9 @@
       ? 'Every photo you marked with the heart.'
       : (current.description ?? undefined)}
     {filter}
-    failedTitle="The photos of this album did not load"
+    failedTitle={current.kind === 'favourites'
+      ? 'Your favourites did not load'
+      : 'The photos of this album did not load'}
   >
     {#snippet actions()}
       {#if current.kind === 'manual'}

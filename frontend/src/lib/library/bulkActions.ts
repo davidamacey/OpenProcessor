@@ -35,21 +35,30 @@ function annotate(change: Partial<AnnotationSet>, done: Act['done']): Act {
   };
 }
 
+/** The words of the acts every screen shares (the bar, the viewer, the people menu, the toasts). */
+export const ACT_LABELS = {
+  favourite: 'Add to favourites',
+  unfavourite: 'Remove from favourites',
+  trash: 'Move to trash',
+  hidePerson: 'Hide from people',
+  showPerson: 'Show in people',
+} as const;
+
 /** The acts the bar and the keys run directly; the More menu lists the rest. */
 export const ACTS = {
-  favourite: annotate({ favourite: true }, (n) => `${n} added to Favourites`),
-  unfavourite: annotate({ favourite: false }, (n) => `${n} removed from Favourites`),
+  favourite: annotate({ favourite: true }, (n) => `${n} added to favourites`),
+  unfavourite: annotate({ favourite: false }, (n) => `${n} removed from favourites`),
   pick: annotate({ pick: 'pick' }, (n) => `${n} marked as picks`),
   reject: annotate({ pick: 'reject' }, (n) => `${n} marked as rejects`),
   unflag: annotate({ pick: 'none' }, (n) => `${n} no longer marked`),
   trash: {
     write: (selection) => postTrash({ selection, dry_run: false }),
-    done: (n) => `${n} moved to Trash`,
+    done: (n) => `${n} moved to trash`,
   },
 } satisfies Record<string, Act>;
 
 export const BULK_ACTIONS: BulkAction[] = [
-  { id: 'unfavourite', label: 'Remove from Favourites', act: ACTS.unfavourite },
+  { id: 'unfavourite', label: ACT_LABELS.unfavourite, act: ACTS.unfavourite },
   { id: 'pick', label: 'Mark as pick', act: ACTS.pick },
   { id: 'reject', label: 'Mark as reject', act: ACTS.reject },
   { id: 'unflag', label: 'Clear pick or reject', act: ACTS.unflag },

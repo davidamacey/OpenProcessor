@@ -11,8 +11,9 @@
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
+  import { plural } from '$lib/format/plural';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
@@ -23,10 +24,16 @@
     personId: string;
     /** What the person is called in the empty state. */
     name: string | null;
+    /** The served counts that decide the empty state's one next step. */
+    suggested: number;
+    faces: number;
   }
-  let { personId, name }: Props = $props();
+  let { personId, name, suggested, faces }: Props = $props();
 
   const filter = $derived({ ...NO_FILTER, person: [personId] });
+  const base = $derived<`/library/people/${string}`>(
+    `/library/people/${encodeURIComponent(personId)}`,
+  );
   const store = new TimelineStore();
   const selection = new LibrarySelection(store);
   $effect(() => {
@@ -81,16 +88,11 @@
     parts={() => selection.parts(filter)}
   />
   {#if store.status === 'loading'}
-    <div
-      class="grid grid-cols-2 gap-1 px-3 md:grid-cols-5 md:px-4"
-      data-testid="photos-loading"
-    >
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-[3/2]" />
-      {/each}
+    <div class="px-4 md:px-gutter" data-testid="photos-loading">
+      <PhotoGridSkeleton />
     </div>
   {:else if store.status === 'failed'}
-    <div class="px-3 md:px-4">
+    <div class="px-4 md:px-gutter">
       <ErrorState
         title="The photos did not load"
         error={store.error}
@@ -98,12 +100,29 @@
       />
     </div>
   {:else if store.buckets.length === 0}
-    <div class="px-3 md:px-4">
+    <div class="px-4 md:px-gutter">
       <EmptyState
         icon="library"
         title="No photos of {name ?? 'this person'} yet"
         description="Photos of this person appear here once their faces are grouped."
-      />
+      >
+        {#snippet action()}
+          {#if suggested > 0}
+            <a
+              class="btn btn-primary"
+              href={resolve(libraryHref(`${base}/review`) as '/')}
+              data-testid="person-empty-review"
+              >Review {plural(suggested, 'suggestion')}</a
+            >
+          {:else if faces > 0}
+            <a
+              class="btn btn-primary"
+              href={resolve(libraryHref(`${base}?tab=faces`) as '/')}
+              data-testid="person-empty-faces">Show faces</a
+            >
+          {/if}
+        {/snippet}
+      </EmptyState>
     </div>
   {:else}
     <PhotoGrid {store} endSpace={selection.empty ? 0 : 72}>

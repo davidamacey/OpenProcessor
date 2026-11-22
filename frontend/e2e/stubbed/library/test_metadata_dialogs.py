@@ -150,6 +150,14 @@ def test_keywords_remove_one_the_photo_has_and_take_it_back(stub, page, app_url)
     expect(dialog.get_by_test_id('edit-preview-idle')).to_be_visible()
 
 
+def test_keywords_apply_says_why_it_is_off_in_the_keyword_words(stub, page, app_url):
+    _open(stub, page, app_url)
+    dialog = _keyword_dialog(page)
+    apply = dialog.get_by_test_id('edit-apply')
+    expect(apply).to_be_disabled()
+    expect(apply).to_have_attribute('title', 'Add or remove a keyword first')
+
+
 def test_keywords_add_needs_text(stub, page, app_url):
     _open(stub, page, app_url)
     dialog = _keyword_dialog(page)
@@ -256,6 +264,31 @@ def test_gpx_pick_a_track_dry_run_apply_undo(stub, page, app_url):
     expect(
         page.get_by_test_id('info-source').filter(has_text='From the GPS position in the file')
     ).to_have_count(1)
+
+
+def test_gpx_apply_uses_the_act_words_and_says_why_it_is_off(stub, page, app_url):
+    _open(stub, page, app_url)
+    dialog = _gpx_dialog(page)
+    apply = dialog.get_by_test_id('edit-apply')
+    expect(apply).to_have_text('Geotag from this track')
+    expect(apply).to_be_disabled()
+    expect(apply).to_have_attribute('title', 'Upload or choose a track first')
+    expect(page.get_by_test_id('edit-gpx')).to_contain_text('Geotag')
+
+
+def test_gpx_track_cards_show_their_times_in_the_locale(stub, page, app_url):
+    _open(stub, page, app_url)
+    dialog = _gpx_dialog(page)
+    text = dialog.get_by_test_id('gpx-tracks').inner_text()
+    expected = page.evaluate(
+        """() => [...['2024-12-25T09:00:00Z', '2024-12-25T13:30:00Z']].map((t) =>
+          new Intl.DateTimeFormat(undefined, {
+            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit',
+            minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+          }).format(new Date(t)))"""
+    )
+    assert f'{expected[0]} to {expected[1]}' in text
+    assert 'T09:00' not in text and ' UTC' not in text
 
 
 def test_gpx_the_camera_clock_correction_goes_with_the_dry_run(stub, page, app_url):

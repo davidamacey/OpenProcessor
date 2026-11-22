@@ -15,7 +15,7 @@ import { toastStore } from '$stores/toast.svelte';
 export interface Act {
   /** Writes one part of the selection. */
   write: (selection: WireSelection) => Promise<LibraryOpResponse>;
-  /** What happened, for the served number of photos: "3 photos added to Favourites". */
+  /** What happened, for the served number of photos: "3 photos added to favourites". */
   done: (photos: string) => string;
 }
 

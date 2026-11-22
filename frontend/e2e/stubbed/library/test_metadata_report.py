@@ -49,7 +49,30 @@ def test_the_page_shows_counts_and_one_row_per_camera(stub, page, app_url):
     expect(first).to_contain_text('1,190')
     expect(first).to_contain_text('+01:00')
     expect(first).to_contain_text('Not recorded')
-    expect(page.get_by_test_id('report-parser')).to_contain_text('capture@2')
+    parser = page.get_by_test_id('report-parser')
+    expect(parser).to_contain_text('Read with the metadata reader')
+    expect(parser).not_to_contain_text('capture@2')
+    parser.get_by_test_id('copy-id-open').click()
+    expect(parser.get_by_test_id('copy-id-value')).to_have_text('capture@2')
+
+
+def test_the_first_and_last_taken_tooltips_read_in_the_locale_not_as_iso(stub, page, app_url):
+    serve_report(stub)
+    _open(page, app_url)
+    _ready(page)
+    first_row = page.get_by_role('table', name='Cameras in the library').locator('tbody tr').first
+    titles = first_row.locator('td span[title]').evaluate_all('(els) => els.map((e) => e.title)')[
+        -2:
+    ]
+    assert len(titles) == 2
+    for title in titles:
+        assert 'T' not in title, title
+    assert titles[0] == page.evaluate(
+        """() => new Intl.DateTimeFormat(undefined, {
+            day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit',
+            minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZone: 'UTC',
+        }).format(new Date('2016-05-01T09:00:00Z'))"""
+    )
 
 
 def test_a_camera_name_never_repeats_its_make(stub, page, app_url):

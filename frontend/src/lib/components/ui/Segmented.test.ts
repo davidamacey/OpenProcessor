@@ -76,4 +76,28 @@ describe('Segmented', () => {
     });
     expect(el.querySelector('[role="radio"]')!.getAttribute('aria-label')).toBe('Pan');
   });
+
+  it('showLabel writes the group label beside the switch and names the group by it', () => {
+    const el = mountUi(Segmented, {
+      options,
+      value: 'list',
+      label: 'Sort by',
+      showLabel: true,
+      onchange: vi.fn(),
+    });
+    const group = el.querySelector('[role="radiogroup"]')!;
+    const label = el.querySelector(`#${group.getAttribute('aria-labelledby')}`)!;
+    expect(label.textContent).toBe('Sort by');
+    expect(group.hasAttribute('aria-label')).toBe(false);
+  });
+
+  it('shows no visible label by default', () => {
+    const el = mountUi(Segmented, {
+      options,
+      value: 'list',
+      label: 'View',
+      onchange: vi.fn(),
+    });
+    expect(el.textContent).not.toContain('View');
+  });
 });

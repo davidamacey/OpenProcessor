@@ -107,11 +107,29 @@ def test_a_picked_suggestion_becomes_a_chip_and_a_filter_of_the_search(stub, pag
 def test_a_chip_takes_its_filter_out_again(stub, page, app_url):
     _, _seen = _open(stub, page, app_url, '?place=country%3APT')
     chips = page.get_by_test_id('library-filter-bar')
-    expect(chips.get_by_text('Portugal')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    chips.get_by_test_id('filter-chip').filter(has_text='Portugal').click()
-    page.get_by_role('menuitem', name='Remove filter').click()
+    expect(chips.get_by_text('Place: Portugal')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    chip = chips.get_by_test_id('filter-chip').filter(has_text='Portugal')
+    remove = chip.get_by_role('button', name='Remove filter Place: Portugal')
+    expect(remove).to_have_attribute('title', 'Remove filter Place: Portugal')
+    remove.click()
     expect(page).to_have_url(re.compile(r'search$'))
     expect(page.get_by_test_id('empty-state')).to_contain_text('Search your photos')
+
+
+def test_clear_all_shows_from_two_chips_and_drops_every_filter_but_keeps_the_words(
+    stub, page, app_url
+):
+    _open(stub, page, app_url, '?q=beach&place=country%3APT')
+    bar = page.get_by_test_id('library-filter-bar')
+    expect(bar.get_by_test_id('filter-chip')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
+    expect(bar.get_by_test_id('filter-clear-all')).to_have_count(0)
+    page.goto(f'{app_url}{SEARCH}?q=beach&place=country%3APT&class=car')
+    expect(bar.get_by_test_id('filter-chip')).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
+    expect(bar.get_by_test_id('class-chip')).to_have_count(1)
+    expect(bar.get_by_test_id('filter-clear-all')).to_be_visible()
+    bar.get_by_test_id('filter-clear-all').click()
+    expect(page).to_have_url(re.compile(r'search\?q=beach$'))
+    expect(bar.get_by_test_id('filter-clear-all')).to_have_count(0)
 
 
 def test_escape_closes_the_suggestions_and_enter_searches_the_words(stub, page, app_url):
@@ -159,13 +177,15 @@ def test_a_year_is_the_first_and_last_day_of_that_year(stub, page, app_url):
     assert (query['taken_from'], query['taken_to']) == (['2019-01-01'], ['2019-12-31'])
 
 
-def test_an_object_class_facet_is_a_class_chip_with_its_menu(stub, page, app_url):
+def test_an_object_class_facet_is_a_chip_that_names_its_kind_and_can_be_removed(
+    stub, page, app_url
+):
     _open(stub, page, app_url, '?q=beach')
     page.get_by_test_id('facet-value').filter(has_text='car').click()
     chip = page.get_by_test_id('class-chip')
     expect(chip).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    chip.click()
-    page.get_by_role('menuitem', name='Remove filter').click()
+    expect(chip).to_contain_text('Object: car')
+    chip.get_by_role('button', name='Remove filter Object: car').click()
     expect(page).to_have_url(re.compile(r'search\?q=beach$'))
     expect(chip).to_have_count(0)
 

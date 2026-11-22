@@ -13,9 +13,9 @@
   import type { TrackCard } from '$contracts/ts/libraryWire';
   import { getTracks, postGeotag, uploadGpx } from '$lib/api_libraryMetadata';
   import { apiErrorText } from '$lib/api_errors';
-  import { formatTimestamp } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { EditSession } from '$lib/library/metadataEdit.svelte';
+  import { formatLocalTime } from '$lib/library/metadataFormat';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -110,9 +110,10 @@
   title="Geotag from a GPX track"
   help="Give photos a position from the route you recorded. Nothing is written until you apply."
   {session}
-  applyLabel="Place photos from this track"
+  applyLabel="Geotag from this track"
   valid={request !== null}
   idleText="Choose a track to see which photos would get a position."
+  disabledReason="Upload or choose a track first"
   onapply={() => void apply()}
   {onclose}
 >
@@ -177,10 +178,10 @@
                 <span class="block truncate text-body text-fg-1" title={t.file_name}
                   >{t.file_name}</span
                 >
-                <span class="block text-fg-3 tabular-nums"
-                  >{formatTimestamp(t.start_utc)} to {formatTimestamp(t.end_utc)}</span
+                <span class="block text-fg-2 tabular-nums"
+                  >{formatLocalTime(t.start_utc)} to {formatLocalTime(t.end_utc)}</span
                 >
-                <span class="block text-fg-3 tabular-nums"
+                <span class="block text-fg-2 tabular-nums"
                   >{plural(t.n_points, 'point')}{t.device ? `, ${t.device}` : ''}</span
                 >
               </span>

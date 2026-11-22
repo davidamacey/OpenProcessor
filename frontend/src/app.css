@@ -442,6 +442,36 @@ button {
     color: var(--color-holdout-text);
   }
 
+  /* Below md (768px) a touch is the pointer: every button, select and input is at least 44px
+     high (UX rule 7.3). A chip keeps its look and gets the 44px hit area from an inset
+     pseudo-element. */
+  @media (width < 48rem) {
+    .btn,
+    .btn-sm,
+    .select,
+    .select-sm,
+    .input,
+    .input-sm {
+      min-height: 2.75rem;
+    }
+    .btn-icon,
+    .btn-sm.btn-icon {
+      width: 2.75rem;
+    }
+    button.chip,
+    a.chip,
+    summary.chip {
+      position: relative;
+    }
+    button.chip::after,
+    a.chip::after,
+    summary.chip::after {
+      content: '';
+      position: absolute;
+      inset: -0.75rem -0.25rem;
+    }
+  }
+
   kbd {
     display: inline-block;
     padding: 0.125rem 0.375rem;

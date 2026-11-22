@@ -162,7 +162,9 @@
   const reason = $derived(
     targetWire === null
       ? target === 'existing'
-        ? 'Choose a project first'
+        ? workspaces.length === 0
+          ? 'You have no labelling project yet: choose "A new project"'
+          : 'Choose a project first'
         : 'Name the new project first'
       : check === 'checking'
         ? 'Counting what would be copied'
@@ -195,7 +197,8 @@
   {#if phase.name === 'form'}
     <div class="flex flex-col gap-3">
       <Segmented
-        label="Where to send the photos"
+        label="Send to"
+        showLabel
         size="sm"
         value={target}
         options={[
@@ -207,12 +210,19 @@
 
       {#if target === 'existing'}
         {#if workspaces.length === 0}
-          <p
-            class="rounded-card border border-dashed border-line-strong p-3 text-meta text-fg-2"
+          <div
+            class="flex flex-col items-start gap-2 rounded-card border border-dashed border-line-strong p-3 text-meta text-fg-2"
             data-testid="send-no-projects"
           >
-            You have no labelling project yet. Choose "A new project" to make one.
-          </p>
+            <p>You have no labelling project yet.</p>
+            <Button
+              size="sm"
+              variant="primary"
+              icon="plus"
+              data-testid="send-create-project"
+              onclick={() => (target = 'new')}>Create a new project</Button
+            >
+          </div>
         {:else}
           <label class="text-meta text-fg-2"
             >Project
@@ -286,10 +296,7 @@
           Choose where to send the photos to see what will be copied.
         </p>
       {:else if check === 'checking'}
-        <div class="flex flex-col gap-1.5" data-testid="send-preview-loading">
-          <Skeleton class="h-4 w-2/3" />
-          <Skeleton class="h-4 w-1/2" />
-        </div>
+        <div data-testid="send-preview-loading"><Skeleton lines={2} /></div>
       {:else if check === 'failed'}
         <p class="text-meta text-danger-text" role="alert" data-testid="send-error">
           {checkError}

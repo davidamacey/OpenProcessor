@@ -9,6 +9,7 @@
   import ReportStats from '$components/library/report/ReportStats.svelte';
   import { isEmptyReport } from '$components/library/report/reportRows';
   import Button from '$components/ui/Button.svelte';
+  import CopyId from '$components/ui/CopyId.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -93,9 +94,16 @@
   </PageHeader>
 
   {#if view.phase === 'loading'}
-    <div data-testid="report-loading" class="flex flex-col gap-4">
-      <Skeleton block class="h-24" />
-      <Skeleton lines={6} />
+    <div data-testid="report-loading">
+      <ul
+        class="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+        data-testid="report-stats-skeleton"
+      >
+        {#each Array.from({ length: 4 }, (_, i) => i) as i (i)}
+          <li data-testid="report-stat-skeleton"><Skeleton block class="h-24" /></li>
+        {/each}
+      </ul>
+      <div data-testid="report-rows-skeleton"><Skeleton lines={6} /></div>
     </div>
   {:else if view.phase === 'failed'}
     <ErrorState
@@ -131,8 +139,9 @@
         <CameraTable cameras={view.report.cameras} />
       {/if}
     </Section>
-    <p class="text-meta text-fg-3" data-testid="report-parser">
-      Read with metadata reader {view.report.parser}
+    <p class="flex items-center gap-1 text-meta text-fg-3" data-testid="report-parser">
+      Read with the metadata reader
+      <CopyId what="Metadata reader version" value={view.report.parser} />
     </p>
   {/if}
 </PageShell>

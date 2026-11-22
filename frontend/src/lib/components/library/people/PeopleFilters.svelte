@@ -27,6 +27,7 @@
 >
   <Segmented
     label="Show"
+    showLabel
     value={namedValue}
     options={[
       { value: 'all', label: 'Everyone' },
@@ -36,11 +37,12 @@
     onchange={(v) => onchange({ ...filter, named: NAMED[v as keyof typeof NAMED] })}
   />
   <Segmented
-    label="Order"
+    label="Sort by"
+    showLabel
     value={filter.sort}
     options={[
       { value: 'photos', label: 'Most photos' },
-      { value: 'name', label: 'Name' },
+      { value: 'name', label: 'Name A-Z' },
       { value: 'recent', label: 'Most recent' },
     ]}
     onchange={(v) => onchange({ ...filter, sort: v as PeopleFilter['sort'] })}

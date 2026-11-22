@@ -94,6 +94,20 @@
       error={store.error}
       onretry={() => void store.load(trackId)}
     />
+  {:else if track && store.points.length === 0 && track.photos_along.length === 0}
+    <EmptyState
+      icon="track"
+      title="This track has nothing to show"
+      description="The file holds no recorded positions and no photo was taken along it, so there is nothing to follow on the map."
+    >
+      {#snippet action()}
+        <a
+          class="btn btn-primary"
+          href={resolve(libraryHref('/library/places?view=tracks') as '/')}
+          data-testid="track-empty-back">Show all tracks</a
+        >
+      {/snippet}
+    </EmptyState>
   {:else if track}
     <div class="flex flex-col gap-4 md:flex-row" data-testid="track-screen">
       <div class="flex h-80 flex-col md:h-[65vh] md:flex-1">
@@ -166,6 +180,7 @@
                     class="flex items-center gap-2 rounded-control px-2 py-1.5 text-body text-fg-1 hover:bg-surface-2 max-md:min-h-11"
                     href={resolve(photoHref(photo.image_id) as '/')}
                     data-testid="photo-along"
+                    data-image-id={photo.image_id}
                   >
                     <Icon name="location" size={16} class="text-fg-3" />
                     <span class="tabular-nums"

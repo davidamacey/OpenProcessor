@@ -8,7 +8,7 @@
    */
   import Button from '$components/ui/Button.svelte';
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
-  import { ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
+  import { ACT_LABELS, ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
   import type { Act } from '$lib/library/libraryActs';
   import type { LibrarySelection as WireSelection } from '$contracts/ts/libraryWire';
   import type { LibrarySelection } from '$lib/library/librarySelection.svelte';
@@ -40,7 +40,7 @@
 
 {#if !selection.empty}
   <div
-    class="flex flex-wrap items-center gap-2 md:pointer-events-auto md:h-full border-b border-line bg-surface-1 px-3 py-2 md:px-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:border-t max-md:border-b-0 max-md:shadow-e3"
+    class="flex flex-wrap items-center gap-2 md:pointer-events-auto md:h-full border-b border-line bg-surface-1 px-4 py-2 md:px-gutter max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:border-t max-md:border-b-0 max-md:shadow-e3"
     role="toolbar"
     aria-label="Acts on the selected photos"
     data-testid="library-bulk-bar"
@@ -61,25 +61,25 @@
     <span class="grow"></span>
     <Button
       icon="favourite"
-      aria-label="Favourite"
+      aria-label={ACT_LABELS.favourite}
       loading={busy === 'favourite'}
       disabled={busy !== null}
-      title="Add to Favourites ({keymapStore.glyph('library.favourite')})"
+      title="{ACT_LABELS.favourite} ({keymapStore.glyph('library.favourite')})"
       class="max-md:min-h-11"
       data-testid="bulk-favourite"
       onclick={() => onact('favourite', ACTS.favourite)}
-      ><span class="hidden md:inline">Favourite</span></Button
+      ><span class="hidden md:inline">{ACT_LABELS.favourite}</span></Button
     >
     <Button
       icon="trash"
-      aria-label="Move to Trash"
+      aria-label={ACT_LABELS.trash}
       loading={busy === 'trash'}
       disabled={busy !== null}
-      title="Move to Trash ({keymapStore.glyph('library.trash')})"
+      title="{ACT_LABELS.trash} ({keymapStore.glyph('library.trash')})"
       class="max-md:min-h-11"
       data-testid="bulk-trash"
       onclick={() => onact('trash', ACTS.trash)}
-      ><span class="hidden md:inline">Move to Trash</span></Button
+      ><span class="hidden md:inline">{ACT_LABELS.trash}</span></Button
     >
     <Menu
       label="More"

@@ -39,6 +39,9 @@ describe('formatLocalTime', () => {
   });
 
   it('says there is no time, and keeps what it cannot read', () => {
+    expect(formatLocalTime('2024-12-25T09:00:00Z', 'en-GB')).toBe(
+      '25 Dec 2024, 09:00:00',
+    );
     expect(formatLocalTime(null)).toBe('No time');
     expect(formatLocalTime('soon')).toBe('soon');
   });

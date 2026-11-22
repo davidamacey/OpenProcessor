@@ -95,7 +95,8 @@
 >
   <div class="self-start">
     <Segmented
-      label="How to change the time"
+      label="Change the time"
+      showLabel
       value={mode}
       size="sm"
       options={[

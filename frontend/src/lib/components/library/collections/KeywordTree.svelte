@@ -14,6 +14,7 @@
   import Icon from '$components/ui/Icon.svelte';
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { Keyword } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
@@ -27,7 +28,7 @@
   import { libraryHref } from '$lib/library/libraryUrl';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
-  import { keywordRows } from './keywordTree';
+  import { keywordRows, matchingKeywords } from './keywordTree';
   import KeywordNameDialog from './KeywordNameDialog.svelte';
   import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
 
@@ -44,7 +45,16 @@
   const shown = $derived(page.url.searchParams.get('keyword'));
   // The empty state offers the one primary act; the header offers it otherwise.
   const noKeywords = $derived(status === 'ready' && keywords.length === 0);
-  const rows = $derived(keywordRows(keywords, collapsed));
+  // A long list gets its total and a filter box above it.
+  const MANY = 50;
+  let query = $state('');
+  const many = $derived(keywords.length > MANY);
+  const filtering = $derived(many && query.trim() !== '');
+  const rows = $derived(
+    filtering
+      ? keywordRows(matchingKeywords(keywords, query), new Set())
+      : keywordRows(keywords, collapsed),
+  );
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -160,7 +170,7 @@
     {/snippet}
   </LibraryPhotoList>
 {:else}
-  <div class="px-3 pt-4 pb-6 md:px-4" data-testid="keywords-page">
+  <PageShell width="full" data-testid="keywords-page">
     <PageHeader
       title="Keywords"
       description="Words you or your files attached to photos. Counts include the keywords inside."
@@ -200,6 +210,34 @@
         {/snippet}
       </EmptyState>
     {:else}
+      {#if many}
+        <div
+          class="mb-3 flex flex-wrap items-center gap-3"
+          data-testid="keywords-toolbar"
+        >
+          <span class="text-body text-fg-2 tabular-nums" data-testid="keywords-total"
+            >{plural(keywords.length, 'keyword')}</span
+          >
+          <input
+            class="input w-64 max-w-full"
+            type="search"
+            aria-label="Filter keywords"
+            placeholder="Filter keywords"
+            bind:value={query}
+            data-testid="keywords-filter"
+          />
+          {#if filtering}
+            <span class="text-meta text-fg-2 tabular-nums" role="status"
+              >{plural(rows.length, 'keyword')} shown</span
+            >
+          {/if}
+        </div>
+      {/if}
+      {#if rows.length === 0}
+        <p class="text-body text-fg-2" data-testid="keywords-no-match">
+          No keyword matches "{query.trim()}".
+        </p>
+      {/if}
       <ul class="flex flex-col" data-testid="keyword-tree" aria-label="Keywords">
         {#each rows as row (row.keyword.keyword_id)}
           {@const k = row.keyword}
@@ -245,7 +283,7 @@
         {/each}
       </ul>
     {/if}
-  </div>
+  </PageShell>
 
   {#if dialog}
     <KeywordNameDialog

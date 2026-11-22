@@ -2,8 +2,8 @@
   /**
    * A grouped vertical nav (the Settings sections): group headings, links with an optional
    * icon and count, the current one marked by an accent bar and `aria-current`. Below 768px
-   * it collapses to a select, so a long list never takes the screen. `href`s are app paths
-   * from `projectHref`.
+   * it collapses to a select under a visible label (`selectLabel`, else `label`), so a long
+   * list never takes the screen. `href`s are app paths from `projectHref`.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
@@ -26,8 +26,11 @@
     groups: SidebarGroup[];
     current: string;
     label: string;
+    /** The visible label above the select below md; defaults to `label`. */
+    selectLabel?: string;
   }
-  let { groups, current, label }: Props = $props();
+  let { groups, current, label, selectLabel }: Props = $props();
+  const selectId = $props.id();
 
   function onchange(e: Event): void {
     const item = groups
@@ -37,9 +40,12 @@
   }
 </script>
 
+<label for={selectId} class="mb-1 block text-meta font-medium text-fg-2 md:hidden"
+  >{selectLabel ?? label}</label
+>
 <select
+  id={selectId}
   class="select w-full md:hidden"
-  aria-label={label}
   value={current}
   {onchange}
   data-testid="sidebar-select"

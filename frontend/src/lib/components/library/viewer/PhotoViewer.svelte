@@ -13,6 +13,7 @@
   import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import VersionToggle from '$components/library/bundles/VersionToggle.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
+  import FilmstripSkeleton from '$components/library/viewer/FilmstripSkeleton.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -22,6 +23,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
+  import { ACT_LABELS } from '$lib/library/bulkActions';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
   import { keymapStore } from '$stores/keymap.svelte';
@@ -74,6 +76,14 @@
     loaded = false;
   });
 
+  // Why the acts that need a photo are off: it is still loading, or it could not be read.
+  const noPhoto = $derived(
+    detail
+      ? undefined
+      : viewer.status === 'failed'
+        ? 'The photo did not load, so there is nothing to act on'
+        : 'Available once the photo has loaded',
+  );
   const annotations = $derived(detail?.annotations);
   const faceCount = $derived(detail?.faces.length ?? 0);
   const glyph = (id: string) => keymapStore.glyph(id);
@@ -100,16 +110,35 @@
       disabled: busy !== null,
       onselect: () => onact('unflag'),
     },
-    { id: 'zoom-in', label: 'Zoom in', icon: 'zoom-in', onselect: () => zoomBy(STEP) },
-    {
-      id: 'zoom-out',
-      label: 'Zoom out',
-      icon: 'zoom-out',
-      onselect: () => zoomBy(-STEP),
-    },
+    // The zoom buttons of the toolbar are hidden below md (pinch zooms too): the menu holds them.
+    ...(narrow.current
+      ? [
+          {
+            id: 'zoom-in',
+            label: 'Zoom in',
+            icon: 'zoom-in' as const,
+            disabled: zoom >= MAX,
+            onselect: () => zoomBy(STEP),
+          },
+          {
+            id: 'zoom-out',
+            label: 'Zoom out',
+            icon: 'zoom-out' as const,
+            disabled: zoom <= MIN,
+            onselect: () => zoomBy(-STEP),
+          },
+          {
+            id: 'zoom-reset',
+            label: 'Fit to screen (100%)',
+            icon: 'maximize' as const,
+            disabled: zoom === MIN,
+            onselect: () => (zoom = MIN),
+          },
+        ]
+      : []),
     {
       id: 'trash',
-      label: 'Move to Trash',
+      label: ACT_LABELS.trash,
       icon: 'trash',
       tone: 'danger',
       disabled: busy !== null,
@@ -145,6 +174,9 @@
   }
 
   const BAR = 'max-md:min-h-11';
+  const favouriteLabel = $derived(
+    annotations?.favourite ? ACT_LABELS.unfavourite : ACT_LABELS.favourite,
+  );
 </script>
 
 <svelte:window {onkeydown} />
@@ -194,7 +226,7 @@
         size="sm"
         icon="zoom-out"
         aria-label="Zoom out"
-        title="Zoom out"
+        title={noPhoto ?? 'Zoom out'}
         disabled={!detail || zoom <= MIN}
         onclick={() => zoomBy(-STEP)}
       />
@@ -207,7 +239,7 @@
         size="sm"
         icon="zoom-in"
         aria-label="Zoom in"
-        title="Zoom in"
+        title={noPhoto ?? 'Zoom in'}
         disabled={!detail || zoom >= MAX}
         onclick={() => zoomBy(STEP)}
       />
@@ -215,11 +247,9 @@
     <Button
       variant="ghost"
       icon="favourite"
-      aria-label={annotations?.favourite ? 'Remove from Favourites' : 'Add to Favourites'}
+      aria-label={favouriteLabel}
       aria-pressed={annotations?.favourite ?? false}
-      title="{annotations?.favourite
-        ? 'Remove from Favourites'
-        : 'Add to Favourites'} ({glyph('library.favourite')})"
+      title={noPhoto ?? `${favouriteLabel} (${glyph('library.favourite')})`}
       class="{BAR} {annotations?.favourite ? 'text-danger-text' : ''}"
       loading={busy === 'favourite' || busy === 'unfavourite'}
       disabled={!detail ||
@@ -233,7 +263,7 @@
       aria-label={showFaces ? 'Hide faces' : 'Show faces'}
       aria-pressed={showFaces}
       title={!detail
-        ? 'Faces are available once the photo has loaded'
+        ? noPhoto
         : faceCount === 0
           ? 'No faces were found in this photo'
           : showFaces
@@ -252,7 +282,9 @@
           ? 'Hide the photo information'
           : 'Show the photo information'}
         aria-pressed={infoShown}
-        title={infoShown ? 'Hide the photo information' : 'Show the photo information'}
+        title={noPhoto ??
+          (infoShown ? 'Hide the photo information' : 'Show the photo information')}
+        disabled={!detail}
         class={BAR}
         data-testid="viewer-info-toggle"
         onclick={() => (infoOpen = !infoShown)}
@@ -264,6 +296,8 @@
       align="end"
       triggerClass="btn btn-ghost {BAR}"
       triggerTestid="viewer-more"
+      disabled={!detail}
+      disabledReason={noPhoto}
     />
   </div>
 
@@ -280,8 +314,17 @@
         data-testid="viewer-stage"
       >
         {#if viewer.status === 'failed'}
-          <div class="mx-auto max-w-lg p-6">
-            <ErrorState title="This photo did not load" error={viewer.error} {onretry} />
+          <div
+            class="flex size-full min-h-full items-center justify-center p-6"
+            data-testid="viewer-failed"
+          >
+            <div class="w-full max-w-lg">
+              <ErrorState
+                title="This photo did not load"
+                error={viewer.error}
+                {onretry}
+              />
+            </div>
           </div>
         {:else if viewer.status === 'loading' || !detail}
           <div
@@ -352,6 +395,11 @@
           The photos around this one could not be read, so the arrows are off. Reload the
           page to try again.
         </p>
+      {/if}
+      {#if !detail && viewer.status === 'loading' && viewer.strip.length <= 1}
+        <div class="shrink-0 border-t border-line bg-surface-1 px-3 py-2">
+          <FilmstripSkeleton />
+        </div>
       {/if}
       {#if viewer.strip.length > 1}
         <div class="shrink-0 border-t border-line bg-surface-1 px-3 py-2">

@@ -113,6 +113,7 @@
   applyLabel="Apply keywords"
   valid={request !== null}
   idleText="Add or remove a keyword to see what this will change."
+  disabledReason="Add or remove a keyword first"
   onapply={() => void apply()}
   {onclose}
 >

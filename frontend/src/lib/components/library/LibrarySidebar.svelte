@@ -34,4 +34,4 @@
   );
 </script>
 
-<SidebarNav {groups} {current} label="Library" />
+<SidebarNav {groups} {current} label="Library" selectLabel="Library section" />

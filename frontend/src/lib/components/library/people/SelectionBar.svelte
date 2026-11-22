@@ -1,6 +1,7 @@
 <script lang="ts">
   /**
-   * The bar of acts on what is chosen (people, faces): how many, then one button per act. At
+   * The bar of acts on what is selected (people, faces): Clear the selection, how many, then one
+   * button per act, the same as the Photos bar. At
    * 430 px it sits at the bottom of the screen with 44 px buttons. Every act says in a tooltip
    * why it is disabled; an act that runs is busy and the others wait.
    */
@@ -18,16 +19,18 @@
     title?: string;
   }
   interface Props {
-    /** "3 chosen". */
+    /** "3 faces selected". */
     summary: string;
     ariaLabel: string;
     acts: BarAct[];
     /** The act running now; null when none. */
     busy: string | null;
     onact: (id: string) => void;
+    /** Clears the selection. */
+    onclear: () => void;
     testid: string;
   }
-  let { summary, ariaLabel, acts, busy, onact, testid }: Props = $props();
+  let { summary, ariaLabel, acts, busy, onact, onclear, testid }: Props = $props();
 </script>
 
 <div
@@ -36,6 +39,14 @@
   aria-label={ariaLabel}
   data-testid={testid}
 >
+  <Button
+    variant="ghost"
+    icon="x"
+    aria-label="Clear the selection"
+    class="max-md:min-h-11"
+    data-testid="{testid}-clear"
+    onclick={onclear}
+  />
   <span
     class="text-body text-fg-1 tabular-nums"
     aria-live="polite"

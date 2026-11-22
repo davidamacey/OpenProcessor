@@ -65,7 +65,7 @@ def test_a_range_over_months_not_loaded_sends_their_keys(stub, page, app_url):
     expected = lib.months[0].count + sum(m.count for m in lib.months[1:12]) + 1
     expect(page.get_by_test_id('bulk-count')).to_have_text(f'{expected:,} photos selected')
     page.get_by_test_id('bulk-favourite').click()
-    expect(page.get_by_text(f'{expected:,} photos added to Favourites')).to_be_visible()
+    expect(page.get_by_text(f'{expected:,} photos added to favourites')).to_be_visible()
     bodies = _sent(stub, '/library/photos/annotations')
     sent_ids = [b['selection']['image_ids'] for b in bodies if b['selection']['image_ids']]
     sent_months = [b['selection']['buckets'] for b in bodies if b['selection']['buckets']]
@@ -77,10 +77,10 @@ def test_a_range_over_months_not_loaded_sends_their_keys(stub, page, app_url):
 def test_a_month_heading_selects_the_month_and_trash_offers_undo(stub, page, app_url):
     lib = _open(stub, page, app_url)
     month = lib.months[0]
-    page.get_by_role('button', name=f'Select all of {month.label}').click()
+    page.get_by_role('button', name=f'Select month, all of {month.label}').click()
     expect(page.get_by_test_id('bulk-count')).to_have_text(f'{month.count} photos selected')
     page.get_by_test_id('bulk-trash').click()
-    expect(page.get_by_text(f'{month.count} photos moved to Trash')).to_be_visible()
+    expect(page.get_by_text(f'{month.count} photos moved to trash')).to_be_visible()
     expect(page.get_by_test_id('library-bulk-bar')).to_have_count(0)
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_text('Undone')).to_be_visible()
@@ -93,7 +93,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
     page.get_by_test_id('bulk-more').click()
     expect(page.get_by_role('menuitem')).to_have_text(
         [
-            'Remove from Favourites',
+            'Remove from favourites',
             'Mark as pick',
             'Mark as reject',
             'Clear pick or reject',
@@ -114,3 +114,15 @@ def test_the_bar_sits_at_the_bottom_at_430(stub, page, app_url):
     assert bar['y'] + bar['height'] >= 899, bar
     trash = page.get_by_test_id('bulk-trash').bounding_box()
     assert trash['height'] >= 44, trash
+
+
+def test_the_month_button_says_select_month_and_its_name_starts_with_that_text(stub, page, app_url):
+    lib = _open(stub, page, app_url)
+    button = page.get_by_test_id('select-month').first
+    expect(button).to_have_text('Select month')
+    name = button.get_attribute('aria-label')
+    assert name.startswith('Select month')
+    assert lib.months[0].label in name
+    button.click()
+    expect(button).to_have_text('Deselect month')
+    assert button.get_attribute('aria-label').startswith('Deselect month')

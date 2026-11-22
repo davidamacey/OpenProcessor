@@ -5,6 +5,7 @@
    */
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import type { Person } from '$contracts/ts/libraryWire';
+  import { ACT_LABELS } from '$lib/library/bulkActions';
   import { SLOTS } from '$lib/library/slots';
 
   interface Props {
@@ -25,7 +26,7 @@
     },
     {
       id: 'hide',
-      label: person.hidden ? 'Show in People' : 'Hide from People',
+      label: person.hidden ? ACT_LABELS.showPerson : ACT_LABELS.hidePerson,
       icon: person.hidden ? 'eye' : 'eye-off',
       testid: 'person-menu-hide',
       onselect: onhide,

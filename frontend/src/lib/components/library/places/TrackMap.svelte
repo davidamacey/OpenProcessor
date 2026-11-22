@@ -22,6 +22,7 @@
   import 'maplibre-gl/dist/maplibre-gl.css';
   import type { PhotoAlong, Track, TrackPoint } from '$contracts/ts/libraryWire';
   import { formatUtc } from '$lib/library/trackTime';
+  import { rememberViewerOpener } from '$lib/library/viewerFocus';
   import type { MapMeta } from '$lib/types_map';
 
   interface Props {
@@ -67,7 +68,10 @@
     el.title = label;
     el.dataset.testid = 'track-pin';
     el.dataset.imageId = photo.image_id;
-    el.addEventListener('click', () => onpin(photo.image_id));
+    el.addEventListener('click', () => {
+      rememberViewerOpener(el);
+      onpin(photo.image_id);
+    });
     return el;
   }
 

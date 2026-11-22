@@ -15,6 +15,7 @@
   import type { PersonCard } from '$contracts/ts/libraryWire';
   import { PEOPLE_PAGE_LIMIT, getPeople, startGrouping } from '$lib/api_libraryPeople';
   import { apiErrorText } from '$lib/api_errors';
+  import { plural } from '$lib/format/plural';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import GroupingStatusLine from '$lib/components/library/people/GroupingStatusLine.svelte';
   import MergePeopleDialog from '$lib/components/library/people/MergePeopleDialog.svelte';
@@ -62,6 +63,11 @@
   let grouping = $state(false);
 
   const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
+  // The empty state carries the one grouping act itself, so the status line beside the title
+  // is not shown then.
+  const noPeopleYet = $derived(
+    list.status === 'ready' && list.items.length === 0 && !isNarrowed(filter),
+  );
   const total = $derived(formatTotal(list.total, list.totalCapped, list.totalUnknown));
   const hideLabel = $derived(chosenPeople.every((p) => p.hidden) ? 'Show' : 'Hide');
 
@@ -70,18 +76,18 @@
       id: 'merge',
       label: 'Merge',
       icon: 'merge',
-      disabledReason: chosen.size < 2 ? 'Choose at least two people to merge' : undefined,
-      title: 'Merge the chosen people',
+      disabledReason: chosen.size < 2 ? 'Select at least two people to merge' : undefined,
+      title: 'Merge the selected people',
     },
     {
       id: 'hide',
       label: hideLabel,
       icon: hideLabel === 'Hide' ? 'eye-off' : 'eye',
-      disabledReason: chosen.size === 0 ? 'Choose people first' : undefined,
+      disabledReason: chosen.size === 0 ? 'Select people first' : undefined,
       title:
         hideLabel === 'Hide'
-          ? 'Hide the chosen people from People'
-          : 'Show the chosen people in People again',
+          ? 'Hide the selected people from people'
+          : 'Show the selected people in people again',
     },
   ]);
 
@@ -135,7 +141,7 @@
         <Button
           icon={selecting ? 'check' : 'circle-check'}
           aria-pressed={selecting}
-          title={selecting ? 'Stop choosing people' : 'Choose people to merge or hide'}
+          title={selecting ? 'Stop selecting people' : 'Select people to merge or hide'}
           data-testid="people-select"
           onclick={() => (selecting ? finish() : (selecting = true))}
           >{selecting ? 'Done' : 'Select'}</Button
@@ -144,16 +150,19 @@
     {/snippet}
   </PageHeader>
 
-  <GroupingStatusLine onstarted={() => void list.load(true)} />
+  {#if !noPeopleYet}
+    <GroupingStatusLine onstarted={() => void list.load(true)} />
+  {/if}
   {#if list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter)}
     <PeopleFilters {filter} onchange={(next) => (filter = next)} />
   {/if}
 
   {#if selecting}
     <SelectionBar
-      summary="{chosen.size.toLocaleString()} chosen"
-      ariaLabel="Acts on the chosen people"
+      summary="{plural(chosen.size, 'person', 'people')} selected"
+      ariaLabel="Acts on the selected people"
       testid="people-bulk"
+      onclear={() => chosen.clear()}
       acts={barActs}
       busy={busy ? 'hide' : null}
       onact={(id) => (id === 'merge' ? (merging = true) : void hideOrShow())}
@@ -198,7 +207,7 @@
     >
       {#snippet action()}
         <Button variant="primary" loading={grouping} onclick={() => void groupNow()}
-          >Group faces now</Button
+          >Group new faces</Button
         >
       {/snippet}
     </EmptyState>

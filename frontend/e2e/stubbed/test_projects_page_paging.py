@@ -73,3 +73,14 @@ def test_projects_page_pages_searches_and_sorts(stub, page, app_url):
         page.screenshot(path=f'{shots}/projects_page_filtered_{width}.png', full_page=True)
         page.set_viewport_size({'width': 430, 'height': 900})
         page.screenshot(path=f'{shots}/projects_page_filtered_430.png', full_page=True)
+
+
+def test_a_project_row_says_default_project_and_keeps_its_address_in_a_tooltip(stub, page, app_url):
+    stub.on('GET', rf'^{re.escape(API_PREFIX)}/projects$', _served)
+    page.goto(f'{app_url}/projects')
+    row = page.get_by_test_id('project-row-default')
+    row.wait_for(timeout=ACTION_TIMEOUT_MS)
+    expect(row).to_contain_text('Default project')
+    expect(row.locator('code')).to_have_count(0)
+    row.get_by_test_id('copy-id-open').click()
+    expect(row.get_by_test_id('copy-id-value')).to_have_text('default')

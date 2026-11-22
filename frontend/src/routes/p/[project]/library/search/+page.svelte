@@ -12,6 +12,8 @@
   import { page } from '$app/state';
   import ClassChip from '$components/library/ClassChip.svelte';
   import FilterBar from '$components/library/FilterBar.svelte';
+  import FilterChip from '$components/library/FilterChip.svelte';
+  import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
@@ -21,18 +23,20 @@
   import Drawer from '$components/ui/Drawer.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
-  import Menu from '$components/ui/Menu.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { LibraryFilter, SearchTile, SuggestItem } from '$contracts/ts/libraryWire';
   import { getSearch } from '$lib/api_libraryPlaces';
   import {
     applySuggestion,
     filterTerms,
+    termText,
     toggleFacet,
     valuesOf,
     type FacetFieldName,
   } from '$lib/library/facets';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -98,6 +102,13 @@
     },
     keyOf: (p) => p.image_id,
   });
+
+  // The footer of the filters drawer says what pressing it shows: the photos found so far.
+  const showLabel = $derived(
+    results.loaded && results.total > 0
+      ? `Show ${results.totalText} ${results.total === 1 && !results.totalCapped ? 'photo' : 'photos'}`
+      : 'Done',
+  );
 
   const selection = new LibrarySelection({ buckets: [], photosOf: () => null });
   let busy = $state<string | null>(null);
@@ -190,7 +201,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="search-screen">
-  <div class="relative px-3 pt-4 md:px-4">
+  <PageShell width="full" class="relative pb-0">
     <PageHeader
       title="Search"
       description={searching && results.loaded && results.total > 0
@@ -216,9 +227,9 @@
         parts={() => selection.parts(search.filter)}
       />
     </div>
-  </div>
+  </PageShell>
 
-  <div class="px-3 pb-3 md:px-4">
+  <div class="px-4 pb-3 md:px-gutter">
     <SearchBar
       bind:value={words}
       {suggest}
@@ -232,26 +243,18 @@
       {#if term.kind === 'class'}
         <ClassChip className={term.label} onremove={() => go(withFilter(term.without))} />
       {:else}
-        <Menu
-          label={term.label}
-          items={[
-            {
-              id: 'remove',
-              label: 'Remove filter',
-              icon: 'x',
-              onselect: () => go(withFilter(term.without)),
-            },
-          ]}
-          triggerClass="chip chip-accent min-h-6 gap-1"
-          triggerTestid="filter-chip"
-        />
+        <FilterChip text={termText(term)} onremove={() => go(withFilter(term.without))} />
       {/if}
     {/each}
+    <FilterClearAll
+      count={terms.length}
+      onclear={() => go({ q: search.q, filter: NO_FILTER })}
+    />
   </FilterBar>
 
   <div class="flex min-h-0 flex-1">
     <div
-      class="min-w-0 flex-1 overflow-y-auto px-3 pb-6 md:px-4"
+      class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
       data-testid="search-results"
     >
       {#if !searching}
@@ -261,11 +264,7 @@
           description="Type words such as a place or an object, or pick a filter beside the box. Suggestions appear as you type."
         />
       {:else if results.loading}
-        <div class="grid grid-cols-2 gap-1 md:grid-cols-5" data-testid="search-loading">
-          {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-            <Skeleton block class="aspect-[3/2]" />
-          {/each}
-        </div>
+        <div data-testid="search-loading"><PhotoGridSkeleton /></div>
       {:else if results.error}
         <ErrorState
           title="The search did not finish"
@@ -332,13 +331,32 @@
 
 {#if filtersOpen}
   <Drawer label="Filters" side="right" onclose={() => (filtersOpen = false)}>
-    <FacetPanel
-      facets={facets.facets}
-      status={facets.status}
-      error={facets.error}
-      filter={search.filter}
-      {ontoggle}
-      onretry={() => void facets.show(search.filter)}
-    />
+    <div class="flex min-h-full flex-col">
+      <FacetPanel
+        facets={facets.facets}
+        status={facets.status}
+        error={facets.error}
+        filter={search.filter}
+        {ontoggle}
+        onretry={() => void facets.show(search.filter)}
+      />
+      <div
+        class="sticky bottom-0 mt-auto flex gap-2 border-t border-line bg-surface-1 p-3"
+        data-testid="facets-footer"
+      >
+        <Button
+          variant="primary"
+          class="flex-1"
+          data-testid="facets-done"
+          onclick={() => (filtersOpen = false)}>{showLabel}</Button
+        >
+        <Button
+          disabled={terms.length === 0}
+          title={terms.length === 0 ? 'No filters are on' : 'Remove every filter'}
+          data-testid="facets-clear-all"
+          onclick={() => go({ q: search.q, filter: NO_FILTER })}>Clear all</Button
+        >
+      </div>
+    </div>
   </Drawer>
 {/if}

@@ -6,6 +6,8 @@
    */
   import { untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
+  import { resolve } from '$app/paths';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import Segmented from '$components/ui/Segmented.svelte';
   import type { FaceCard, Person } from '$contracts/ts/libraryWire';
@@ -18,6 +20,7 @@
   } from '$lib/components/library/people/SelectionBar.svelte';
   import SplitFacesDialog from '$lib/components/library/people/SplitFacesDialog.svelte';
   import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
     person: Person;
@@ -75,7 +78,7 @@
       label: 'Use as cover',
       icon: 'cover',
       disabledReason:
-        chosen.size === 1 ? undefined : 'Choose one face to use as the cover',
+        chosen.size === 1 ? undefined : 'Select one face to use as the cover',
     },
   ]);
 
@@ -110,10 +113,14 @@
   }
 </script>
 
-<div class="px-3 md:px-4 {chosen.size > 0 ? 'pb-24' : 'pb-6'}" data-testid="person-faces">
+<div
+  class="px-4 md:px-gutter {chosen.size > 0 ? 'pb-24' : 'pb-6'}"
+  data-testid="person-faces"
+>
   <div class="mb-4 flex flex-wrap items-center gap-3">
     <Segmented
-      label="Show faces"
+      label="Show"
+      showLabel
       value={shown}
       options={[
         { value: 'all', label: 'All' },
@@ -128,9 +135,10 @@
   </div>
   {#if chosen.size > 0}
     <SelectionBar
-      summary="{plural(chosen.size, 'face')} chosen"
-      ariaLabel="Acts on the chosen faces"
+      summary="{plural(chosen.size, 'face')} selected"
+      ariaLabel="Acts on the selected faces"
       testid="faces-bar"
+      onclear={() => chosen.clear()}
       {acts}
       {busy}
       onact={(id) => void act(id)}
@@ -144,7 +152,26 @@
         description={shown === 'all'
           ? 'Faces appear here once they are grouped into this person.'
           : 'Show all faces to see the rest.'}
-      />
+      >
+        {#snippet action()}
+          {#if shown !== 'all'}
+            <Button variant="primary" onclick={() => (shown = 'all')}
+              >Show all faces</Button
+            >
+          {:else if person.suggested_count > 0}
+            <a
+              class="btn btn-primary"
+              href={resolve(
+                libraryHref(
+                  `/library/people/${encodeURIComponent(person.person_id)}/review`,
+                ) as '/',
+              )}
+              data-testid="faces-empty-review"
+              >Review {plural(person.suggested_count, 'suggestion')}</a
+            >
+          {/if}
+        {/snippet}
+      </EmptyState>
     {/snippet}
   </FaceGrid>
 </div>

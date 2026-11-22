@@ -19,8 +19,9 @@
   import TimelineScrubber from '$components/library/TimelineScrubber.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Button from '$components/ui/Button.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
-  import Skeleton from '$components/ui/Skeleton.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
   import type { Snippet } from 'svelte';
   import type {
     LibraryFilter,
@@ -169,7 +170,7 @@
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="timeline">
-  <div class="relative px-3 pt-4 md:px-4">
+  <PageShell width="full" class="relative pb-0">
     <PageHeader
       {title}
       description={store.status === 'ready' && store.total > 0
@@ -185,11 +186,11 @@
         parts={() => selection.parts(filter)}
       />
     </div>
-  </div>
+  </PageShell>
 
   {#if selectionActs && !selection.empty}
     <div
-      class="flex flex-wrap items-center gap-2 px-3 pb-2 md:px-4"
+      class="flex flex-wrap items-center gap-2 px-4 pb-2 md:px-gutter"
       role="toolbar"
       aria-label="Acts on the selected photos in this list"
       data-testid="list-selection-acts"
@@ -201,16 +202,11 @@
   <FilterBar {filter}>{@render chips?.()}</FilterBar>
 
   {#if store.status === 'loading'}
-    <div
-      class="grid grid-cols-2 gap-1 px-3 md:grid-cols-5 md:px-4"
-      data-testid="timeline-loading"
-    >
-      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
-        <Skeleton block class="aspect-[3/2]" />
-      {/each}
+    <div class="px-4 md:px-gutter" data-testid="timeline-loading">
+      <PhotoGridSkeleton />
     </div>
   {:else if store.status === 'failed'}
-    <div class="px-3 md:px-4">
+    <div class="px-4 md:px-gutter">
       <ErrorState
         title={failedTitle}
         error={store.error}
@@ -218,7 +214,7 @@
       />
     </div>
   {:else if store.buckets.length === 0}
-    <div class="px-3 md:px-4">{@render empty()}</div>
+    <div class="px-4 md:px-gutter">{@render empty()}</div>
   {:else}
     <div class="flex min-h-0 flex-1">
       <PhotoGrid
@@ -248,10 +244,10 @@
             variant="ghost"
             icon={on ? 'circle-check' : 'circle'}
             aria-pressed={on}
-            aria-label="{on ? 'Deselect' : 'Select'} all of {bucket.label}"
+            aria-label="{on ? 'Deselect' : 'Select'} month, all of {bucket.label}"
             data-testid="select-month"
             onclick={() => selection.toggleMonth(bucket.key)}
-            >{on ? 'Deselect' : 'Select'}</Button
+            >{on ? 'Deselect month' : 'Select month'}</Button
           >
         {/snippet}
       </PhotoGrid>
