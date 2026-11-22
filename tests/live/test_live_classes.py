@@ -159,7 +159,13 @@ def test_settings_put_then_get_round_trips(api_client: Any) -> None:
 def test_freeze_test_holdout_selects_a_deterministic_cohort(api: Any, api_client: Any) -> None:
     run_near_duplicates(api)
 
-    resp = api_client.post('/test_holdout/freeze', json={'percent': 10})
+    # The record outlives a harness run: a stack that served an earlier run already holds a
+    # holdout. The cohort is selected by hash, so a forced re-run selects the same set
+    # (tests/db/test_holdout_freeze.py proves it) and this test passes on a first and a later run.
+    already = api_client.get('/test_holdout/stats').json()['total'] > 0
+    resp = api_client.post(
+        '/test_holdout/freeze', params={'force': 'true'} if already else None, json={'percent': 10}
+    )
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body['n_frozen'] > 0

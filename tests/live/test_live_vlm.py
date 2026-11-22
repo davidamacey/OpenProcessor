@@ -70,13 +70,14 @@ def test_vlm_label_batch_persists_the_exact_fake_answer(api_client: Any, fake_vl
         src = item_doc(api_client, crop_id)
         assert src['class_name'] == FAKE_CLASS, crop_id
         assert src['class_source'] == 'vlm'
-        assert src['label_source'] == 'vlm'
+        # A VLM answer is a machine opinion, not a claim: it names its source, not a label source.
+        assert src['label_source'] == ''
         assert src['vlm_confidence'] == 'high'
         # The raw answer is captured verbatim on every branch so a terms
         # agg can quantify what the model actually said.
         assert src['vlm_raw_class'] == FAKE_CLASS
-        # The writer of the newest class decision is the VLM (the record keeps it as the claim).
-        assert history(api_client, crop_id)[-1]['label_source'] == 'vlm', crop_id
+        # The history lists claims only: a machine opinion is no entry of it.
+        assert all(e['label_source'] != 'vlm' for e in history(api_client, crop_id)), crop_id
         # A VLM write must never claim human validation.
         assert src.get('class_validated') is not True
 

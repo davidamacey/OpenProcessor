@@ -9,6 +9,10 @@ of every file and the counts, and `tests/domain/test_fold_recorded.py` checks th
 and the derived `vlm_suggestion_dismissed`, where a VLM answer on an `open_vocab_target` item differs from the target class (a suggestion) or agrees with it (none).
 The fold had lost that rule; it was restored in `fold_class.machine_class`. No other value changed.
 
+22 November 2026: `state.region_label_source` was re-recorded (script, not exporter) in every step of `sequences_000.json`, `sequences_001.json` and the
+truth-table files: `human` or `import` once a person's or an import's region claim exists, else `null` (it was `null` everywhere because the fold had lost
+the rule; `training_candidates` reads `region_label_source IS NOT NULL` as "a person labeled the region"). It is derived in `fold_boxes.fold_boxes`. No other value changed.
+
 ## Encoding (the same in every file)
 
 * Every dataclass or payload is a JSON object with **all** its fields present. `None` is `null`.

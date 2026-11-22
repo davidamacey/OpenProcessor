@@ -172,7 +172,12 @@ async def run_relabel(ctx: JobContext) -> dict[str, Any]:
         record.finished_at = now_iso()
         await save_op(record)
         logger.info('label_op_written', op_id=op_id, count=updated)
-    return {'op_id': op_id, 'updated': updated, 'complete': done >= total}
+    return {
+        'op_id': op_id,
+        'updated': updated,
+        'conflicts': done - updated,
+        'complete': done >= total,
+    }
 
 
 __all__ = [
