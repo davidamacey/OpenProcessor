@@ -81,13 +81,13 @@ def _project_scoped_dirs(record: ProjectRecord) -> list[tuple[Path, Path, str]]:
 def _validate_delete_paths(record: ProjectRecord) -> None:
     """P3F pass-3 m-a: validate every one of the project's 8 dirs BEFORE
     any irreversible step runs. The prior ordering ran this check (for
-    the 2 dirs it covered) only from inside ``_delete_dirs``, itself
-    called AFTER ``_delete_indexes`` had already irreversibly deleted
-    the project's OpenSearch indexes -- a ``path_escape`` raised there
-    left the record wedged ``deleting`` forever (every retry hits the
-    same escape again) with the indexes already gone. Called as a
-    preflight in :func:`delete_project_finish`, before the drain wait,
-    model unload or index delete."""
+    the 2 dirs it covered) only from inside ``_delete_dirs``, which runs
+    after the project's models were unloaded and its originals and
+    derived files removed -- a ``path_escape`` raised there left the
+    record wedged ``deleting`` forever (every retry hits the same escape
+    again) with those steps already done. Called as a preflight in
+    :func:`delete_project_finish`, before the drain wait, the model
+    unload or any removal."""
     for path, shared_root, name in _project_scoped_dirs(record):
         _require_project_scoped_path(path, shared_root, name)
 

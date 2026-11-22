@@ -163,12 +163,11 @@ def test_delete_refuses_path_escape_when_dir_points_at_the_shared_root_itself(
 
 
 def test_path_escape_check_runs_before_the_irreversible_index_delete(monkeypatch) -> None:
-    """m-a ordering: a path_escape must be raised BEFORE
-    ``_delete_indexes`` runs -- previously the path check lived only
-    inside dir removal, itself called AFTER index deletion, so a
-    path_escape left the record wedged 'deleting' with the indexes
-    already irreversibly gone (every retry hits the same escape
-    again)."""
+    """m-a ordering: a path_escape must be raised BEFORE the first
+    irreversible step of the finish -- previously the path check lived only
+    inside dir removal, itself called AFTER the models were unloaded and the
+    files removed, so a path_escape left the record wedged 'deleting' with
+    those steps already done (every retry hits the same escape again)."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))

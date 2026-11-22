@@ -21,8 +21,8 @@ report for the full rationale):
   to search one (bound) project's index at a time.
 * Per-project pause is ``projects.paused_at`` on the registry snapshot.
 * The liveness doc is a small JSON file under
-  ``<project_state_dir>/runtime_detection_worker_<host>.json``, not an
-  OpenSearch ``configs`` index doc.
+  ``<project_state_dir>/runtime_detection_worker_<host>.json``, not a
+  row in the record.
 """
 
 from __future__ import annotations
@@ -172,8 +172,7 @@ def write_liveness(
 ) -> None:
     """Write this project's ``runtime:detection_worker:<host>`` liveness
     doc. See module docstring: a per-project JSON file under
-    ``project_state_dir``, not an OpenSearch ``configs`` index doc (that
-    mechanism does not exist yet on this branch)."""
+    ``project_state_dir``, not a row in the record."""
     host = host or socket.gethostname()
     path = _liveness_path(record, host)
     path.parent.mkdir(parents=True, exist_ok=True)
