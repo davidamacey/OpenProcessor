@@ -91,13 +91,20 @@ def test_one_item_in_ten_shares_the_photo_of_the_item_before_it() -> None:
     )  # a batch starts at a multiple of the period
 
 
+CH4_PLAN_TESTS = SCRIPTS / 'ch4_plan_tests.txt'
+
+
 def test_the_shipped_plan_list_is_valid() -> None:
     names = seed.read_plan_tests()
     assert 'tests/db/test_state_plans.py' in names
-    # every plan-test module is on the list the gate runs at size (a count would break each time a lane adds one)
+    # chapter 4's plan tests are on their own list (the gate of that chapter runs it), read the same way
+    ch4 = seed.read_plan_tests(CH4_PLAN_TESTS)
+    assert 'tests/db/test_library_index_plans.py' in ch4
+    assert not set(names) & set(ch4), sorted(set(names) & set(ch4))
+    # every plan-test module is on a list a gate runs at size (a count would break each time a lane adds one)
     plan_modules = {f'tests/db/{f.name}' for f in (ROOT / 'tests/db').glob('test_*_plans.py')}
-    assert plan_modules <= set(names), sorted(plan_modules - set(names))
-    assert not [n for n in names if not (ROOT / n).is_file()]
+    assert plan_modules <= set(names) | set(ch4), sorted(plan_modules - set(names) - set(ch4))
+    assert not [n for n in [*names, *ch4] if not (ROOT / n).is_file()]
 
 
 @pytest.mark.parametrize(
