@@ -892,3 +892,15 @@ def test_a_control_that_shows_only_on_hover_is_reported(page):
     html = '<button style="width:80px;height:32px;opacity:0">Delete</button>'
     assert any('visible only on hover' in f for f in failures_of(page, html))
     assert not any('visible only on hover' in f for f in failures_of(page, CLEAN))
+
+
+def test_a_control_that_also_shows_on_focus_is_not_hover_only(page):
+    # The photo-tile check of a grid shows on hover and on keyboard focus (and always on touch):
+    # a keyboard user reaches it, so it is not a hover-only control.
+    html = (
+        '<style>.chk{opacity:0;transition:opacity 150ms}.chk:hover,.chk:focus-visible,'
+        '.tile:focus-within .chk{opacity:1}</style>'
+        '<div class="tile"><button class="chk" aria-label="Select" title="Select"'
+        ' style="width:44px;height:44px">o</button></div>'
+    )
+    assert not any('visible only on hover' in f for f in failures_of(page, html))

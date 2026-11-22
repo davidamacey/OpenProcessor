@@ -156,9 +156,47 @@ INSPECT_JS = """
 """
 
 
+FOCUS_REVEAL_WAIT_MS = 600
+"""How long a control hidden at rest may take to show after focus (a CSS opacity transition)."""
+
+
 def inspect_page(page: Any) -> dict[str, Any]:
     """What the page's controls look like and sound like; no judgment."""
-    return page.evaluate(INSPECT_JS)
+    data: dict[str, Any] = page.evaluate(INSPECT_JS)
+    _clear_focus_revealed(page, data['controls'])
+    return data
+
+
+def _clear_focus_revealed(page: Any, controls: list[dict[str, Any]]) -> None:
+    """A control hidden at rest that shows on keyboard focus is reachable without a mouse, so it
+    is not hover-only. One control of each kind is focused (a grid repeats the same check on every
+    tile) and the answer holds for the others of that kind."""
+    revealed: dict[str, bool] = {}
+    for control in controls:
+        if not control['hover_only']:
+            continue
+        kind = control['element']
+        if kind not in revealed:
+            revealed[kind] = _shows_on_focus(page, control['audit_id'])
+        if revealed[kind]:
+            control['hover_only'] = False
+
+
+def _shows_on_focus(page: Any, audit_id: int) -> bool:
+    target = page.locator(f'[data-audit-id="{audit_id}"]')
+    try:
+        target.focus(timeout=FOCUS_REVEAL_WAIT_MS)
+        page.wait_for_function(
+            '(id) => document.querySelector(`[data-audit-id="${id}"]`)'
+            '.checkVisibility({ opacityProperty: true })',
+            arg=audit_id,
+            timeout=FOCUS_REVEAL_WAIT_MS,
+        )
+    except PlaywrightError:
+        return False
+    finally:
+        page.evaluate('() => document.activeElement && document.activeElement.blur()')
+    return True
 
 
 SCROLL_EXTRA_JS = """
