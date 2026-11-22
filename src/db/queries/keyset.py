@@ -181,26 +181,41 @@ def before_clause(sort: SortSpec, values: Sequence[Any]) -> Keyset:
     return Keyset(sql, _values(values, rest))
 
 
+def before_segments(sort: SortSpec, values: Sequence[Any]) -> list[tuple[Segment, Keyset]]:
+    """The one-segment reads that find the row right before the row holding ``values``, nearest
+    segment first: read each with ``order_terms(sort, seg, reverse=True)`` and ``LIMIT 1`` and take
+    the first row found.
+
+    A row with its key present is preceded within ``v`` only. A row with its key missing is
+    preceded by a missing-key row of ``n`` when one sorts before it, else by the last row of ``v``
+    (the whole segment read backwards). Each read bounds one segment in its WHERE and orders by the
+    index's own columns, so it walks the index with no sort."""
+    nullable = sort.nullable_index
+    every = list(range(len(sort.keys)))
+    if nullable is None or values[nullable] is not None:
+        return [('v', before_clause(sort, values))]
+    expr = sort.keys[nullable].expr
+    rest = [i for i in every if i != nullable]
+    inside = Keyset(
+        f'{expr} IS NULL AND {_lexicographic(sort, rest, after=False)}', _values(values, rest)
+    )
+    return [('n', inside), ('v', Keyset(f'{expr} IS NOT NULL', {}))]
+
+
 def order_terms(
     sort: SortSpec, seg: Segment = 'v', *, reverse: bool = False, labelled: bool = False
 ) -> str:
     """The ordering of segment ``seg`` without its keyword; ``reverse`` reads it backwards (the
-    row before another); ``labelled`` orders by the page's ``k0, k1, ...`` columns.
-
-    Read backwards across both segments, the missing rows come first (forward, ``n`` follows the
-    present rows of ``v``), whichever way the key runs: a plain ``ASC`` or ``DESC`` puts NULLs
-    last or first by the direction alone, so the reverse of ``v`` leads with ``key IS NULL DESC``."""
+    row before another); ``labelled`` orders by the page's ``k0, k1, ...`` columns. It orders one
+    segment, in the column order of the index, so it carries no NULL expression: a query that
+    reads across segments reads each one on its own (:func:`before_segments`)."""
     nullable = sort.nullable_index
     flip = {'asc': 'DESC', 'desc': 'ASC'} if reverse else {'asc': 'ASC', 'desc': 'DESC'}
-    terms = [
+    return ', '.join(
         f'{column_label(i) if labelled else k.expr} {flip[k.direction]}'
         for i, k in enumerate(sort.keys)
         if not (seg == 'n' and i == nullable)
-    ]
-    if reverse and seg == 'v' and nullable is not None:
-        key = column_label(nullable) if labelled else sort.keys[nullable].expr
-        terms.insert(0, f'({key} IS NULL) DESC')
-    return ', '.join(terms)
+    )
 
 
 def order_by(sort: SortSpec, seg: Segment = 'v', *, reverse: bool = False) -> str:
@@ -217,6 +232,7 @@ __all__ = [
     'SortSpec',
     'ValueKind',
     'before_clause',
+    'before_segments',
     'column_label',
     'keyset_clause',
     'order_by',

@@ -75,7 +75,7 @@ UNSURE = frozenset(
 )
 
 # Needs the S3 overlay (docker/test/compose.s3.yml: a MinIO beside the stack and the OP_S3_*
-# settings on the services that read it). Without a MinIO listening on S3TEST_PORT the module is
+# settings on the services that read it). Unless ``VERIFY_COMPOSE_OVERLAYS`` names compose.s3.yml the module is
 # skipped by ``conftest.pytest_collection_modifyitems`` with that reason; it is classified in one
 # of the sets above as well.
 NEEDS_S3_OVERLAY = frozenset({'test_live_s3_sources'})

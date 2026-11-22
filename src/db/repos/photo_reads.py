@@ -22,7 +22,7 @@ from src.db.queries.item_filter.near_dups import (
     split_group_fields,
 )
 from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses, split_photo_fields
-from src.db.queries.keyset import before_clause, column_label, order_terms
+from src.db.queries.keyset import before_clause, before_segments, column_label, order_terms
 from src.db.queries.totals import scalar_in_budget
 from src.domain.item_geometry import crop_revision
 from src.domain.list_totals import COUNT_BUDGET_MS, Total
@@ -288,7 +288,8 @@ async def locate_photo(
     if own is None:
         return PhotoLocation(exists=True)
     row = dict(own._mapping)
-    before = before_clause(sort, [row[column_label(i)] for i in range(len(sort.keys))])
+    values = [row[column_label(i)] for i in range(len(sort.keys))]
+    before = before_clause(sort, values)
     ahead = [*conds, before.sql]
     params = {**base, **before.params}
     counted = text(
@@ -298,17 +299,20 @@ async def locate_photo(
     rank = Total.not_counted() if n is None else Total.of_count(int(n), cap)
     previous = None
     if rank.n or rank.unknown:
-        found = (
-            await session.execute(
-                text(
-                    head
-                    + ' AND '.join(ahead)  # nosec B608
-                    + f' ORDER BY {order_terms(sort, "v", reverse=True)} LIMIT 1'
-                ),
-                params,
-            )
-        ).first()
-        previous = None if found is None else dict(found._mapping)
+        for seg, keyset in before_segments(sort, values):
+            found = (
+                await session.execute(
+                    text(
+                        head
+                        + ' AND '.join([*conds, keyset.sql])  # nosec B608
+                        + f' ORDER BY {order_terms(sort, seg, reverse=True)} LIMIT 1'
+                    ),
+                    {**base, **keyset.params},
+                )
+            ).first()
+            if found is not None:
+                previous = dict(found._mapping)
+                break
     return PhotoLocation(exists=True, own=row, before=rank, previous=previous)
 
 

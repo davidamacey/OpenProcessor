@@ -102,10 +102,16 @@ def test_the_s3_overlay_modules_exist_and_the_missing_overlay_skips_them(
         def add_marker(self, marker: pytest.MarkDecorator) -> None:
             self.marks.append(marker)
 
-    needs, other = Item('test_live_s3_sources'), Item('test_live_ingest')
-    monkeypatch.setattr(conftest, '_s3_overlay_listening', lambda: False)
-    conftest.pytest_collection_modifyitems([needs, other])  # type: ignore[list-item]
-    assert [m.kwargs['reason'] for m in needs.marks if m.name == 'skip'] == [
-        conftest.S3_OVERLAY_MISSING
-    ]
-    assert [m for m in other.marks if m.name == 'skip'] == []
+    for env, skipped in (
+        ({}, True),
+        ({'VERIFY_COMPOSE_OVERLAYS': 'compose.scale.yml'}, True),
+        ({'VERIFY_COMPOSE_OVERLAYS': 'compose.scale.yml, compose.s3.yml'}, False),
+    ):
+        monkeypatch.delenv('VERIFY_COMPOSE_OVERLAYS', raising=False)
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        needs, other = Item('test_live_s3_sources'), Item('test_live_ingest')
+        conftest.pytest_collection_modifyitems([needs, other])  # type: ignore[list-item]
+        reasons = [m.kwargs['reason'] for m in needs.marks if m.name == 'skip']
+        assert reasons == ([conftest.S3_OVERLAY_MISSING] if skipped else []), env
+        assert [m for m in other.marks if m.name == 'skip'] == []
