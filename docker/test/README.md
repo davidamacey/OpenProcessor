@@ -145,6 +145,17 @@ before starting a stack that must begin empty.
 
 `compose.s3.yml` is a throwaway S3 server (Silo, the maintained MinIO fork, service `minio`) for trying S3 and watched-source ingest. It is an overlay for a stack you may write to, never for a live deployment's default project name; its header has the commands. It is added to the harness base (`-f docker/test/compose.yml -f docker/test/compose.s3.yml`) and gives the front (`front`), the Python API (`api`) and the jobs worker (`jobs-worker`) of the harness the same `OP_S3_*` and `AWS_*` settings: the front reads the objects, Python lists and checks them, the jobs worker runs a bulk ingest. Its credentials are fixed throwaway values (like the harness's database secrets), so there is no file to create; `tests/live/test_live_s3_sources.py` is skipped, with that reason, on a stack that has no MinIO.
 
+The test process must be told which overlays its stack carries, or the first test that recreates a
+container (the API restart check, a scale change) would bring it back without the `OP_S3_*`
+settings and the S3 tests would answer `503 s3_not_configured`. Set `VERIFY_COMPOSE_OVERLAYS` (comma
+separated file names inside `docker/test`) to the same overlays the stack was started with; every
+compose call of `tests/live` and `scripts/dev/live_shards.sh` then carries them:
+
+```bash
+export VERIFY_COMPOSE_OVERLAYS=compose.s3.yml
+python -m pytest tests/live -q --no-cov -m live
+```
+
 ## Running a second harness beside the first
 
 Image tags take the `VERIFY_CONTAINER_PREFIX` prefix (no service has a fixed container name)

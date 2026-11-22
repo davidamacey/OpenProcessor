@@ -35,10 +35,24 @@ COMPOSE_FILE = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
 
 def compose_file_args(env: Mapping[str, str]) -> list[str]:
-    """``-f`` arguments for every compose call; OP_TEST_IMAGE_TAG adds the built-image overlay."""
+    """``-f`` arguments for every compose call: the base file, the built-image overlay when
+    ``OP_TEST_IMAGE_TAG`` is set, then each file named in ``VERIFY_COMPOSE_OVERLAYS`` (comma
+    separated, names inside ``docker/test``, e.g. ``compose.s3.yml``).
+
+    A stack started with an overlay (the S3 settings of ``compose.s3.yml``) loses it on the first
+    recreate that names fewer files, so the test process takes the list from the one variable that
+    the person (or script) starting the stack sets, and every call carries it."""
     files = [COMPOSE_FILE]
     if env.get('OP_TEST_IMAGE_TAG'):
         files.append(COMPOSE_FILE.parent / 'compose.built.yml')
+    for name in filter(
+        None, (n.strip() for n in env.get('VERIFY_COMPOSE_OVERLAYS', '').split(','))
+    ):
+        overlay = COMPOSE_FILE.parent / name
+        if overlay.parent != COMPOSE_FILE.parent or not overlay.is_file():
+            msg = f'VERIFY_COMPOSE_OVERLAYS names {name!r}, which is not a file of docker/test'
+            raise ValueError(msg)
+        files.append(overlay)
     return [arg for f in files for arg in ('-f', str(f))]
 
 
