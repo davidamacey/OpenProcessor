@@ -19,3 +19,13 @@ export function formatTotal(total: number, capped: boolean, unknown: boolean): s
   if (unknown) return 'many';
   return capped ? `${total.toLocaleString()}+` : total.toLocaleString();
 }
+
+/** "1,204 photos", "10,000+ photos" (a capped count is always plural), "1 photo". */
+export function pluralTotal(
+  total: number,
+  capped: boolean,
+  singular: string,
+  pluralForm = `${singular}s`,
+): string {
+  return `${formatTotal(total, capped, false)} ${!capped && total === 1 ? singular : pluralForm}`;
+}

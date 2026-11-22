@@ -51,6 +51,19 @@ async function loaded(): Promise<TimelineStore> {
 }
 
 describe('TimelineStore', () => {
+  it('shows the exact total, or the cap once a month page was served capped', async () => {
+    const store = await loaded();
+    expect(store.shownTotal).toEqual({ total: 4, capped: false });
+    vi.mocked(getTimelinePhotos).mockResolvedValueOnce({
+      ...page(['a'], null),
+      total: 10000,
+      total_capped: true,
+    });
+    store.ensure('2024-05');
+    await vi.waitFor(() => expect(store.sections['2024-05']?.status).toBe('ready'));
+    expect(store.shownTotal).toEqual({ total: 10000, capped: true });
+  });
+
   it('reads the month counts first and no photos', async () => {
     const store = await loaded();
     expect(store.status).toBe('ready');

@@ -21,6 +21,7 @@
   import { emptyTrash, listTrash, restorePhotos } from '$lib/api_libraryCollections';
   import { undoLibraryOperation } from '$lib/api_library';
   import { plural } from '$lib/format/plural';
+  import { pluralTotal } from '$lib/format/count';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { placeholderUrl } from '$lib/library/placeholder';
   import { toastStore } from '$stores/toast.svelte';
@@ -161,7 +162,7 @@
     describing={status === 'loading'}
     describingLines={2}
     description={status === 'ready' && photos.length > 0
-      ? `${plural(total, 'photo')}${totalCapped ? ' or more' : ''}. Photos are erased ${plural(retentionDays, 'day')} after they were trashed.`
+      ? `${pluralTotal(total, totalCapped, 'photo')}. Photos are erased ${plural(retentionDays, 'day')} after they were trashed.`
       : undefined}
   >
     {#snippet actions()}

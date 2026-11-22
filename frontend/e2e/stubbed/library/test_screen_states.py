@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+import pytest
 from collections_stub import keyword, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
@@ -141,3 +142,23 @@ def test_the_filters_drawer_at_430_has_a_footer_with_show_and_clear_all(stub, pa
     expect(clear).to_be_disabled()
     done.click()
     expect(page.get_by_test_id('drawer')).to_have_count(0)
+
+
+@pytest.mark.parametrize(
+    ('path', 'ready'),
+    [
+        ('recent', 'timeline'),
+        ('smart-albums/s-summer', 'timeline'),
+        ('trash', 'trash-grid'),
+    ],
+)
+def test_a_capped_list_total_reads_10000_plus_in_every_photo_list_header(
+    stub, page, app_url, path, ready
+):
+    serve_collections(stub, total=20_000, n_months=40, capped=True)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/{path}')
+    expect(page.get_by_test_id(ready)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    header = page.locator('header').filter(has=page.get_by_role('heading', level=1)).first
+    expect(header).to_contain_text('10,000+ photos', timeout=ACTION_TIMEOUT_MS)
+    expect(header).not_to_contain_text('or more')
