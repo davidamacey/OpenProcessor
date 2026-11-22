@@ -25,7 +25,7 @@ from ._record import cohort_crop_ids, item_doc
 pytestmark = pytest.mark.live
 
 # The two lines the engine's stub pipeline answers (native/frame_engine/src/stub.rs, `ocr_texts`),
-# every line scored 0.9 with an all-zero quad.
+# every line scored 0.9 in the 10% to 90% rectangle of the frame (`ocr_quads`).
 STUB_OCR_LINES = ['STOP', 'caf\u00e9']
 
 
@@ -45,7 +45,7 @@ def test_ocr_predict_returns_the_pipeline_text_and_boxes(api: Any) -> None:
     assert body['full_text'] == ' '.join(STUB_OCR_LINES)
     first, second = body['regions']
     assert [first['text'], second['text']] == STUB_OCR_LINES
-    assert first['box_normalized'] == pytest.approx([0.0, 0.0, 0.0, 0.0])
+    assert first['box_normalized'] == pytest.approx([0.1, 0.1, 0.9, 0.9], abs=1e-3)
     assert first['rec_score'] == pytest.approx(0.9, abs=1e-3)
     assert body['image'] == {'width': 320, 'height': 160}
 
