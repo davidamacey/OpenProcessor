@@ -94,3 +94,37 @@ async def test_a_queue_of_an_unmoved_family_is_unavailable_and_never_zero(
     )
     assert found['to_label'].total == Total(12)
     assert found['to_label'].unavailable is None
+
+
+@pytest.mark.asyncio
+async def test_a_region_status_queue_counts_its_own_predicate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Under ``region_status`` the queue is not a tab, so its total must read the status predicate
+    (a summary sum of the unfiltered filter would serve every item of the project)."""
+    asked: list[Any] = []
+
+    @asynccontextmanager
+    async def project_tx(_s: Any, _p: Any) -> Any:
+        yield
+
+    async def resolve_scope(*_a: Any) -> Any:
+        return SimpleNamespace(location_policy=None)
+
+    async def list_total(*_a: Any, **kw: Any) -> Total:
+        asked.append(kw['extra_filter'])
+        return Total(0)
+
+    monkeypatch.setattr(review_listing, 'project_tx', project_tx)
+    monkeypatch.setattr(review_listing, 'resolve_scope', resolve_scope)
+    monkeypatch.setattr(review_listing, 'list_total', list_total)
+    monkeypatch.setattr(review_listing, 'item_filter_sql', lambda *_a, **_k: 'TRUE')
+
+    await review_listing.review_tab_totals(
+        cast('AsyncSession', SimpleNamespace()),
+        PROJECT,
+        ['regions'],
+        ReviewFilters(region_status='verify_rejected'),
+    )
+    assert len(asked) == 1
+    assert "region_status = 'verify_rejected'" in asked[0][-1]

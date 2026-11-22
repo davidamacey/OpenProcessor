@@ -89,16 +89,23 @@ async def list_total(
     *,
     include_test: bool,
     include_excluded: bool,
+    extra_filter: Sequence[str] = (),
 ) -> Total:
     """The total of a list: a summary sum when the filter is summary keys, else a capped count.
-    ``where`` is the filter with the list's visibility, as the page reads it."""
-    exact = await exact_total(
-        session,
-        f,
-        scope,
-        project_id=project_id,
-        holdout=None if include_test else False,
-        excluded=None if include_excluded else False,
+    ``where`` is the filter with the list's visibility, as the page reads it. ``extra_filter`` are
+    the conjuncts the list adds beyond its filter fields (a queue's own predicate); a summary
+    cannot answer them, so a list with any is counted."""
+    exact = (
+        None
+        if extra_filter
+        else await exact_total(
+            session,
+            f,
+            scope,
+            project_id=project_id,
+            holdout=None if include_test else False,
+            excluded=None if include_excluded else False,
+        )
     )
     if exact is not None:
         return exact
@@ -114,8 +121,9 @@ async def first_page_totals(
     *,
     include_test: bool,
     include_excluded: bool,
+    extra_filter: Sequence[str] = (),
 ) -> CarriedCounts:
-    """What a first page counts: its total and what the list hides."""
+    """What a first page counts: its total and what the list hides (both under ``extra_filter``)."""
     total = await list_total(
         session,
         project_id,
@@ -124,6 +132,7 @@ async def first_page_totals(
         where,
         include_test=include_test,
         include_excluded=include_excluded,
+        extra_filter=extra_filter,
     )
     hidden = await hidden_counts_rows(
         session,
@@ -132,6 +141,7 @@ async def first_page_totals(
         scope,
         include_test=include_test,
         include_excluded=include_excluded,
+        extra_filter=extra_filter,
     )
     return CarriedCounts(total, hidden)
 

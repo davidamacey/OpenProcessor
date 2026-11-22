@@ -35,6 +35,7 @@ from src.domain.list_totals import (
     Total,
 )
 from src.services.curation.crop_browse import CROP_SORT_FIELDS
+from src.services.curation.list_counts import list_total
 from src.services.curation.list_cursor import CursorError, decode_cursor_state, encode_cursor
 
 
@@ -522,6 +523,53 @@ def test_hidden_counts_use_the_summary_for_summary_filters_and_a_capped_count_ot
     )  # fmt: skip
     assert (result.test_holdout, result.excluded) == (7, 0)
     assert any('s.holdout' in s for s in session.sql)
+
+
+QUEUE_PREDICATE = "NOT s.excluded AND s.region_status = 'verify_rejected'"
+
+
+def test_a_list_with_its_own_predicate_is_counted_not_summed() -> None:
+    """A queue's predicate beyond the filter fields (the regions queue under ``region_status``) is
+    not a summary key: the total counts it, where a summary sum would serve every item."""
+    f = ItemFilter()
+    where = item_filter_sql(f, FilterScope(), extra=[*EXTRA, QUEUE_PREDICATE])
+    session = _Session([{'count': 3}])
+    total = _run(
+        list_total(
+            cast('AsyncSession', session), PROJECT, f, FilterScope(), where,
+            include_test=False, include_excluded=False, extra_filter=[QUEUE_PREDICATE],
+        )
+    )  # fmt: skip
+    assert total.n == 3
+    assert not any('sum_items_now' in s for s in session.sql)
+    assert any("region_status = 'verify_rejected'" in s for s in session.sql)
+
+
+def test_a_list_without_one_still_reads_the_summary() -> None:
+    f = ItemFilter()
+    session = _Session([{'sum': 9}])
+    total = _run(
+        list_total(
+            cast('AsyncSession', session), PROJECT, f, FilterScope(),
+            item_filter_sql(f, FilterScope(), extra=EXTRA),
+            include_test=False, include_excluded=False,
+        )
+    )  # fmt: skip
+    assert total.n == 9
+    assert all('sum_items_now' in s for s in session.sql)
+
+
+def test_hidden_counts_follow_the_lists_own_predicate() -> None:
+    session = _Session([{'count': 1}], [{'count': 0}])
+    result = _run(
+        hidden_counts_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(), FilterScope(),
+            include_test=False, include_excluded=False, extra_filter=[QUEUE_PREDICATE],
+        )
+    )  # fmt: skip
+    assert result.test_holdout == 1
+    assert not any('sum_items_now' in s for s in session.sql)
+    assert all("region_status = 'verify_rejected'" in s for s in session.sql)
 
 
 def test_the_filter_text_in_a_page_is_the_filters_own_text() -> None:
