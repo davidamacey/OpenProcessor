@@ -104,12 +104,33 @@ describe('docker-entrypoint.sh input validation', () => {
     const blocks = [...conf.matchAll(/location ([^{]+)\{([^}]*)\}/g)].filter((m) =>
       m[2]!.includes('proxy_pass $api_upstream'),
     );
-    // ingest, label ops, dataset uploads, general API, five docs paths
-    expect(blocks.length).toBe(9);
+    // ingest, label ops, dataset uploads, video bytes, general API, five docs paths
+    expect(blocks.length).toBe(10);
     for (const [, loc, body] of blocks) {
       for (const h of headers) expect(body, `${loc} lacks ${h}`).toContain(h);
     }
     expect(conf).not.toContain('proxy_set_header Host $host;\n        proxy_pass $api');
+  });
+
+  // A video range is streamed to the browser as it arrives (nginx proxy_buffering) instead of
+  // being read into a temp file, and the location is matched before the general API location
+  // (regex locations match in file order).
+  it('streams video bytes through their own location before the general API location', () => {
+    const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8');
+    const video = conf.match(
+      /location ~ \^__API_PREFIX__\/projects\/\[\^\/\]\+\/library\/videos\/\[\^\/\]\+\/\(file\|remux\|hls\/\[\^\/\]\+\)\$ \{([^}]*)\}/,
+    );
+    expect(video).not.toBeNull();
+    expect(conf.indexOf(video![0])).toBeLessThan(
+      conf.indexOf('location ~ ^__API_PREFIX__/ {'),
+    );
+    expect(video![1]).toContain('proxy_pass $api_upstream;');
+    expect(video![1]).toContain('proxy_buffering off;');
+    expect(video![1]).toContain('proxy_read_timeout 300s;');
+    expect(video![1]).toContain('proxy_connect_timeout 10s;');
+    expect(video![1]).toContain('proxy_set_header Host $http_host;');
+    expect(video![1]).toContain('proxy_set_header X-Forwarded-Proto $scheme;');
+    expect(video![1]).not.toContain('add_header');
   });
 
   for (const bad of ['ftp://d', 'http://d|x', 'http://d"x', 'http://d&x']) {
