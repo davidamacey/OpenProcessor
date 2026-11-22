@@ -435,7 +435,7 @@ async def run_job(
     from src.services.projects.combine.execute import load_plan, plan_documents, run_combine
 
     if resume is None:
-        result, analysis = await service.preview(None, request)
+        result, analysis = await service.preview(request)
         assert result.ok, result.errors
         assert analysis is not None
         params, document = plan_documents(analysis, result.preview_sha)
@@ -488,7 +488,6 @@ async def run_job(
     try:
         run.result = await run_combine(
             cast('JobContext', ctx),
-            None,
             plan=load_plan(params, document),
             sources=sources,
             target=target,

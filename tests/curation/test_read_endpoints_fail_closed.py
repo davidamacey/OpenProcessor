@@ -33,14 +33,13 @@ CROP = '00000000000000000000000000000001'
 
 def _client(fake: Any, session: Any = None) -> TestClient:
     from src.core.db_session import install_database_error_handlers
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
     install_database_error_handlers(app)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     if session is not None:
         from src.core.db_session import get_db
 

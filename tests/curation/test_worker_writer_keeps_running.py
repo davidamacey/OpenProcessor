@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 def _ctx(pe: Any) -> SimpleNamespace:
     return SimpleNamespace(
         args=SimpleNamespace(batch_size=2),
-        opensearch=object(),
         started_at=time.monotonic(),
         region_embed_engine=pe,
         out_q=asyncio.Queue(),

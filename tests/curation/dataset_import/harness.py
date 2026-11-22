@@ -226,7 +226,6 @@ class Harness:
             name='primary', detector_model='fake_item_detector', assigns_class=False
         )
         self.service = CurationIngestService(
-            opensearch=None,
             triton_pool=self.triton,
             registry=self.registry,
             profile=self.profile,

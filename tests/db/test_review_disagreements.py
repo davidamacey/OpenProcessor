@@ -144,7 +144,7 @@ def client(world, pg_env):
     from _curation_app import mount_curation_routers
 
     from src.core.dependencies import get_opensearch
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
@@ -152,7 +152,6 @@ def client(world, pg_env):
     fake = AsyncMock()
     fake.search = AsyncMock(side_effect=lambda **kw: _coverage_search(**kw))
     app.dependency_overrides[get_opensearch] = lambda: fake
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     _write_registry(pg_env, world)
     with TestClient(app) as c:
         c.crops = seed_items(world, _states())  # type: ignore[attr-defined]

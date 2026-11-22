@@ -22,7 +22,7 @@ def _auto_label_record(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_start_job_args_are_accepted_by_pipeline_fn():
-    """The worker calls pipeline_fn(opensearch=, progress=, **trigger_args);
+    """The worker calls pipeline_fn(progress=, **trigger_args);
     /pipeline/auto_label/start puts 'prompt_pack_revision' in those args.
 
     The worker's target is ``run_auto_label``, not the public
@@ -70,7 +70,6 @@ def test_job_keeps_request_pin_without_reresolving(app_client, monkeypatch):
     monkeypatch.setattr(auto_label_run, 'resolve_run_prompt_pack', _must_not_be_called)
     summary = asyncio.run(
         run_auto_label(
-            opensearch=object(),
             vlm_batch_size=32,
             vlm_concurrency=8,
             max_vlm_crops=0,
@@ -111,7 +110,7 @@ def _run_job(c, monkeypatch, query):
     monkeypatch.setattr(auto_label_run, 'resolve_run_prompt_pack', _resolve)
     args = {k: v for k, v in captured.items() if k != 'opensearch'}
     args['run_vlm'] = False
-    summary = asyncio.run(run_auto_label(opensearch=object(), **args))
+    summary = asyncio.run(run_auto_label(**args))
     return captured, summary
 
 
@@ -211,7 +210,7 @@ def test_worker_process_with_cold_store_serves_requested_pack(app_client, monkey
     args = _start_args(c, monkeypatch, query)
     reset_config_stores()  # a different process: cold store
     args['run_vlm'] = False
-    summary = asyncio.run(run_auto_label(opensearch=_NoVlmRunOpenSearch(), **args))
+    summary = asyncio.run(run_auto_label(**args))
     print('store loaded after job stages:', get_config_store().current.loaded_at)
     # Exactly what `run_auto_label`'s VLM stage does: `prompt_pack_omitted`, not the
     # echoed `summary['prompt_pack']`, decides whether the labeler resolves against

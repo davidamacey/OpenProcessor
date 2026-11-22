@@ -53,11 +53,10 @@ def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Any, labels: str) -> Any:
     monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: pool)
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as client:
         yield client, fake, pool, registry
 

@@ -24,8 +24,6 @@ from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.projects.store import create_with_default_spaces, run_repo
 
-from .conftest import FakeLifecycleOpenSearch
-
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
@@ -41,31 +39,19 @@ def _routed(route: Any) -> Any:
 
 
 @pytest.fixture(autouse=True)
-def _patch_client(monkeypatch):
-    client = FakeLifecycleOpenSearch()
-    registry = ProjectRegistry()
-    set_project_registry(registry)
-
-    async def _fake_make_client():
-        return client
-
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _fake_make_client)
-    return client
+def _fresh_registry():
+    set_project_registry(ProjectRegistry())
 
 
 class _CreateContext:
     """The members of a ``JobContext`` the ``project_create`` handler touches."""
 
-    def __init__(self, body: CreateProjectRequest, client) -> None:
+    def __init__(self, body: CreateProjectRequest) -> None:
         self.params = {
             'slug': body.slug,
             'clone_settings_from': body.clone_settings_from,
             'clone_axes': body.clone_axes,
         }
-        self._client = client
-
-    async def client(self, _name: str):
-        return self._client
 
     async def progress(self, *_args, **_kwargs) -> None:
         return None
@@ -77,7 +63,6 @@ async def _create(body: CreateProjectRequest):
     from src.services.projects.store import get_row
     from src.tasks import b4_project
 
-    client = await projects_router.make_curation_opensearch()
     await lifecycle.validate_create(
         slug=body.slug,
         clone_settings_from=body.clone_settings_from,
@@ -88,7 +73,7 @@ async def _create(body: CreateProjectRequest):
         create_with_default_spaces,
         new_project_for(body.slug, display_name=body.display_name),
     )
-    done = await b4_project.project_create(cast('Any', _CreateContext(body, client)))
+    done = await b4_project.project_create(cast('Any', _CreateContext(body)))
     record = record_from_row(await get_row(body.slug))
     async with async_session_factory()() as session:
         return await projects_router._summary_response(session, record, done['warnings'])
@@ -335,12 +320,8 @@ def test_patch_archive_unarchive_publish_their_events(events) -> None:
 class _StubContext:
     """The four members of a ``JobContext`` the delete handler touches."""
 
-    def __init__(self, slug: str, client) -> None:
+    def __init__(self, slug: str) -> None:
         self.params = {'slug': slug}
-        self._client = client
-
-    async def client(self, _name: str):
-        return self._client
 
     async def checkpoint(self, _cursor) -> None:
         return None
@@ -369,8 +350,7 @@ def test_delete_finish_publishes_project_deleted(events, producer, fake_photo_pa
             )
         assert accepted.job_id == producer.sent()[0]  # type: ignore[union-attr]
         assert not [e for e in events if e['type'] == 'project.deleted']
-        client = await projects_router.make_curation_opensearch()
-        await jobs_c.project_delete(cast('Any', _StubContext('cars', client)))
+        await jobs_c.project_delete(cast('Any', _StubContext('cars')))
 
     asyncio.run(_delete_flow())
 

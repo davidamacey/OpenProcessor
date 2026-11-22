@@ -39,10 +39,6 @@ def _async_step(world: World, name: str, result: Any = None):
     return _run
 
 
-async def _fake_lease_client() -> object:
-    return object()
-
-
 async def _single_router(url: str) -> TritonRouter:
     return TritonRouter.single(url)
 
@@ -127,11 +123,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
         ('src.services.serving_router', 'build_router', _single_router),
         ('src.services.events.listener', 'start_listener', _async_step(w, 'event_listener_start')),
         ('src.services.events.listener', 'stop_listener', _async_step(w, 'event_listener_stop')),
-        (
-            'src.services.projects.guard',
-            'make_curation_opensearch',
-            _fake_lease_client,
-        ),
         ('src.clients.pe_encoder', 'PEEncoder', FakeEncoder),
         (
             'src.services.projects.bootstrap',

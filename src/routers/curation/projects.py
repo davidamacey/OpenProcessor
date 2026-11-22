@@ -44,7 +44,6 @@ from src.services.projects import (
     lifecycle,
     listing as projects_listing,
 )
-from src.services.projects.guard import make_curation_opensearch
 from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
 from src.services.projects.stats import project_counts, project_stats
@@ -266,9 +265,7 @@ async def patch_project(
     body: PatchProjectRequest,
     session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
     record = await lifecycle.patch_project(
-        client,
         slug=project,
         display_name=body.display_name,
         description=body.description,
@@ -284,10 +281,7 @@ async def archive_project(
     body: ArchiveRequest,
     session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
-    record = await lifecycle.archive_project(
-        client, slug=project, expected_revision=body.expected_revision
-    )
+    record = await lifecycle.archive_project(slug=project, expected_revision=body.expected_revision)
     await _publish_lifecycle_event('project.archived', record)
     return await _summary_response(session, record)
 
@@ -298,9 +292,8 @@ async def unarchive_project(
     body: ArchiveRequest,
     session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
     record = await lifecycle.unarchive_project(
-        client, slug=project, expected_revision=body.expected_revision
+        slug=project, expected_revision=body.expected_revision
     )
     await _publish_lifecycle_event('project.unarchived', record)
     return await _summary_response(session, record)

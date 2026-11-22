@@ -8,20 +8,23 @@ from __future__ import annotations
 import time
 from dataclasses import replace
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
-from src.core.dependencies import get_curation_opensearch
+from src.routers.curation import _project_deps
 from src.services.config_store.documents import activate, save_config
 from src.services.config_store.store import get_config_store, reset_config_stores
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from fastapi import Request
 
 
 @pytest.fixture(autouse=True)
@@ -48,10 +51,10 @@ async def test_a_project_route_sees_an_activation_made_through_another_worker(
         resources=resources_for_new('alpha', base_curation_config()),
     )
 
-    async def _client() -> object:
-        return object()
+    async def _bind(_slug: str) -> ProjectRecord:
+        return record
 
-    monkeypatch.setattr('src.services.projects.guard.make_curation_opensearch', _client)
+    monkeypatch.setattr(_project_deps, '_resolve_and_bind', _bind)
 
     with bind_project(record):
         store = get_config_store()
@@ -69,6 +72,8 @@ async def test_a_project_route_sees_an_activation_made_through_another_worker(
         store.current = replace(store.current, loaded_at=time.monotonic() - 30)
         assert store.current.active_profile is None
 
-        await get_curation_opensearch()
+        await _project_deps.bind_path_project(
+            cast('Request', SimpleNamespace(method='GET')), 'alpha'
+        )
 
         assert store.current.active_profile == ('wheel', doc.revision)

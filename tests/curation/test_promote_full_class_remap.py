@@ -60,14 +60,12 @@ def app_client(
 ):
     no_database(monkeypatch)
 
-    from src.routers.curation._common import _raw_opensearch_dep
     from src.routers.curation.train import router as curation_train_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_opensearch
 
     with TestClient(app) as client:
         yield client

@@ -11,7 +11,6 @@ from _route_helpers import api_routes
 from fastapi.testclient import TestClient
 
 from src.app.factory import create_app
-from src.routers.curation._common import _raw_opensearch_dep
 
 
 def _removal_routes() -> list[tuple[str, str]]:
@@ -60,9 +59,6 @@ def test_route_refuses_an_ocr_model_and_removes_nothing(
     app = create_app()
     # The project delete also reads the ingest policy; the OCR guard refuses
     # before that, so no OpenSearch is needed (or reachable) here.
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        object()
-    )  # FastAPI parses a class here as a dependency with parameters
     resp = TestClient(app).request(method, url, params={'force': str(force).lower()})
 
     assert resp.status_code == 403, (path, resp.text)

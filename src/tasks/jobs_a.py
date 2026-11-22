@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.job_binding import opensearch_client
 from src.tasks import jobs_a_support as support
 from src.tasks.runtime.context import JobResult
 from src.tasks.runtime.register import register_job
@@ -19,14 +18,14 @@ async def _ingest() -> Any:
     return await support.worker_ingest()
 
 
-FACTORIES = {'opensearch': opensearch_client, 'ingest': _ingest}
+FACTORIES = {'ingest': _ingest}
 
 
 async def reprocess(ctx: JobContext) -> JobResult:
     from src.services.curation.reprocess_job import run_reprocess
 
     async with support.bound_project(ctx):
-        service = await (await ctx.client('ingest')).service(await ctx.client('opensearch'))
+        service = await (await ctx.client('ingest')).service()
         result, with_errors = await run_reprocess(ctx, service)
     return JobResult(result, with_errors=with_errors)
 
@@ -82,11 +81,10 @@ async def label_undo(ctx: JobContext) -> JobResult:
 
 
 register_job('reprocess', reprocess, client_factories=FACTORIES)
-OPENSEARCH_ONLY = {'opensearch': opensearch_client}
 register_job('assist_run', assist_run)
 register_job('probe', probe)
 register_job('item_scores', item_scores)
-register_job('selection', selection, client_factories=OPENSEARCH_ONLY)
+register_job('selection', selection)
 register_job('embedding_viz', embedding_viz)
 register_job('label_op', label_op)
 register_job('label_undo', label_undo)

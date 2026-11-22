@@ -107,6 +107,33 @@ def cand(box: tuple[float, float, float, float] = BOX, score: float = 0.9) -> Re
     return RegionCandidate(bbox_norm=box, score=score, source='sam3', mask_polygon=POLY)
 
 
+async def mark_open_vocab_pending(image_ids: list[str], ov: Any, revision: int) -> None:
+    """The ``open_vocab`` ledger entry of each photo as ``pending``, written as the ingest-time
+    opt-in writes it (``open_vocab_ingest._mark_pending``), for the bound project."""
+    from src.config.project_context import current_project_id
+    from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
+    from src.db.repos.photos import photo_keys_by_image_id
+    from src.db.session import async_session_factory, project_tx
+    from src.services.curation.open_vocab_run import open_vocab_origin
+
+    origin = open_vocab_origin(ov, revision)
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        keys = await photo_keys_by_image_id(session, project, image_ids)
+        analyser = await get_or_create_analyser(
+            session,
+            kind='open_vocab',
+            name=origin.set_name,
+            version=origin.revision,
+            params=origin.params,
+        )
+        await record_ledger(
+            session,
+            project,
+            [LedgerEntry(key, 'open_vocab', analyser, 'pending') for key in keys.values()],
+        )
+
+
 def make_set(**kw: Any) -> Any:
     body: dict[str, Any] = {
         'targets': [{'prompt': 'traffic cone', 'class_name': 'cone'}],

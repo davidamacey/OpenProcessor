@@ -21,8 +21,8 @@ from typing import Any, Literal
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
-from src.core.dependencies import AsyncTritonDep
-from src.routers.curation._common import OpenSearchDep, get_class_registry, router
+from src.core.dependencies import AsyncTritonDep, get_opensearch
+from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._health_models import HealthResponse
 from src.services.classes.registry import ClassRegistryError
 from src.services.labeling.run_labeler import get_vlm_labeler
@@ -61,7 +61,7 @@ async def triton_status(triton: Any) -> dict[str, Any]:
     return status
 
 
-async def vlm_status(client: Any = None, *, scoped: bool = True) -> dict[str, Any]:
+async def vlm_status(*, scoped: bool = True) -> dict[str, Any]:
     """``{reachable, model?, last_error?, detail?}`` for a VLM endpoint: the
     bound project's active one (``scoped``), or -- for the project-less
     global health -- the deployment's ``env`` built-in."""
@@ -78,9 +78,7 @@ async def vlm_status(client: Any = None, *, scoped: bool = True) -> dict[str, An
             await refresh_vlm_state()
             endpoint = active_vlm_endpoint()
         else:
-            from src.services.projects.guard import make_curation_opensearch
-
-            await get_global_config_store().ensure_fresh(client or await make_curation_opensearch())
+            await get_global_config_store().ensure_fresh()
             endpoint = env_builtin()
         if endpoint is None:
             status['detail'] = 'no VLM endpoint is configured'
@@ -109,7 +107,6 @@ async def vlm_status(client: Any = None, *, scoped: bool = True) -> dict[str, An
 
 @router.get('/health', response_model=HealthResponse)
 async def curation_health(
-    opensearch: OpenSearchDep,
     triton_pool: AsyncTritonDep,
 ) -> HealthResponse:
     """Aggregated health for the bound project: Triton + OpenSearch (reachable) + VLM + the
@@ -117,18 +114,13 @@ async def curation_health(
     module docstring for which keys are project-bound."""
     triton = await triton_status(triton_pool)
 
-    # opensearch dep here is the project's wrapper. Reach the raw async client
-    # via attributes commonly exposed; fall back to assuming `opensearch` IS
-    # an AsyncOpenSearch.
-    raw_os = getattr(opensearch, 'client', None) or opensearch
-
     os_status: dict[str, Any] = {'reachable': False}
     try:
-        os_status['reachable'] = bool(await raw_os.ping())
+        os_status['reachable'] = bool(await (await get_opensearch()).ping())
     except Exception as exc:
         os_status['detail'] = str(exc)
 
-    vlm = await vlm_status(raw_os)
+    vlm = await vlm_status()
 
     registry_status = await _registry_status()
 

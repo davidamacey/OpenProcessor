@@ -126,7 +126,6 @@ def test_patch_project_occ() -> None:
     record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     updated = asyncio.run(
         lifecycle.patch_project(
-            client,
             slug='cars',
             display_name='Cars v2',
             description=None,
@@ -139,7 +138,6 @@ def test_patch_project_occ() -> None:
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
             lifecycle.patch_project(
-                client,
                 slug='cars',
                 display_name='Cars v3',
                 description=None,
@@ -155,13 +153,13 @@ def test_archive_then_write_is_read_only_and_unarchive_restores() -> None:
     record, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))  # keep >1 active
     archived = asyncio.run(
-        lifecycle.archive_project(client, slug='alpha', expected_revision=record.revision)
+        lifecycle.archive_project(slug='alpha', expected_revision=record.revision)
     )
     assert archived.status == 'archived'
 
     asyncio.run(registry.ensure_fresh())
     unarchived = asyncio.run(
-        lifecycle.unarchive_project(client, slug='alpha', expected_revision=archived.revision)
+        lifecycle.unarchive_project(slug='alpha', expected_revision=archived.revision)
     )
     assert unarchived.status == 'active'
 
@@ -174,15 +172,13 @@ def test_archive_last_active_project_refused() -> None:
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
     record, _ = asyncio.run(lifecycle.create_project(slug='only', display_name='Only'))
-    asyncio.run(lifecycle.archive_project(client, slug='only', expected_revision=record.revision))
+    asyncio.run(lifecycle.archive_project(slug='only', expected_revision=record.revision))
     asyncio.run(registry.ensure_fresh())
     default_record = registry.get('default')
     assert default_record is not None
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
-            lifecycle.archive_project(
-                client, slug='default', expected_revision=default_record.revision
-            )
+            lifecycle.archive_project(slug='default', expected_revision=default_record.revision)
         )
     assert exc_info.value.detail['error'] == 'last_active_project'
 

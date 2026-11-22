@@ -11,7 +11,6 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.job_binding import opensearch_client
 from src.tasks.runtime.register import register_job
 
 
@@ -89,12 +88,11 @@ async def combine(ctx: JobContext) -> Any:
     from src.services.projects.combine.job import run_combine_job
 
     with _bound(await _record(ctx)):
-        return await run_combine_job(ctx, await ctx.client('opensearch'))
+        return await run_combine_job(ctx)
 
 
-_FACTORIES = {'opensearch': opensearch_client}
 register_job('dataset_upload_extract', dataset_upload_extract)
 register_job('class_merge', class_merge)
-register_job('combine', combine, client_factories=_FACTORIES)
+register_job('combine', combine)
 register_job('dataset_import', dataset_import, client_factories={'ingest_runtime': _ingest_runtime})
 register_job('dataset_import_undo', dataset_import_undo)

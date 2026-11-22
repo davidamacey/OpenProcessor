@@ -55,7 +55,7 @@ async def _location_policy_of(target: ProjectRecord) -> str:
         return await get_location_policy()
 
 
-async def run_combine_job(ctx: JobContext, client: Any) -> dict[str, Any] | None:
+async def run_combine_job(ctx: JobContext) -> dict[str, Any] | None:
     async with ctx.session() as session:
         document = (
             await session.execute(
@@ -69,7 +69,6 @@ async def run_combine_job(ctx: JobContext, client: Any) -> dict[str, Any] | None
     sources = [await _lookup(s.project) for s in plan.request.sources]
     return await run_combine(
         ctx,
-        client,
         plan=plan,
         sources=sources,
         target=target,

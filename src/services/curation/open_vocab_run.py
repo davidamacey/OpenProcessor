@@ -42,7 +42,7 @@ from src.services.curation.derived_files import (
 from src.services.curation.engine_detect import (
     frame_for_items,
     oriented_size,
-    photo_file_for_path,
+    photo_file_for_key,
     reprocess_context,
 )
 from src.services.curation.ingest_index import OpenVocabOrigin, index_items
@@ -155,7 +155,7 @@ async def load_stored_frame(photo: StoredPhoto, max_side: int) -> StoredFrame:
         DerivedBusyError: the engine cannot write the cut now (a retry can succeed).
     """
     path = str(photo_path.key_path(photo.storage_key))
-    file = await photo_file_for_path(path, dimensions=True)
+    file = await photo_file_for_key(photo.storage_key, dimensions=True)
     if file is None:
         raise ValueError(f'the stored image could not be read: {photo.storage_key!r}')
     try:
@@ -164,7 +164,9 @@ async def load_stored_frame(photo: StoredPhoto, max_side: int) -> StoredFrame:
         raise ValueError(f'the stored image could not be read: {photo.storage_key!r}') from exc
     cut = CropCut(_WHOLE_FRAME, max_side=min(max_side, MAX_CUT_MAX_SIDE))
     try:
-        [key] = await crop_store_keys(DerivedPhoto(photo.image_id, path), [cut])
+        [key] = await crop_store_keys(
+            DerivedPhoto(photo.image_id, path, storage_key=photo.storage_key), [cut]
+        )
         jpeg = await asyncio.to_thread(derived_bytes, key)
     except (FileNotFoundError, DerivedRenderError, OSError) as exc:
         raise ValueError(f'the stored image could not be read: {photo.storage_key!r}') from exc

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime as dt
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
@@ -49,7 +49,6 @@ def app(pg, pg_env, job_env, producer, wakes, monkeypatch):
 
     monkeypatch.setattr(registry_module, '_registries', {})  # the real, PostgreSQL registry
     monkeypatch.setattr(registry_module, '_project_ids', {})
-    from src.core.dependencies import get_curation_opensearch
     from src.routers import curation as curation_package
     from src.routers.curation._project_deps import bind_path_project
 
@@ -59,11 +58,7 @@ def app(pg, pg_env, job_env, producer, wakes, monkeypatch):
     async def bind(project: str) -> None:
         set_bound_project(records[project])
 
-    async def opensearch() -> Any:
-        return application.state.opensearch
-
     application.dependency_overrides[bind_path_project] = bind
-    application.dependency_overrides[get_curation_opensearch] = opensearch
     application.include_router(
         curation_package.router,
         prefix='/curation/projects/{project}',

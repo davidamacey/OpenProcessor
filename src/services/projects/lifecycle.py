@@ -324,7 +324,6 @@ async def finish_building(record: ProjectRecord, *, ok: bool = True) -> ProjectR
 
 
 async def patch_project(
-    client: Any,  # noqa: ARG001 - the lifecycle calls share one signature
     *,
     slug: str,
     display_name: str | None,
@@ -346,7 +345,6 @@ async def patch_project(
 
 
 async def archive_project(
-    client: Any,  # noqa: ARG001 - the lifecycle calls share one signature
     *,
     slug: str,
     expected_revision: int,
@@ -380,7 +378,6 @@ async def archive_project(
 
 
 async def unarchive_project(
-    client: Any,  # noqa: ARG001 - the lifecycle calls share one signature
     *,
     slug: str,
     expected_revision: int,

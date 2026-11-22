@@ -112,7 +112,6 @@ async def _finish_without_vlm(run: Run, summary: dict[str, Any]) -> dict[str, An
 
 
 async def run_auto_label(
-    opensearch: Any,
     vlm_batch_size: int = 32,
     vlm_concurrency: int = 8,
     max_vlm_crops: int = 0,
@@ -158,7 +157,6 @@ async def run_auto_label(
         prompt_pack_omitted=prompt_pack_omitted,
     )
     run = Run(
-        opensearch=opensearch,
         progress=progress,
         class_id=class_id,
         cluster_uid=scope_uid,

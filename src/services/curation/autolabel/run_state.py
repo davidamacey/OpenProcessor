@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 class Run:
     """What every stage of one run shares."""
 
-    opensearch: Any
     progress: Any
     class_id: int | None
     cluster_uid: uuid.UUID | None

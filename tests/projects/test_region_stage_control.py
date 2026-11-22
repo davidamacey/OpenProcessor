@@ -40,7 +40,7 @@ def _corpus() -> list[dict[str, Any]]:
 def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     import src.config.curation_accessors as curation_config
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.services.curation import region_stage_control
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path))
@@ -53,7 +53,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(region_stage_control, 'project_tx', _no_tx)
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
 
     async def no_session() -> Any:
         yield object()

@@ -50,7 +50,7 @@ def region_profile_caches():
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from curation.query_fakes import QueryFakeOpenSearch
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     fake_os = QueryFakeOpenSearch({})
 
@@ -69,7 +69,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     scripted_impact(app, monkeypatch)
     client = TestClient(app)
     client.fake_os = fake_os  # type: ignore[attr-defined]

@@ -62,7 +62,7 @@ async def test_a_folder_start_queues_one_run_with_the_source_snapshot(
     assert run['source'] == {
         'kind': 'folder',
         'path': str(served_root / 'a'),
-        'extensions': ['.jpg', '.jpeg', '.png'],
+        'extensions': ['.jpg', '.jpeg', '.png', '.heic', '.heif'],
         'label': None,
     }
     assert producer.sent() == [run['run_id']]

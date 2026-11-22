@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.ingest_profiles import load_label_names
-from src.routers.curation import _raw_opensearch_dep, router as curation_router
+from src.routers.curation import router as curation_router
 from src.schemas.curation.ingest_profile import IngestDetectorSpec
 
 
@@ -92,7 +92,6 @@ def ingest_profile_client(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = object
     return TestClient(app)
 
 
@@ -112,7 +111,6 @@ def profile_client(repo: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = object
     return TestClient(app)
 
 

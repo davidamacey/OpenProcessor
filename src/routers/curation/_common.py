@@ -12,7 +12,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends
 
 from src.config import get_curation_config
-from src.core.dependencies import get_curation_opensearch
 from src.core.logging import get_logger
 from src.core.wire_json import WireRoute
 from src.routers.curation._api_error import api_error
@@ -50,14 +49,6 @@ async def _registry_dep() -> ClassRegistry:
 
 
 RegistryDep = Annotated[ClassRegistry, Depends(_registry_dep)]
-
-
-# The one curation OpenSearch dependency (also used by the image, crop
-# and UMAP routers): the raw ``AsyncOpenSearch`` with the project guard.
-_raw_opensearch_dep = get_curation_opensearch
-
-
-OpenSearchDep = Annotated[Any, Depends(_raw_opensearch_dep)]
 
 
 async def _require_region_profile_dep() -> Any:

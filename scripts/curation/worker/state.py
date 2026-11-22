@@ -87,7 +87,7 @@ _TERMINAL_STATUSES: frozenset[str] = TERMINAL_STATUSES
 
 @dataclass
 class _ItemTask:
-    """One item pulled from OpenSearch + its in-flight detector results."""
+    """One item pulled from the record store + its in-flight detector results."""
 
     crop_id: str
     image_path: str
@@ -99,7 +99,7 @@ class _ItemTask:
     # Dead field -- nothing writes or maps a ``group`` item field, so
     # this was always empty in production. Kept (default '', never read by
     # _is_secondary_shape) purely for source/test-fixture back-compat;
-    # cascade.py's _fetch_pending no longer requests it from OpenSearch.
+    # cascade.py's _fetch_pending no longer requests it from the record store.
     group: str = ''
     # X-Request-ID carried over from the HTTP ingest call that produced
     # this crop ('-' for non-HTTP ingests). Bound to structlog contextvars
@@ -205,7 +205,7 @@ class _ItemTask:
     update_doc: dict[str, Any] = field(default_factory=dict)
     # Which project this item belongs to (projects_plan.md §5.1). Every
     # downstream call for this task -- Triton/segmenter/VLM config reads,
-    # OpenSearch reads/writes -- must run inside ``with
+    # record-store reads/writes -- must run inside ``with
     # bind_project(task.project):`` so it resolves this item's own
     # project, not whatever project a sibling task on another consumer
     # happens to be processing. The producer always stamps it; a task

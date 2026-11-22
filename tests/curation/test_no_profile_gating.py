@@ -43,7 +43,7 @@ def app_client(fake_opensearch: AsyncMock) -> Any:
     from fastapi.testclient import TestClient
 
     from src.core.dependencies import get_async_triton, get_opensearch
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     fake_triton_pool = AsyncMock()
     fake_triton_pool.health_check = AsyncMock(return_value=True)
@@ -53,7 +53,6 @@ def app_client(fake_opensearch: AsyncMock) -> Any:
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_opensearch] = lambda: fake_opensearch
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_opensearch
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

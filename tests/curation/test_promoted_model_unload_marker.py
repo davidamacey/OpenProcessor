@@ -107,14 +107,8 @@ def test_the_unload_route_records_the_marker(repo: Path, monkeypatch: pytest.Mon
             return True, f'{name} loaded'
 
     monkeypatch.setattr(models_lifecycle, 'TritonControlService', _Triton)
-    from src.core.dependencies import get_curation_opensearch
     from src.main import app
 
-    monkeypatch.setitem(
-        app.dependency_overrides,
-        get_curation_opensearch,
-        lambda: object(),  # FastAPI parses a class here as a dependency with parameters
-    )
     client = TestClient(app)
     assert client.post('/models/cars__det/unload').status_code == 200
     assert (repo / 'cars__det' / UNLOADED_MARKER).exists()

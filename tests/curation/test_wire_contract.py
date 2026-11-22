@@ -104,14 +104,12 @@ class _FakeItemsOS:
 
 
 def _client() -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    fake = _FakeItemsOS(_stored_doc(), 'region_boxes')
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     return TestClient(app)
 
 

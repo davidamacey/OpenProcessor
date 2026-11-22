@@ -107,7 +107,7 @@ import src.routers.curation.viz
 import src.routers.curation.vlm_activation
 import src.routers.curation.vlm_policy
 import src.routers.curation.workflow_steps  # noqa: F401 - side-effect import
-from src.routers.curation._common import _raw_opensearch_dep, router
+from src.routers.curation._common import router
 from src.routers.curation.images import crops_router as images_crops_router, router as images_router
 from src.services.classes.registry import get_class_registry
 
@@ -129,7 +129,6 @@ from src.services.classes.registry import get_class_registry
 
 
 __all__ = [
-    '_raw_opensearch_dep',
     'get_class_registry',
     'images_crops_router',
     'images_router',

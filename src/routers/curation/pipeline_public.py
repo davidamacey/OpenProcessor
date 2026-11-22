@@ -19,7 +19,7 @@ from typing import Annotated, Any
 from fastapi import Query
 
 from src.routers.curation._autolabel_models import AutoLabelRunSummary
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation.pipeline_params import (
     ACKNOWLEDGE_EXTERNAL_DESC,
     CLASS_ID_DESC as _CLASS_ID_DESC,
@@ -45,7 +45,6 @@ from src.services.curation.vlm_policy import VlmScope
     responses={200: {'model': AutoLabelRunSummary}},
 )
 async def pipeline_auto_label(
-    opensearch: OpenSearchDep,
     vlm_batch_size: Annotated[int, Query(ge=4, le=64)] = 32,
     vlm_concurrency: Annotated[int, Query(ge=1, le=128)] = 8,
     max_vlm_crops: Annotated[int, Query(ge=0, le=100000, description='0 = all in scope')] = 0,
@@ -81,7 +80,6 @@ async def pipeline_auto_label(
     /pipeline/auto_label/start`` instead.
     """
     return await run_auto_label(
-        opensearch=opensearch,
         vlm_batch_size=vlm_batch_size,
         vlm_concurrency=vlm_concurrency,
         max_vlm_crops=max_vlm_crops,

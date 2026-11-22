@@ -8,19 +8,13 @@ project.
 
 from __future__ import annotations
 
-import functools
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.job_binding import opensearch_client
 from src.tasks.runtime.register import register_job
 
 
 if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
-
-OPENSEARCH_TIMEOUT_S = 60
-
-_opensearch = functools.partial(opensearch_client, OPENSEARCH_TIMEOUT_S)
 
 
 async def project_create(ctx: JobContext) -> dict[str, Any]:

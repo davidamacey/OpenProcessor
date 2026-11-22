@@ -26,19 +26,16 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch):
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     # The refresh hold on a start reads the job tables; these tests run no database.
     monkeypatch.setattr(
         'src.services.curation.assist_loop.service.require_no_live_loop',
         AsyncMock(return_value=None),
     )
-    from curation.query_fakes import QueryFakeOpenSearch
 
-    items = QueryFakeOpenSearch({})
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: items
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

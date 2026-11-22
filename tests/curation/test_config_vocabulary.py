@@ -27,7 +27,7 @@ def _reset_caches():
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.services.models.triton_control import TritonControlService
 
     async def _fake_repo_index() -> list[dict]:
@@ -39,10 +39,8 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         TritonControlService, 'get_repository_index', lambda _self: _fake_repo_index()
     )
 
-    fake_os = object()
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     return TestClient(app)
 
 
