@@ -35,4 +35,19 @@ describe('Toast', () => {
     expect(el.className).toContain('max-md:top-14');
     expect(el.className).toContain('max-md:bottom-auto');
   });
+
+  it('gives Dismiss a tooltip and a control-tier target, and Undo the same tier', () => {
+    toastStore.push({
+      kind: 'success',
+      text: 'Moved',
+      action: { label: 'Undo', run: () => {} },
+    });
+    const el = render();
+    const dismiss = el.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!;
+    expect(dismiss.title).toBe('Dismiss');
+    expect(dismiss.className).toContain('btn-sm');
+    expect(dismiss.className).toContain('btn-icon');
+    const undo = el.querySelector<HTMLButtonElement>('[data-testid="toast-action"]')!;
+    expect(undo.className).toContain('btn-sm');
+  });
 });
