@@ -52,8 +52,8 @@ Design choices that are not arbitrary:
 * **Host ports are in the 147xx band.** Outside 4600–4610 (a real deployment),
   outside the 5xxx band, and outside the ports an older ad-hoc harness used, so
   both can coexist on one machine.
-* **Every index name is `verify_`-prefixed.** `tests/live/conftest.py`'s first
-  fixture refuses to run if the OpenSearch endpoint is not on a 147xx port, or
+* **The harness OpenSearch holds only the deployment-wide indexes.** `tests/live/conftest.py`'s first
+  fixture refuses to run if the API or OpenSearch endpoint is not on a 147xx port, or
   if the cluster holds any index that is neither `verify_`-prefixed nor a known
   OpenSearch-internal one. A mis-wired host cannot write into real data.
 * **`/var/run/docker.sock` is never mounted.** The GPU arbiter is a no-op in
@@ -95,7 +95,7 @@ crop. `POST /__reset` clears both modes and the counters.
 **It proves wiring and persistence, not label quality.** Every answer is a
 constant. What the tests verify is that the router builds a well-formed
 request, that the labeler's parser understands the reply, and that the parsed
-verdict lands in OpenSearch under the documented field names.
+verdict lands in the record and is served under the documented field names.
 
 ## The fake trainer
 
