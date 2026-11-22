@@ -32,7 +32,7 @@ def test_a_database_at_head_passes(pg_env) -> None:
 
 
 def test_the_code_head_is_the_single_bundled_revision() -> None:
-    assert schema_check.code_head() == '0017e_training_detectors'
+    assert schema_check.code_head() == '0017f_held_back_index'
 
 
 def test_a_database_at_an_older_revision_refuses_naming_both(pg_env) -> None:
@@ -42,9 +42,9 @@ def test_a_database_at_an_older_revision_refuses_naming_both(pg_env) -> None:
             with pytest.raises(SchemaNotCurrentError) as caught:
                 check_control_plane()
         finally:
-            conn.execute("UPDATE alembic_version SET version_num = '0017e_training_detectors'")
+            conn.execute("UPDATE alembic_version SET version_num = '0017f_held_back_index'")
     assert '0000_older' in str(caught.value)
-    assert '0017e_training_detectors' in str(caught.value)
+    assert '0017f_held_back_index' in str(caught.value)
     assert str(caught.value).startswith('schema_not_current')
 
 

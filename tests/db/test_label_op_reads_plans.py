@@ -7,9 +7,9 @@ option set):
 * the adoptable counts and ids read ``ix_item_state_class_updated`` (the range ``class_id IS NULL``);
 * the accept's writable counts and ids read ``ix_item_state_review_confidence`` (its partial predicate is the
   protections' conjunction);
-* the held-back counts (items the bar matches that a protection holds back) hold no sequential scan of
-  ``item_state``. Those items sit outside every partial index, so this test is the report of question 3 of
-  the card: if it fails, the plan text in its message is what the owner decides on.
+* the held-back counts (items the bar matches that a protection holds back) read
+  ``ix_item_state_held_back`` (0017f: the protected rows, the complement of the review-confidence index) and
+  hold no sequential scan of ``item_state``.
 
 With ``OP_CH2_SEED_PROJECT`` the gate's project is read as it is.
 """
@@ -154,13 +154,6 @@ def test_the_accept_counts_and_ids_read_the_review_confidence_index(planner: Any
         assert 'ix_item_state_review_confidence' in plan, plan
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason='FX-IX (gate item, card question 3 of S9e-ii): the items a bar matches that a protection holds '
-    'back are outside every partial index of item_state, so the exact held-back counts read the '
-    "project's classed items by a parallel sequential scan (about 9,000 cost units at 100,000 items). "
-    'The owner decides: cap the counts at TOTAL_CAP, or a seventh index; the lane changes neither.',
-)
 def test_the_held_back_counts_hold_no_sequential_scan_of_the_project(planner: Any) -> None:
     conn, project = planner
     held, plans = _run(conn, lambda s: accept_held_back(s, project, accept_bar(BAR, SOURCES)))
@@ -169,6 +162,7 @@ def test_the_held_back_counts_hold_no_sequential_scan_of_the_project(planner: An
         assert held.holdout > 0
         assert held.audit_sample > 0
     assert 'Seq Scan on item_state' not in plans[0], plans[0]
+    assert 'ix_item_state_held_back' in plans[0], plans[0]
 
 
 def test_a_project_the_world_does_not_hold_answers_empty(planner: Any) -> None:
