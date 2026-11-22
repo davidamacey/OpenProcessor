@@ -47,11 +47,6 @@ x-process-env: &process-env
   # rebuild. Every curation router builds its prefix at module
   # import, so this must be set before src.main is imported.
   OP_API_PREFIX: /curation
-  # Belt and braces: every project index (and the registry index)
-  # carries the `verify_` prefix, and tests/live/conftest.py refuses
-  # to run if any of them does not. `default` is bootstrapped as
-  # verify_prj_default__<role>.
-  OP_PROJECT_INDEX_PREFIX: verify_prj_
   # Writable, host-visible filesystem roots.
   OP_PROJECTS_DATA_ROOT: /verify-data/projects
   OP_SOURCE_ROOT: /verify-data/images
@@ -188,8 +183,6 @@ services:
       - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OPENSEARCH_URL=http://opensearch:9200
-      # Every project index carries the verify_ prefix, as for api.
-      - OP_PROJECT_INDEX_PREFIX=verify_prj_
     depends_on:
       postgres:
         condition: service_healthy

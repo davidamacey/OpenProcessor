@@ -22,16 +22,13 @@ record; changing them later does not move an existing project. The
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OP_PROJECT_INDEX_PREFIX` | `op_prj_` | Prefix of every project index |
 | `OP_PROJECTS_DATA_ROOT` | `./data/projects` | Parent of each project's exports, bake-off eval sets and (until migrated) legacy `class_registry.json` |
-| `OP_SHARDS_PER_HEAP_GB` | `20` | Shards per GB of OpenSearch heap, for the soft shard budget the installer sizes the heap by; the API does not check it when a project is created |
 | `OP_CURATION_PROJECT` | `default` | The project a worker or script binds when it has no `--project`. Not meant to be set for the API server |
 
 What a project owns, resolved from those variables and the roots below:
 
 | Resource | Location |
 |---|---|
-| OpenSearch indexes | `{OP_PROJECT_INDEX_PREFIX}{slug}__{role}` for `images` and `items` |
 | Class registry, config documents, settings, jobs | PostgreSQL rows carrying the project id (a legacy `{OP_PROJECTS_DATA_ROOT}/{slug}/class_registry.json` is loaded by the 0.7.0 upgrade) |
 | Exports | `{OP_PROJECTS_DATA_ROOT}/{slug}/exports/` |
 | Bake-off eval sets | `{OP_PROJECTS_DATA_ROOT}/{slug}/bakeoff_eval/{curated,public,sample}` |

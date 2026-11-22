@@ -1,8 +1,7 @@
 """Idempotent startup bootstrap of the ``default`` project row.
 
-``default`` is created like any project (indexes ``{OP_PROJECT_INDEX_PREFIX}default__<role>``,
-storage prefix ``projects/default``). The bootstrap touches no data index; the project's indexes
-are created by the normal per-project index bootstrap.
+``default`` is created like any project (storage prefix ``projects/default``). The bootstrap
+touches no data table.
 """
 
 from __future__ import annotations

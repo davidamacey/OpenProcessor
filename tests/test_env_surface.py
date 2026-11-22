@@ -121,9 +121,6 @@ _TEMPLATE_SIDE_ALLOWLIST = {
     'OP_UI_BIND_ADDRESS',
     # docker-compose.gpu-clustering.yml's own device pin (make cluster-gpu).
     'OP_CLUSTER_GPU_DEVICE',
-    # Projects plan 2.3: the soft shard budget knob. Today its only reader is
-    # the installer (scripts/lib/opensearch_heap.sh, bash) for the summary.
-    'OP_SHARDS_PER_HEAP_GB',
     # docker-compose.docs.yml's own ${OP_DOCS_IMAGE:-...} interpolation is the reader.
     'OP_DOCS_IMAGE',
     # The Cropwright service's own ${VAR:-default} interpolation in docker-compose.yml (and

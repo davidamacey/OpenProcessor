@@ -18,12 +18,9 @@ print_summary() {
     echo "  tiers       : ${SELECTED_TIERS}"
     echo "  GPU plan    : ${GPU_PLAN_SUMMARY:-none}"
     echo "  health      : ${HEALTH_RESULT}"
-    local heap per_gb budget
+    local heap
     heap="$(read_env_var "$ENV_FILE" OPENSEARCH_HEAP || true)"
-    per_gb="$(read_env_var "$ENV_FILE" OP_SHARDS_PER_HEAP_GB || true)"
-    [[ "$per_gb" =~ ^[0-9]+$ ]] || per_gb=20
-    budget="$(opensearch_shard_budget "$heap" "$per_gb" || echo unknown)"
-    echo "  OpenSearch  : heap ${heap:-unset}, soft shard budget ${budget} (${per_gb} shards per heap GB)"
+    echo "  OpenSearch  : heap ${heap:-unset}"
     local export_ref
     export_ref="$(read_env_var "$ENV_FILE" OP_EXPORT_IMAGE || true)"
     [[ -n "$export_ref" ]] || export_ref="${OP_IMAGE_REPO}/openprocessor-export:${OP_IMAGE_TAG}"

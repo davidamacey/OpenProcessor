@@ -11,9 +11,8 @@ from __future__ import annotations
 class _EnvDefaultProjectRecord:
     """The ``default`` project record, with its resources recomputed on
     every access by the same ``resources_for_new`` every project uses --
-    so a test that points ``OP_PROJECTS_DATA_ROOT`` / ``OP_STATE_DIR`` /
-    ``OP_PROJECT_INDEX_PREFIX`` somewhere else sees its own names and
-    paths, exactly as a freshly bootstrapped ``default`` would."""
+    so a test that points ``OP_PROJECTS_DATA_ROOT`` / ``OP_STATE_DIR``
+    somewhere else sees its own paths, exactly as a freshly bootstrapped ``default`` would."""
 
     slug = 'default'
     display_name = 'Default'

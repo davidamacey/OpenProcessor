@@ -122,6 +122,10 @@
       "was": "removed: events are rows in PostgreSQL, trimmed after 24 hours"
     },
     {
+      "name": "OP_FIELD_COVERAGE_TTL_S",
+      "was": "removed: the field-coverage cache was removed with the project indexes"
+    },
+    {
       "name": "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS",
       "was": "removed: the engine is native and has no interpreter lock to tune"
     },
@@ -132,6 +136,10 @@
     {
       "name": "OP_GPU_ARBITER_TRAINER_CONTAINER",
       "was": "removed: the API finds the trainer as a consumer of the gpu_train queue"
+    },
+    {
+      "name": "OP_IMAGE_COUNTS_SWEEP_PER_TICK",
+      "was": "removed: image counts are record rows; there is no sweep"
     },
     {
       "name": "OP_INGEST_GPU_DECODE",
@@ -206,6 +214,10 @@
       "was": "removed: projects are rows in PostgreSQL; there is no projects index"
     },
     {
+      "name": "OP_PROJECT_INDEX_PREFIX",
+      "was": "removed: projects own no search index; the old indexes are listed in docs-site/docs/operations/storage.mdx"
+    },
+    {
       "name": "OP_REGION_DETECTION_FEATURE_OUTPUT",
       "was": "removed: the profile feature_output field was removed"
     },
@@ -220,6 +232,126 @@
     {
       "name": "OP_REGION_DRAIN_STATE_DIR",
       "was": "removed: the drain streak is the region_drain row of project_state"
+    },
+    {
+      "name": "OP_REGION_FIELD_AUTO_CONFIRMED",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_BOXES",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_BOXES_STATE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_BOX_EMBEDDINGS",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_BOX_SEQ",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_CLASS_ID",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_COUNT",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_DETECTED_AT",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_DETECTOR_CHAIN",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_GATE_SKIP",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_LABEL_SOURCE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_MAX_SCORE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_PAIRING",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_PREFIX",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_PROFILE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_PROFILE_REVISION",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_REASON",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_REJECTED_COUNT",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_REJECTION_REASON",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_REVISION",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_SET_COMPLETE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_SKIP_VERIFY",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_STATUS",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_STATUS_BEFORE_REQUEUE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_VALIDATED",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_VERIFIED",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_VERIFIED_AT",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_VERIFIER",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_VERIFIER_VERSION",
+      "was": "removed: region fields are record columns; there is nothing to rename"
+    },
+    {
+      "name": "OP_REGION_FIELD_VISIBLE",
+      "was": "removed: region fields are record columns; there is nothing to rename"
     },
     {
       "name": "OP_REPROCESS_JOBS_DIR",
@@ -240,6 +372,10 @@
     {
       "name": "OP_SELECT_JOBS_DIR",
       "was": "removed: the run is a jobs row; there is no job directory"
+    },
+    {
+      "name": "OP_SHARDS_PER_HEAP_GB",
+      "was": "removed: there is no per-project index, so there is no shard budget"
     },
     {
       "name": "OP_TRAIN_JOBS_DIR",

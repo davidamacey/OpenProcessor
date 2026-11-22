@@ -48,8 +48,8 @@ A project's paths are resolved once, at creation, from the variables in
 [Projects](./advanced.mdx#projects) and stored in its record. Changing
 those variables later does not move an existing project. There are no
 environment variables for individual index names, the class registry file,
-the export root or the upload root: every project owns
-`{OP_PROJECT_INDEX_PREFIX}{slug}__{role}` indexes and its own directories.
+the export root or the upload root: a project's data is rows in the
+record store, and it owns its own directories.
 Details are on [Projects](../guides/projects.mdx) and
 [Settings and config store](../guides/settings-and-config.mdx).
 

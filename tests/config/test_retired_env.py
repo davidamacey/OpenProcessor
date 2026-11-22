@@ -166,3 +166,27 @@ def test_the_crop_cache_settings_are_refused_at_start_as_removed(
     monkeypatch.setenv(name, '/dev/shm/x')
     with pytest.raises(RuntimeError, match=r'removed: derived files live in the store'):
         reject_retired_env()
+
+
+def test_the_index_prefix_is_refused_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_PROJECT_INDEX_PREFIX', 'op_')
+    with pytest.raises(RuntimeError, match='OP_PROJECT_INDEX_PREFIX'):
+        reject_retired_env()
+
+
+def test_a_region_field_override_is_refused_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('OP_REGION_FIELD_STATUS', 'roi_status')
+    with pytest.raises(RuntimeError, match='OP_REGION_FIELD_STATUS'):
+        reject_retired_env()
+
+
+@pytest.mark.parametrize(
+    'name',
+    ['OP_FIELD_COVERAGE_TTL_S', 'OP_IMAGE_COUNTS_SWEEP_PER_TICK', 'OP_SHARDS_PER_HEAP_GB'],
+)
+def test_the_other_index_code_variables_are_refused(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(name, '1')
+    with pytest.raises(RuntimeError, match=name):
+        reject_retired_env()
