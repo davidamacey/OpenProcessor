@@ -21,6 +21,7 @@ from src.db.repos.vector_stream import stream_item_vectors
 from src.db.repos.vectors import missing_vector_tables
 from src.db.vector_names import lock_key_of
 from src.domain.embedding_spaces import Target
+from src.domain.wire_ids import to_wire
 from src.services.curation.selection.scope import pool_where
 
 
@@ -107,7 +108,7 @@ async def fetch_pool(
         params=query.where.params,
         limit=cap + 1,
     ):
-        ids.extend(str(c) for c in block.crop_ids)
+        ids.extend(to_wire(c) for c in block.crop_ids)
         blocks.append(block.matrix)
     if len(ids) > cap:
         return PoolRead([], np.zeros((0, 0), dtype=np.float32), True)

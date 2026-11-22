@@ -56,7 +56,7 @@ async def test_the_pool_is_sorted_by_id_with_the_exact_float32_vectors(
 ) -> None:
     seen = _patch(monkeypatch, _blocks([5, 2, 9, 1]))
     ids, matrix = await pool_snapshot.snapshot_items(cast('Any', None), PROJECT)
-    assert ids == [str(uuid.UUID(int=n)) for n in (1, 2, 5, 9)]
+    assert ids == [uuid.UUID(int=n).hex for n in (1, 2, 5, 9)]
     assert matrix.dtype == np.float32
     np.testing.assert_array_equal(matrix[:, 0], np.array([1, 2, 5, 9], dtype=np.float32))
     assert seen['table'] == 'vec.item'
@@ -102,7 +102,7 @@ async def test_the_residual_fetch_returns_unit_rows_in_id_order(
 ) -> None:
     _patch(monkeypatch, _blocks([4, 2]))
     ids, matrix = await residual_fetch.fetch_residual_embeddings(cast('Any', None), PROJECT)
-    assert ids == [str(uuid.UUID(int=2)), str(uuid.UUID(int=4))]
+    assert ids == [uuid.UUID(int=2).hex, uuid.UUID(int=4).hex]
     np.testing.assert_allclose(np.linalg.norm(matrix, axis=1), 1.0, atol=1e-6)
     np.testing.assert_allclose(matrix[0], np.array([2, 1, 0]) / np.sqrt(5), atol=1e-6)
 
