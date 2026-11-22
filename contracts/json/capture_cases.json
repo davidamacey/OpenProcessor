@@ -58,6 +58,23 @@
   "Keys:Make",
   "Keys:Model"
  ],
+ "sidecar_tags": [
+  "XMP-exif:DateTimeOriginal",
+  "XMP-xmp:CreateDate",
+  "XMP-photoshop:DateCreated",
+  "XMP-tiff:Make",
+  "XMP-tiff:Model",
+  "XMP-aux:Lens",
+  "XMP-tiff:Orientation",
+  "XMP-xmp:CreatorTool",
+  "XMP-dc:Title",
+  "XMP-dc:Description",
+  "XMP-dc:Subject",
+  "XMP-lr:HierarchicalSubject",
+  "XMP-exif:GPSLatitude",
+  "XMP-exif:GPSLongitude",
+  "Composite:GPSAltitude"
+ ],
  "file_error_key": "ExifTool:Error",
  "policies": [
   "drop",
@@ -21688,6 +21705,2310 @@
     "title": null,
     "caption": null,
     "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_full_over_embedded",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side\ncaption",
+    "XMP-dc:Subject": [
+     "sidekw"
+    ],
+    "XMP-lr:HierarchicalSubject": [
+     "A|B"
+    ],
+    "XMP-exif:GPSLatitude": 10.5,
+    "XMP-exif:GPSLongitude": -20.25,
+    "Composite:GPSAltitude": -3.0
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 3,
+    "location": {
+     "latitude": 10.5,
+     "longitude": -20.25,
+     "altitude_m": -3.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side\ncaption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_full_over_nothing",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side\ncaption",
+    "XMP-dc:Subject": [
+     "sidekw"
+    ],
+    "XMP-lr:HierarchicalSubject": [
+     "A|B"
+    ],
+    "XMP-exif:GPSLatitude": 10.5,
+    "XMP-exif:GPSLongitude": -20.25,
+    "Composite:GPSAltitude": -3.0
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": 3,
+    "location": {
+     "latitude": 10.5,
+     "longitude": -20.25,
+     "altitude_m": -3.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side\ncaption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_full_over_error_row",
+   "tags": {
+    "ExifTool:Error": "File format error"
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side\ncaption",
+    "XMP-dc:Subject": [
+     "sidekw"
+    ],
+    "XMP-lr:HierarchicalSubject": [
+     "A|B"
+    ],
+    "XMP-exif:GPSLatitude": 10.5,
+    "XMP-exif:GPSLongitude": -20.25,
+    "Composite:GPSAltitude": -3.0
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": 3,
+    "location": {
+     "latitude": 10.5,
+     "longitude": -20.25,
+     "altitude_m": -3.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side\ncaption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_make_only_keeps_the_rest",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-tiff:Make": "Only Make"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Only Make",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_none_keys",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {},
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_unrequested_keys_only",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-x:XMPToolkit": "x",
+    "XMP-xmp:Rating": 5
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_error_row",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "ExifTool:Error": "File format error"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_empty_values_change_nothing",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-dc:Title": "",
+    "XMP-tiff:Make": "  ",
+    "XMP-dc:Subject": []
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_date_no_offset",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-xmp:CreateDate": "2024:06:01 09:30:00.5"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00.5",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "sidecar",
+    "offset_source": "none",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_date_offset",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00-05:30"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T15:00:00",
+    "offset_minutes": -330,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_date_order_first_wins",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00",
+    "XMP-xmp:CreateDate": "2020:01:01 00:00:00",
+    "XMP-photoshop:DateCreated": "2019:01:01 00:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "sidecar",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_date_garbled_skipped",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "not a date",
+    "XMP-xmp:CreateDate": "2024:06:01",
+    "XMP-photoshop:DateCreated": "2024:06:01 09:30:00-05:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T14:30:00",
+    "offset_minutes": -300,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_date_zulu_is_not_a_date",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00Z"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_date_unset",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "0000:00:00 00:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_date_number",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": 20240601
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_date_offset_out_of_range",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+15:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "sidecar",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_date_overflow_year_1",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "0001:01:01 00:30:00+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "1-01-01T00:30:00",
+    "taken_utc": null,
+    "offset_minutes": 60,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_date_replaces_malformed_embedded",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "garbage"
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "sidecar",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_text_keeps_malformed_embedded",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "garbage"
+   },
+   "sidecar_tags": {
+    "XMP-dc:Title": "T"
+   },
+   "expected": {
+    "exif_status": "malformed",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": "T",
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_text_over_absent_embedded",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-dc:Title": "T"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": "T",
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_text_over_unreadable_embedded",
+   "tags": {
+    "ExifTool:Error": "x"
+   },
+   "sidecar_tags": {
+    "XMP-dc:Title": "T"
+   },
+   "expected": {
+    "exif_status": "malformed",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": "T",
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_gps_valid",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": 12.5,
+    "XMP-exif:GPSLongitude": 7.5
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 12.5,
+     "longitude": 7.5,
+     "altitude_m": null,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_gps_with_altitude",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": 12.5,
+    "XMP-exif:GPSLongitude": 7.5,
+    "Composite:GPSAltitude": -1
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": {
+     "latitude": 12.5,
+     "longitude": 7.5,
+     "altitude_m": -1.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_gps_zero_zero",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": 0,
+    "XMP-exif:GPSLongitude": 0
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_gps_out_of_range",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": 95,
+    "XMP-exif:GPSLongitude": 0.5
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_gps_lat_only",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": 12.5
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_gps_text",
+   "tags": {},
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": "12.5",
+    "XMP-exif:GPSLongitude": " 7.5 "
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": {
+     "latitude": 12.5,
+     "longitude": 7.5,
+     "altitude_m": null,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "sidecar_gps_replaces_void_embedded",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ],
+    "GPS:GPSStatus": "V"
+   },
+   "sidecar_tags": {
+    "XMP-exif:GPSLatitude": 12.5,
+    "XMP-exif:GPSLongitude": 7.5
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 12.5,
+     "longitude": 7.5,
+     "altitude_m": null,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_orientation_values",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-tiff:Orientation": 8
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 8,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_orientation_invalid_keeps_embedded",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-tiff:Orientation": 9
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_keywords_replace_embedded",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-dc:Subject": [
+     "a",
+     "A",
+     "b"
+    ]
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "a",
+     "b"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_hierarchy_only",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-lr:HierarchicalSubject": "x|y|z"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "z"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_caption_lines",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-dc:Description": "a\r\nb\u0000"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "Embedded title",
+    "caption": "a\nb",
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_title_long",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-dc:Title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "Cam fw",
+    "title": "TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_software_number",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": "50",
+    "IFD0:Make": " Acme ",
+    "IFD0:Model": "Cam1",
+    "ExifIFD:LensModel": "Lens 1",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6,
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "GPS:GPSHPositioningError": 4,
+    "GPS:GPSImgDirection": 90.5,
+    "GPS:GPSSpeed": 36,
+    "GPS:GPSSpeedRef": "K",
+    "GPS:GPSMapDatum": "WGS-84",
+    "ExifIFD:SerialNumber": "SN-1",
+    "IFD0:Software": "Cam fw",
+    "XMP-dc:Title": "Embedded title",
+    "IPTC:Keywords": [
+     "emb"
+    ]
+   },
+   "sidecar_tags": {
+    "XMP-xmp:CreatorTool": 12
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.50",
+    "taken_utc": "2024-03-05T13:22:11.50",
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "subsecond",
+    "camera_make": "Acme",
+    "camera_model": "Cam1",
+    "lens_model": "Lens 1",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 6,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": 4.0,
+     "heading_deg": 90.5,
+     "precision": "exact",
+     "speed_mps": 10.0,
+     "direction_ref": null,
+     "datum": "WGS-84"
+    },
+    "has_location": true,
+    "camera_serial": "SN-1",
+    "software": "12",
+    "title": "Embedded title",
+    "caption": null,
+    "keywords_read": [
+     "emb"
+    ]
+   }
+  },
+  {
+   "name": "sidecar_video_container_base",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple"
+   },
+   "sidecar_tags": {
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "recorded:sidecar_over_tagged_full",
+   "tags": {
+    "SourceFile": "scenario/tagged_full.jpg",
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "ExifIFD:OffsetTimeOriginal": "+01:00",
+    "ExifIFD:SubSecTimeOriginal": 50,
+    "ExifIFD:CreateDate": "2024:03:05 14:22:12",
+    "ExifIFD:OffsetTimeDigitized": "+01:00",
+    "ExifIFD:SubSecTimeDigitized": 51,
+    "IFD0:Make": "TestCam",
+    "IFD0:Model": "T-1000",
+    "ExifIFD:LensModel": "Test Lens 35mm",
+    "ExifIFD:FocalLength": 35,
+    "ExifIFD:FocalLengthIn35mmFormat": 52,
+    "IFD0:Orientation": 6
+   },
+   "sidecar_tags": {
+    "SourceFile": "scenario/sidecar_full.xmp",
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side caption",
+    "XMP-dc:Subject": "sidekw",
+    "XMP-lr:HierarchicalSubject": "A|B",
+    "XMP-exif:GPSLatitude": 47.5,
+    "XMP-exif:GPSLongitude": -8.25,
+    "Composite:GPSAltitude": -12
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": 35.0,
+    "focal_length_35mm": 52.0,
+    "orientation": 3,
+    "location": {
+     "latitude": 47.5,
+     "longitude": -8.25,
+     "altitude_m": -12.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side caption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
+   }
+  },
+  {
+   "name": "recorded:sidecar_over_tagged_gps_south_west",
+   "tags": {
+    "SourceFile": "scenario/tagged_gps_south_west.jpg",
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "GPS:GPSDateStamp": "2024:03:05",
+    "GPS:GPSTimeStamp": "13:22:11",
+    "GPS:GPSStatus": "A",
+    "GPS:GPSHPositioningError": 4.25,
+    "GPS:GPSImgDirection": 90.5,
+    "Composite:GPSLatitude": -47.5,
+    "Composite:GPSLongitude": -8.25,
+    "Composite:GPSAltitude": -410,
+    "Composite:GPSDateTime": "2024:03:05 13:22:11Z"
+   },
+   "sidecar_tags": {
+    "SourceFile": "scenario/sidecar_full.xmp",
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side caption",
+    "XMP-dc:Subject": "sidekw",
+    "XMP-lr:HierarchicalSubject": "A|B",
+    "XMP-exif:GPSLatitude": 47.5,
+    "XMP-exif:GPSLongitude": -8.25,
+    "Composite:GPSAltitude": -12
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": 3,
+    "location": {
+     "latitude": 47.5,
+     "longitude": -8.25,
+     "altitude_m": -12.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side caption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
+   }
+  },
+  {
+   "name": "recorded:sidecar_over_tagged_text",
+   "tags": {
+    "SourceFile": "scenario/tagged_text.jpg",
+    "XMP-dc:Title": "A made-up title",
+    "IPTC:ObjectName": "Object name",
+    "XMP-dc:Description": "First line",
+    "IPTC:Caption-Abstract": "Caption abstract",
+    "IFD0:ImageDescription": "Image description",
+    "XMP-dc:Subject": [
+     "cat",
+     "dog"
+    ],
+    "IPTC:Keywords": "bird",
+    "XMP-lr:HierarchicalSubject": "Animals|Cat"
+   },
+   "sidecar_tags": {
+    "SourceFile": "scenario/sidecar_full.xmp",
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side caption",
+    "XMP-dc:Subject": "sidekw",
+    "XMP-lr:HierarchicalSubject": "A|B",
+    "XMP-exif:GPSLatitude": 47.5,
+    "XMP-exif:GPSLongitude": -8.25,
+    "Composite:GPSAltitude": -12
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": 3,
+    "location": {
+     "latitude": 47.5,
+     "longitude": -8.25,
+     "altitude_m": -12.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side caption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
+   }
+  },
+  {
+   "name": "recorded:sidecar_over_video_phone_keys",
+   "tags": {
+    "SourceFile": "scenario/video_phone_keys.mp4",
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple",
+    "Keys:Model": "Test Phone"
+   },
+   "sidecar_tags": {
+    "SourceFile": "scenario/sidecar_full.xmp",
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side caption",
+    "XMP-dc:Subject": "sidekw",
+    "XMP-lr:HierarchicalSubject": "A|B",
+    "XMP-exif:GPSLatitude": 47.5,
+    "XMP-exif:GPSLongitude": -8.25,
+    "Composite:GPSAltitude": -12
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-06-01T09:30:00",
+    "taken_utc": "2024-06-01T07:30:00",
+    "offset_minutes": 120,
+    "time_source": "sidecar",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": "Side Maker",
+    "camera_model": "Side Model",
+    "lens_model": "Side Lens",
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": 3,
+    "location": {
+     "latitude": 47.5,
+     "longitude": -8.25,
+     "altitude_m": -12.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": "Side Tool",
+    "title": "Side title",
+    "caption": "Side caption",
+    "keywords_read": [
+     "sidekw",
+     "B"
+    ]
    }
   }
  ],

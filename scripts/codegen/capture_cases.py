@@ -472,6 +472,11 @@ def _keyword_cases() -> list[tuple[str, dict[str, Any]]]:
     ]  # fmt: skip
 
 
+def rule_fixture(rule: Any) -> dict[str, Any]:
+    """The tag set of a video of ``rule``'s maker: an integer date and the make atom."""
+    return {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': rule.sample_make}
+
+
 def _container_cases() -> list[tuple[str, dict[str, Any]]]:
     _domain()
     from src.domain import quicktime_time_rules
@@ -479,7 +484,7 @@ def _container_cases() -> list[tuple[str, dict[str, Any]]]:
     kd, ud, cr = 'Keys:CreationDate', 'UserData:DateTimeOriginal', 'QuickTime:CreateDate'
     stamps = {GPSD: '2024:03:05', GPST: '13:22:11'}
     cases: list[tuple[str, dict[str, Any]]] = [
-        (f'quicktime_rule_{rule.make}', dict(rule.fixture)) for rule in quicktime_time_rules.RULES
+        (f'quicktime_rule_{rule.make}', rule_fixture(rule)) for rule in quicktime_time_rules.RULES
     ]
     cases += [
         ('container_keys_offset', {kd: '2024:03:05 14:22:11+01:00'}),
@@ -527,6 +532,64 @@ def _container_cases() -> list[tuple[str, dict[str, Any]]]:
         ('video_make_falls_through_when_ifd0_empty', {'IFD0:Make': '  ', 'Keys:Make': 'Apple'}),
         ('photo_utc_overflow_year_0001', {OT: '0001:01:01 00:30:00', OFF: '+01:00'}),
         ('photo_utc_overflow_year_9999', {OT: '9999:12:31 23:30:00', OFF: '-01:00'}),
+    ]  # fmt: skip
+    return cases
+
+
+def _sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """``(name, embedded tags, sidecar tags)``: the sidecar's own read merged into the file's."""
+    sd, sc, sp = 'XMP-exif:DateTimeOriginal', 'XMP-xmp:CreateDate', 'XMP-photoshop:DateCreated'
+    full: dict[str, Any] = {
+        sd: '2024:06:01 09:30:00+02:00', 'XMP-tiff:Make': 'Side Maker', 'XMP-tiff:Model': 'Side Model',
+        'XMP-aux:Lens': 'Side Lens', 'XMP-tiff:Orientation': 3, 'XMP-xmp:CreatorTool': 'Side Tool',
+        'XMP-dc:Title': 'Side title', 'XMP-dc:Description': 'Side\ncaption', 'XMP-dc:Subject': ['sidekw'],
+        'XMP-lr:HierarchicalSubject': ['A|B'], 'XMP-exif:GPSLatitude': 10.5, 'XMP-exif:GPSLongitude': -20.25,
+        'Composite:GPSAltitude': -3.0,
+    }  # fmt: skip
+    embedded: dict[str, Any] = {
+        OT: '2024:03:05 14:22:11', OFF: '+01:00', SUB: '50', MAKE: ' Acme ', MODEL: 'Cam1', LENS: 'Lens 1',
+        FL: 35, FL35: 52, ORI: 6, LAT: 47.5, LON: 8.25, ALT: 410, ACC: 4, DIR: 90.5,
+        'GPS:GPSSpeed': 36, 'GPS:GPSSpeedRef': 'K', 'GPS:GPSMapDatum': 'WGS-84', 'ExifIFD:SerialNumber': 'SN-1',
+        'IFD0:Software': 'Cam fw', 'XMP-dc:Title': 'Embedded title', 'IPTC:Keywords': ['emb'],
+    }  # fmt: skip
+    keep = {'XMP-tiff:Make': 'Only Make'}
+    cases: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
+        ('sidecar_full_over_embedded', embedded, full),
+        ('sidecar_full_over_nothing', {}, full),
+        ('sidecar_full_over_error_row', {ERROR_KEY: 'File format error'}, full),
+        ('sidecar_make_only_keeps_the_rest', embedded, keep),
+        ('sidecar_none_keys', embedded, {}),
+        ('sidecar_unrequested_keys_only', embedded, {'XMP-x:XMPToolkit': 'x', 'XMP-xmp:Rating': 5}),
+        ('sidecar_error_row', embedded, {ERROR_KEY: 'File format error'}),
+        ('sidecar_empty_values_change_nothing', embedded, {'XMP-dc:Title': '', 'XMP-tiff:Make': '  ', 'XMP-dc:Subject': []}),
+        ('sidecar_date_no_offset', embedded, {sc: '2024:06:01 09:30:00.5'}),
+        ('sidecar_date_offset', embedded, {sd: '2024:06:01 09:30:00-05:30'}),
+        ('sidecar_date_order_first_wins', {}, {sd: '2024:06:01 09:30:00', sc: '2020:01:01 00:00:00', sp: '2019:01:01 00:00:00'}),
+        ('sidecar_date_garbled_skipped', {}, {sd: 'not a date', sc: '2024:06:01', sp: '2024:06:01 09:30:00-05:00'}),
+        ('sidecar_date_zulu_is_not_a_date', embedded, {sd: '2024:06:01 09:30:00Z'}),
+        ('sidecar_date_unset', embedded, {sd: '0000:00:00 00:00:00'}),
+        ('sidecar_date_number', embedded, {sd: 20240601}),
+        ('sidecar_date_offset_out_of_range', {}, {sd: '2024:06:01 09:30:00+15:00'}),
+        ('sidecar_date_overflow_year_1', {}, {sd: '0001:01:01 00:30:00+01:00'}),
+        ('sidecar_date_replaces_malformed_embedded', {OT: 'garbage'}, {sd: '2024:06:01 09:30:00'}),
+        ('sidecar_text_keeps_malformed_embedded', {OT: 'garbage'}, {'XMP-dc:Title': 'T'}),
+        ('sidecar_text_over_absent_embedded', {}, {'XMP-dc:Title': 'T'}),
+        ('sidecar_text_over_unreadable_embedded', {ERROR_KEY: 'x'}, {'XMP-dc:Title': 'T'}),
+        ('sidecar_gps_valid', embedded, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5}),
+        ('sidecar_gps_with_altitude', {}, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5, 'Composite:GPSAltitude': -1}),
+        ('sidecar_gps_zero_zero', embedded, {'XMP-exif:GPSLatitude': 0, 'XMP-exif:GPSLongitude': 0}),
+        ('sidecar_gps_out_of_range', embedded, {'XMP-exif:GPSLatitude': 95, 'XMP-exif:GPSLongitude': 0.5}),
+        ('sidecar_gps_lat_only', embedded, {'XMP-exif:GPSLatitude': 12.5}),
+        ('sidecar_gps_text', {}, {'XMP-exif:GPSLatitude': '12.5', 'XMP-exif:GPSLongitude': ' 7.5 '}),
+        ('sidecar_gps_replaces_void_embedded', {**embedded, 'GPS:GPSStatus': 'V'}, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5}),
+        ('sidecar_orientation_values', embedded, {'XMP-tiff:Orientation': 8}),
+        ('sidecar_orientation_invalid_keeps_embedded', embedded, {'XMP-tiff:Orientation': 9}),
+        ('sidecar_keywords_replace_embedded', embedded, {'XMP-dc:Subject': ['a', 'A', 'b']}),
+        ('sidecar_hierarchy_only', embedded, {'XMP-lr:HierarchicalSubject': 'x|y|z'}),
+        ('sidecar_caption_lines', embedded, {'XMP-dc:Description': 'a\r\nb\x00'}),
+        ('sidecar_title_long', embedded, {'XMP-dc:Title': 'T' * 300}),
+        ('sidecar_software_number', embedded, {'XMP-xmp:CreatorTool': 12}),
+        ('sidecar_video_container_base', {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}, {sd: '2024:06:01 09:30:00+02:00'}),
     ]  # fmt: skip
     return cases
 
@@ -595,6 +658,19 @@ SCENARIOS: dict[str, list[str]] = {
         '-IFD0:ImageDescription=Image description', '-XMP-xmp:Rating=5',
     ],
 }  # fmt: skip
+SIDECAR_SKELETON = (
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    '<rdf:Description rdf:about=""/></rdf:RDF></x:xmpmeta>\n'
+)
+#: The tags ExifTool writes into a copy of the skeleton above to make the recorded sidecar.
+SIDECAR_WRITES = [
+    '-XMP-exif:DateTimeOriginal=2024:06:01 09:30:00+02:00', '-XMP-tiff:Make=Side Maker',
+    '-XMP-tiff:Model=Side Model', '-XMP-aux:Lens=Side Lens', '-XMP-tiff:Orientation#=3',
+    '-XMP-xmp:CreatorTool=Side Tool', '-XMP-dc:Title=Side title', '-XMP-dc:Description=Side caption',
+    '-XMP-dc:Subject=sidekw', '-XMP-lr:HierarchicalSubject=A|B', '-XMP-exif:GPSLatitude=47.5 N',
+    '-XMP-exif:GPSLongitude=8.25 W', '-XMP-exif:GPSAltitude=12', '-XMP-exif:GPSAltitudeRef#=1',
+    '-XMP-xmp:Rating=3',
+]  # fmt: skip
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp'}
 QUICKTIME_SUFFIXES = {'.mov', '.mp4', '.m4v', '.3gp'}
 
@@ -613,10 +689,11 @@ VIDEOS: dict[str, list[str]] = {
 }
 
 
-def _tag_args(path: str = '') -> list[str]:
+def _tag_args(path: str = '', *, sidecar: bool = False) -> list[str]:
     """The arguments of the pool's request; a QuickTime container is read without ``-fast``."""
     capture_metadata, _ = _domain()
-    wanted = (*capture_metadata.EXIFTOOL_TAGS, ERROR_KEY)
+    own = capture_metadata.SIDECAR_TAGS if sidecar else capture_metadata.EXIFTOOL_TAGS
+    wanted = (*own, ERROR_KEY)
     fast = [] if Path(path).suffix.lower() in QUICKTIME_SUFFIXES else ['-fast']
     return ['-j', '-G1', *fast, '-n', *(f'-{tag}' for tag in wanted)]
 
@@ -631,8 +708,8 @@ def _exiftool(*args: str, cwd: Path | None = None) -> str:
     return done.stdout.decode()
 
 
-def _read(path: str, cwd: Path) -> dict[str, Any]:
-    out = _exiftool(*_tag_args(path), path, cwd=cwd)
+def _read(path: str, cwd: Path, *, sidecar: bool = False) -> dict[str, Any]:
+    out = _exiftool(*_tag_args(path, sidecar=sidecar), path, cwd=cwd)
     rows = json.loads(out) if out.strip() else [{}]
     return dict(rows[0])
 
@@ -655,6 +732,15 @@ def _record_videos(tmp: Path) -> list[dict[str, Any]]:
         row['SourceFile'] = f'scenario/{name}.mp4'
         rows.append({'name': f'scenario/{name}', 'row': row})
     return rows
+
+
+def _record_sidecar(tmp: Path) -> dict[str, Any]:
+    path = tmp / 'sidecar_full.xmp'
+    path.write_text(SIDECAR_SKELETON, encoding='utf-8')
+    _exiftool('-overwrite_original', '-q', *SIDECAR_WRITES, str(path))
+    row = _read(path.name, tmp, sidecar=True)
+    row['SourceFile'] = 'scenario/sidecar_full.xmp'
+    return {'name': 'sidecar/sidecar_full', 'row': row}
 
 
 def record() -> dict[str, Any]:
@@ -680,12 +766,30 @@ def record() -> dict[str, Any]:
             row['SourceFile'] = f'scenario/{name}.jpg'
             rows.append({'name': f'scenario/{name}', 'row': row})
         rows += _record_videos(Path(tmp))
+        rows.append(_record_sidecar(Path(tmp)))
     return {'exiftool_version': version, 'args': _tag_args(), 'rows': rows}
 
 
 def _recorded_cases() -> list[tuple[str, dict[str, Any]]]:
     data = json.loads(RECORDED.read_text(encoding='utf-8'))
-    return [(f'recorded:{item["name"]}', item['row']) for item in data['rows']]
+    return [
+        (f'recorded:{item["name"]}', item['row'])
+        for item in data['rows']
+        if not item['name'].startswith('sidecar/')
+    ]
+
+
+def _recorded_sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """The recorded sidecar read merged into the recorded rows of the tagged photos."""
+    rows = {
+        item['name']: item['row']
+        for item in json.loads(RECORDED.read_text(encoding='utf-8'))['rows']
+    }
+    sidecar = rows['sidecar/sidecar_full']
+    return [
+        (f'recorded:sidecar_over_{name}', rows[f'scenario/{name}'], sidecar)
+        for name in ('tagged_full', 'tagged_gps_south_west', 'tagged_text', 'video_phone_keys')
+    ]
 
 
 # ------------------------------------------------------------------------------------ the file
@@ -718,6 +822,11 @@ def build() -> dict[str, Any]:
                 }
             )
     bad_policies = ['', 'STORE', 'store ', 'drop_all', 'none']
+    for name, tags, sidecar in [*_sidecar_cases(), *_recorded_sidecar_cases()]:
+        meta = capture_metadata.parse_capture(tags, sidecar)
+        parse_rows.append(
+            {'name': name, 'tags': tags, 'sidecar_tags': sidecar, 'expected': _encode(meta)}
+        )
     for policy in bad_policies:
         try:
             location_policy.apply_location_policy(capture_metadata.parse_capture({**FIX}), policy)
@@ -728,6 +837,7 @@ def build() -> dict[str, Any]:
         'source': 'src/domain/capture_metadata.py parse_capture, src/domain/location_policy.py apply_location_policy',
         'parser_version': capture_metadata.PARSER_VERSION,
         'exiftool_tags': list(capture_metadata.EXIFTOOL_TAGS),
+        'sidecar_tags': list(capture_metadata.SIDECAR_TAGS),
         'file_error_key': ERROR_KEY,
         'policies': list(location_policy.LOCATION_POLICIES),
         'refused_policies': bad_policies,

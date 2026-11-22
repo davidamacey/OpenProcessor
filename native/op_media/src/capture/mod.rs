@@ -12,6 +12,7 @@
 mod clock;
 mod document;
 mod location;
+mod sidecar_read;
 
 use std::path::Path;
 
@@ -22,6 +23,7 @@ use crate::pytext::{float_repr, is_printable, strip};
 
 pub use document::capture_document;
 pub use location::{LocationPolicy, UnknownLocationPolicy, apply_location_policy, coarse_location};
+pub use sidecar_read::{SIDECAR_READ_TAGS, SIDECAR_TAGS, merge_sidecar, sidecar_candidates};
 
 /// The parser stamp of the fields written today; a file stamped with another is read again.
 pub const PARSER_VERSION: &str = "capture@2";
@@ -446,6 +448,16 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
     }
 }
 
+/// The capture fields in `tags` with the XMP sidecar's tags (its own read) merged in: the
+/// sidecar's value beats the embedded one, field by field.
+#[must_use]
+pub fn parse_capture_with_sidecar(
+    tags: &Map<String, Value>,
+    sidecar_tags: &Map<String, Value>,
+) -> CaptureMetadata {
+    merge_sidecar(parse_capture(tags), sidecar_tags)
+}
+
 /// The capture of the stored file at `path`, read through `pool`; `None` when there is no such
 /// file (what `read_capture_file` in `src/services/curation/capture_read.py` answers).
 ///
@@ -462,6 +474,27 @@ pub async fn read_capture_file(
     }
     let tags = pool.read(path, &READ_TAGS).await?;
     Ok(Some(parse_capture(&tags)))
+}
+
+/// [`read_capture_file`] for a photo in a source folder: when the photo has an XMP sidecar beside
+/// it ([`sidecar_candidates`]; a regular file, never a link), that file is read too, with a second
+/// ExifTool read of its own, and merged by [`merge_sidecar`].
+///
+/// # Errors
+///
+/// The pool's [`ExifToolError`] on an outage, of either read.
+pub async fn read_capture_file_with_sidecar(
+    pool: &ExifToolPool,
+    path: &Path,
+) -> Result<Option<CaptureMetadata>, ExifToolError> {
+    let Some(meta) = read_capture_file(pool, path).await? else {
+        return Ok(None);
+    };
+    let Some(sidecar) = sidecar_read::find(path).await else {
+        return Ok(Some(meta));
+    };
+    let tags = pool.read(&sidecar, &SIDECAR_READ_TAGS).await?;
+    Ok(Some(merge_sidecar(meta, &tags)))
 }
 
 #[cfg(test)]

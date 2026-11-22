@@ -46,6 +46,13 @@ fn direction_ref(tags: &Map<String, Value>) -> Option<DirectionRef> {
     }
 }
 
+/// In range, and not exactly (0, 0), which is no location.
+pub(super) fn is_fix(latitude: f64, longitude: f64) -> bool {
+    (-90.0..=90.0).contains(&latitude)
+        && (-180.0..=180.0).contains(&longitude)
+        && !(latitude == 0.0 && longitude == 0.0)
+}
+
 /// The fix in the requested tags: none when the status is void, a coordinate is missing or out of
 /// range, or the position is exactly (0, 0).
 pub(super) fn parse_location(tags: &Map<String, Value>) -> Option<CaptureLocation> {
@@ -58,10 +65,7 @@ pub(super) fn parse_location(tags: &Map<String, Value>) -> Option<CaptureLocatio
     }
     let latitude = tags.get("Composite:GPSLatitude").and_then(number)?;
     let longitude = tags.get("Composite:GPSLongitude").and_then(number)?;
-    if !(-90.0..=90.0).contains(&latitude) || !(-180.0..=180.0).contains(&longitude) {
-        return None;
-    }
-    if latitude == 0.0 && longitude == 0.0 {
+    if !is_fix(latitude, longitude) {
         return None;
     }
     let optional = |key: &str| tags.get(key).and_then(number);

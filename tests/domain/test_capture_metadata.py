@@ -13,8 +13,10 @@ import pytest
 
 from src.domain.capture_metadata import (
     EXIFTOOL_TAGS,
+    FILE_ERROR_KEY,
     OFFSET_SOURCE_LABELS,
     PARSER_VERSION,
+    SIDECAR_TAGS,
     TIME_SOURCE_LABELS,
     OffsetSource,
     TimeSource,
@@ -388,3 +390,130 @@ def test_the_label_dicts_cover_every_source_value() -> None:
     assert {'container_offset', 'make_table', 'track_utc_delta', 'user'} <= set(
         OFFSET_SOURCE_LABELS
     )
+
+
+# XMP sidecars beside a source-folder photo
+
+SIDE_DATE = 'XMP-exif:DateTimeOriginal'
+SIDECAR: dict[str, Any] = {
+    SIDE_DATE: '2024:06:01 09:30:00+02:00',
+    'XMP-tiff:Make': 'Side Maker',
+    'XMP-tiff:Model': 'Side Model',
+    'XMP-aux:Lens': 'Side Lens',
+    'XMP-tiff:Orientation': 3,
+    'XMP-xmp:CreatorTool': 'Side Tool 3',
+    'XMP-dc:Title': 'Side title',
+    'XMP-dc:Description': 'Side caption',
+    'XMP-dc:Subject': ['sidekw'],
+    'XMP-lr:HierarchicalSubject': ['A|B'],
+    'XMP-exif:GPSLatitude': 10.5,
+    'XMP-exif:GPSLongitude': -20.25,
+    'Composite:GPSAltitude': -3.0,
+}
+
+
+def test_the_sidecar_value_wins_over_the_embedded_one_field_by_field() -> None:
+    cap = parse_capture(CLEAN, SIDECAR)
+    assert (cap.taken_local, cap.taken_utc, cap.offset_minutes) == (
+        '2024-06-01T09:30:00',
+        '2024-06-01T07:30:00',
+        120,
+    )
+    assert (cap.time_source, cap.offset_source, cap.time_precision) == (
+        'sidecar',
+        'exif_offset',
+        'second',
+    )
+    assert (cap.camera_make, cap.camera_model, cap.lens_model, cap.orientation) == (
+        'Side Maker',
+        'Side Model',
+        'Side Lens',
+        3,
+    )
+    assert (cap.software, cap.title, cap.caption) == ('Side Tool 3', 'Side title', 'Side caption')
+    assert cap.keywords_read == ('sidekw', 'B')
+    assert cap.location is not None
+    assert (cap.location.latitude, cap.location.longitude, cap.location.altitude_m) == (
+        10.5,
+        -20.25,
+        -3.0,
+    )
+    assert cap.exif_status == 'ok'
+    # a field the sidecar does not have stays the embedded one
+    assert (cap.focal_length_mm, cap.focal_length_35mm) == (35.0, 52.0)
+
+
+def test_a_field_missing_from_the_sidecar_keeps_the_embedded_value() -> None:
+    embedded = {**CLEAN, 'XMP-dc:Title': 'Embedded title', 'IPTC:Keywords': ['emb']}
+    cap = parse_capture(embedded, {'XMP-tiff:Make': 'Side Maker'})
+    assert cap.camera_make == 'Side Maker'
+    assert (cap.camera_model, cap.title, cap.keywords_read) == ('Cam1', 'Embedded title', ('emb',))
+    assert (cap.taken_local, cap.time_source) == ('2024-03-05T14:22:11.50', 'exif_original')
+    assert cap.location == parse_capture(embedded).location
+
+
+def test_no_sidecar_or_an_empty_one_changes_nothing() -> None:
+    plain = parse_capture(CLEAN)
+    assert parse_capture(CLEAN, None) == plain
+    assert parse_capture(CLEAN, {}) == plain
+    assert parse_capture(CLEAN, {'XMP-x:XMPToolkit': 'Image::ExifTool'}) == plain
+    assert parse_capture(CLEAN, {'ExifTool:Error': 'File format error'}) == plain
+
+
+def test_a_sidecar_date_without_an_offset_replaces_the_embedded_time_wholly() -> None:
+    cap = parse_capture(CLEAN, {'XMP-xmp:CreateDate': '2024:06:01 09:30:00.5'})
+    assert (cap.taken_local, cap.taken_utc, cap.offset_minutes) == (
+        '2024-06-01T09:30:00.5',
+        None,
+        None,
+    )
+    assert (cap.time_source, cap.offset_source, cap.time_precision) == (
+        'sidecar',
+        'none',
+        'subsecond',
+    )
+
+
+def test_sidecar_dates_are_taken_in_order_and_garbled_ones_skipped() -> None:
+    cap = parse_capture(
+        {},
+        {
+            SIDE_DATE: 'not a date',
+            'XMP-xmp:CreateDate': '2024:06:01',
+            'XMP-photoshop:DateCreated': '2024:06:01 09:30:00-05:00',
+        },
+    )
+    assert (cap.taken_utc, cap.offset_minutes, cap.time_source) == (
+        '2024-06-01T14:30:00',
+        -300,
+        'sidecar',
+    )
+
+
+def test_a_sidecar_gives_a_photo_with_nothing_embedded_its_values() -> None:
+    cap = parse_capture({'SourceFile': 'x.jpg'}, SIDECAR)
+    assert cap.exif_status == 'ok'
+    assert cap.title == 'Side title'
+
+
+def test_a_sidecar_with_only_text_leaves_a_malformed_embedded_date_malformed() -> None:
+    bad = {'ExifIFD:DateTimeOriginal': 'garbage'}
+    assert parse_capture(bad, {'XMP-dc:Title': 'T'}).exif_status == 'malformed'
+    assert parse_capture(bad, {SIDE_DATE: '2024:06:01 09:30:00'}).exif_status == 'ok'
+
+
+def test_a_sidecar_position_must_be_a_valid_fix() -> None:
+    cap = parse_capture(CLEAN, {'XMP-exif:GPSLatitude': 0, 'XMP-exif:GPSLongitude': 0})
+    assert cap.location == parse_capture(CLEAN).location
+    far = parse_capture(CLEAN, {'XMP-exif:GPSLatitude': 95, 'XMP-exif:GPSLongitude': 0.5})
+    assert far.location == parse_capture(CLEAN).location
+    only = parse_capture({}, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5})
+    assert only.has_location
+    assert only.location is not None
+    assert (only.location.altitude_m, only.location.speed_mps) == (None, None)
+
+
+def test_the_sidecar_tags_are_requested_by_the_reader() -> None:
+    assert all(key in SIDECAR_TAGS for key in SIDECAR if key != 'Composite:GPSAltitude')
+    assert 'Composite:GPSAltitude' in SIDECAR_TAGS
+    assert FILE_ERROR_KEY in (*SIDECAR_TAGS, FILE_ERROR_KEY)

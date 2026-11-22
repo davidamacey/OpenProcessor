@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
@@ -64,6 +64,31 @@ _CONTAINER_DATES: Final = (*_CONTAINER_OFFSET_DATES, 'QuickTime:CreateDate')
 _CONTAINER_TAGS: Final = (*_CONTAINER_DATES, 'Keys:Make', 'Keys:Model')
 _MAKE_TAGS: Final = ('IFD0:Make', 'Keys:Make')
 _MODEL_TAGS: Final = ('IFD0:Model', 'Keys:Model')
+#: The XMP date tags of a sidecar, in the order a date is taken from.
+_SIDECAR_DATES: Final = (
+    'XMP-exif:DateTimeOriginal',
+    'XMP-xmp:CreateDate',
+    'XMP-photoshop:DateCreated',
+)
+#: The tags the reader asks ExifTool for when it reads an XMP sidecar file on its own (the file and
+#: the sidecar both print under ``XMP-*`` groups, so they are two reads). ``Composite:GPSAltitude``
+#: is the signed altitude; ``Composite`` has no latitude or longitude for XMP, the XMP tags are
+#: signed decimals with ``-n``.
+SIDECAR_TAGS: Final[tuple[str, ...]] = (
+    *_SIDECAR_DATES,
+    'XMP-tiff:Make',
+    'XMP-tiff:Model',
+    'XMP-aux:Lens',
+    'XMP-tiff:Orientation',
+    'XMP-xmp:CreatorTool',
+    'XMP-dc:Title',
+    'XMP-dc:Description',
+    'XMP-dc:Subject',
+    'XMP-lr:HierarchicalSubject',
+    'XMP-exif:GPSLatitude',
+    'XMP-exif:GPSLongitude',
+    'Composite:GPSAltitude',
+)
 
 #: The tags requested from ExifTool, in the keys ``-G1`` prints them under.
 EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
@@ -457,6 +482,11 @@ def _parse_time(tags: dict[str, Any], make: str | None) -> _Time:
     return _Time()
 
 
+def _is_fix(lat: float, lon: float) -> bool:
+    """In range, and not exactly (0, 0), which is no location."""
+    return -90 <= lat <= 90 and -180 <= lon <= 180 and not (lat == 0 and lon == 0)
+
+
 def _speed_mps(tags: dict[str, Any]) -> float | None:
     """``GPSSpeed`` in metres per second; with ``-n`` it is in the unit ``GPSSpeedRef`` names
     (K km/h, M mph, N knots), so a speed without a known unit is none."""
@@ -478,9 +508,7 @@ def _parse_location(tags: dict[str, Any]) -> CaptureLocation | None:
         return None
     lat = _number(tags.get('Composite:GPSLatitude'))
     lon = _number(tags.get('Composite:GPSLongitude'))
-    if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
-        return None
-    if lat == 0 and lon == 0:
+    if lat is None or lon is None or not _is_fix(lat, lon):
         return None
     accuracy = _number(tags.get('GPS:GPSHPositioningError'))
     heading = _number(tags.get('GPS:GPSImgDirection'))
@@ -506,8 +534,75 @@ def _orientation(value: Any) -> int | None:
     return int(number) if number is not None and number in range(1, 9) else None
 
 
-def parse_capture(tags: dict[str, Any]) -> CaptureMetadata:
-    """The capture metadata in ``tags`` (ExifTool ``-json -n -G`` output of one file)."""
+def _sidecar_time(tags: dict[str, Any]) -> _Time | None:
+    """The first valid sidecar date: ``YYYY:MM:DD HH:MM:SS`` with an optional fraction and offset
+    (a date without a time of day is skipped)."""
+    for key in _SIDECAR_DATES:
+        found = _container_date(tags.get(key))
+        if found is not None:
+            moment, subsec, offset = found
+            return _clock(
+                'sidecar', moment, subsec, offset, 'none' if offset is None else 'exif_offset'
+            )
+    return None
+
+
+def _sidecar_location(tags: dict[str, Any]) -> CaptureLocation | None:
+    lat = _number(tags.get('XMP-exif:GPSLatitude'))
+    lon = _number(tags.get('XMP-exif:GPSLongitude'))
+    if lat is None or lon is None or not _is_fix(lat, lon):
+        return None
+    return CaptureLocation(
+        latitude=lat, longitude=lon, altitude_m=_number(tags.get('Composite:GPSAltitude'))
+    )
+
+
+def _with_sidecar(base: CaptureMetadata, sidecar_tags: dict[str, Any]) -> CaptureMetadata:
+    """``base`` with what the XMP sidecar says: its value beats the embedded one, field by field;
+    its date replaces the whole time (value, zone and source); a field it lacks is unchanged."""
+    wanted = {key: sidecar_tags[key] for key in SIDECAR_TAGS if key in sidecar_tags}
+    when = _sidecar_time(wanted)
+    place = _sidecar_location(wanted)
+    keywords = _keywords(wanted)
+    fields: dict[str, Any] = {
+        'camera_make': _text(wanted.get('XMP-tiff:Make')),
+        'camera_model': _text(wanted.get('XMP-tiff:Model')),
+        'lens_model': _text(wanted.get('XMP-aux:Lens')),
+        'orientation': _orientation(wanted.get('XMP-tiff:Orientation')),
+        'software': _text(wanted.get('XMP-xmp:CreatorTool')),
+        'title': _first_text(wanted, _TITLE_TAGS, _TITLE_MAX),
+        'caption': _first_text(wanted, _CAPTION_TAGS, _CAPTION_MAX, lines=True),
+        'keywords_read': keywords or None,
+    }
+    updates = {key: value for key, value in fields.items() if value is not None}
+    if when is not None:
+        updates |= {
+            'taken_local': when.local,
+            'taken_utc': when.utc,
+            'offset_minutes': when.offset,
+            'time_source': when.source,
+            'offset_source': when.offset_source,
+            'time_precision': when.precision,
+        }
+    if place is not None:
+        updates |= {'location': place, 'has_location': True}
+    if not updates:
+        return base
+    if base.exif_status == 'absent' or (base.exif_status == 'malformed' and when is not None):
+        updates['exif_status'] = 'ok'
+    return replace(base, **updates)
+
+
+def parse_capture(
+    tags: dict[str, Any], sidecar_tags: dict[str, Any] | None = None
+) -> CaptureMetadata:
+    """The capture metadata in ``tags`` (ExifTool ``-json -n -G1`` output of one file), and the
+    XMP sidecar's ``sidecar_tags`` (its own read) when the file has one beside it."""
+    parsed = _parse_embedded(tags)
+    return parsed if not sidecar_tags else _with_sidecar(parsed, sidecar_tags)
+
+
+def _parse_embedded(tags: dict[str, Any]) -> CaptureMetadata:
     wanted = {key: tags[key] for key in EXIFTOOL_TAGS if key in tags}
     unreadable = FILE_ERROR_KEY in tags
     if not wanted:
@@ -545,6 +640,7 @@ __all__ = [
     'OFFSET_SOURCE_LABELS',
     'PARSER_VERSION',
     'SERIAL_TAGS',
+    'SIDECAR_TAGS',
     'TIME_SOURCE_LABELS',
     'CaptureLocation',
     'CaptureMetadata',

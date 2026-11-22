@@ -9,8 +9,8 @@ use std::path::Path;
 
 use common::capture_json;
 use op_media::capture::{
-    EXIFTOOL_TAGS, FILE_ERROR_KEY, LocationPolicy, PARSER_VERSION, apply_location_policy,
-    parse_capture, unknown_capture,
+    EXIFTOOL_TAGS, FILE_ERROR_KEY, LocationPolicy, PARSER_VERSION, SIDECAR_TAGS,
+    apply_location_policy, parse_capture, parse_capture_with_sidecar, unknown_capture,
 };
 use serde_json::{Map, Value};
 
@@ -35,6 +35,13 @@ fn the_constants_are_the_python_ones() {
         .map(|t| t.as_str().unwrap())
         .collect();
     assert_eq!(tags, EXIFTOOL_TAGS);
+    let sidecar: Vec<&str> = c["sidecar_tags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t.as_str().unwrap())
+        .collect();
+    assert_eq!(sidecar, SIDECAR_TAGS);
     assert_eq!(c["file_error_key"], FILE_ERROR_KEY);
     assert_eq!(c["parser_version"], PARSER_VERSION);
 }
@@ -43,10 +50,23 @@ fn the_constants_are_the_python_ones() {
 fn every_parse_case_equals_python() {
     let c = cases();
     let rows = c["parse"].as_array().unwrap();
-    assert!(rows.len() > 400, "{} cases", rows.len());
+    assert!(rows.len() > 600, "{} cases", rows.len());
+    assert!(
+        rows.iter()
+            .filter(|c| c.get("sidecar_tags").is_some())
+            .count()
+            > 30
+    );
     let mut wrong = Vec::new();
     for case in rows {
-        let got = capture_json(&parse_capture(&tags_of(case)));
+        let meta = match case.get("sidecar_tags") {
+            Some(sidecar) => parse_capture_with_sidecar(
+                &tags_of(case),
+                sidecar.as_object().expect("sidecar_tags is an object"),
+            ),
+            None => parse_capture(&tags_of(case)),
+        };
+        let got = capture_json(&meta);
         if got != case["expected"] {
             wrong.push(format!(
                 "{}\n  tags: {}\n  rust:   {got}\n  python: {}",

@@ -174,3 +174,46 @@ async fn a_store_with_no_local_directory_cannot_read_an_original() {
     })
     .await;
 }
+
+/// An XMP sidecar as Lightroom writes one: ISO 8601 date with a zone, a title, a make.
+const SIDECAR: &str = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:tiff="http://ns.adobe.com/tiff/1.0/" xmlns:exif="http://ns.adobe.com/exif/1.0/"><dc:title><rdf:Alt><rdf:li xml:lang="x-default">Sidecar title</rdf:li></rdf:Alt></dc:title><tiff:Make>Side Maker</tiff:Make><exif:DateTimeOriginal>2024-06-01T09:30:00+02:00</exif:DateTimeOriginal></rdf:Description></rdf:RDF></x:xmpmeta>
+"#;
+
+#[tokio::test]
+async fn a_source_photo_takes_its_sidecar_and_an_uploaded_one_never_looks_for_one() {
+    bounded("capture_sidecar", async {
+        let store = Store::new(&[]);
+        let (plain, jpeg) = recorded("jpeg_exif_orientation_6.jpg");
+        let keys = [
+            store.source("lr/o6.jpg", &jpeg),
+            store.source("dt/o6.jpg", &jpeg),
+            store.source("none/o6.jpg", &jpeg),
+            store.landing("up.jpg", &jpeg),
+        ];
+        store.source("lr/o6.xmp", SIDECAR.as_bytes());
+        store.source("dt/o6.jpg.xmp", SIDECAR.as_bytes());
+        store.landing("up.xmp", SIDECAR.as_bytes());
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        for i in [0, 1] {
+            let doc = &got[i]["capture"];
+            assert_eq!(doc["title"], "Sidecar title", "{}", got[i]);
+            assert_eq!(doc["camera_make"], "Side Maker");
+            assert_eq!(doc["time_source"], "sidecar");
+            assert_eq!(doc["offset_source"], "exif_offset");
+            assert_eq!(doc["taken_local"], "2024-06-01T09:30:00");
+            assert_eq!(doc["taken_utc"], "2024-06-01T07:30:00");
+            assert_eq!(doc["offset_minutes"], 120);
+            assert_eq!(
+                doc["orientation"], plain["orientation"],
+                "kept from the file"
+            );
+        }
+        assert_eq!(
+            got[2]["capture"], plain,
+            "no sidecar: the file's own document"
+        );
+        assert_eq!(got[3]["capture"], plain, "an upload has no sidecar lookup");
+    })
+    .await;
+}

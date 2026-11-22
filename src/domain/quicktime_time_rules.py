@@ -8,7 +8,7 @@ instant (``offset_source`` ``make_table``), any other make or none gives floatin
 
 The table is data. ``scripts/codegen/capture_cases.py`` writes it to
 ``contracts/json/quicktime_time_rules.json``, the Rust reader embeds that file, and each row's
-``fixture`` (a tag set) becomes a generated case both readers must agree on. A make not in the
+``sample_make`` becomes the tag set of a generated case both readers must agree on. A make not in the
 table is never guessed: a row is added with a fixture when a file shows what the maker does.
 """
 
@@ -24,18 +24,15 @@ class QuickTimeRule:
 
     make: str
     writes_utc: bool
-    fixture: dict[str, Any]
-
-
-def _fixture(make: str) -> dict[str, Any]:
-    return {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': make}
+    sample_make: str
+    """How a file of this maker spells the make; the generated fixture is built around it."""
 
 
 RULES: Final[tuple[QuickTimeRule, ...]] = (
-    QuickTimeRule('apple', True, _fixture('Apple')),
-    QuickTimeRule('samsung', True, _fixture('samsung')),
-    QuickTimeRule('google', True, _fixture('Google')),
-    QuickTimeRule('gopro', False, _fixture('GoPro')),
+    QuickTimeRule('apple', True, 'Apple'),
+    QuickTimeRule('samsung', True, 'samsung'),
+    QuickTimeRule('google', True, 'Google'),
+    QuickTimeRule('gopro', False, 'GoPro'),
 )
 _BY_MAKE: Final = {rule.make: rule for rule in RULES}
 
@@ -46,7 +43,7 @@ def rule_for(make: str | None) -> QuickTimeRule | None:
 
 
 def rules_document() -> dict[str, Any]:
-    """The table as ``contracts/json/quicktime_time_rules.json`` holds it (fixtures stay here)."""
+    """The table as ``contracts/json/quicktime_time_rules.json`` holds it (the sample spellings stay here)."""
     return {
         'source': 'src/domain/quicktime_time_rules.py',
         'rules': [{'make': r.make, 'writes_utc': r.writes_utc} for r in RULES],

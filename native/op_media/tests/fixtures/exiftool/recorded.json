@@ -690,6 +690,25 @@
     "SourceFile": "scenario/video_no_date.mp4",
     "QuickTime:CreateDate": "0000:00:00 00:00:00"
    }
+  },
+  {
+   "name": "sidecar/sidecar_full",
+   "row": {
+    "SourceFile": "scenario/sidecar_full.xmp",
+    "XMP-exif:DateTimeOriginal": "2024:06:01 09:30:00+02:00",
+    "XMP-tiff:Make": "Side Maker",
+    "XMP-tiff:Model": "Side Model",
+    "XMP-aux:Lens": "Side Lens",
+    "XMP-tiff:Orientation": 3,
+    "XMP-xmp:CreatorTool": "Side Tool",
+    "XMP-dc:Title": "Side title",
+    "XMP-dc:Description": "Side caption",
+    "XMP-dc:Subject": "sidekw",
+    "XMP-lr:HierarchicalSubject": "A|B",
+    "XMP-exif:GPSLatitude": 47.5,
+    "XMP-exif:GPSLongitude": -8.25,
+    "Composite:GPSAltitude": -12
+   }
   }
  ]
 }

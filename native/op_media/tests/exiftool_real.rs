@@ -51,7 +51,7 @@ async fn the_real_exiftool_returns_the_recorded_rows_of_the_committed_images() {
     let mut jobs = Vec::new();
     for item in recorded["rows"].as_array().unwrap() {
         let name = item["name"].as_str().unwrap().to_owned();
-        if !name.starts_with("scenario/") {
+        if !name.starts_with("scenario/") && !name.starts_with("sidecar/") {
             let mut expected = item["row"].as_object().unwrap().clone();
             expected.remove("SourceFile");
             jobs.push((name, expected));

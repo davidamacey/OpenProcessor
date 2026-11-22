@@ -403,6 +403,26 @@ fn container_date(value: Option<&Value>) -> Option<ContainerDate> {
     Some((moment?, subsec, offset.as_deref().and_then(offset_of)))
 }
 
+/// The first valid date of `keys` in a sidecar's tags, as a time read from the sidecar. A date
+/// without a time of day is skipped; an offset it carries is the camera's.
+pub(super) fn sidecar_clock(tags: &Map<String, Value>, keys: &[&str]) -> Option<Clock> {
+    keys.iter().find_map(|key| {
+        let (moment, subsec, offset) = container_date(tags.get(*key))?;
+        let source = if offset.is_some() {
+            OffsetSource::ExifOffset
+        } else {
+            OffsetSource::None
+        };
+        Some(clock(
+            TimeSource::Sidecar,
+            moment,
+            subsec.as_ref(),
+            offset,
+            source,
+        ))
+    })
+}
+
 /// The date of a video container: an explicit offset tag, else the GPS clock of the same read,
 /// else the per-make table (the integer `QuickTime:CreateDate` only), else floating local time.
 /// A tag that is unset or garbled is skipped, never malformed.

@@ -167,7 +167,7 @@ def test_every_row_has_a_fixture_that_the_reader_reads_as_the_row_says() -> None
     assert len(RULES) >= 3
     assert len({r.make for r in RULES}) == len(RULES)
     for rule in RULES:
-        cap = parse_capture(dict(rule.fixture))
+        cap = parse_capture(capture_cases.rule_fixture(rule))
         assert cap.time_source == 'container', rule.make
         if rule.writes_utc:
             assert (cap.offset_source, cap.taken_local) == ('make_table', None), rule.make
