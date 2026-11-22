@@ -1,4 +1,4 @@
--- alembic revision: 0018b_adoptable_index
+-- alembic revision: 0018c_region_rejected_index
 --
 -- PostgreSQL database dump
 --
@@ -5703,6 +5703,13 @@ CREATE INDEX ix_item_state_held_back ON public.item_state USING btree (project_i
 --
 
 CREATE INDEX ix_item_state_photo_rank ON public.item_state USING btree (photo_key, rank, crop_id);
+
+
+--
+-- Name: ix_item_state_region_rejected; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_region_rejected ON public.item_state USING btree (project_id, item_key) WHERE ((region_rejected_count >= 1) AND (NOT excluded) AND (NOT region_validated));
 
 
 --
