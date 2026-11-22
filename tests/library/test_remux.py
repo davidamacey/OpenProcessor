@@ -244,3 +244,18 @@ def test_the_runner_is_given_the_jobs_cancel_flag(world, store) -> None:
     runner = Runner()
     execute(world, store, runner)
     assert runner.calls[0]['cancelled']() is False
+
+
+@pytest.mark.db
+def test_a_remux_whose_row_was_replaced_while_it_ran_removes_its_own_folder(world, store) -> None:
+    pg, _project, _vk, video_id, playable, _ctx = world
+
+    class Replacing(Runner):
+        def __call__(self, argv: list[str], **kwargs: Any) -> ffmpeg.RunResult:
+            result = super().__call__(argv, **kwargs)
+            sql(pg, 'DELETE FROM video_playables WHERE playable_key = %s', playable)
+            return result
+
+    execute(world, store, Replacing())
+    assert not folder_path(store, video_id, playable).exists()
+    assert playable_row(pg, playable) is None

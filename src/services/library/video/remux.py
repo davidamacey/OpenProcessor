@@ -147,14 +147,21 @@ class _Progress:
 async def _finish(
     ctx: JobContext, playable_key: int, store: _Store, folder: str, reason: str | None, **ready: Any
 ) -> None:
-    """Store the outcome; a failure removes the folder first, so no bytes outlive a failed row."""
+    """Store the outcome; a failure removes the folder first, so no bytes outlive a failed row.
+
+    A success the row no longer takes (it was replaced while the job ran) removes the folder too:
+    nothing else knows it.
+    """
     if reason is not None:
         await asyncio.to_thread(store.delete_prefix, folder)
+    stored = True
     async with ctx.session() as session:
         if reason is None:
-            await repo.set_ready(session, playable_key, ready['ready_s'], ready['bytes'])
+            stored = await repo.set_ready(session, playable_key, ready['ready_s'], ready['bytes'])
         else:
             await repo.set_failed(session, playable_key, reason)
+    if not stored:
+        await asyncio.to_thread(store.delete_prefix, folder)
 
 
 def _failure(reason: str) -> JobFailedError:
