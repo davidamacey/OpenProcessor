@@ -28,7 +28,7 @@ MAPPING = {
 
 
 async def _warnings(world: RecordWorld, **extra: Any) -> dict[str, Any]:
-    result, _ = await service.preview(None, world.request([A, B], MAPPING, **extra))
+    result, _ = await service.preview(world.request([A, B], MAPPING, **extra))
     assert result.ok, result.errors
     return {w.code + (f':{w.project}' if w.project else ''): w for w in result.warnings}
 

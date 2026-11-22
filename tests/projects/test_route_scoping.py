@@ -155,7 +155,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
             async def exists(**_k: Any) -> bool:
                 raise ConnectionError('disabled in test')
 
-    from src.routers.curation._common import _raw_opensearch_dep
     from src.services.projects import registry as registry_mod
 
     async def _fresh(self: Any) -> None:
@@ -164,7 +163,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(registry_mod.ProjectRegistry, 'ensure_fresh', _fresh)
 
     # GET /projects pages from Postgres; the listing itself is tested in test_projects_list_bounds.
-    from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
     from src.core.db_session import get_db
     from src.routers.curation import projects as projects_router
@@ -175,22 +173,14 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def _no_database() -> AsyncIterator[None]:
         yield None
 
-    async def _no_curation_opensearch() -> Any:
-        raise OpenSearchConnectionError('N/A', 'disabled in test', OSError('none'))
-
     monkeypatch.setattr(projects_router.projects_listing, 'fetch_page', _empty_page)
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _no_curation_opensearch)
     app.dependency_overrides[get_db] = _no_database
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        _NoOpenSearch()
-    )  # FastAPI parses a class here as a dependency with parameters
     app.dependency_overrides[get_async_triton] = lambda: (
         object()
     )  # FastAPI parses a class here as a dependency with parameters
     try:
         yield TestClient(app)
     finally:
-        app.dependency_overrides.pop(_raw_opensearch_dep, None)
         app.dependency_overrides.pop(get_async_triton, None)
         app.dependency_overrides.pop(get_db, None)
 

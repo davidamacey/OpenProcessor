@@ -70,7 +70,7 @@ async def test_class_identity_holds_through_a_combine(
 
     # The mapping is the combine service's own name-based suggestion, accepted as it stands.
     request = world.request(['proj-a', 'proj-b'], {})
-    preview, _ = await service.preview(None, request)
+    preview, _ = await service.preview(request)
     request = world.request(['proj-a', 'proj-b'], {
         p: [r.model_dump(exclude_none=True) for r in rows]
         for p, rows in preview.suggested_mapping.items()

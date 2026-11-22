@@ -63,7 +63,7 @@ async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
     from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
-    record = AutolabelRecord({None: ['a', 'b']}).install(monkeypatch)
+    AutolabelRecord({None: ['a', 'b']}).install(monkeypatch)
     assist_rows: dict[str, dict[str, Any]] = {}
 
     async def write_assist_answers(_meta: Any, rows: Any, _crops: Any) -> int:
@@ -87,7 +87,6 @@ async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
     result = await pipeline_auto_label(
-        opensearch=record,
         run_vlm=True,
         vlm_attributes=vlm_attributes,
     )

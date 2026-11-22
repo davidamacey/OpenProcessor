@@ -297,11 +297,10 @@ def client(registry: InMemoryRegistry, fake_os, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     from _class_registry_fake import serve_class_counts
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     serve_class_counts(app, monkeypatch, lambda: (0, 0, 0))
     with TestClient(app) as c:
         yield c
@@ -491,11 +490,10 @@ def test_keymap_save_failure_is_a_500_and_the_class_hotkey_survives(
 
     monkeypatch.setattr('src.routers.curation.keymap.save_keymap_doc', _boom)
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     with TestClient(app, raise_server_exceptions=False) as c:
         response = c.put(
             f'{PREFIX}/keymap',

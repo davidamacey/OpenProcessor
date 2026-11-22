@@ -22,7 +22,6 @@ from _content_fake import offline_files
 
 from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
 from curation.ingest_session_fakes import Sessions, count_sessions
-from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
 from src.domain.content_ref import imohash_hex
 from src.services.clustering import assign
@@ -64,7 +63,6 @@ class _Ensurer:
 def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
     labels = tmp_path / 'labels.txt'
     labels.write_text('gadget\nwidget\n')
-    os_fake = FakeIngestOpenSearch()
     profile = DetectionProfile(
         name='item',
         detector_model='proposer',
@@ -83,7 +81,6 @@ def _service(tmp_path: Path, ensurer: Any = None) -> CurationIngestService:
     detections = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
     triton = FakeTritonPool(detections)
     svc = CurationIngestService(
-        opensearch=os_fake,
         triton_pool=triton,
         registry=Registry(),  # type: ignore[arg-type]
         profile=profile,

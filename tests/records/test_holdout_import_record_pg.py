@@ -116,7 +116,7 @@ def app_client(world):
     from _curation_app import mount_curation_routers
 
     from src.core.dependencies import get_opensearch
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
     fake = AsyncMock()
@@ -130,7 +130,6 @@ def app_client(world):
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_opensearch] = lambda: fake
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_freezable] = lambda: None
     with TestClient(app) as client:

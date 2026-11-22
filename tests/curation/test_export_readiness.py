@@ -13,7 +13,6 @@ import json
 import uuid
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
@@ -75,7 +74,7 @@ async def test_export_manifest_records_the_dataset_export_id(tmp_path: Path) -> 
 
 def test_export_router_maps_nothing_to_export_to_422(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_fresh
 
     async def _refuse(self: Any, **_kw: Any) -> Any:
@@ -87,9 +86,6 @@ def test_export_router_maps_nothing_to_export_to_422(monkeypatch: pytest.MonkeyP
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        AsyncMock()
-    )  # FastAPI parses a class here as a dependency with parameters
     app.dependency_overrides[require_near_dup_fresh] = lambda: None  # the gate reads PostgreSQL
     app.dependency_overrides[get_db] = lambda: None  # the refused export never touches it
     r = TestClient(app).post('/curation/projects/default/export/yolo', json={})

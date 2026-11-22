@@ -45,7 +45,7 @@ MEMBERS = {'pending1', 'pending2', 'flag_unmatched', 'human_flag'}
 @pytest.fixture
 def served(world):
     from src.core.dependencies import get_opensearch
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     fake = AsyncMock()
     fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 1}}})
@@ -54,7 +54,6 @@ def served(world):
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_opensearch] = lambda: fake
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as client:
         crops = seed_items(world, SPECS)
         names = {v.hex: k for k, v in crops.items()}

@@ -72,7 +72,7 @@ def test_archive_busy_409_carries_typed_job_refs(monkeypatch) -> None:
         )
 
         with pytest.raises(RequestRejectedError) as exc_info:
-            await lifecycle.archive_project(client, slug='cars', expected_revision=record.revision)
+            await lifecycle.archive_project(slug='cars', expected_revision=record.revision)
 
         detail = exc_info.value.detail
         assert detail['error'] == 'project_busy'
@@ -165,7 +165,7 @@ def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch)
             lambda _rec: [busy.JobRef(kind='detection_worker', job_id='host-a')],
         )
         with pytest.raises(RequestRejectedError) as exc_info:
-            await lifecycle.archive_project(client, slug='cars', expected_revision=record.revision)
+            await lifecycle.archive_project(slug='cars', expected_revision=record.revision)
         message = exc_info.value.detail['message']
         assert 'detection_worker' in message or 'Detection worker' in message
         assert 'host-a' in message

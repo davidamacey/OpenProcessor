@@ -99,7 +99,6 @@ class TestPipelineClassIdScoping:
         )
 
         summary = await pipeline_auto_label(
-            opensearch=object(),
             vlm_batch_size=32,
             vlm_concurrency=8,
             max_vlm_crops=0,
@@ -128,7 +127,6 @@ class TestPipelineClassIdScoping:
         )
 
         summary = await pipeline_auto_label(
-            opensearch=object(),
             vlm_batch_size=32,
             vlm_concurrency=8,
             max_vlm_crops=0,
@@ -150,7 +148,6 @@ class TestVlmStageExplainsEmptySelection:
         from src.routers.curation.pipeline_public import pipeline_auto_label
 
         return await pipeline_auto_label(
-            opensearch=object(),
             vlm_batch_size=32,
             vlm_concurrency=8,
             max_vlm_crops=0,

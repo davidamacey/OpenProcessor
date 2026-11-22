@@ -172,7 +172,6 @@ def _service(
     detections = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
     triton = FakeTritonPool(detections)
     svc = CurationIngestService(
-        opensearch=os_fake,
         triton_pool=triton,
         registry=cast('Any', registry or _Registry(_Entry(7, 'widget'))),
         profile=profile,

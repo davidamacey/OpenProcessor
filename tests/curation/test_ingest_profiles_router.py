@@ -35,13 +35,11 @@ def pool(monkeypatch: pytest.MonkeyPatch) -> Pool:
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, pool: Pool) -> TestClient:
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     del pool
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    fake = object()  # the OpenSearch client: the ingest-profile routes never read it
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     return TestClient(app)
 
 

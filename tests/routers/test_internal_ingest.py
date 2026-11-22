@@ -19,7 +19,6 @@ from fastapi import FastAPI
 from src.clients.photo_path import KeptFile, PhotoPathError, PhotoPathUnavailableError
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, ProjectStatus, resources_for_new
-from src.core.dependencies import get_curation_opensearch
 from src.core.disk_space import require_disk_space
 from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
@@ -140,7 +139,6 @@ async def client(fake_world: dict[str, Any]):
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[require_disk_space] = lambda: None
-    app.dependency_overrides[get_curation_opensearch] = lambda: object()
     app.dependency_overrides[_common._registry_dep] = lambda: object()
     app.exception_handler(EngineUnavailableError)(engine_unavailable_response)
     install_project_exception_handlers(app)

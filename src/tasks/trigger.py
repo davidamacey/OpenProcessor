@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from src.services.curation import vlm_batch
 from src.services.curation.auto_label_run import run_auto_label
 from src.services.curation.autolabel.progress import JobProgress, PauseRequestedError, failed_stages
-from src.services.curation.job_binding import bound_job_project, opensearch_client, project_record
+from src.services.curation.job_binding import bound_job_project, project_record
 from src.services.jobs.vlm_batch_sweep import run_sweep
 from src.tasks.app import app
 from src.tasks.runtime.context import Paused
@@ -20,8 +20,6 @@ from src.tasks.runtime.register import register_job
 
 if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
-
-_FACTORIES = {'opensearch': opensearch_client}
 
 
 async def autolabel(ctx: JobContext) -> dict[str, Any] | Paused:
@@ -34,12 +32,11 @@ async def autolabel(ctx: JobContext) -> dict[str, Any] | Paused:
     record = await project_record(ctx)
     params = dict(ctx.params)
     with bound_job_project(ctx, record):
-        opensearch = await ctx.client('opensearch')
         progress = JobProgress(ctx)
         stop = asyncio.Event()
         flusher = asyncio.create_task(progress.flush_loop(stop))
         try:
-            result = await run_auto_label(opensearch=opensearch, progress=progress, **params)
+            result = await run_auto_label(progress=progress, **params)
         except PauseRequestedError:
             return Paused()
         except asyncio.CancelledError:
@@ -112,6 +109,6 @@ def vlm_batch_staging_sweep() -> None:
     run_sweep()
 
 
-register_job('autolabel', autolabel, client_factories=_FACTORIES)
-register_job('vlm_label_batch', vlm_label_batch, client_factories=_FACTORIES)
-register_job('vlm_verify_region_batch', vlm_verify_region_batch, client_factories=_FACTORIES)
+register_job('autolabel', autolabel)
+register_job('vlm_label_batch', vlm_label_batch)
+register_job('vlm_verify_region_batch', vlm_verify_region_batch)

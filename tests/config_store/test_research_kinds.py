@@ -58,15 +58,12 @@ def _default_project(pg):
 def client(pg_env) -> TestClient:
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.routers.curation.projects import global_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.include_router(global_router, prefix='/curation')
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        object()
-    )  # FastAPI reads a bare class as a dependency with parameters
     return TestClient(app)
 
 

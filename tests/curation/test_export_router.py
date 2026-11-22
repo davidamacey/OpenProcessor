@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import pytest
 from _route_helpers import api_routes
@@ -211,15 +211,12 @@ async def test_export_yolo_response_surfaces_skipped_items(
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake_os = AsyncMock()
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None
     app.dependency_overrides[get_db] = lambda: None  # the services are fakes; none reads it

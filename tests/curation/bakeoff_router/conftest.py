@@ -80,9 +80,7 @@ def client() -> TestClient:
     mount_curation_routers(app, curation_router)
     # The registry-reading routes take the OpenSearch dependency; the in-memory registry
     # needs no cluster behind it.
-    from src.routers.curation import _raw_opensearch_dep
 
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: None
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

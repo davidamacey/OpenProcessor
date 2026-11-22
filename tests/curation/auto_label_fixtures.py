@@ -56,7 +56,7 @@ def job_dir(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     fake_os = AsyncMock()
     # No settings doc -> every axis resolves to its process default.
@@ -65,7 +65,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None

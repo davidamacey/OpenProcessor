@@ -45,11 +45,10 @@ def fake_os() -> _RecordingOS:
 def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_registry: Any) -> Any:
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     embedding_registry.add(new_space(Target.ITEM, 'mobileclip2_s2'), primary=True)
     app = mount_curation_routers(FastAPI(), curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     bind_app(app, monkeypatch)
     with TestClient(app) as c:
         yield c

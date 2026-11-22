@@ -69,7 +69,7 @@ def report_of(issues: list[CombineIssue]) -> ValidationReport:
     )
 
 
-async def preview(client: Any, request: CombineRequest) -> tuple[CombinePreview, Analysis | None]:
+async def preview(request: CombineRequest) -> tuple[CombinePreview, Analysis | None]:
     """The dry run. Nothing is written; the analysis is returned too so
     ``start`` can persist exactly what was previewed."""
     records, errors = await resolve_sources(request)
@@ -78,7 +78,7 @@ async def preview(client: Any, request: CombineRequest) -> tuple[CombinePreview,
     slug_available = not any(e.code in _SLUG_ERRORS for e in errors)
     if len(records) != len(request.sources):
         return _unreadable(request, errors, warnings, slug_available), None
-    analysis = await analyze(client, request, records, target_keys=target_space_keys())
+    analysis = await analyze(request, records, target_keys=target_space_keys())
     states = [await source_state(r) for r in records]
     result = build_preview(
         analysis,
@@ -109,13 +109,13 @@ def _unreadable(
     )
 
 
-async def start(client: Any, request: CombineStartRequest) -> dict[str, str]:
+async def start(request: CombineStartRequest) -> dict[str, str]:
     """Validate, create the ``building`` target, persist the plan and queue the job.
 
     Returns ``{job_id, target}``; the work runs in a worker (``combine``, scope: the target).
     """
     plain = CombineRequest.model_validate(request.model_dump(exclude={'expected_preview_sha'}))
-    result, analysis = await preview(client, plain)
+    result, analysis = await preview(plain)
     if not result.ok or analysis is None:
         raise rejection(
             422,

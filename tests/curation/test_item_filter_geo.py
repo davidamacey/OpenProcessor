@@ -19,7 +19,6 @@ from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
 from src.routers.curation import (
     _item_filter_params as params_module,
-    _raw_opensearch_dep,
     images_view,
     map as map_route,
     router as curation_router,
@@ -112,7 +111,6 @@ def _client(fake: Any, monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -
     _policy(monkeypatch, policy)
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
 
     async def no_database() -> Any:
         yield None

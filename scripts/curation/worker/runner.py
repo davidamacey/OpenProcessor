@@ -140,15 +140,15 @@ async def run(args: argparse.Namespace) -> int:
     Replaces the burst pattern (fetch -> gather all -> bulk write -> repeat)
     with a continuous flow:
 
-      Producer task: pulls _ItemTask batches from OpenSearch, builds the
+      Producer task: pulls _ItemTask batches from the record store, builds the
         crop JPEG in a thread (RAM cache or HDD fallback), and feeds a
         bounded asyncio.Queue. Tracks an ``in_flight`` set so it
         doesn't re-fetch crops the consumers haven't finished updating
-        in OS yet.
+        in the store yet.
 
       Writer task: drains completed tasks via asyncio.Queue and bulk-
-        updates OpenSearch on a small interval (or when a soft-batch
-        threshold hits). Decoupled from consumers so OS writes don't
+        updates the record store on a small interval (or when a soft-batch
+        threshold hits). Decoupled from consumers so store writes don't
         block GPU work.
 
       Consumer tasks (N = ``--concurrency``): pull from input queue,

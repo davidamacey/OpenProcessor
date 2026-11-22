@@ -80,11 +80,10 @@ def fake_os() -> _RecordingOS:
 def _mounted_app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     return app
 
 

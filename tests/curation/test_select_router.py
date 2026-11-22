@@ -294,14 +294,13 @@ async def test_compute_diverse_order_cache_hits_when_k_caps_the_order(
 
 @pytest.fixture
 def crops_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     fake_os = AsyncMock()
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
 
     async def no_database():
         yield None
@@ -399,7 +398,7 @@ class _FakePool:
 @pytest.fixture
 def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     pool = _FakePool()
 
@@ -432,7 +431,6 @@ def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     mount_curation_routers(app, curation_router)
     fake_os = AsyncMock()
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
 
     async def no_database():
         yield None

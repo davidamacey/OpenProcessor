@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.routers.curation import projects as projects_router
 from src.services.projects import listing
@@ -30,12 +29,8 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> list[int | None]:
         limits.append(limit)
         return [], None, 0
 
-    async def no_opensearch() -> Any:
-        raise OpenSearchConnectionError('N/A', 'offline', OSError('none'))
-
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: _Registry())
     monkeypatch.setattr(projects_router.projects_listing, 'fetch_page', fake_fetch)
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', no_opensearch)
     return limits
 
 

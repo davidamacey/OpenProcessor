@@ -33,7 +33,7 @@ def _seg() -> FakeSegmenter:
 
 @pytest.fixture
 def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dict[str, Any]:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     servable_root(photo_front.root, monkeypatch)
     path = Path(photo_front.put('a.jpg', jpeg_bytes()))
@@ -58,7 +58,6 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dic
     monkeypatch.delenv('OP_SEGMENTER_URL', raising=False)
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     return {
         'client': TestClient(app),
         'fake': fake,

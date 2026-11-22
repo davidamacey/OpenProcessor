@@ -20,7 +20,7 @@ from src.services.curation.assist_loop.node_step import RunControl
 from src.services.curation.assist_loop.record import LoopRecord
 from src.services.curation.assist_loop.snapshots import SnapshotStore
 from src.services.curation.assist_loop.vlm_failure import VlmFailedError
-from src.services.curation.job_binding import bound_job_project, opensearch_client, project_record
+from src.services.curation.job_binding import bound_job_project, project_record
 from src.services.jobs.blockers import PROJECT_PAUSED, VLM_UNAVAILABLE, project_is_paused, vlm_ready
 from src.tasks.runtime.context import Paused, Yield
 from src.tasks.runtime.register import register_job
@@ -32,7 +32,6 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
-_FACTORIES = {'opensearch': opensearch_client}
 
 
 def _project_paused(session: Session, ctx_project: Any) -> bool:
@@ -101,4 +100,4 @@ async def assist_loop(ctx: JobContext) -> dict[str, Any] | Paused | Yield:
     }
 
 
-register_job('assist_loop', assist_loop, client_factories=_FACTORIES)
+register_job('assist_loop', assist_loop)

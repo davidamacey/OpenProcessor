@@ -46,7 +46,7 @@ def _client(count: int, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, di
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     registry = InMemoryRegistry()
     registry.add('widget', group='thing')
@@ -76,7 +76,6 @@ def _client(count: int, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, di
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     fake = QueryFakeOpenSearch({ITEMS: docs})
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     app.dependency_overrides[get_db] = lambda: None
     monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
     return TestClient(app), {'widget': registry.load().classes[0].class_id, **seen}
