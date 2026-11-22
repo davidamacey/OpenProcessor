@@ -317,6 +317,9 @@ class _CatalogConn:
     def fetchall(self) -> list[tuple[str]]:
         return [(c,) for c in self.identity]
 
+    def fetchone(self) -> tuple[int]:
+        return (0,)
+
 
 def test_the_row_hash_leaves_out_timestamps_and_identity_columns() -> None:
     conn = _CatalogConn(['box_row_key'])
@@ -329,18 +332,31 @@ def test_the_row_hash_leaves_out_timestamps_and_identity_columns() -> None:
     assert conn.statements[0][1] == ('public', 'box_state')
 
 
-def test_the_drop_keeps_the_photo_summary_and_its_deltas() -> None:
+def test_the_drop_empties_every_summary_and_the_whole_delta_log() -> None:
     import uuid
 
-    from src.domain.tallies import KIND_PHOTOS
+    from src.db.repos.sum_compact import SPECS
 
     conn = _CatalogConn([])
     rebuild._drop_derived(conn, uuid.uuid4())
     deleted = [s for s, _ in conn.statements]
-    assert 'DELETE FROM sum_photos WHERE project_id = %s' not in deleted
-    assert 'DELETE FROM sum_items WHERE project_id = %s' in deleted
+    for spec in SPECS:  # the photo summary too: rebuild_tallies is the path that must restore it
+        assert f'DELETE FROM {spec.table} WHERE project_id = %s' in deleted
+    assert 'DELETE FROM sum_deltas WHERE project_id = %s' in deleted
     assert 'DELETE FROM item_state WHERE project_id = %s' in deleted
-    delta = [(s, p) for s, p in conn.statements if 'sum_deltas' in s]
-    assert len(delta) == 1
-    assert 'kind <> %s' in delta[0][0]
-    assert delta[0][1][1] == KIND_PHOTOS
+
+
+def test_every_summary_view_is_copied_without_its_zero_rows_and_compared_both_ways() -> None:
+    import uuid
+
+    from src.db.repos.sum_compact import SPECS
+
+    conn = _CatalogConn([])
+    rebuild._summary_snapshot(conn, uuid.uuid4(), 'before')
+    assert len(conn.statements) == len(SPECS)
+    for (statement, _), spec in zip(conn.statements, SPECS, strict=True):
+        assert f'FROM {spec.view}' in statement
+        assert 'n <> 0' in statement
+    conn.statements.clear()
+    assert rebuild._compare_summaries(conn) == {spec.table: 0 for spec in SPECS}
+    assert 'EXCEPT' in conn.statements[0][0]

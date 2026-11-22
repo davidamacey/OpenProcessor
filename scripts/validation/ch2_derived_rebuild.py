@@ -2,10 +2,12 @@
 """Chapter 2 acceptance steps 2 and 3: the derived tables come back from the record (plan 15c section 4).
 
 ``--step states`` (step 2): snapshot ``item_state`` and ``box_state`` (a hash per row, without
-``created_at``, ``updated_at`` and identity columns), delete them with the summary tables the fold feeds and
-their ``sum_deltas`` (not the photo summary: see ``_drop_derived``),
-rebuild with ``rebuild_states``, then ``rebuild_tallies`` must correct no key, and every state row must
-equal its earlier hash. The vector tables are hashed before and after: the rebuild must not touch them.
+``created_at``, ``updated_at`` and identity columns) and every summary (its ``_now`` view, zero rows left out),
+delete them with the summary tables and ``sum_deltas`` of the project, rebuild with ``rebuild_states`` and
+``rebuild_tallies`` (the product's path for every summary kind), and every state row and every summary row must
+equal its earlier value. ``rebuild_tallies`` must correct no key of a kind the fold feeds; the photo summary
+(``KIND_PHOTOS``) comes from photo and capture rows the fold does not replay, so it is restored by a
+correction and only its result is compared. The vector tables are hashed before and after: the rebuild must not touch them.
 (There is no ``VectorIndex.rebuild`` in the tree yet; the approximate index is gate B's.)
 
 ``--step results`` (step 3): save every rebuildable result row (no ``op_id``, no ``import_id``) of the
@@ -138,21 +140,44 @@ def _vector_digest(conn: Any, project: uuid.UUID) -> dict[str, tuple[int, int]]:
 
 
 def _drop_derived(conn: Any, project: uuid.UUID) -> None:
-    """Empty what ``rebuild_states`` regenerates: the state, the summaries it feeds and their deltas.
-
-    The photo summary (``tallies.KIND_PHOTOS``) is kept with its deltas: ingest writes it from the photo
-    and capture rows, which the fold does not replay, so only ``rebuild_tallies`` can restore it and a
-    correction of that kind says nothing about the fold.
-    """
+    """Empty the derived tables of the project: the state, every summary and the delta log."""
     from src.db.repos.sum_compact import SPECS
-    from src.domain.tallies import KIND_PHOTOS
 
-    tables = [*STATE_TABLES, *(spec.table for spec in SPECS if spec.kind != KIND_PHOTOS)]
+    tables = [*STATE_TABLES, *(spec.table for spec in SPECS), 'sum_deltas']
     for table in dict.fromkeys(tables):
         conn.execute(f'DELETE FROM {table} WHERE project_id = %s', (project,))  # nosec B608  names of the code
-    conn.execute(
-        'DELETE FROM sum_deltas WHERE project_id = %s AND kind <> %s', (project, KIND_PHOTOS)
-    )
+
+
+def _summary_snapshot(conn: Any, project: uuid.UUID, tag: str) -> list[str]:
+    """Copy each summary's ``_now`` view (rows with a non-zero measure) into ``ch2_gate``; the tables made."""
+    from src.db.repos.sum_compact import SPECS
+
+    made = []
+    for spec in SPECS:
+        columns = ', '.join([*spec.keys, *spec.measures])
+        live = ' OR '.join(f'{m} <> 0' for m in spec.measures)
+        name = f'{SCHEMA}.s{spec.kind}_{tag}'
+        conn.execute(
+            f'CREATE TABLE {name} AS SELECT {columns} FROM {spec.view} '  # nosec B608  names of the code
+            f'WHERE project_id = %s AND ({live})',
+            (project,),
+        )
+        made.append(f's{spec.kind}')
+    return made
+
+
+def _compare_summaries(conn: Any) -> dict[str, int]:
+    """Per summary: rows that differ between the ``before`` and ``after`` copies (either side only)."""
+    differ = {}
+    from src.db.repos.sum_compact import SPECS
+
+    for spec in SPECS:
+        b, a = f'{SCHEMA}.s{spec.kind}_before', f'{SCHEMA}.s{spec.kind}_after'
+        differ[spec.table] = conn.execute(
+            f'SELECT (SELECT count(*) FROM (SELECT * FROM {b} EXCEPT SELECT * FROM {a}) x) '  # nosec B608
+            f'+ (SELECT count(*) FROM (SELECT * FROM {a} EXCEPT SELECT * FROM {b}) y)'
+        ).fetchone()[0]
+    return differ
 
 
 def _anchor(conn: Any, project: uuid.UUID) -> int:
@@ -220,6 +245,7 @@ def _states_round(
     _say('snapshot of item_state and box_state, digest of the vector tables')
     for table, key in STATE_TABLES.items():
         _snapshot(conn, project, table, key, 'before')
+    _summary_snapshot(conn, project, 'before')
     vectors_before = _vector_digest(conn, project)
     states_before = {t: conn.execute(f'SELECT count(*) FROM {t} WHERE project_id = %s', (project,)).fetchone()[0]  # nosec B608
                      for t in STATE_TABLES}  # fmt: skip
@@ -246,11 +272,23 @@ def _states_round(
                 f'{table} equals before ({states_before[table]} rows)', diff.ok, diff.render(table)
             )
         )
+    from src.domain.tallies import KIND_PHOTOS
+
+    fold_kinds = {kind: n for kind, n in corrected.items() if kind != KIND_PHOTOS}
     results.append(
         _report(
-            'rebuild_tallies corrects no key',
-            not any(corrected.values()),
+            'rebuild_tallies corrects no key of a kind the fold feeds',
+            not any(fold_kinds.values()),
             f'corrected per kind: {corrected}',
+        )
+    )
+    _summary_snapshot(conn, project, 'after')
+    differ = _compare_summaries(conn)
+    results.append(
+        _report(
+            'every summary equals before (rebuild_tallies restored it)',
+            not any(differ.values()),
+            f'rows that differ per summary: {differ}',
         )
     )
     results.append(
