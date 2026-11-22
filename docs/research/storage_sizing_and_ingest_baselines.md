@@ -1,8 +1,8 @@
 # Storage sizing and ingest baselines
 
 Status: **partially done**. Issues: #45 (public COCO baseline set and results in
-`docs/PERFORMANCE.md`), #56 (quantization and retention benchmarks), #53 (shard budget per
-project). The measurements below are done and still true for the default schema. Open: publish a
+`docs/PERFORMANCE.md`), #56 (quantization and retention benchmarks), #53 (index count per
+project, closed with the per-project indexes in chapter 2). The measurements below are done; they were taken on the per-project index schema that chapter 2 removed and describe OpenSearch, not the PostgreSQL record. Open: publish a
 re-measured table from the public baseline set in `docs/PERFORMANCE.md`, benchmark quantization
 on real embeddings, and add retention and index-partitioning guidance.
 
@@ -35,8 +35,8 @@ two exist (8.4 KB). With it off the same index measured about 25 KB per vector.
 One query form misbehaves with derived source on: a search or scroll whose `_source` list names
 the bare nested field (`region_box_embeddings`) returns the number `1` instead of each vector.
 Leaf paths (`region_box_embeddings.embedding`), GET, mget, inner_hits, partial `_update` and
-`_reindex` all return real vectors. The code uses one helper, `box_vector_source_includes`, that
-returns leaf paths. Do not drop vectors with `_source.excludes`: a partial `_update` then loses
+`_reindex` all return real vectors. The code then used one helper, `box_vector_source_includes`, that
+returned leaf paths (removed with the per-project indexes in chapter 2). Do not drop vectors with `_source.excludes`: a partial `_update` then loses
 them. Indexes created before the derived-source fix keep the old static setting until recreated.
 
 Measurement lesson: right after a load or force-merge, segment files held by open readers inflate

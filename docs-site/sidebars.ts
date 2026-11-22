@@ -119,6 +119,7 @@ const sidebars: SidebarsConfig = {
         'reference/licenses',
         'reference/performance',
         'developer-guide/screenshots',
+        'developer-guide/storage-record',
         'developer-guide/restart-after-update',
         'developer-guide/native-engine-comparison',
       ],
