@@ -85,8 +85,9 @@ class ClusterCard(TypedDict):
         int,
         Field(
             description=(
-                'The review queue sort key. Interim, until the owner decides what needs review '
-                'means for a cluster: the live members that are not validated yet.'
+                'The review queue sort key: the live objects in the cluster that no person '
+                'confirmed yet (not validated). An import-validated label counts as confirmed, '
+                'the same as the lock rule treats it.'
             )
         ),
     ]

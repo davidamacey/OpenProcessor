@@ -248,10 +248,10 @@ async def test_an_uncounted_review_tab_is_left_out_never_zero(
 
 
 @pytest.mark.asyncio
-async def test_the_interim_review_count_is_the_live_members_not_yet_validated(
+async def test_the_review_count_is_the_live_members_no_person_confirmed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Until owner question 14.3-1 is answered the chip counts ``n_live - validated_live``."""
+    """The chip counts the live members no person confirmed: ``n_live - validated_live``."""
     cards = await cards_by_id(
         monkeypatch,
         card_row(1, 5, validated=2),

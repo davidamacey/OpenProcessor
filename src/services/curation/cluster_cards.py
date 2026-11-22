@@ -94,8 +94,8 @@ def row_to_card(row: reads.CardRow) -> ClusterCard:
         det_share = det_top_n / sum(row.detectors.values())
     state: ValidationState = validation_state(size, row.validated)
     named = display_name_of({'class_name': top_name, 'detector_class_name': detector_top}, '')
-    # Interim until owner question 14.3-1 (what "needs review" means for a cluster) is answered:
-    # the live members that are not validated yet. Both counts come from the same read.
+    # What needs review: the live members no person confirmed (not validated; an import-validated
+    # label counts as confirmed, as in the lock rule). Both counts come from the same read.
     needs_review = row.n - row.validated
     return {
         'cluster_uid': str(row.cluster_uid),
