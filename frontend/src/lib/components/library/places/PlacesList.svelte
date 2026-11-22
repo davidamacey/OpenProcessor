@@ -86,9 +86,7 @@
   <nav aria-label="Where you are in Places" class="mb-3" data-testid="places-trail">
     <ol class="flex flex-wrap items-center gap-1 text-body text-fg-2">
       <li>
-        <a class="rounded-chip hover:text-fg-1" href={resolve(here([]) as '/')}
-          >All places</a
-        >
+        <a class="btn-sm btn-ghost" href={resolve(here([]) as '/')}>All places</a>
       </li>
       {#each trail as step, i (step.key)}
         <li class="flex items-center gap-1">
@@ -101,9 +99,8 @@
               data-testid="place-trail-photos">Show photos in {step.name}</a
             >
           {:else}
-            <a
-              class="rounded-chip hover:text-fg-1"
-              href={resolve(here(trail.slice(0, i + 1)) as '/')}>{step.name}</a
+            <a class="btn-sm btn-ghost" href={resolve(here(trail.slice(0, i + 1)) as '/')}
+              >{step.name}</a
             >
           {/if}
         </li>

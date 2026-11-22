@@ -427,3 +427,12 @@ def test_places_and_tracks_have_no_axe_violations(stub, page, app_url, width, se
         for v in result['violations']
     ]
     assert found == [], json.dumps(found, indent=2)
+
+
+def test_the_trail_links_are_at_least_24_px_high(stub, page, app_url):
+    _places(stub, page, app_url, '?in=country%3APT~Portugal&in=admin1%3APT.14~Lisbon')
+    links = page.get_by_test_id('places-trail').get_by_role('link')
+    expect(links.first).to_be_visible()
+    for i in range(links.count()):
+        box = links.nth(i).bounding_box()
+        assert box['height'] >= 24 and box['width'] >= 24, (i, box)
