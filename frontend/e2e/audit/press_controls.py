@@ -249,11 +249,22 @@ def own_state(target: Any) -> str | None:
         return None
 
 
-def focus_is_back(target: Any) -> bool:
+def focus_is_back(target: Any, wait_ms: int = 0) -> bool:
+    """Whether focus is on `target` (or inside it), waiting up to `wait_ms` for a screen that puts it
+    back only after its next render (a grid or map re-drawn when its dialog closes)."""
     try:
-        return bool(target.evaluate(FOCUS_BACK_JS, timeout=READ_WAIT_MS))
+        handle = target.element_handle(timeout=READ_WAIT_MS)
     except collect_controls.PlaywrightError:
         return False
+    if handle is None:
+        return False
+    try:
+        if wait_ms <= 0:
+            return bool(handle.evaluate(FOCUS_BACK_JS))
+        target.page.wait_for_function(FOCUS_BACK_JS, arg=handle, timeout=wait_ms)
+    except collect_controls.PlaywrightError:
+        return False
+    return True
 
 
 def _destination_loaded(page: Any) -> bool:
@@ -278,7 +289,7 @@ def _close_with_escape(page: Any, target: Any, record: dict[str, Any], dialogs_b
     except collect_controls.PlaywrightError:
         record['closed_on_escape'] = False
         return
-    record['focus_returned'] = focus_is_back(target)
+    record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS)
 
 
 def press_all(

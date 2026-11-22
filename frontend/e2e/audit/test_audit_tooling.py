@@ -315,6 +315,20 @@ def test_a_control_that_leaves_the_page_during_a_press_is_a_change_not_a_timeout
     assert press_controls.focus_is_back(gone) is False
 
 
+def test_focus_that_returns_after_the_next_render_counts_as_returned(page):
+    # A grid or map re-renders after its dialog closes and only then puts focus back on the
+    # opener; reading focus at once would call that a failure.
+    page.set_content(
+        '<main><button data-audit-id="0" id="opener">Open</button><input id="other"></main>'
+        '<script>document.getElementById("other").focus();'
+        'setTimeout(() => document.getElementById("opener").focus(), 300);</script>'
+    )
+    opener = page.locator('[data-audit-id="0"]')
+    assert press_controls.focus_is_back(opener, wait_ms=press_controls.ESCAPE_WAIT_MS) is True
+    page.locator('#other').focus()
+    assert press_controls.focus_is_back(opener) is False
+
+
 SLOW_ROUTER = {
     '/a': f"""<main>
       <a href="/b" {NAV_BUTTON} onclick="event.preventDefault();

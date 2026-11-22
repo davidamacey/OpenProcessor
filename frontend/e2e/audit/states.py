@@ -1191,7 +1191,7 @@ def _places_search_views() -> list[View]:
             f'{data.LIBRARY_URL}/tracks/{stubs.TRACK_ID}',
             (
                 State('full', everything, '[data-testid=track-pin]'),
-                State('empty', bare_track, '[data-testid=track-no-points]'),
+                State('empty', bare_track, '[data-testid=empty-state]'),
                 State(
                     'loading',
                     held(everything, r'/library/tracks/[^/]+$', fail=False),
