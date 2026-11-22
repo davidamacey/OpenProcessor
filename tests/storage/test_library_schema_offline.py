@@ -271,3 +271,10 @@ def test_the_downgrade_undoes_every_object_it_made() -> None:
     for table, name in plan.CLOSED_LISTS:
         if table != 'projects':
             assert re.search(rf'ALTER TABLE {table} ADD CONSTRAINT {name} CHECK .* NOT VALID;', sql)
+
+
+def test_the_entity_edge_result_key_is_the_primary_key_the_upsert_conflicts_on() -> None:
+    from src.db.repos.results import RESULT_SPECS
+
+    primary = tuple(Base.metadata.tables['entity_edges'].primary_key.columns.keys())
+    assert RESULT_SPECS['entity_edges'].key == primary

@@ -66,7 +66,10 @@ RESULT_SPECS: dict[str, ResultSpec] = {
     'item_projections': ResultSpec(ItemProjection, ('item_key',)),
     'assist_answers': ResultSpec(AssistAnswer, ('item_key',)),
     'faces': ResultSpec(Face, ('project_id', 'face_id')),
-    'entity_edges': ResultSpec(EntityEdge, ('entity_key', 'subject_kind', 'subject_key')),
+    # the analyser is in the key: the grouping, review and prototype edges of one face coexist
+    'entity_edges': ResultSpec(
+        EntityEdge, ('entity_key', 'subject_kind', 'subject_key', 'analyser_id')
+    ),
     'photo_derivatives': ResultSpec(PhotoDerivative, ('photo_key',)),
     'photo_signals': ResultSpec(PhotoSignal, ('photo_key',)),
     'photo_places': ResultSpec(PhotoPlace, ('photo_key',)),
