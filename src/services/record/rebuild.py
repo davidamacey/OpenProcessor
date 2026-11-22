@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from src.db.repos.items import item_keys_after, photo_keys_of_items
-from src.db.repos.photos import lock_photos
+from src.db.repos.photo_locks import lock_photos
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 from src.tasks.runtime.context import JobResult, Paused

@@ -37,7 +37,8 @@ from src.db.repos.items import (
     item_keys_by_crop_id,
     item_keys_of_photos,
 )
-from src.db.repos.photos import load_photos, lock_photos
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.photos import load_photos
 from src.db.repos.results import ResultWrite
 from src.db.repos.vectors import delete_box_vectors_of_items, delete_vectors
 from src.domain.claim_match import DetectionRef, match_items

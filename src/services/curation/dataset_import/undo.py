@@ -25,8 +25,8 @@ from src.config.project_context import current_project_key
 from src.db.repos.classes import class_item_counts
 from src.db.repos.import_rows import delete_import_rows
 from src.db.repos.items import item_keys_of_photos
+from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_provenance import delete_import_provenance, import_provenance_statement
-from src.db.repos.photos import lock_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import LiveOperation, withdraw_operation
 from src.domain.claim_builders_import import IMPORT_DROPPED_REASON

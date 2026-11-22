@@ -315,6 +315,7 @@ ADDED_COLUMNS_0017C = {'claims': ('carried_actor_kind',)}
 NAMED_CHECKS_0017C = {'ck_claims_carried_actor_kind'}
 # revision 0019 (chapter 4, G0a): the columns it appends; written out in _library_plan.py
 ADDED_COLUMNS_0019 = library.ADDED_COLUMNS
+ADDED_COLUMNS_0019A = {'entities': ('machine_name',)}
 
 COLUMNS_NOW = {
     **{
@@ -323,6 +324,7 @@ COLUMNS_NOW = {
             *ADDED_COLUMNS_0011.get(t, ()),
             *ADDED_COLUMNS_0017C.get(t, ()),
             *ADDED_COLUMNS_0019.get(t, ()),
+            *ADDED_COLUMNS_0019A.get(t, ()),
         )
         for t, c in COLUMNS.items()
     },

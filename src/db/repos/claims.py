@@ -17,13 +17,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, case, exists, null, select, text
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID, insert as pg_insert
 from sqlalchemy.orm import aliased
 
 from src.db.models.claims import Claim as ClaimRow
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
 from src.db.repos.upserts import any_of
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
@@ -79,9 +79,61 @@ _OF_PHOTOS = text(
     """  # nosec B608  column names come from the CLAIM_COLUMNS constant, values are bound
 ).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
 
+
+def _owned(owner: str, where: str) -> str:
+    """The claims ``where`` selects, each under its ``owner`` (an expression over ``c``), and the
+    withdraws naming them under their target's owner, in claim order per owner: the shape of
+    :data:`_OF_PHOTOS` for the gallery loaders."""
+    return f"""
+    WITH body AS (
+      SELECT {owner} AS owner, {_QUALIFIED} FROM claims c WHERE {where}
+    )
+    SELECT owner, {_COLUMN_LIST} FROM body
+    UNION ALL
+    SELECT b.owner, {_W_QUALIFIED}
+    FROM body b JOIN claims w ON w.withdraws_claim_id = b.claim_id
+    ORDER BY owner, claim_id
+    """  # nosec B608  column names come from the CLAIM_COLUMNS constant, values are bound
+
+
+_KEYS = ARRAY(BigInteger())
+# The photo and media claims of a set of photos (``ix_claims_photo``): what fold_photo reads. A media
+# claim on a video has no photo_key and is not among them.
+_OF_PHOTO_STATE = text(
+    _owned('c.photo_key', "c.photo_key = ANY(:photos) AND c.subject_kind IN ('photo', 'media')")
+).bindparams(bindparam('photos', type_=_KEYS))
+# The field claims of a set of entities, without their member claims: the predicate is the one of the
+# partial index ``ix_claims_entity_fields``, so the planner can use it.
+_OF_ENTITY_FIELDS = text(
+    _owned(
+        'c.subject_entity_key',
+        "c.subject_entity_key = ANY(:entities) AND c.subject_kind = 'entity' "
+        "AND c.kind NOT IN ('member_added', 'member_removed')",
+    )
+).bindparams(bindparam('entities', type_=_KEYS))
+# The member claims of a set of entities on a set of photos, each under its (entity, photo) pair, read by
+# photo (``ix_claims_photo``): never through ``ix_claims_entity``, which would read every member claim
+# of an album of 100,000 photos.
+_OF_MEMBERS = text(
+    _owned(
+        'ARRAY[c.subject_entity_key, c.photo_key]',
+        'c.photo_key = ANY(:photos) AND c.subject_entity_key = ANY(:entities) '
+        "AND c.kind IN ('member_added', 'member_removed')",
+    )
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
+# The face claims of a set of faces, read through the photos that hold them (``ix_claims_photo``; no
+# index on subject_face_id is needed).
+_OF_FACES = text(
+    _owned(
+        'c.subject_face_id',
+        "c.photo_key = ANY(:photos) AND c.subject_kind = 'face' AND c.subject_face_id = ANY(:faces)",
+    )
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('faces', type_=ARRAY(PG_UUID())))
+
 _LIVE_OF_OPERATION = text(
     """
-    SELECT c.claim_id, c.photo_key, c.subject_crop_id, i.item_key
+    SELECT c.claim_id, c.photo_key, c.subject_crop_id, i.item_key, c.subject_kind,
+           c.subject_video_key, c.subject_entity_key, c.subject_face_id
     FROM claims c
     LEFT JOIN items i ON i.photo_key = c.photo_key AND i.crop_id = c.subject_crop_id
     WHERE c.op_id = :op AND c.kind <> 'withdraw' AND c.claim_id > :after
@@ -125,6 +177,11 @@ class OperationClaim:
     photo_key: int | None
     crop_id: str | None
     item_key: int | None
+    subject_kind: str | None = None
+    video_key: int | None = None
+    entity_key: int | None = None
+    face_id: str | None = None
+    """What a gallery undo locks and refolds; the item undo walk reads only ``item_key``."""
 
 
 async def append_claims(
@@ -185,6 +242,71 @@ async def live_claims_of_operation(
             r.photo_key,
             None if r.subject_crop_id is None else to_wire(r.subject_crop_id),
             r.item_key,
+            r.subject_kind,
+            r.subject_video_key,
+            r.subject_entity_key,
+            None if r.subject_face_id is None else to_wire(r.subject_face_id),
         )
         for r in rows
     ]
+
+
+async def _load_owned(
+    session: AsyncSession, statement: Any, params: dict[str, Any], owners: Sequence[Any]
+) -> dict[Any, list[Claim]]:
+    claims: dict[Any, list[Claim]] = {o: [] for o in owners}
+    if not owners:
+        return claims
+    for row in await session.execute(statement, params):
+        claims[row.owner].append(claim_from_row(row))
+    return claims
+
+
+async def load_photo_claims(
+    session: AsyncSession, photo_keys: Iterable[int]
+) -> dict[int, list[Claim]]:
+    """The photo and media claims of each photo, withdraws included, in claim order: what
+    :func:`src.domain.fold_photo.fold_photo` reads. One statement for the set."""
+    wanted = sorted(set(photo_keys))
+    return await _load_owned(session, _OF_PHOTO_STATE, {'photos': wanted}, wanted)
+
+
+async def load_entity_claims(
+    session: AsyncSession, entity_keys: Iterable[int]
+) -> dict[int, list[Claim]]:
+    """The field claims of each entity (no member claims), withdraws included, in claim order:
+    what :func:`src.domain.fold_entity.fold_entity` reads (``ix_claims_entity_fields``)."""
+    wanted = sorted(set(entity_keys))
+    return await _load_owned(session, _OF_ENTITY_FIELDS, {'entities': wanted}, wanted)
+
+
+async def load_member_claims(
+    session: AsyncSession, pairs: Iterable[tuple[int, int]]
+) -> dict[tuple[int, int], list[Claim]]:
+    """The ``member_added`` and ``member_removed`` claims of each (entity, photo) pair, withdraws
+    included, in claim order: one statement for the set, read by photo (``ix_claims_photo``). The
+    read covers every entity on every photo of the set; a pair not asked for is dropped."""
+    wanted = sorted(set(pairs))
+    claims: dict[tuple[int, int], list[Claim]] = {p: [] for p in wanted}
+    if not wanted:
+        return claims
+    params = {
+        'photos': sorted({p for _e, p in wanted}),
+        'entities': sorted({e for e, _p in wanted}),
+    }
+    for row in await session.execute(_OF_MEMBERS, params):
+        found = claims.get((row.owner[0], row.owner[1]))
+        if found is not None:
+            found.append(claim_from_row(row))
+    return claims
+
+
+async def load_face_claims(
+    session: AsyncSession, photo_keys: Iterable[int], face_ids: Iterable[str]
+) -> dict[str, list[Claim]]:
+    """The claims of each face (its wire id), withdraws included, in claim order, read through the
+    photos that hold the faces (``ix_claims_photo``)."""
+    faces = sorted(set(face_ids))
+    params = {'photos': sorted(set(photo_keys)), 'faces': [to_uuid(f) for f in faces]}
+    by_uuid = await _load_owned(session, _OF_FACES, params, [to_uuid(f) for f in faces])
+    return {to_wire(k): v for k, v in by_uuid.items()}

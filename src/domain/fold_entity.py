@@ -1,0 +1,150 @@
+"""The entity fold: an album, keyword or person's field claims, as its ``entity_state``.
+
+Pure. Per field the newest live claim wins: the name (and its ``name_key``: NFKC, casefolded,
+spaces collapsed), the parent keyword and the materialised ``path`` (the parent's path, ``/``, the
+name), ``merged_into`` (the writer follows the chain to its end), hidden, description, cover (the
+cover claim's ``photo_key``) and sort; ``state`` is ``merged`` once merged, else ``active``.
+``revision`` is the number of the entity's field claims plus the withdraws naming them. A machine
+entity takes the name on its identity row (``machine_name``) and its stored place in the hierarchy
+as the base that human claims override.
+
+A claim names another entity by its wire id (a parent, a merge target); the writer turns the ids
+into keys once, by set, and hands them in (``entity_keys``). :func:`fold_membership` is the fold of
+one (entity, photo) pair: the newest live member claim, else a machine edge.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+from src.domain.claim_kinds import MEMBER_KINDS, ClaimKind
+from src.domain.claim_layers import deciding, split_claims
+from src.domain.claim_payloads import (
+    EntityCreated,
+    EntityDescribed,
+    EntityHidden,
+    EntityMerged,
+    EntityNamed,
+    EntitySortSet,
+    MemberChange,
+)
+from src.domain.fold_gallery_state import EntityStateRow, MembershipRow
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from src.domain.claims import Claim
+    from src.domain.fold_gallery_state import EdgeView, EntityView
+
+KEYWORD = 'keyword'
+ACTIVE, MERGED = 'active', 'merged'
+HUMAN, MACHINE = 'human', 'machine'
+
+
+def entity_name_key(name: str) -> str:
+    """The comparison form of an entity name (``uq_entity_state_keyword``): NFKC, casefolded,
+    runs of white space collapsed to one space, trimmed."""
+    return ' '.join(unicodedata.normalize('NFKC', name).casefold().split())
+
+
+def _newest(live: Sequence[Claim], kind: ClaimKind) -> Claim | None:
+    return deciding(c for c in live if c.kind is kind)
+
+
+def _base(entity: EntityView, machine: EntityStateRow | None) -> EntityStateRow:
+    """A machine entity's base: the name on its identity row (so withdrawing a person's rename
+    brings it back) and the parent its writer stored; ``_named`` derives the path."""
+    row = EntityStateRow(entity.entity_key, entity.kind)
+    if entity.analyser_id is None or entity.machine_name is None:
+        return row
+    return replace(
+        row,
+        name=entity.machine_name,
+        parent_key=None if machine is None else machine.parent_key,
+    )
+
+
+def _named(
+    row: EntityStateRow, live: Sequence[Claim], parent: EntityStateRow | None
+) -> EntityStateRow:
+    """Name, parent and path. A named parent counts only when the writer found its row (``parent``);
+    with no naming claim the base's parent stays."""
+    created = _newest(live, ClaimKind.ENTITY_CREATED)
+    if created is not None and isinstance(created.payload, EntityCreated) and created.payload.name:
+        row = replace(row, name=created.payload.name, parent_key=None)
+    named = _newest(live, ClaimKind.ENTITY_NAMED)
+    if named is not None and isinstance(named.payload, EntityNamed):
+        wanted = named.payload.parent_entity_id is not None and parent is not None
+        row = replace(
+            row,
+            name=named.payload.name,
+            parent_key=parent.entity_key if wanted and parent else None,
+        )
+    if row.name is None:
+        return replace(row, name_key=None, path=None)
+    path = None
+    if row.kind == KEYWORD:
+        above = parent.path if parent is not None and row.parent_key == parent.entity_key else None
+        path = row.name if above is None else f'{above}/{row.name}'
+    return replace(row, name_key=entity_name_key(row.name), path=path)
+
+
+def fold_entity(
+    entity: EntityView,
+    claims: Sequence[Claim],
+    parent: EntityStateRow | None,
+    machine: EntityStateRow | None,
+    *,
+    entity_keys: Mapping[uuid.UUID, int] | None = None,
+) -> EntityStateRow:
+    """The ``entity_state`` values of one entity from its field claims (withdraws included, as
+    :func:`src.db.repos.claims.load_entity_claims` loads them), its parent's folded row (a keyword's
+    path) and, for a machine entity, the row its writer stored. ``entity_keys`` maps the wire ids
+    the claims name (a merge target) to keys; a target no longer there merges nothing."""
+    live = [c for c in split_claims(claims).live if c.kind not in MEMBER_KINDS]
+    row = _named(_base(entity, machine), live, parent)
+    merged = _newest(live, ClaimKind.ENTITY_MERGED)
+    merged_into = None
+    if merged is not None and isinstance(merged.payload, EntityMerged):
+        merged_into = (entity_keys or {}).get(merged.payload.into_entity_id)
+    hidden = _newest(live, ClaimKind.ENTITY_HIDDEN)
+    described = _newest(live, ClaimKind.ENTITY_DESCRIBED)
+    cover = _newest(live, ClaimKind.ENTITY_COVER_SET)
+    sort = _newest(live, ClaimKind.ENTITY_SORT_SET)
+    return replace(
+        row,
+        hidden=isinstance(hidden.payload, EntityHidden) and hidden.payload.hidden
+        if hidden is not None
+        else False,
+        description=(described.payload.description or None)
+        if described is not None and isinstance(described.payload, EntityDescribed)
+        else None,
+        cover_photo_key=None if cover is None else cover.subject.photo_key,
+        sort=sort.payload.sort
+        if sort is not None and isinstance(sort.payload, EntitySortSet)
+        else None,
+        merged_into=merged_into,
+        state=MERGED if merged_into is not None else ACTIVE,
+        revision=len(claims),
+    )
+
+
+def fold_membership(
+    entity_key: int, photo_key: int, claims: Sequence[Claim], edge: EdgeView | None
+) -> MembershipRow | None:
+    """One (entity, photo) pair from its member claims (withdraws included) and the machine edge of
+    the photo, if any: the newest live ``member_added`` is a human member, a newer
+    ``member_removed`` is no member whatever the machine says; with no live claim the edge makes a
+    machine member. ``None``: the photo is not a member."""
+    newest = deciding(c for c in split_claims(claims).live if c.kind in MEMBER_KINDS)
+    if newest is not None:
+        if newest.kind is ClaimKind.MEMBER_REMOVED or not isinstance(newest.payload, MemberChange):
+            return None
+        return MembershipRow(entity_key, photo_key, HUMAN, position=newest.payload.position)
+    if edge is None:
+        return None
+    return MembershipRow(entity_key, photo_key, MACHINE, weight=edge.weight)

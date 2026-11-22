@@ -1,2 +1,3 @@
 tests/db/test_library_index_plans.py
 tests/db/test_video_playables_plans.py
+tests/db/test_gallery_load_plans.py

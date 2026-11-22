@@ -280,7 +280,6 @@ _.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter
 _.display_size  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.MediaSettings  # src/config/media.py settings class: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.require_library  # src/services/library/scope.py FastAPI dependency of every library route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.visibility  # src/domain/library_visibility.py the visibility of one photo: first caller lane GF (chapter 4); entry removed by that lane
 _.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
@@ -292,3 +291,23 @@ _.live_capable  # src/db/repos/worker_liveness.py a fresh row whose capability i
 _.prepare  # src/services/library/video/lifecycle.py start or join a prepared version: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.touch  # src/services/library/video/lifecycle.py record a play: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.view  # src/services/library/video/lifecycle.py the state of one mode of one video: first caller lane L-V3b (chapter 4); entry removed by that lane
+_.run_gallery_act  # src/services/record/human.py bulk library act: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.run_gallery_one  # src/services/record/human.py one-subject library act: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.keyword_key_by_name  # src/db/repos/entities.py keyword lookup by name: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.create_entity  # src/db/repos/entities.py identity row of a new entity: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_keys_by_id  # src/db/repos/entities.py entity wire ids to keys: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.refresh_membership  # src/db/repos/gallery_state.py refold after machine edges: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.create_machine_entity  # src/db/repos/gallery_state.py entity a machine made: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_created  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_named  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.member_added  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.member_removed  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.entity_described  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_cover_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_sort_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_merged  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane

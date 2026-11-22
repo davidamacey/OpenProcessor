@@ -1,0 +1,2 @@
+# Lane GF fix pass (chapter 4): tests renamed when the behaviour they read changed shape.
+tests/storage/test_record_repositories_offline.py::test_the_member_loader_reads_one_entity_by_photo_never_by_entity_alone	gone: the loader reads every (entity, photo) pair in one statement, still by photo; the same clauses are read in tests/storage/test_record_repositories_offline.py::test_the_member_loader_reads_every_pair_in_one_statement_by_photo

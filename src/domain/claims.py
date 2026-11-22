@@ -46,8 +46,24 @@ class Subject:
     machine_bbox: Box4 | None = None
     frame: int | None = None
     pair_id: str | None = None
+    video_key: int | None = None
+    entity_key: int | None = None
+    """The entity a claim is about (an album, keyword or person), or the person a face claim names."""
+    face_id: str | None = None
+    """The face's wire id, like ``crop_id``."""
 
     def __post_init__(self) -> None:
+        if self.kind in _GALLERY_RULES:
+            self._check_gallery()
+            return
+        stray = [
+            name
+            for name in ('video_key', 'entity_key', 'face_id')
+            if getattr(self, name) is not None
+        ]
+        if stray:
+            msg = f'a {self.kind.value} subject takes no {stray}'
+            raise ClaimError(msg)
         if self.kind in (SubjectKind.ITEM, SubjectKind.BOX):
             missing = [
                 name
@@ -63,6 +79,36 @@ class Subject:
         if self.kind is SubjectKind.PAIR and (self.pair_id is None or self.crop_id is None):
             msg = 'a pair subject needs both members'
             raise ClaimError(msg)
+
+    def _check_gallery(self) -> None:
+        required, allowed = _GALLERY_RULES[self.kind]
+        present = {name for name in _SUBJECT_FIELDS if getattr(self, name) is not None}
+        if self.kind is SubjectKind.MEDIA:
+            if len(present & required) != 1:
+                msg = 'a media subject is exactly one of a photo_key and a video_key'
+                raise ClaimError(msg)
+        elif missing := sorted(required - present):
+            msg = f'a {self.kind.value} subject needs {missing}'
+            raise ClaimError(msg)
+        if forbidden := sorted(present - required - allowed):
+            msg = f'a {self.kind.value} subject takes no {forbidden}'
+            raise ClaimError(msg)
+
+
+_SUBJECT_FIELDS = (
+    'photo_key', 'crop_id', 'box_id', 'bbox', 'machine_bbox', 'frame', 'pair_id', 'video_key',
+    'entity_key', 'face_id',
+)  # fmt: skip
+# (required, allowed besides) per gallery subject; every other field is refused. A media subject
+# names exactly one of its two required fields (the check ``media_subject``). An entity claim may
+# carry the photo it names (a member, a cover) and a face claim the person it names, so erasing the
+# photo or the person deletes the claim.
+_GALLERY_RULES: dict[SubjectKind, tuple[frozenset[str], frozenset[str]]] = {
+    SubjectKind.PHOTO: (frozenset({'photo_key'}), frozenset()),
+    SubjectKind.MEDIA: (frozenset({'photo_key', 'video_key'}), frozenset()),
+    SubjectKind.ENTITY: (frozenset({'entity_key'}), frozenset({'photo_key'})),
+    SubjectKind.FACE: (frozenset({'face_id', 'photo_key'}), frozenset({'entity_key'})),
+}
 
 
 @dataclass(frozen=True)
@@ -153,10 +199,21 @@ def commit(draft: ClaimDraft, *, claim_id: int, at: datetime) -> Claim:
 
 
 def operation_key(claim: Claim | ClaimDraft) -> tuple[object, ...]:
-    """The identity ``uq_claims_op_subject`` gives a claim: operation, kind and the whole subject.
-    A chunk replayed after a crash meets the same keys and writes nothing twice (M4)."""
+    """The identity ``uq_claims_op_subject`` gives a claim: operation, kind and the whole subject,
+    in the index's column order. A chunk replayed after a crash meets the same keys and writes
+    nothing twice (M4)."""
     s = claim.subject
-    return (claim.op_id, claim.kind, s.photo_key, s.crop_id, s.box_id, s.pair_id)
+    return (
+        claim.op_id,
+        claim.kind,
+        s.photo_key,
+        s.crop_id,
+        s.box_id,
+        s.face_id,
+        s.pair_id,
+        s.video_key,
+        s.entity_key,
+    )
 
 
 def without_replays(existing: Iterable[Claim], drafts: Iterable[ClaimDraft]) -> list[ClaimDraft]:

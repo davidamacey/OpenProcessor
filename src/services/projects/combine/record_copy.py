@@ -27,8 +27,9 @@ from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_l
 from src.db.repos.fold_load import load_registry
 from src.db.repos.item_notes import NewNote, add_import_notes
 from src.db.repos.items import NewItem, insert_items, item_keys_by_crop_id, item_keys_of_photos
+from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_provenance import NewProvenance, combined_origins, insert_provenance
-from src.db.repos.photos import NewPhoto, lock_photos, photo_keys_by_image_id, photos_by_sha256
+from src.db.repos.photos import NewPhoto, photo_keys_by_image_id, photos_by_sha256
 from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_combine import carry_item_claims, combine_holdout_freeze

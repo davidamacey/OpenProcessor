@@ -23,6 +23,7 @@ from sqlalchemy import text
 from src.db.repos import (
     analysers as analyser_repo,
     claims as claim_repo,
+    photo_locks,
     photos as photo_repo,
     results as result_repo,
     state as state_repo,
@@ -351,7 +352,7 @@ async def test_a_photo_that_exists_is_not_stored_twice(world: World) -> None:
             session, world.project, [new.image_id, fresh.image_id]
         )
         assert found[new.image_id] == world.photos[0]
-        locked = await photo_repo.lock_photos(session, [stored[fresh.image_id], world.photos[0]])
+        locked = await photo_locks.lock_photos(session, [stored[fresh.image_id], world.photos[0]])
         assert locked == sorted(locked)
 
 

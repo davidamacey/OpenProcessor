@@ -43,6 +43,9 @@ from src.db.models.near_dup import NearDupMember, NearDupRun
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.summaries import PhotoCounts
 from src.db.repos import text_search
+from src.db.repos.gallery_state import delete_photo_memberships
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.photo_state import delete_photo_states, is_library, store_photo_states
 from src.db.repos.upserts import any_of, fill_template, upsert_returning
 from src.domain import tallies
 from src.domain.wire_ids import to_uuid
@@ -559,7 +562,11 @@ async def store_states(
     the photos an erasure or a project delete removes (``delete_photos``: the caller holds the photos
     ``FOR UPDATE``; their catalogue delete cascades afterwards), the new photos (``photos_added``:
     ``sum_photos`` and a zero ``photo_counts`` row), then one read of what the keys lack
-    (:func:`tally_context`) and one insert of the deltas.
+    (:func:`tally_context`) and one insert of the deltas. On a library project the photos'
+    ``photo_state`` rows follow (:mod:`src.db.repos.photo_state`): deleted with their reversing
+    month counts before the photos' captures go (with their memberships and the albums' member
+    counts), and refolded after the capture and the new photos are stored, so no capture writer,
+    insert or erasure can forget them.
     """
     items: list[tallies.ItemChange] = []
     boxes: list[tallies.BoxChange] = []
@@ -578,9 +585,19 @@ async def store_states(
         more_items, more_boxes = await _delete_items(session, item_keys=delete_items)
         items += more_items
         boxes += more_boxes
+    library = bool(photos_added or capture or delete_photos) and await is_library(
+        session, project_id
+    )
+    if library and capture:
+        # the photo lock before the capture rows: photo_state's writer folds under it, and an erasure
+        # holds the photos before it deletes their captures, so the order is the same for both
+        await lock_photos(session, sorted({r['photo_key'] for r in capture}))
     captures = await _store_capture(session, project_id, capture) if capture else []
     gone: list[tallies.PhotoGone] = []
     if delete_photos:
+        if library:
+            await delete_photo_states(session, project_id, delete_photos)
+            await delete_photo_memberships(session, project_id, delete_photos)
         more_items, more_boxes = await _delete_items(session, photo_keys=delete_photos)
         items += more_items
         boxes += more_boxes
@@ -588,6 +605,11 @@ async def store_states(
         gone = [tallies.PhotoGone(k, located.get(k, False)) for k in sorted(set(delete_photos))]
     if photos_added:
         await _add_zero_counts(session, project_id, photos_added)
+    if library and (photos_added or capture):
+        # a photo with no capture row (parser failed, policy blocked) still gets its undated row
+        await store_photo_states(
+            session, project_id, sorted(set(photos_added) | {r['photo_key'] for r in capture})
+        )
     touched = {r['photo_key'] for c in items for r in (c.old, c.new) if r is not None}
     touched |= {c.photo_key for c in captures} | set(photos_added) | set(delete_photos)
     context = await tally_context(
