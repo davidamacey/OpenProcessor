@@ -31,7 +31,7 @@ What it does, in order:
 5. Pulls the images and checks each one's digest against `images.lock`.
 6. Exports the TensorRT engines inside the containers, starts everything and
    runs a health check.
-7. Prints a summary: URLs, the OpenSearch heap and shard budget, the security
+7. Prints a summary: URLs, the OpenSearch heap, the security
    note and the management commands.
 
 State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
@@ -229,10 +229,9 @@ dump to `OP_DB_BACKUP_DIR` (default `./backups/postgres`; point it at a disk oth
 PostgreSQL volume's). `OP_DB_BACKUP_INTERVAL_H` makes the periodic worker take one on a schedule.
 `./openprocessor db restore <file> [--yes]` stops the apps, replaces the database, applies any
 newer migrations (a dump from an older schema is upgraded), clears the event table (its cursors
-belong to the old transaction counter) and restarts the stack; `./openprocessor db verify` compares the database with OpenSearch and storage (class drift,
-missing indexes) and should be run after any restore. The recovery point is the last dump; there
-is no point-in-time recovery in 0.7.0. OpenSearch is not in the dump: restore it from your own snapshots, and read what `db verify`
-reports when the two disagree.
+belong to the old transaction counter) and restarts the stack. The recovery point is the last dump; there
+is no point-in-time recovery in 0.7.0. The dump holds the record (projects, photos, items, labels, clusters,
+vectors). OpenSearch holds only the core search indexes of the stored core routes and is not in the dump.
 
 **Several hosts.** Job state, events and claims are in PostgreSQL and Valkey, so API and worker
 replicas can run on more than one host against one control plane. They need a shared POSIX volume
@@ -252,8 +251,8 @@ must re-apply it: the Docker socket is now mounted only into `gpu-arbiter-worker
 ### OpenSearch heap sizing
 
 The installer sets `OPENSEARCH_HEAP` in `.env` to half of host RAM (2 to 30 GB) and never overwrites a value
-you set. The table, the shard budget and the kernel setting are in
-[Memory, disk and storage](docs-site/docs/deployment/sizing-and-storage.mdx#opensearch-heap-and-shards).
+you set. The table and the kernel setting are in
+[Memory, disk and storage](docs-site/docs/deployment/sizing-and-storage.mdx#opensearch-heap).
 
 ### API worker count
 
@@ -612,7 +611,6 @@ An install recorded as 0.6.x cannot move to 0.7.0 or later in place: the install
 version cannot upgrade in place; export your datasets and import them" and exits before it pulls,
 backs up or stops anything. Export the datasets of the old install and import them into a new one.
 A move between two 0.6.x releases and a re-run of the same version are not affected.
-`./openprocessor db verify` reports the database against OpenSearch and storage.
 
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
 different version (release files and `.env`; it does not restore data). Take

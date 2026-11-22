@@ -64,7 +64,7 @@ cheap (parent classes, the visibility check, the hit-rate gate) are in
 
 ## Projects
 
-A project owns its OpenSearch indexes, files, uploads, class registry, settings,
+A project owns its rows in the record store, files, uploads, class registry, settings,
 config documents, jobs and embedding spaces. Create, rename, archive, delete, clone settings, pause workers:
 [Projects](../docs-site/docs/guides/projects.mdx). In Cropwright:
 [Projects](../docs-site/docs/cropwright/user-guide/projects.md).
@@ -72,8 +72,8 @@ config documents, jobs and embedding spaces. Create, rename, archive, delete, cl
 Creating a project is a background job. `POST /curation/projects` checks the slug and the
 clone source, claims the slug and answers **202** with the project
 in status `building` and the `project_create` job in `job_id` (a repeat with the same
-`Idempotency-Key` answers 200 with the first job). The job makes the directories and
-indexes, copies the settings you asked to clone and ends the project `active`;
+`Idempotency-Key` answers 200 with the first job). The job makes the directories,
+copies the settings you asked to clone and ends the project `active`;
 `project.created` follows on the global event stream, and `GET /curation/projects/{project}`
 shows the status. A create that fails leaves the project `failed` with the reason in the
 job; delete it to free the slug. A slug that is taken or retired is refused with 409
@@ -324,7 +324,7 @@ clustering run, and when:
 
 ### Embedding spaces
 
-Search and clustering read vectors from a **space**: one vector field written by one encoder
+Search and clustering read vectors from a **space**: one vector table written by one encoder
 version for one target (`item`, `box`, `frame`, `item_text`). A project starts with one primary
 space per target (the PE-Core vectors it already has). To try another encoder without touching
 the primary: `POST /curation/projects/{project}/embedding/spaces` registers a candidate space,
@@ -388,7 +388,7 @@ A missing or damaged tag leaves that field empty and never fails an ingest. If E
 unavailable the image is ingested with `capture.exif_status` `unknown` and no coordinates, the failure
 is logged, and the capture step of the source backfill reads it again later.
 
-The images index holds the whole `capture` object; each item carries only the two times
+The photo holds the whole `capture` object (`photo_capture`); each item carries only the two times
 (`capture_taken_local`, `capture_taken_utc`). **No coordinate is ever copied to an item, a label, a
 manifest, a training file, a VLM request or a log.** The item wire has a `capture` object without
 a position (`has_location` says a fix was in the file); `GET /crops/{crop_id}` adds the camera details.
@@ -597,7 +597,7 @@ Cropwright, or any frontend that consumes `/curation`, needs `API_UPSTREAM`
 All curation `OP_*` variables are optional. The authoritative list with defaults is
 [`../env.template`](../env.template). Reference tables:
 [Basic](../docs-site/docs/configuration/basic.mdx) and
-[Advanced](../docs-site/docs/configuration/advanced.mdx) configuration. Index names
+[Advanced](../docs-site/docs/configuration/advanced.mdx) configuration. Names
 come from the project, not from the environment. Profiles, packs, VLM endpoints and
 settings live in the config store and change at runtime.
 

@@ -37,15 +37,14 @@ database or queue, or a data or OpenSearch volume under `OP_DISK_CRITICAL_PCT`
 `OP_DISK_LOW_PCT` (default 10) the body says `disk: low` and stays 200. `/live`
 probes nothing. See [Health and stalls](health-and-stalls.mdx).
 
-## Backup, restore, verify
+## Backup and restore
 
 ```bash
 ./openprocessor db backup
-./openprocessor db verify
 ./openprocessor db restore
 ```
 
-`verify` reports class drift, missing indexes and storage problems. To take a
+To take a
 `pg_dump` on a schedule set `OP_DB_BACKUP_DIR` and `OP_DB_BACKUP_INTERVAL_H`;
 the periodic worker runs it. There is no schema downgrade: take a backup before
 an upgrade you may want to undo. See

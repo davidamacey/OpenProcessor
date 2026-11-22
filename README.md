@@ -39,9 +39,8 @@ README is the overview, the install and a first result.
 
 **Curation and training** (`/curation`, all project scoped)
 
-- **Isolated projects.** Each project has its own indexes, directories, class
-  registry, settings and jobs. Isolation is enforced at the OpenSearch
-  transport layer.
+- **Isolated projects.** Each project has its own rows in the record store, directories, class
+  registry, settings and jobs. Isolation is enforced by row-level security in PostgreSQL.
 - **Config you can version.** Prompt packs, region profiles, keymaps and the
   VLM choice are revisioned documents with activate and roll back.
 - **One or many regions per item.** `region_boxes` is always a list; each box
@@ -402,7 +401,7 @@ default detector (`YOLO_MODEL`) and uploading your own checkpoint:
 ## Architecture
 
 A Rust front (`api`, port 4603) forwards what it does not answer itself to the FastAPI `api-py` service, which calls Triton for GPU inference and
-OpenSearch for k-NN search and the curation datastore; optional curation
+OpenSearch for the core k-NN search and PostgreSQL for the record; optional curation
 workers run the region cascade, VLM loop, auto-label driver and clustering
 refresh. Services, compose profiles and ports:
 [Compose profiles](docs-site/docs/getting-started/compose-profiles.mdx); roles
