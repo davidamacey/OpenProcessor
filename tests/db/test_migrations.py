@@ -131,3 +131,27 @@ def test_the_group_page_index_gains_the_lineage_column_and_downgrade_removes_it(
         definition, valid = conn.execute(text(_GROUPS_RUN_DEF)).one()
         assert definition.endswith('lineage_id)'), definition
         assert valid
+
+
+def test_downgrading_0018_gives_a_stored_project_the_prefix_its_index_names_were_built_from(
+    pg,
+) -> None:
+    """The restored ``projects.index_prefix`` is NOT NULL, so a project that exists when 0018 is
+    downgraded takes the prefix the code derived before 0018 (``OP_PROJECT_INDEX_PREFIX``, default
+    ``op_prj_``), not an empty one; the upgrade then drops the column and keeps the project."""
+    from alembic import command
+    from fixtures.job_rows import make_project, sql
+
+    project = make_project(pg)
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0017f_held_back_index')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, 'SELECT index_prefix FROM projects WHERE id = %s', project) == [('op_prj_',)]
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(pg, 'SELECT count(*) FROM projects WHERE id = %s', project) == [(1,)]
+    assert migrate.current(pg.settings) == HEAD

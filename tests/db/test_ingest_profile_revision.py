@@ -14,7 +14,6 @@ from _config_fixtures import make_project
 from alembic import command
 from psycopg import errors
 from psycopg.types.json import Jsonb
-from sqlalchemy import text
 
 from scripts.db import migrate
 from src.db import schema_check
@@ -55,18 +54,16 @@ def _row(conn: Any, doc: uuid.UUID) -> tuple[Any, str]:
 def test_the_revision_rewrites_stored_profiles_once_and_changes_nothing_else(
     pg: PgDatabase,
 ) -> None:
+    # the project exists when the chain is downgraded, as on an install that holds projects
+    project = make_project(pg, 'revision-detectors')
     engine = pg.engine('owner')
     cfg = migrate.alembic_config()
     with engine.connect() as conn:
         cfg.attributes['connection'] = conn
         command.downgrade(cfg, BEFORE)
-        # 0018's downgrade restores ``projects.index_prefix`` as NOT NULL with no default, the column
-        # the revision's own writer filled; the shared project insert does not know it
-        conn.execute(text("ALTER TABLE projects ALTER COLUMN index_prefix SET DEFAULT ''"))
         conn.commit()
     engine.dispose()
 
-    project = make_project(pg, 'revision-detectors')
     pack_body = {'primary': MAIN, 'note': 'not an ingest profile'}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         main_only = _add(conn, project, 'ingest_profile', 'main_only', {'primary': MAIN})

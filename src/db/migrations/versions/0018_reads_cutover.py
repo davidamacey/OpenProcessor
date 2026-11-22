@@ -12,7 +12,8 @@ migrated; an install's old per-project indexes stay in OpenSearch until the oper
 by hand (the upgrade documentation says how).
 
 The downgrade recreates the three as ``0001`` and ``0015`` left them, empty, so the chain goes to
-base and back: the column comes back ``NOT NULL`` with an empty default that is dropped again, the two
+base and back: the column comes back ``NOT NULL`` (added nullable, every stored project given the
+prefix the code derived before this revision, then constrained), the two
 tables with their key, foreign keys, checks, the partial index of the pending tasks and the
 row-level-security policy ``0001`` gave every table with a ``project_id``.
 
@@ -20,12 +21,13 @@ Official documentation read: PostgreSQL 18 DROP TABLE
 (https://www.postgresql.org/docs/18/sql-droptable.html: a table's indexes, rules, triggers and
 constraints go with it; foreign keys *to* it need ``CASCADE``, and nothing references these two) and
 ALTER TABLE (https://www.postgresql.org/docs/18/sql-altertable.html: ``DROP COLUMN`` removes the
-column's indexes and table constraints; ``ADD COLUMN ... NOT NULL DEFAULT`` with a constant default
-needs no table rewrite).
+column's indexes and table constraints; ``ADD COLUMN`` without a default adds a nullable column
+without a rewrite, and ``SET NOT NULL`` validates it afterwards).
 """
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from alembic import op
 
 from src.db.migrations.schema_0001 import security
@@ -36,6 +38,7 @@ down_revision = '0017f_held_back_index'
 branch_labels = None
 depends_on = None
 
+_DEFAULT_INDEX_PREFIX = 'op_prj_'
 _TASK_KINDS = "'class_rename', 'class_merge', 'cluster_partition'"
 
 
@@ -46,8 +49,13 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("ALTER TABLE projects ADD COLUMN index_prefix text NOT NULL DEFAULT ''")
-    op.execute('ALTER TABLE projects ALTER COLUMN index_prefix DROP DEFAULT')
+    # nullable first, so the stored projects are backfilled with what the code derived before 0018
+    # (the default prefix ``op_prj_``), then NOT NULL as ``0001`` left it
+    op.execute('ALTER TABLE projects ADD COLUMN index_prefix text')
+    op.get_bind().execute(
+        sa.text('UPDATE projects SET index_prefix = :prefix'), {'prefix': _DEFAULT_INDEX_PREFIX}
+    )
+    op.execute('ALTER TABLE projects ALTER COLUMN index_prefix SET NOT NULL')
     op.execute(
         'CREATE TABLE project_indexes ('
         'project_id uuid NOT NULL, role text NOT NULL, index_name text NOT NULL, '
