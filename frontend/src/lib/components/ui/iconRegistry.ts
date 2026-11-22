@@ -87,6 +87,9 @@ import UserRoundX from '@lucide/svelte/icons/user-round-x';
 import CirclePlay from '@lucide/svelte/icons/circle-play';
 import FileImage from '@lucide/svelte/icons/file-image';
 import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+import LocateFixed from '@lucide/svelte/icons/locate-fixed';
+import Play from '@lucide/svelte/icons/play';
+import Video from '@lucide/svelte/icons/video';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -178,6 +181,10 @@ export const ICONS = {
   split: Split,
   'forget-person': UserRoundX,
   cover: Image,
+  // A video beside its route: play it, the video itself, and keeping the map on the moving dot.
+  play: Play,
+  video: Video,
+  follow: LocateFixed,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
