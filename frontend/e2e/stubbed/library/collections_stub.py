@@ -182,11 +182,20 @@ def _id(match: Any) -> str:
     return match.group(1)
 
 
-def serve_collections(stub: Any, total: int = 1204, n_months: int = 24) -> Collections:
-    """Serve a library project and every collection route; returns what is served."""
+CAP = 10_000  # the most a count is served exactly; past it the answer says `total_capped`
+
+
+def serve_collections(
+    stub: Any, total: int = 1204, n_months: int = 24, *, capped: bool = False
+) -> Collections:
+    """Serve a library project and every collection route; returns what is served. With `capped`
+    every list's total is the cap and says so, as a long list is served."""
     lib = serve_library(stub, total=total, n_months=n_months)
     serve_writes(stub, lib)
     c = default_collections(lib)
+    if capped:
+        for row in c.smart_albums:
+            row.update(count=CAP, count_capped=True)
     ids = iter(range(1, 10_000))
 
     def narrowed(request: Any) -> tuple[Library, dict[str, list[str]]]:
@@ -219,7 +228,8 @@ def serve_collections(stub: Any, total: int = 1204, n_months: int = 24) -> Colle
     def timeline_photos(request: Any, _m: Any) -> Any:
         sub, query = narrowed(request)
         lib.photo_requests.append(query)
-        return photos_page(sub, query)
+        page = photos_page(sub, query)
+        return {**page, 'total': CAP, 'total_capped': True} if capped else page
 
     stub.on('GET', r'/library/timeline/buckets$', timeline_buckets)
     stub.on('GET', r'/library/timeline/photos$', timeline_photos)
@@ -390,7 +400,11 @@ def serve_collections(stub: Any, total: int = 1204, n_months: int = 24) -> Colle
     stub.on(
         'GET',
         r'/library/trash$',
-        lambda _r, _m: {**page_of(photos=c.trash), 'retention_days': 30},
+        lambda _r, _m: {
+            **page_of(photos=c.trash),
+            **({'total': CAP, 'total_capped': True} if capped else {}),
+            'retention_days': 30,
+        },
     )
 
     def restore(request: Any, _m: Any) -> Any:

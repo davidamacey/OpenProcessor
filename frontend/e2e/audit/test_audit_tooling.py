@@ -642,3 +642,98 @@ def test_each_people_failure_names_its_own_subject(page, view_id, path, subject)
     detail = json.loads(body)['detail']
     assert subject in detail
     assert 'people' not in detail
+
+
+# ---- more states: the missing original, the File section, confirmations, capped totals (A2, A3, A6, A7, A13)
+
+
+def view_of(view_id: str):
+    return {v.id: v for v in states.all_views()}[view_id]
+
+
+def test_the_orphan_photo_is_served_as_a_missing_original_and_the_others_as_present(page):
+    bundles = states.load('library.bundles_stub')
+    stub = open_served_state(page, 'library-photo-orphan-file', 'full')
+    data = states.load('library.stub_data')
+    first = data.photo_id('2024-12', bundles.ORPHAN)
+    other = data.photo_id('2024-12', bundles.RAW)
+    served = f'{data.LIBRARY_PREFIX}/library/photos'
+    assert json.loads(answer_of(page, f'{served}/{first}')[1])['source_state'] == 'missing'
+    assert json.loads(answer_of(page, f'{served}/{other}')[1])['source_state'] == 'present'
+    assert stub.handler_errors == []
+
+
+@pytest.mark.parametrize(
+    'view_id', ['library-photo-raw', 'library-photo-bundle-files', 'library-photo-orphan-file']
+)
+def test_the_file_section_of_a_bundle_photo_has_a_state_scrolled_to_it(view_id):
+    state = view_of(view_id).state('files')
+    assert state is not None
+    assert state.reveal is not None
+
+
+def test_the_refused_send_waits_for_the_served_sentence_not_the_check_skeleton():
+    from unittest.mock import MagicMock
+
+    fake = MagicMock()
+    view_of('library-send-to-project').state('failed').reveal(fake)
+    assert fake.get_by_test_id.call_args_list[-1].args == ('send-error',)
+
+
+def test_the_confirmation_views_are_registered_once_each():
+    ids = [v.id for v in states.all_views()]
+    assert len(ids) == len(set(ids))
+    for wanted in (
+        'library-trash-empty-confirm',
+        'library-trash-emptied',
+        'library-trash-restored',
+        'library-person-forget-busy',
+        'library-person-forget-failed',
+        'library-album-delete',
+        'library-album-edit',
+        'library-keyword-menu',
+        'library-keyword-new',
+        'library-smart-album-delete',
+        'library-search-selecting',
+    ):
+        assert wanted in ids
+
+
+class RecordedRoute:
+    def __init__(self, body: dict):
+        self.request = type('Req', (), {'post_data_json': body})()
+        self.done: list[str] = []
+
+    def fallback(self):
+        self.done.append('fallback')
+
+    def fulfill(self, **kw):
+        self.done.append(f'{kw["status"]}:{kw["body"]}')
+
+
+def test_forgetting_counts_are_the_stubs_own_and_the_erasure_is_held_or_refused():
+    confirm_views = importlib.import_module('confirm_views')
+    dry = RecordedRoute({'dry_run': True})
+    confirm_views.forget_answer(hold=False)(dry)
+    assert dry.done == ['fallback']
+    held = RecordedRoute({'dry_run': False})
+    confirm_views.forget_answer(hold=True)(held)
+    assert held.done == []
+    refused = RecordedRoute({'dry_run': False})
+    confirm_views.forget_answer(hold=False)(refused)
+    assert refused.done[0].startswith('500:') and 'Try again' in refused.done[0]
+    assert view_of('library-person-forget-busy').state('loading')
+    assert view_of('library-person-forget-failed').state('failed').quiet
+
+
+@pytest.mark.parametrize('view_id', ['library-hidden', 'library-archived', 'library-smart-album'])
+def test_the_many_state_of_a_photo_list_serves_a_capped_total_and_full_does_not(page, view_id):
+    data = states.load('library.stub_data')
+    query = '?bucket=2024-12&limit=5'
+    path = f'{data.LIBRARY_PREFIX}/library/timeline/photos{query}'
+    open_served_state(page, view_id, 'many')
+    many = json.loads(answer_of(page, path)[1])
+    assert many['total_capped'] is True
+    page.unroute_all()
+    open_served_state(page, view_id, 'full')
+    assert json.loads(answer_of(page, path)[1])['total_capped'] is False

@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import baseline
+import confirm_views
 import project_views
 
 
@@ -373,6 +374,11 @@ def _viewer_views() -> list[View]:
         page.get_by_test_id('bulk-send').click()
         page.get_by_test_id('send-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def send_refused_open(page: Any) -> None:
+        # The refusal is the picture: wait for the served sentence, not for the count skeleton.
+        send_open(page)
+        page.get_by_test_id('send-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
     def send_ready(page: Any) -> None:
         send_open(page)
         page.get_by_test_id('send-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -521,7 +527,7 @@ def _viewer_views() -> list[View]:
                     '[data-testid=photo-tile]',
                     send_open,
                 ),
-                State('failed', sends_refused, '[data-testid=photo-tile]', send_open),
+                State('failed', sends_refused, '[data-testid=photo-tile]', send_refused_open),
             ),
         ),
         View(
@@ -899,7 +905,7 @@ def _collection_views() -> list[View]:
             empty_state,
             subject='The photos',
             empty=emptied(total=0),
-            many_state=State('many', serve(total=20_000, n_months=40), tile),
+            many_state=State('many', serve(total=20_000, n_months=40, capped=True), tile),
             **photo_list,
             **kw,
         )
@@ -924,9 +930,14 @@ def _collection_views() -> list[View]:
 
     grid = '[data-testid=collections-grid]'
     grid_loading = '[data-testid=collections-loading]'
+
+    def trash_capped(stub: Any) -> None:
+        c = stub_mod.serve_collections(stub, capped=True)
+        c.trash[:] = [stub_mod.trash_tile(i, 30 - i % 30) for i in range(300)]
+
     trash_many = State(
         'many',
-        many('trash', lambda i: stub_mod.trash_tile(i, 30 - i % 30), 300),
+        trash_capped,
         '[data-testid=trash-grid]',
     )
     dup = stub_mod.serve_duplicates
@@ -1268,6 +1279,11 @@ def _bundle_views() -> list[View]:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('member-files').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def files_section(page: Any) -> None:
+        # The File section is the last of a long panel, below the first screen.
+        info(page)
+        page.get_by_test_id('member-files').scroll_into_view_if_needed(timeout=STEP_TIMEOUT_MS)
+
     return [
         View(
             'library-bundles-timeline',
@@ -1292,16 +1308,20 @@ def _bundle_views() -> list[View]:
             at(bundles.EDITED),
             (State('full', served, image), State('original', served, image, original)),
         ),
-        View('library-photo-raw', at(bundles.RAW), (State('full', served, image),)),
+        View(
+            'library-photo-raw',
+            at(bundles.RAW),
+            (State('full', served, image), State('files', served, image, files_section)),
+        ),
         View(
             'library-photo-bundle-files',
             at(bundles.ALL),
-            (State('full', served, image, info),),
+            (State('full', served, image, info), State('files', served, image, files_section)),
         ),
         View(
             'library-photo-orphan-file',
             at(bundles.ORPHAN),
-            (State('full', served, image, info),),
+            (State('full', served, image, info), State('files', served, image, files_section)),
         ),
     ]
 
@@ -1327,7 +1347,7 @@ def all_views() -> list[View]:
         'workspace-clusters': _cluster_states(),
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
-    return merged + EXTRA_VIEWS + project_views.build()
+    return merged + EXTRA_VIEWS + confirm_views.build() + project_views.build()
 
 
 def select(views: list[View], route_filter: str | None) -> list[View]:

@@ -100,6 +100,10 @@ def serve_bundles(stub: Any) -> Viewer:
     def detail(request: Any, match: Any) -> Any:
         d = v.detail(match.group(1))
         d['files'] = files_of(match.group(1))
+        if split_id(match.group(1))[1] == ORPHAN:
+            d['source_state'] = (
+                'missing'  # only its edit recipe is left; the library keeps a preview
+            )
         return d
 
     def file(request: Any, match: Any) -> Any:
