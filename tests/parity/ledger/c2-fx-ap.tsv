@@ -1,0 +1,2 @@
+# Lane FX-AP (walk labels whole photos): the walk test replaced by the whole-photo rule.
+tests/release/test_acceptance_run.py::test_confirm_spreads_the_crops_over_as_many_photos_as_it_can	gone: the walk no longer spreads one crop per photo; tests/release/test_acceptance_run.py::test_confirm_labels_whole_photos_smallest_first checks the whole-photo rule

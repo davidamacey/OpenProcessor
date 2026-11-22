@@ -121,7 +121,10 @@ installer_uninstall` and `--upgrade-version vX` are opt-in). A cleanup trap alwa
 the throwaway project and promoted models. Exit status is non-zero if any required phase
 failed. A project slug is retired once deleted, so use a fresh `--project` per run (`acc-v060`
 for this release); the JSON report has per-phase status, seconds and evidence. Attach
-`acceptance.json` to the go/no-go record. Screenshot review (plan phase K) stays manual:
+`acceptance.json` to the go/no-go record. Human confirmation labels whole photos (every crop of
+each photo, smallest photos first, until `--confirm-crops`), so the probe's mAP50 in the report
+(the test split, with the val number beside it) is read on whole-photo labels; compare it only
+with runs labelled the same way. Screenshot review (plan phase K) stays manual:
 open the full-page desktop and 430 px captures and look at them. For 0.6.0 also exercise
 an assist run by hand (a dry run, then a cluster proposal and its explicit apply) and a bulk
 ingest preview, and note the results in the verification summary of `docs/releases/v0.6.0.md`.
