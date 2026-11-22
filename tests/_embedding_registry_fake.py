@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from src.domain.embedding_spaces import ResolvedSpace, Target, space_key
 from src.services.embedding_spaces import resolve
-from tests._legacy_space_names import legacy_names, physical_names
+from tests._legacy_space_names import legacy_vector_field, physical_vector_field
 
 
 if TYPE_CHECKING:
@@ -21,21 +21,20 @@ DIM = 4
 
 
 def default_space(target: Target, key: str = DEFAULT_KEY, dim: int = DIM) -> ResolvedSpace:
-    names = legacy_names(target)
+    vector_table = (
+        f'vec.v1_{"f" if target is Target.FRAME else "b" if target is Target.BOX else "i"}_{key}'
+    )
     return ResolvedSpace(
         space_key=key,
         target=target,
-        vector_field=names.vector_field,
-        state_field=names.state_field,
-        nested_path=names.nested_path,
+        vector_field=legacy_vector_field(target, vector_table),
         dim=dim,
-        index_role='images' if target is Target.FRAME else 'items',
         model_key=key.rsplit('_v', 1)[0],
         model_version=1,
         # frame vectors come from the frame encoder, item and box vectors from the crop encoder
         triton_image_model='pe_image_encoder' if target is Target.FRAME else 'pe_crop_encoder',
         triton_text_model='pe_text_encoder',
-        vector_table=f'vec.v1_{"f" if target is Target.FRAME else "b" if target is Target.BOX else "i"}_{key}',
+        vector_table=vector_table,
         # the frame encoder's 336 input; the crop encoder's default 224
         input_size=336 if target is Target.FRAME else 224,
     )
@@ -46,15 +45,11 @@ def new_space(
 ) -> ResolvedSpace:
     """A space created after the 0.6.0 layout: the registry names its fields (``vec_<key>``)."""
     key = space_key(model_key, 1)
-    names = physical_names(key, target)
     return ResolvedSpace(
         space_key=key,
         target=target,
-        vector_field=names.vector_field,
-        state_field=names.state_field,
-        nested_path=names.nested_path,
+        vector_field=physical_vector_field(key, target),
         dim=dim,
-        index_role='images' if target is Target.FRAME else 'items',
         model_key=model_key,
         model_version=1,
         triton_image_model=f'{model_key}_image',

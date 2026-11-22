@@ -12,7 +12,7 @@ https://www.postgresql.org/docs/current/indexes-partial.html
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import distinct_on
@@ -23,14 +23,12 @@ from src.db.models.training import ModelEngine
 from src.db.vector_ddl import qualified
 from src.domain.embedding_spaces import (
     LEGACY_BOX_NESTED_PATH,
-    LEGACY_ITEM_STATE_FIELD,
     LEGACY_ITEM_VECTOR_FIELD,
     LIVE_STATUSES,
     Role,
     Status,
     Target,
     VectorIndexSpec,
-    index_role_for,
 )
 
 
@@ -96,10 +94,7 @@ class SpaceRow:
     dim: int
     role: Role
     status: Status
-    index_role: str
     vector_field: str
-    state_field: str | None
-    nested_path: str | None
     vector_table: str
     vector_index: VectorIndexSpec
     revision: int
@@ -155,10 +150,7 @@ def _space_row(s: EmbeddingSpace) -> SpaceRow:
         dim=s.dim,
         role=Role(s.role),
         status=Status(s.status),
-        index_role=s.index_role,
         vector_field=s.vector_field,
-        state_field=s.state_field,
-        nested_path=s.nested_path,
         vector_table=s.vector_table,
         vector_index=VectorIndexSpec.model_validate(s.vector_index),
         revision=s.revision,
@@ -233,47 +225,33 @@ async def get_model_version_by_id(
     return None if row is None else _version_row(row)
 
 
-class _SearchColumns(NamedTuple):
-    vector_field: str
-    state_field: str | None
-    nested_path: str | None
-
-
-def _legacy_columns(target: Target) -> _SearchColumns | None:
+def _legacy_vector_field(target: Target) -> str | None:
     match target:
         case Target.ITEM:
-            return _SearchColumns(LEGACY_ITEM_VECTOR_FIELD, LEGACY_ITEM_STATE_FIELD, None)
+            return LEGACY_ITEM_VECTOR_FIELD
         case Target.BOX:
-            return _SearchColumns(
-                f'{LEGACY_BOX_NESTED_PATH}.embedding', None, LEGACY_BOX_NESTED_PATH
-            )
-        case Target.FRAME:
-            return _SearchColumns(LEGACY_ITEM_VECTOR_FIELD, None, None)
+            return f'{LEGACY_BOX_NESTED_PATH}.embedding'
         case _:
             return None
 
 
-async def _search_columns(
-    session: AsyncSession, new: NewSpace, vector_table: str
-) -> _SearchColumns:
-    """The search-engine columns of a new space, until lane S9a drops them (migration 0014).
+async def _vector_field(session: AsyncSession, new: NewSpace, vector_table: str) -> str:
+    """The unique ``vector_field`` of a new space: the identity the cluster tables name it by.
 
-    The project's first primary space of a target keeps the 0.6.0 field names, because the review,
-    clustering and combine readers of other lanes still build search clauses from them (an item
-    space without a ``state_field`` refuses every item filter). Any other space keeps its table
-    name in the unique ``vector_field`` and nothing in the others.
+    The project's first primary item or box space keeps the 0.6.0 field name, because the cluster
+    tables written under it (and the core face clustering) carry that name as ``embedding_field``.
+    Any other space, a frame space included, is named by its vector table. The unique key is
+    ``(project_id, vector_field)``, so a second claimant of a legacy name falls back to its table.
     """
-    legacy = _legacy_columns(new.target)
+    legacy = _legacy_vector_field(new.target)
     if legacy is None or new.role is not Role.PRIMARY:
-        return _SearchColumns(vector_table, None, None)
+        return vector_table
     taken = await session.scalar(
         select(EmbeddingSpace.id).where(
-            EmbeddingSpace.project_id == new.project_id,
-            EmbeddingSpace.index_role == index_role_for(new.target),
-            EmbeddingSpace.vector_field == legacy.vector_field,
+            EmbeddingSpace.project_id == new.project_id, EmbeddingSpace.vector_field == legacy
         )
     )
-    return _SearchColumns(vector_table, None, None) if taken is not None else legacy
+    return vector_table if taken is not None else legacy
 
 
 async def add_space(session: AsyncSession, new: NewSpace) -> SpaceRow:
@@ -282,7 +260,6 @@ async def add_space(session: AsyncSession, new: NewSpace) -> SpaceRow:
         msg = f'no project {new.project_id}'
         raise LookupError(msg)
     vector_table = qualified(lock_key, new.target.value, new.space_key)
-    columns = await _search_columns(session, new, vector_table)
     row = EmbeddingSpace(
         project_id=new.project_id,
         space_key=new.space_key,
@@ -291,10 +268,7 @@ async def add_space(session: AsyncSession, new: NewSpace) -> SpaceRow:
         dim=new.dim,
         role=new.role.value,
         status=new.status.value,
-        index_role=index_role_for(new.target),
-        vector_field=columns.vector_field,
-        state_field=columns.state_field,
-        nested_path=columns.nested_path,
+        vector_field=await _vector_field(session, new, vector_table),
         vector_table=vector_table,
         vector_index=new.vector_index.model_dump(mode='json'),
         created_by=new.created_by,

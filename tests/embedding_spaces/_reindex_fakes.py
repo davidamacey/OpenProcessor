@@ -11,10 +11,10 @@ from sqlalchemy.orm import Session
 
 from src.db.repos import embedding_spaces as repo
 from src.db.vector_ddl import TARGET_CODES
-from src.domain.embedding_spaces import Target, index_role_for
+from src.domain.embedding_spaces import Target
 from src.services.embedding_spaces.catalog import sync_catalog
 from src.services.embedding_spaces.reindex import DocRef, Outcome, ReindexMode, VectorWrite
-from tests._legacy_space_names import physical_names
+from tests._legacy_space_names import physical_vector_field
 
 
 KEY = 'mobileclip2_s2'
@@ -26,7 +26,6 @@ def seed_space(
     """A candidate space of the shipped catalog's first image model, inserted past the service."""
     with Session(pg.engine('app')) as session:
         sync_catalog(session)
-    names = physical_names(KEY, target)
     space = uuid.uuid4()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         version = conn.execute(
@@ -36,8 +35,8 @@ def seed_space(
         assert version is not None
         conn.execute(
             'INSERT INTO embedding_spaces (id, project_id, space_key, model_version_id, target, dim, '
-            'role, status, index_role, vector_field, state_field, nested_path, vector_table, vector_index, '
-            "created_by) VALUES (%s, %s, %s, %s, %s, %s, 'candidate', %s, %s, %s, %s, %s, "
+            'role, status, vector_field, vector_table, vector_index, '
+            "created_by) VALUES (%s, %s, %s, %s, %s, %s, 'candidate', %s, %s, "
             "(SELECT 'vec.v' || lock_key || '_' || %s || '_' || %s FROM projects WHERE id = %s), "
             "'{}'::jsonb, 'test')",
             (
@@ -48,10 +47,7 @@ def seed_space(
                 target.value,
                 version[1],
                 status,
-                index_role_for(target),
-                names.vector_field,
-                names.state_field,
-                names.nested_path,
+                physical_vector_field(KEY, target),
                 TARGET_CODES[target],
                 KEY,
                 project,
