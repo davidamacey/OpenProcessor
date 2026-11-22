@@ -8,7 +8,6 @@ import pytest
 
 from src.db.models.item_state import ItemStateRow
 from src.domain import review_tabs, tallies
-from src.services.curation import review_tab_clauses
 
 
 def row(**over: Any) -> dict[str, Any]:
@@ -19,10 +18,6 @@ def row(**over: Any) -> dict[str, Any]:
         vlm_class_empty=False, combine_conflict=False,
     )  # fmt: skip
     return {**base, **over}
-
-
-def test_every_tab_the_old_clause_builders_know_is_in_the_table() -> None:
-    assert set(review_tab_clauses.SIMPLE_TABS) | {'regions'} == set(review_tabs.TABS)
 
 
 @pytest.mark.parametrize('tab', ['model_disagreements', 'uncertainty', 'all', 'disagreements'])

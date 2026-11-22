@@ -10,7 +10,6 @@ separate, later commit from the endpoints this file tests.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import install, revision_aware
@@ -28,9 +27,6 @@ if TYPE_CHECKING:
 def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
@@ -171,9 +167,6 @@ def app_client_config_store(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
         ]
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     from src.services.models.triton_control import TritonControlService
 
     monkeypatch.setattr(

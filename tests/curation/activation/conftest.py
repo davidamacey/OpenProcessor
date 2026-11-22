@@ -28,9 +28,6 @@ def _reset_caches():
 def app_client(monkeypatch):
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     # The refresh hold on a start reads the job tables; these tests run no database.
     monkeypatch.setattr(
         'src.services.curation.assist_loop.service.require_no_live_loop',

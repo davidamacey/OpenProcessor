@@ -29,8 +29,8 @@ from src.utils.stage_timing import stage_timer
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.clients.curation_opensearch import ClassRegistryFile
     from src.config import DetectionProfile
+    from src.domain.class_registry import ClassRegistryFile
     from src.services.curation.ingest_detect import WholeImageDetector
     from src.services.curation.ingest_models import DetectorError
     from src.services.curation.item_doc import DetectedItem

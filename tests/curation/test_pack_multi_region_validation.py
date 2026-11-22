@@ -3,8 +3,6 @@ an N>1 active region profile (any_domain_plan.md §3.3/§4.3)."""
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
@@ -82,9 +80,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     fake_os = object()
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os

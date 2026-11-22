@@ -9,7 +9,6 @@ covers projects that already existed when the process booted."""
 from __future__ import annotations
 
 import asyncio
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from _class_registry_fake import registry_of
@@ -18,19 +17,10 @@ from src.config import DetectionProfile
 from src.services.projects import lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from .conftest import FakeLifecycleOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 @pytest.fixture(autouse=True)

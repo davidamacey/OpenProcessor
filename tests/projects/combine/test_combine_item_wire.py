@@ -6,13 +6,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 from fixtures.job_rows import sql
 
 from src.db.repos.item_records import load_item_records
 from src.db.session import async_session_factory, project_tx
-from src.routers.curation._item_models import ItemDoc
-from src.services.curation.wire import ITEM_WIRE_KEYS, serialize_item, serialize_record
+from src.services.curation.wire import serialize_record
 
 from .scenario import MAPPING, SOURCES, build
 from .world import run_job
@@ -33,24 +31,6 @@ COMBINE_KEYS = {
     'combine_conflict_origins',
     'combine_merged_origins',
 }
-
-
-def test_the_keys_are_on_the_wire_contract_and_the_model() -> None:
-    assert COMBINE_KEYS <= ITEM_WIRE_KEYS
-    assert set(ItemDoc.model_fields) >= COMBINE_KEYS
-
-
-def test_an_item_that_never_went_through_a_combine_serves_neutral_values() -> None:
-    wire = serialize_item({'crop_id': 'c1'}, state_fields=DEFAULT_STATE_FIELDS)
-    assert {k: wire[k] for k in COMBINE_KEYS} == {
-        'origin_project': None,
-        'origin_item_id': None,
-        'origin_image_id': None,
-        'origin_split': None,
-        'combine_conflict': False,
-        'combine_conflict_origins': [],
-        'combine_merged_origins': [],
-    }
 
 
 async def _target_wire(world: RecordWorld, slug: str) -> dict[str, dict[str, Any]]:

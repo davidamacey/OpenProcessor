@@ -12,12 +12,17 @@ import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.clients.occ_locks import is_locked_box
 from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.config.region_state import RegionStatus
 from src.db.repos.results import ResultWrite
-from src.domain.region_boxes import RegionBox, boxes_write_fields, derive_status, read_boxes
+from src.domain.region_boxes import (
+    RegionBox,
+    boxes_write_fields,
+    derive_status,
+    is_locked_box,
+    read_boxes,
+)
 from src.services.curation.region_box_edits import same_box
 
 

@@ -15,7 +15,6 @@ scripts/curation/worker/bulk_writer.py	1	suppressions recorded when the ratchet 
 scripts/curation/worker/client.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 scripts/docs/check_docs_vs_code.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/app/factory.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/clients/curation_opensearch/crops.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/opensearch/names.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/pe_encoder.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/clients/task_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
@@ -74,7 +73,6 @@ src/tasks/runtime/register.py	1	suppressions recorded when the ratchet landed; f
 src/utils/cache.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/_fake_model_registry.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/bakeoff/test_bakeoff_start_job.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/bench/test_parity_capture.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/bench/test_run_baseline.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/conftest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/assist_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

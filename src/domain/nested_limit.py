@@ -34,10 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Mapping
 
 ASSIST_FIELD = 'assist'
-"""The item field the assist runs write (``src/clients/curation_opensearch/assist_fields.py``)."""
-
-OVER_LIMIT_SCRIPT_REASON = 'op_nested_limit'
-"""The message a guarded bulk script throws on an over-limit item (:func:`painless_guard`)."""
+"""The item field the assist runs write (a list of attribute documents in a search document)."""
 
 ERROR_CODE = 'item_over_nested_limit'
 
@@ -190,81 +187,14 @@ def guard_write(
     )
 
 
-def painless_guard(body: str, *, on_over: str, F: RegionFields | None = None) -> str:
-    """``body``, a Painless update script, run only on an item under :data:`NESTED_DOCS_LIMIT`.
-
-    The count reads list sizes from ``ctx._source`` (the vectors in them are not read). ``on_over``
-    is ``'noop'`` (``ctx.op = 'noop'``: an ``update_by_query`` counts it in ``noops``) or
-    ``'throw'`` (a bulk item fails with :data:`OVER_LIMIT_SCRIPT_REASON` in its cause, which
-    :func:`is_over_limit_bulk_error` recognises, so a job can count it apart from real failures).
-    """
-    F = F or get_region_fields()
-    refuse = {
-        'noop': "ctx.op = 'noop';",
-        'throw': f"throw new IllegalStateException('{OVER_LIMIT_SCRIPT_REASON}');",
-    }[on_over]
-    count = f"""
-int op_nested = 0;
-def op_src = ctx._source;
-def op_boxes = op_src.get('{F.boxes}');
-if (op_boxes != null) {{ op_nested += op_boxes.size(); }}
-for (def op_key : op_src.keySet()) {{
-  if (op_key == '{F.box_embeddings}' || op_key.startsWith('{BOX_SPACE_NESTED_PREFIX}')) {{
-    def op_list = op_src.get(op_key);
-    if (op_list != null) {{ op_nested += op_list.size(); }}
-  }}
-}}
-def op_assist = op_src.get('{ASSIST_FIELD}');
-if (op_assist != null) {{
-  def op_attrs = op_assist.get('attributes');
-  if (op_attrs != null) {{ op_nested += op_attrs.size(); }}
-  def op_abx = op_assist.get('boxes');
-  if (op_abx != null) {{
-    for (def op_ab : op_abx) {{
-      op_nested += 1;
-      def op_abattrs = op_ab.get('attributes');
-      if (op_abattrs != null) {{ op_nested += op_abattrs.size(); }}
-    }}
-  }}
-}}
-"""
-    return f'{count}if (op_nested >= {NESTED_DOCS_LIMIT}) {{ {refuse} }} else {{\n{body}\n}}'
-
-
-def is_over_limit_bulk_error(item_error: Mapping[str, Any]) -> bool:
-    """True for a ``_bulk`` item error a ``'throw'`` :func:`painless_guard` produced."""
-    cause = item_error.get('caused_by') or {}
-    return OVER_LIMIT_SCRIPT_REASON in str(cause.get('reason', ''))
-
-
-def over_limit_ids(
-    docs: Mapping[str, Mapping[str, Any]],
-    *,
-    unread_box_vector_paths: Collection[str] = (),
-    F: RegionFields | None = None,
-) -> dict[str, tuple[int, int]]:
-    """``{id: (nested_docs, boxes)}`` for each source in ``docs`` at or over the limit."""
-    F = F or get_region_fields()
-    out: dict[str, tuple[int, int]] = {}
-    for doc_id, src in docs.items():
-        n = nested_doc_count(src, unread_box_vector_paths=unread_box_vector_paths, F=F)
-        if n >= NESTED_DOCS_LIMIT:
-            out[doc_id] = (n, _length(src.get(F.boxes)))
-    return out
-
-
 __all__ = [
     'ASSIST_FIELD',
     'ERROR_CODE',
     'NESTED_DOCS_LIMIT',
-    'OVER_LIMIT_SCRIPT_REASON',
     'NestedLimitError',
     'box_vector_paths',
     'guard_write',
     'is_box_vector_path',
-    'is_over_limit_bulk_error',
     'max_boxes_per_item',
     'nested_doc_count',
-    'over_limit_ids',
-    'painless_guard',
 ]

@@ -120,11 +120,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
         ),
         ('src.services.curation.ops_metrics_refresh', 'refresh_loop', fake_ops_refresh_loop),
         (
-            'src.core.dependencies',
-            'bootstrap_opensearch_indexes',
-            _async_step(w, 'opensearch_bootstrap'),
-        ),
-        (
             'src.services.config_store',
             'startup_bootstrap_config_store_safe',
             _async_step(w, 'config_store_bootstrap'),
@@ -180,7 +175,6 @@ EXPECTED_STARTUP = [
     'pool_created:4x64',
     'pool_initialize',
     'project_registry_bootstrap',
-    'opensearch_bootstrap',
     'config_store_bootstrap',
     'event_listener_start',
     'pe_encoder_created',

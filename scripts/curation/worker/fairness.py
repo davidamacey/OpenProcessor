@@ -22,8 +22,7 @@ report for the full rationale):
 * Per-project pause is ``projects.paused_at`` on the registry snapshot.
 * The liveness doc is a small JSON file under
   ``<project_state_dir>/runtime_detection_worker_<host>.json``, not an
-  OpenSearch ``configs`` index doc -- no ``IndexRole.CONFIGS`` /
-  ``RegionRuntime`` concept exists yet on this branch (re-checked).
+  OpenSearch ``configs`` index doc.
 """
 
 from __future__ import annotations

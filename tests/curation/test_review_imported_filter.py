@@ -31,7 +31,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     async def _noop(*_a: Any, **_k: Any) -> None:
         return None
 
-    monkeypatch.setattr('src.services.curation.index_bootstrap.ensure_indexes', _noop)
     fake = install_msearch(QueryFakeOpenSearch({ITEMS: {}}))
     app = FastAPI()
     mount_curation_routers(app, curation_router)

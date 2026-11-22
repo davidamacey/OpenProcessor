@@ -25,7 +25,6 @@ curation async pipeline:
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 import structlog
@@ -61,34 +60,6 @@ def test_request_id_is_generated_when_absent(client: TestClient) -> None:
     generated = response.headers.get('X-Request-ID')
     assert generated
     assert generated != '-'
-
-
-@pytest.mark.asyncio
-async def test_items_request_id_field_migration_is_idempotent() -> None:
-    """``ensure_items_request_id_field`` PUTs an additive keyword-field
-    mapping and reports it in ``fields_added`` — proves the migration
-    helper is wired to the configured items index and its response
-    shape, without requiring a live OpenSearch (the real acknowledged
-    round-trip is a plain additive ``PUT _mapping`` call, exercised
-    against opensearchpy's client contract by
-    ``tests/curation/test_ensure_indexes.py``'s other migration-helper
-    tests).
-    """
-    from src.clients.curation_opensearch.ensure_overlay_fields import ensure_items_request_id_field
-    from src.config import get_curation_config
-
-    fake_client = AsyncMock()
-    fake_client.indices.put_mapping = AsyncMock(return_value={'acknowledged': True})
-
-    result = await ensure_items_request_id_field(fake_client)
-
-    assert result['acknowledged'] is True
-    assert result['fields_added'] == ['request_id']
-    assert result['index'] == get_curation_config().items_index
-    fake_client.indices.put_mapping.assert_awaited_once()
-    call = fake_client.indices.put_mapping.await_args
-    assert call is not None
-    assert call.kwargs['body'] == {'properties': {'request_id': {'type': 'keyword'}}}
 
 
 def test_worker_structlog_emits_request_id() -> None:

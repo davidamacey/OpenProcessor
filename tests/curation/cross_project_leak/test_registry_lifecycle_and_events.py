@@ -136,36 +136,6 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     assert ('project.created', 'gamma') in published
 
 
-def test_a_misrouted_mget_is_refused_before_it_reaches_opensearch(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A planted scoping bug: ``mget_crops`` aimed at alpha's items index
-    while beta is bound. opensearch-py sends ``mget``'s body as a dict; the
-    guard must still read it and refuse, so alpha's documents never leave
-    OpenSearch."""
-    from src.clients.curation_opensearch import crops
-    from src.config.curation_roles import IndexRole
-
-    alpha_items = leak_env.records['alpha'].resources.indexes[IndexRole.ITEMS]
-    real_mget_crops = crops.mget_crops
-
-    async def _misrouted(client: Any, crop_ids: Any, **kwargs: Any) -> Any:
-        kwargs['index'] = alpha_items
-        return await real_mget_crops(client, crop_ids, **kwargs)
-
-    monkeypatch.setattr('src.services.curation.config_test_crops.mget_crops', _misrouted)
-    before = len(leak_env.transport.received)
-    client = TestClient(leak_env.app, raise_server_exceptions=False)
-    response = client.post(
-        f'{API}/projects/beta/prompt_packs/test',
-        json={'call': 'region_visible', 'crop_ids': ['alpha-item-0001']},
-    )
-    reached = set().union(*leak_env.transport.received[before:])
-    assert alpha_items not in reached, "the misrouted mget reached alpha's index"
-    assert response.status_code == 500
-    assert 'internal_isolation_error' in response.text
-
-
 @pytest.mark.parametrize('injected', ['alpha', None])
 def test_publish_cannot_redirect_an_event(leak_env: LeakEnv, injected: str | None) -> None:
     """``POST .../beta/events/publish`` with ``extra.project`` naming another

@@ -14,7 +14,6 @@ from curation.query_fakes import QueryFakeOpenSearch
 from src.config import get_curation_config
 from src.core.db_session import get_db
 from src.routers.curation import _common, crops_exclude
-from src.services.curation import index_bootstrap
 from src.services.curation.exclusion import ExclusionResult
 
 
@@ -110,7 +109,6 @@ def exclusions(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> _E
 def client(
     monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch, exclusions: _Exclusions
 ) -> Any:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
     from _curation_app import mount_curation_routers
 

@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -13,19 +12,10 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import clone as clone_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from .conftest import FakeLifecycleOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:

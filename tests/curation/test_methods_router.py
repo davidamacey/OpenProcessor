@@ -12,7 +12,6 @@ answered by a probe double (``field_coverage_fakes``); no search dependency is i
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
@@ -35,9 +34,6 @@ if TYPE_CHECKING:
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.delenv('OP_SCORES_ENABLED', raising=False)
     monkeypatch.delenv('OP_SCORES_SHADOW', raising=False)
     monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)

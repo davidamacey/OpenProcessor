@@ -1,42 +1,8 @@
-"""Generic curation OpenSearch client.
+"""The class registry's two models: one class entry, and the registry as the export snapshot
+(``class_registry.json``) holds it.
 
-Defines the OpenSearch indexes used by the generic curation / labeling
-subsystem. This package has no public re-exports: import each name from the
-module that holds it.
-
-Modules:
-
-- ``base``: config singletons, logger, k-NN index settings.
-- ``bodies_core`` / ``items_extra``: per-role index bodies
-  and the mapping fragments they share.
-- ``lifecycle``: ``INDEX_BODIES`` and idempotent index creation.
-- ``ensure_fields`` / ``ensure_overlay_fields`` / ``items_extra``: additive
-  ``PUT _mapping`` migrations for indexes created before a field existed.
-- ``crops``: batched ``_mget`` for the items index.
-
-Indexes (logical roles resolved via :func:`src.config.index_name`
-against a :class:`~src.config.CurationConfig` instance; the actual
-index *names* are deployment data, not hardcoded here):
-
-- ``images`` (``op_prj_<project>__images``): one document per source image
-  (with a global embedding).
-- ``items`` (``op_prj_<project>__items``): one document per detected item
-  crop (with embedding, class label, region-of-interest sub-bbox,
-  holdout flag).
-
-Every other control record is in PostgreSQL.
-
-Every OpenSearch field reference for the per-item "region of interest"
-sub-annotation (e.g. a defect region on an item crop) is routed
-through the module-level :class:`~src.config.RegionFields` instance
-(``F``) rather than hardcoded; see ``src/config/region_fields.py``
-for the full design rationale. Everything else in the item schema
-(``crop_id``, ``class_id``, clustering/scoring/probe fields, ...) is
-already deployment-agnostic and is not indirected.
-
-The registry's two wire models live here, not with the PostgreSQL service:
-FastAPI derives their OpenAPI schema names from the defining module, so moving
-them would rename schemas in the generated contracts.
+They are wire models too (the class routes answer with them), so their OpenAPI schema names follow the
+defining module; the generated contracts name them from here.
 """
 
 from __future__ import annotations

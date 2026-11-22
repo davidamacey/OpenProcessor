@@ -7,7 +7,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, get_args
-from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -63,9 +62,6 @@ def segmenter(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def client(monkeypatch: pytest.MonkeyPatch, segmenter: dict[str, Any]) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
     app = FastAPI()
     mount_curation_routers(app, curation_router)

@@ -56,9 +56,6 @@ def client(monkeypatch: pytest.MonkeyPatch, count: AsyncMock) -> TestClient:
 
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr('src.routers.curation.export.current_project_id', lambda: uuid.UUID(int=5))
     monkeypatch.setattr(
         'src.routers.curation.export._resolve_current_export_dir',

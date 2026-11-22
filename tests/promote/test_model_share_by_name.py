@@ -9,9 +9,9 @@ from fixtures.job_rows import make_project, sql
 from promote.test_promote_job import promote
 from sqlalchemy import select
 
-from src.clients.curation_opensearch import ClassRegistryFile, RegistryClassEntry
 from src.db.models.training import Model
 from src.db.session import async_session_factory, project_tx
+from src.domain.class_registry import ClassRegistryFile, RegistryClassEntry
 from src.services.training import model_registry
 from src.services.training.model_classes import (
     is_model_shared,

@@ -21,7 +21,6 @@ from pydantic import BaseModel
 from src.config import get_curation_config, get_region_fields
 from src.domain.fold_locks import is_locked_class
 from src.domain.region_boxes import read_boxes
-from src.services.curation.class_write_guard import class_state_token
 from src.services.curation.region_box_pass import (
     box_pass_update,
     finalize_region_write,
@@ -31,7 +30,6 @@ from src.services.curation.region_preview import preview_item
 from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
 from src.services.curation.vlm_batch import CropRequest, crop_jpegs, vlm_crop_jpegs
 from src.services.curation.vlm_rows import prediction_opinion, preview_class_fields
-from src.services.embedding_spaces.readers import item_state_fields
 from src.services.labeling.vlm_class_names import resolve_class_name
 from src.services.labeling.vlm_probe import ProbeCrop, probe
 from src.utils.timeutil import now_iso
@@ -39,6 +37,7 @@ from src.utils.timeutil import now_iso
 
 if TYPE_CHECKING:
     from src.config import DetectionProfile
+    from src.db.repos.item_records import ItemRecord
     from src.services.curation.derived_files import DerivedPhoto
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.labeling.vlm_probe import ProbeCall, ProbeResult
@@ -74,7 +73,9 @@ def _check_capacity(n_images: int, capacity: int) -> None:
 @dataclass(frozen=True)
 class CropInput:
     crop_id: str
+    #: The item's fields under the names the planners read (:func:`stored_source`).
     source: dict[str, Any]
+    record: ItemRecord
     #: The photo the item is cut from.
     photo: DerivedPhoto
     bbox: tuple[float, float, float, float]
@@ -137,7 +138,6 @@ async def _combined(
     from src.services.detection.region_text_rules import region_text_rules
 
     _check_capacity(len(crops), capacity)
-    state_fields = await item_state_fields()
     F = get_region_fields()
     jpegs = await _jpegs(crops, at_vlm_size=False)
     candidates = {
@@ -243,12 +243,10 @@ async def _combined(
         write = finalize_region_write(
             update,
             crop.source,
-            doc_id=crop.crop_id,
-            class_token=class_state_token(crop.source),
             trace=trace,
             stamps=stamps,
         )
-        item.preview = preview_item(crop.source, write, crop.crop_id, state_fields)
+        item.preview = preview_item(crop.record, write)
     return run
 
 
@@ -263,7 +261,6 @@ async def _classify(
     capacity: int,
 ) -> PackTestRun:
     _check_capacity(len(crops), capacity)
-    state_fields = await item_state_fields()
     jpegs = await _jpegs(crops, at_vlm_size=True)
     probe_crops = [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops]
     result = await probe(labeler, call, probe_crops, class_names=class_names)
@@ -293,7 +290,7 @@ async def _classify(
             'vlm_endpoint': labeler.identity.endpoint_ref,
             'vlm_model': labeler.identity.model,
         }
-        item.preview = preview_item(crop.source, update, crop.crop_id, state_fields)
+        item.preview = preview_item(crop.record, update)
     return run
 
 
@@ -330,7 +327,6 @@ async def _region_verify(
     if not owner:
         raise NoRegionBoxError
     _check_capacity(len(owner), capacity)
-    state_fields = await item_state_fields()
     requests = [
         CropRequest(f'{c.crop_id}#{box.box_id}', c.photo, box.bbox_norm) for c, box in owner
     ]
@@ -368,9 +364,7 @@ async def _region_verify(
                 'vlm_model': labeler.identity.model,
             },
         )
-        previews[crop.crop_id] = (
-            preview_item(crop.source, write, crop.crop_id, state_fields) if write else None
-        )
+        previews[crop.crop_id] = preview_item(crop.record, write) if write else None
     for item in run.results:
         item.preview = previews.get(item.crop_id)
         if item.preview is None:

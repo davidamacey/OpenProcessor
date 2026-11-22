@@ -2,7 +2,7 @@
 
 Every list, search and stats route that filters items takes
 :data:`ItemFilterQuery` and builds its query with
-:func:`~src.services.curation.item_filter.item_filter_clauses`, so one set of
+the filter package (``src/db/queries/item_filter/``), so one set of
 parameter names and one meaning of each (class by NAME, confidence band, box
 size, N largest per image, origin, embedding state, review status) holds
 across the API. Routes keep their own route-specific parameters on top.

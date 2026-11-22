@@ -155,19 +155,6 @@ def _reachability_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def image_counts_dirty(monkeypatch: pytest.MonkeyPatch) -> dict[str, set[str]]:
-    """The dirty set of images whose stored counts need a recount is a Valkey set; the Docker-free
-    suite has no Valkey, so an item write marks into this shared in-memory one (returned, so a
-    test reads what was marked)."""
-    from fixtures.fake_valkey import FakeValkeySets
-
-    data: dict[str, set[str]] = {}
-    for name in ('valkey_client', 'shared_valkey_client'):
-        monkeypatch.setattr(f'src.clients.image_counts_dirty.{name}', lambda: FakeValkeySets(data))
-    return data
-
-
-@pytest.fixture(autouse=True)
 def _projects_data_root(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -415,19 +402,6 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     stub._refreshed = True
     registry_mod.set_project_registry(stub)
 
-    # The lifespan's mapping check reads OpenSearch, which unit tests never reach. The check
-    # itself is tested in tests/opensearch/test_mapping_gate.py against its original function.
-    # Later lifespan steps take the shared client without pinging, so it is installed unpinged
-    # (a real one is cached only after a successful ping, which unit tests never get).
-    async def _no_mapping_check() -> None:
-        from src.core.dependencies import OpenSearchClientFactory, app_state
-
-        monkeypatch.setattr(
-            app_state, '_opensearch_client', OpenSearchClientFactory.create_client()
-        )
-
-    monkeypatch.setattr('src.core.dependencies.bootstrap_opensearch_indexes', _no_mapping_check)
-
     # Script entry points resolve ``--project`` through the registry; here
     # it holds only the env-derived ``default`` (tests/projects/
     # test_script_binding.py exercises the real read).
@@ -463,7 +437,6 @@ _PROCESS_CACHES = (
     ('src.services.curation.diverse_order', '_ORDER_CACHE'),
     ('src.services.curation.clustering.outliers', '_CACHE'),
     ('src.services.curation.settings_store', '_cache'),
-    ('src.clients.curation_opensearch.ensure_overlay_fields', '_INNER_RESULT_WINDOWS'),
     ('src.routers.curation.regions_fp', '_suspected_fp_cache'),
     ('src.services.curation.eval_datasets', '_CACHE'),
     ('src.services.projects.stats', '_disk_cache'),

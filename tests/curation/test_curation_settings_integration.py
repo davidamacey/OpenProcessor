@@ -15,7 +15,6 @@ real endpoints' omitted-param resolution from the settings document.
 from __future__ import annotations
 
 import uuid
-from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import revision_aware
@@ -29,9 +28,6 @@ from tests.curation.field_coverage_fakes import bind_app
 def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
     from src.routers.curation import router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     from _curation_app import mount_curation_routers
 

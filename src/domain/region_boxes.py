@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_rejection import REJECT_REASON_HUMAN
+from src.config.region_source import CANDIDATE_IMPORT
 from src.config.region_state import RegionStatus
 
 
@@ -319,6 +320,14 @@ def is_human_owned(box: RegionBox) -> bool:
     )
 
 
+def is_locked_box(box: RegionBox) -> bool:
+    """True when no automated writer may touch the box: a person made, rejected or typed it
+    (:func:`is_human_owned`), or a dataset import wrote it and it is not a mere suggestion (a
+    ``label_trust: suggestion`` import writes ``proposed`` boxes, which the machine pipeline may
+    replace)."""
+    return is_human_owned(box) or (box.source == CANDIDATE_IMPORT and box.state != 'proposed')
+
+
 def derive_status(boxes: Sequence[RegionBox], *, empty_status: RegionStatus) -> RegionStatus:
     """Item status from the box list, in a fixed precedence order."""
     if any(b.state == 'accepted' for b in boxes):
@@ -435,6 +444,7 @@ __all__ = [
     'has_any_box_query',
     'has_human_text',
     'is_human_owned',
+    'is_locked_box',
     'merge_boxes_for_write',
     'new_box_placeholder',
     'next_box_id',

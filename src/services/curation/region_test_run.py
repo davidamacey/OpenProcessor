@@ -21,7 +21,6 @@ from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_DETECTOR, CANDIDATE_SEGMENTER
 from src.config.region_state import RegionStatus
 from src.domain.region_boxes import read_boxes
-from src.services.curation.class_write_guard import class_state_token
 from src.services.curation.region_box_pass import (
     box_pass_update,
     finalize_region_write,
@@ -42,7 +41,6 @@ from src.services.detection.segmenter_http import (
     SegmenterCallError,
     segment_once,
 )
-from src.services.embedding_spaces.readers import item_state_fields
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.utils.timeutil import now_iso
 
@@ -50,6 +48,7 @@ from src.utils.timeutil import now_iso
 if TYPE_CHECKING:
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
+    from src.db.repos.item_records import ItemRecord
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.labeling.vlm_probe import ProbeResult
 
@@ -215,6 +214,7 @@ def _parent_box(source: dict[str, Any]) -> tuple[float, float, float, float]:
 async def run_region_test(
     *,
     source: dict[str, Any],
+    record: ItemRecord,
     crop_id: str,
     jpeg: bytes,
     profile: DetectionProfile,
@@ -230,7 +230,6 @@ async def run_region_test(
     from scripts.curation.worker.combined_resolve import resolve_combined_reply, should_classify
     from scripts.curation.worker.verify import item_verification_fields, verdicts_to_boxes
 
-    state_fields = await item_state_fields()
     detector = await _detector_leg(source, profile, jpeg)
     detector_hit = bool(detector.selection and detector.selection.selection.selected)
     segmenter = await _segmenter_leg(
@@ -312,7 +311,7 @@ async def run_region_test(
             # The worker retries (up to its cap) and writes nothing yet.
             return RegionRun(
                 legs=legs,
-                preview=preview_item(source, {}, crop_id, state_fields),
+                preview=preview_item(record, {}),
                 basis=basis,
                 probe=probe,
             )
@@ -348,14 +347,12 @@ async def run_region_test(
     write = finalize_region_write(
         update,
         source,
-        doc_id=crop_id,
-        class_token=class_state_token(source),
         trace=trace,
         stamps=stamps,
     )
     return RegionRun(
         legs=legs,
-        preview=preview_item(source, write, crop_id, state_fields),
+        preview=preview_item(record, write),
         basis=basis,
         probe=probe,
     )

@@ -55,31 +55,25 @@ class Row:
 
 
 def _review_page(n_items: int) -> dict[str, Any]:
-    from src.services.curation.wire import serialize_item
-
     items = [
-        serialize_item(
-            {
-                'crop_id': f'c{i}',
-                'image_id': f'img{i // 4}',
-                'class_id': i % 7,
-                'confidence': 0.5 + (i % 50) / 100,
-                'bbox_norm': [0.1, 0.2, 0.3, 0.4],
-                'region_boxes': [
-                    {
-                        'box_id': f'b{k}',
-                        'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                        'state': 'accepted',
-                        'score': 0.8,
-                        'detector': 'det',
-                    }
-                    for k in range(5)
-                ],
-            },
-            f'c{i}',
-            state_fields={'bench_space': 'embedding_state'},
-            api_prefix='/curation/projects/bench',
-        )
+        {
+            'id': f'c{i}',
+            'crop_id': f'c{i}',
+            'image_id': f'img{i // 4}',
+            'class_id': i % 7,
+            'confidence': 0.5 + (i % 50) / 100,
+            'bbox_norm': [0.1, 0.2, 0.3, 0.4],
+            'region_boxes': [
+                {
+                    'box_id': f'b{k}',
+                    'bbox_norm': [0.1, 0.1, 0.2, 0.2],
+                    'state': 'accepted',
+                    'score': 0.8,
+                    'detector': 'det',
+                }
+                for k in range(5)
+            ],
+        }
         for i in range(n_items)
     ]
     return {

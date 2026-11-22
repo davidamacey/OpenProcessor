@@ -19,7 +19,7 @@ of a detector the run did not use is never listed as stale.
 
 No I/O, no OpenSearch: the caller supplies :class:`ExistingItem` rows built
 from the image's docs (``locked`` comes from
-:func:`~src.clients.occ.is_locked_item`) and applies the returned plan.
+:func:`~src.domain.fold_locks.is_locked_item`) and applies the returned plan.
 """
 
 from __future__ import annotations

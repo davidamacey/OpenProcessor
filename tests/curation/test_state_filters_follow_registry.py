@@ -16,7 +16,6 @@ from fastapi.testclient import TestClient
 
 from src.domain.embedding_spaces import Target
 from src.routers.curation import _common
-from src.services.curation import index_bootstrap
 from tests.curation.field_coverage_fakes import bind_app
 
 
@@ -44,7 +43,6 @@ def fake_os() -> _RecordingOS:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_registry: Any) -> Any:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from _curation_app import mount_curation_routers
 
     from src.routers.curation import _raw_opensearch_dep, router as curation_router

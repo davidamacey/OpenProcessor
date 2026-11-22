@@ -32,7 +32,7 @@ from src.services.training.triton_repo import resolve_triton_models_dir
 
 
 if TYPE_CHECKING:
-    from src.clients.curation_opensearch import ClassRegistryFile
+    from src.domain.class_registry import ClassRegistryFile
 
 
 MatchKind = Literal['exact', 'case_insensitive', 'none']

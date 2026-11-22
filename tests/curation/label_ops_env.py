@@ -206,11 +206,9 @@ def build_env(
 
     import src.config.curation_accessors as accessors
     from src.routers.curation import _common, _raw_opensearch_dep, crops_write, router
-    from src.services.curation import index_bootstrap
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setattr(accessors, '_default_curation_config', None)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     registry = InMemoryRegistry()
     class_ids = {name: registry.add(name) for name in ('widget', 'gadget', 'gizmo')}
     monkeypatch.setattr(crops_write, 'get_class_registry', lambda: registry)

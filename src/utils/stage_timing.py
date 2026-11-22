@@ -59,7 +59,6 @@ STAGES: tuple[str, ...] = (
     'project_create_vlm_pin',
     'project_create_clone',
     'project_create_class_seed',
-    'project_create_verify',
     'project_create_finish',
 )
 

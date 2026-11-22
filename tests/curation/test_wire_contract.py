@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS, default_space
+from _embedding_registry_fake import default_space
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opensearchpy.exceptions import NotFoundError
@@ -25,15 +25,13 @@ from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation import _common
 from src.routers.curation._item_models import ItemDoc
 from src.schemas.curation.search_target import SearchTarget
-from src.services.curation import index_bootstrap, semantic_search_run, wire
-from src.services.curation.wire import (
-    ITEM_WIRE_KEYS,
-    REGION_WIRE_ATTRS,
-    REGION_WIRE_KEYS,
-    SEARCH_EXTRA_KEYS,
-    SERVER_PATH_KEYS,
-)
+from src.services.curation import semantic_search_run, wire
+from src.services.curation.wire import REGION_WIRE_ATTRS, REGION_WIRE_KEYS, SEARCH_EXTRA_KEYS
 from tests.curation import search_fakes
+from tests.curation.test_wire_record import _record, _state
+
+
+ITEM_WIRE_KEYS = frozenset(ItemDoc.model_fields)
 
 
 # A deployment whose stored region fields use a different vocabulary.
@@ -121,7 +119,6 @@ class _FakeItemsOS:
 
 def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClient:
     monkeypatch.setattr(region_fields_mod, '_default_region_fields', storage)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     fake = _FakeItemsOS(_stored_doc(storage), storage.boxes)
@@ -133,13 +130,8 @@ def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClien
     return TestClient(app)
 
 
-# The review queues, the object list and GET /crops/{id} read the record (``serialize_record``, tests/curation/
-# test_wire_record.py); the endpoints below still serve the document serializer, which keeps the
-# two server-path keys (``SERVER_PATH_KEYS``) until lane S9a deletes it.
-def test_item_doc_model_documents_exactly_the_serializer_keys() -> None:
-    assert set(ItemDoc.model_fields) == ITEM_WIRE_KEYS
-
-
+# Every item endpoint reads the record (``serialize_record``, tests/curation/test_wire_record.py,
+# which proves its keys are the ``ItemDoc`` fields).
 def test_region_wire_keys_are_the_stock_region_names() -> None:
     assert all(k.startswith('region_') for k in REGION_WIRE_KEYS)
     assert set(REGION_WIRE_KEYS) <= ITEM_WIRE_KEYS
@@ -161,21 +153,12 @@ def test_region_wire_keys_are_the_stock_region_names() -> None:
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('reference_region_profile')
 async def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> None:
-    storage = RegionFields()
 
     async def records(_session: object, keys: list[int]) -> list[SimpleNamespace]:
         return [SimpleNamespace(item_key=k) for k in keys]
 
     def serialize(rows: list[SimpleNamespace]) -> list[dict[str, Any]]:
-        return [
-            wire.serialize_item(
-                _stored_doc(storage),
-                'crop-1',
-                state_fields=DEFAULT_STATE_FIELDS,
-                api_prefix=project_api_base(),
-            )
-            for _ in rows
-        ]
+        return [wire.serialize_record(_record(), api_prefix=project_api_base()) for _ in rows]
 
     monkeypatch.setattr(semantic_search_run, 'load_item_records', records)
     monkeypatch.setattr(semantic_search_run, 'serialize_records', serialize)
@@ -183,13 +166,13 @@ async def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> 
         search_fakes.NO_SESSION, [(Hit(1, 0.23), default_space(Target.ITEM))], SearchTarget.ITEM
     )
     # the search adds its score to the shared wire item and nothing else
-    assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
+    assert set(item) == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
     assert item['semantic_score'] == pytest.approx(0.77)
 
 
 def test_vlm_suggestion_keys_on_every_item() -> None:
     assert {'vlm_proposed_class_id', 'vlm_proposed_class_name'} <= ITEM_WIRE_KEYS
-    empty = wire.serialize_item({}, 'x', state_fields=DEFAULT_STATE_FIELDS, api_prefix='')
+    empty = wire.serialize_record(_record(), api_prefix='')
     assert empty['vlm_proposed_class_id'] is None
     assert empty['vlm_proposed_class_name'] is None
 
@@ -248,25 +231,21 @@ def test_a_rejected_only_item_serves_its_boxes_with_per_box_urls_and_frames() ->
     """A verify_rejected item is only a list of rejected boxes: each serves
     its own source-frame box, the same box in the item-crop frame, and its
     own thumbnail URL -- there is no item-level region box or thumbnail."""
-    f = RegionFields()
-    src = {
-        'crop_id': 'crop-rej',
-        'bbox_norm': [0.2, 0.4, 0.6, 0.8],
-        **boxes_write_fields(
-            [RegionBox(box_id='b1', bbox_norm=(0.3, 0.6, 0.4, 0.7), state='rejected')],
-            F=f,
-        ),
-        f.status: 'verify_rejected',
-    }
+    from src.db.repos.item_records import BoxRecord
 
-    item = wire.serialize_item(
-        src, 'crop-rej', state_fields=DEFAULT_STATE_FIELDS, api_prefix='/curation'
-    )
+    rejected = BoxRecord(
+        box_id='b1', box_key=None, bbox=[0.3, 0.6, 0.4, 0.7], state='rejected', score=None,
+        detector=None, detector_version=None, source=None, bbox_correct=None, confidence=None,
+        rejection_reason=None, text=None, text_source=None, text_choice=None,
+        text_disagreement=None, text_fold=None, ordinal=1, detected_at=None,
+    )  # fmt: skip
+    state = _state(bbox=[0.2, 0.4, 0.6, 0.8], region_status='verify_rejected')
+    item = wire.serialize_record(_record(state=state, boxes=(rejected,)), api_prefix='/curation')
 
     (box,) = item['region_boxes']
     assert box['bbox_norm'] == [0.3, 0.6, 0.4, 0.7]
     assert box['bbox_in_parent'] == pytest.approx([0.25, 0.5, 0.5, 0.75])
-    assert box['thumbnail_url'] == '/curation/crops/crop-rej/region_thumbnail?box_id=b1'
+    assert box['thumbnail_url'] == f'/curation/crops/{item["crop_id"]}/region_thumbnail?box_id=b1'
     assert 'region_thumbnail_url' not in item
     assert 'region_bbox_norm' not in item
 
@@ -323,7 +302,6 @@ async def test_worker_region_events_reach_subscribers_with_status(
     from scripts.curation.worker.state import _ItemTask
 
     monkeypatch.setattr(region_fields_mod, '_default_region_fields', _OVERRIDE_STORAGE)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from src.routers.curation import router as curation_router
 
     app = FastAPI()

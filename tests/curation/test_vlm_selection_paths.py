@@ -185,11 +185,12 @@ def test_test_on_crop_selection_refuses(rebound, monkeypatch, route: tuple[str, 
     naming one -- by name, by pinned revision, as an unsaved draft -- is
     refused for the rebound address, before any crop is read."""
     monkeypatch.setenv('OP_SEGMENTER_URL', 'http://seg.test:8000')
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.routers.curation import _raw_opensearch_dep
+    from src.routers.curation import config_test
 
-    hybrid = QueryFakeOpenSearch({})
-    rebound.client.app.dependency_overrides[_raw_opensearch_dep] = lambda: hybrid
+    async def no_crops(_ids: list[str]) -> dict[str, Any]:
+        return {}
+
+    monkeypatch.setattr(config_test, 'fetch_test_crops', no_crops)
     method, template = route
     url = SCOPED + template
     base = TEST_ROUTES[route]
@@ -199,7 +200,7 @@ def test_test_on_crop_selection_refuses(rebound, monkeypatch, route: tuple[str, 
 
     good = call(vlm_name='good')
     assert good.status_code != 422, 'the positive control must get past the VLM gate: ' + good.text
-    assert good.status_code == 404, good.text  # on to the crop lookup (there is no item store)
+    assert good.status_code == 404, good.text  # on to the crop lookup (the stored crops are empty)
     _refused_for_the_address(call(vlm_name=REBOUND))
     _refused_for_the_address(call(vlm_name=REBOUND, vlm_revision=1))
     _refused_for_the_address(

@@ -215,14 +215,11 @@ async def build_project(
             await registry.refresh_strict()
 
         with bind_project(record):
-            from src.services.curation.index_bootstrap import ensure_indexes
-
             with stages.stage('project_create_dirs'):
                 resources.upload_root.mkdir(parents=True, exist_ok=True)
                 resources.project_state_dir.mkdir(parents=True, exist_ok=True)
             with stages.stage('project_create_indexes'):
                 await create_vector_tables(record)
-                await ensure_indexes(client)
             from src.services.projects.vlm_default import pin_new_project_vlm_off
 
             with stages.stage('project_create_vlm_pin'):
@@ -266,20 +263,6 @@ async def build_project(
             # The registry document exists from the first moment (new project, empty).
             await get_class_registry().snapshot()
             await ensure_region_class()
-
-        # ensure_indexes is itself fail-open (every create/migration failure inside it is logged
-        # and swallowed): verify every index this record claims to own exists before ever calling
-        # the project 'active'.
-        with bind_project(record, read_only=True), stages.stage('project_create_verify'):
-            missing_indexes = [
-                name
-                for name in sorted(set(record.resources.indexes.values()))
-                if not await client.indices.exists(index=name)
-            ]
-        if missing_indexes:
-            raise RuntimeError(
-                f"'{slug}' create verification found missing indexes: {missing_indexes}"
-            )
     except Exception as exc:
         logger.error('project_create_failed', slug=slug, error=str(exc))
         # `from_states=('building',)` refuses to write 'failed' over a status this handler never

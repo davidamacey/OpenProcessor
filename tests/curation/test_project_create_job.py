@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi import Response
 from fixtures.job_rows import sql
-from projects.conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from projects.conftest import FakeLifecycleOpenSearch
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
@@ -44,11 +44,7 @@ def fake_os(tmp_path, monkeypatch):
     monkeypatch.setattr(
         'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: client
     )
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield client
+    yield client
     curation_mod._default_curation_config = None
     set_project_registry(None)
 
@@ -138,8 +134,8 @@ def test_a_failing_build_leaves_the_project_failed_and_the_job_failed(
 ) -> None:
     body, _ = asyncio.run(_post('cars'))
     with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=RuntimeError('opensearch is down')),
+        'src.services.projects.lifecycle.create_vector_tables',
+        new=AsyncMock(side_effect=RuntimeError('the vector tables could not be created')),
     ):
         _run(worker_app, body.job_id)
     assert sql(pg, "SELECT status FROM projects WHERE slug = 'cars'") == [('failed',)]

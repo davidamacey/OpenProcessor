@@ -22,10 +22,7 @@ _RETIRED_NAMES = frozenset({'ITEM_EMBEDDING_FIELD', 'DEFAULT_KNN_FIELD'})
 ALLOWED: dict[str, str] = {
     'src/domain/embedding_spaces.py': 'the registry vocabulary: the 0.6.0 default names',
     'src/services/embedding_spaces/': 'the registry service and the re-index writer',
-    'src/services/upgrade/': 'the one-step 0.6.0 upgrade reads the old layout',
     'src/db/': 'registry rows and migrations',
-    'src/clients/curation_opensearch/bodies_core.py': 'mapping builder: index creation',
-    'src/clients/curation_opensearch/ensure_fields.py': 'mapping builder: additive field repair',
     'src/config/region_fields.py': 'the storage name of the nested box vectors (RegionFields)',
     'scripts/bench/export_project_embeddings.py': 'standalone httpx harness over a 0.6.0 export',
     'scripts/bench/replicate_items.py': 'standalone httpx harness over a 0.6.0 export',

@@ -76,11 +76,11 @@ if TYPE_CHECKING:
 
     from opensearchpy import AsyncOpenSearch
 
-    from src.clients.curation_opensearch import ClassRegistryFile
     from src.clients.pe_encoder import PEEncoder
     from src.clients.triton_pool_core import AsyncTritonPool
     from src.config import CurationConfig, DetectionProfile
     from src.domain.capture_metadata import CaptureMetadata
+    from src.domain.class_registry import ClassRegistryFile
     from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_items import ClassEnsurer

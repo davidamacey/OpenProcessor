@@ -40,9 +40,6 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, review_resolve, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr(
         'src.services.curation.strategy_registry.resolve_effective_default',

@@ -5,7 +5,6 @@ from __future__ import annotations
 import base64
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _curation_app import mount_curation_routers
@@ -55,9 +54,6 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dic
     )
     seg = _seg()
     monkeypatch.setattr('src.routers.curation.open_vocab_test.segment_image_http', seg)
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
     monkeypatch.delenv('OP_SEGMENTER_URL', raising=False)
     app = FastAPI()

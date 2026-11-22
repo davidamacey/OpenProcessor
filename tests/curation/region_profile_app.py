@@ -7,8 +7,6 @@ https://docs.pytest.org/en/stable/how-to/writing_plugins.html).
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock
-
 import pytest
 from _curation_app import mount_curation_routers
 from fastapi import FastAPI
@@ -63,9 +61,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
         ]
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     from src.services.models.triton_control import TritonControlService
 
     monkeypatch.setattr(

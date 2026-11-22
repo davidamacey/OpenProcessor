@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -12,12 +11,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import (
-    FakeLifecycleOpenSearch,
-    aseed_project,
-    fake_ensure_indexes,
-    seed_default_project,
-)
+from .conftest import FakeLifecycleOpenSearch, aseed_project, seed_default_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
@@ -40,19 +34,6 @@ def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
     registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    """P3's scope is lifecycle logic, not the mapping/migration
-    machinery P1 already owns and tests -- stub the (heavy, already
-    covered elsewhere) index bootstrap so these tests exercise only
-    lifecycle.py's own decisions."""
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 def test_create_project_slug_invalid() -> None:

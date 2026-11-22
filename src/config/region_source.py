@@ -19,7 +19,7 @@ CANDIDATE_DETECTOR_EXISTING = 'detector_existing'
 # distinct from region_source's worker-candidate values above (which never
 # reach a stored box's ``source`` field; that field's only other value is
 # the human-created-box marker ``'human'``). Locked like a human box
-# (src.clients.occ.is_locked_box) and served in GET /regions/vocabulary's
+# (src.domain.region_boxes.is_locked_box) and served in GET /regions/vocabulary's
 # box_sources list ("Imported").
 CANDIDATE_IMPORT = 'import'
 

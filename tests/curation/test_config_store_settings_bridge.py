@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import uuid
 from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import revision_aware
@@ -37,9 +36,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     # _validate_defaults -> get_registry reads the field coverage from the record: a probe double
     install(monkeypatch)
     monkeypatch.setattr(settings, 'current_project_id', uuid.uuid4)
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     from _curation_app import mount_curation_routers
 

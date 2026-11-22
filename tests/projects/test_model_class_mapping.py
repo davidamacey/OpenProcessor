@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from src.clients.curation_opensearch import ClassRegistryFile, RegistryClassEntry
+from src.domain.class_registry import ClassRegistryFile, RegistryClassEntry
 from src.services.training.model_classes import (
     ModelClass,
     is_model_shared,

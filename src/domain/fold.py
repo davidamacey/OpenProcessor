@@ -3,7 +3,7 @@
 ``fold_item`` is pure: no I/O, no clock, no environment. Time and ids are inputs, so the same
 inputs give the same row in any order the results arrived in. Every claim layer is read before
 every result layer; a machine write therefore cannot change what a person decided (R5), and the
-lock rule of ``src/clients/occ_locks.py`` is the shape of the data instead of a check.
+lock rule is the shape of the data instead of a check.
 
 Layers: 1 geometry (R3 pin), 2 class, 3 flags, 4 boxes and region status, 5 placement, 6
 revisions. A withdrawn claim leaves no trace except through the holdout rule (M1) and the

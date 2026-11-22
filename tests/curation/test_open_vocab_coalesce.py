@@ -5,11 +5,10 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from fixtures.job_rows import sql
-from projects.conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from projects.conftest import FakeLifecycleOpenSearch
 
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
@@ -34,13 +33,9 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
     set_project_registry(ProjectRegistry())
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        record, _ = asyncio.run(
-            lifecycle.create_project(FakeLifecycleOpenSearch(), slug='alpha', display_name='Alpha')
-        )
+    record, _ = asyncio.run(
+        lifecycle.create_project(FakeLifecycleOpenSearch(), slug='alpha', display_name='Alpha')
+    )
     with bind_project(record):
         yield record
     curation_mod._default_curation_config = None

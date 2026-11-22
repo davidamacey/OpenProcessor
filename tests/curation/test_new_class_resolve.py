@@ -10,7 +10,6 @@ The writes, the replay of a chunk and the undo against real rows are in
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
@@ -68,9 +67,6 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     app = FastAPI()
     from _curation_app import mount_curation_routers

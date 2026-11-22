@@ -42,7 +42,6 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import ItemView
 from src.domain.fold import fold_item
 from src.domain.fold_class import chosen_detection, present_opinions
-from src.domain.history import HUMAN_DISCARD_WRITER, HUMAN_LABEL_WRITER, HUMAN_UNLABEL_WRITER
 from src.services.record.apply import ApplyOutcome, apply
 from src.services.record.context import fold_context
 from src.utils.timeutil import now_iso
@@ -73,6 +72,9 @@ SINGLE_LABEL_OPS_KEEP = 1000
 single labels never evicts a bulk one (15a section 3.5, m4). Their claims stay: ``claims.op_id``
 has no foreign key."""
 
+HUMAN_LABEL_WRITER = 'human:label_crop'
+HUMAN_DISCARD_WRITER = 'human:discard_crop'
+HUMAN_UNLABEL_WRITER = 'human:unlabel_crop'
 VLM_DISMISS_WRITER = 'human:vlm_dismiss'
 PROBE_DISMISS_WRITER = 'human:probe_dismiss'
 REVIEW_DISMISS_WRITER = 'human:review_dismiss'

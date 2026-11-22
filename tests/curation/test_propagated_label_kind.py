@@ -13,15 +13,17 @@ from typing import Any, cast
 
 import pytest
 
-from src.clients.occ import is_locked_class
 from src.db.queries.cluster_pool import residual_pool_where
 from src.db.queries.item_filter.training_set import exportable_clause
 from src.db.repos import vlm_work
-from src.domain.history import find_undo_snapshot, restore_class_state
+from src.domain.fold_locks import is_locked_class
 from src.domain.ingest_class_sources import PROPAGATED_CLASS_SOURCE, confident_class_sources
-from src.services.curation.class_label import ItemLabel, class_label_fields, class_label_update
-from src.services.curation.class_sources import CLASS_SOURCE_ROLES, class_source_catalog
-from src.services.curation.class_write_guard import class_write_locked
+from src.services.curation.class_label import ItemLabel, class_label_fields
+from src.services.curation.class_sources import (
+    CLASS_SOURCE_ROLES,
+    class_source_catalog,
+    class_write_locked,
+)
 
 
 RUN = 'alp_20261028T000000Z_abc123'
@@ -67,32 +69,19 @@ def test_fields_for_a_new_item() -> None:
     }
 
 
-def test_update_snapshots_the_state_it_replaces_and_audits_nothing() -> None:
-    current = _vlm_item()
-    update = class_label_update(current, _label())
-
-    entry = update['class_id_history'][-1]
-    assert (entry['writer'], entry['restorable']) == (f'assist_loop:{RUN}', True)
-    assert (entry['class_name'], entry['class_source']) == ('gadget', 'vlm')
-    assert update['class_source'] == 'assist_propagated'
-    assert update['class_validated'] is False
-    assert update['updated_at']
-    assert not any(key.startswith('audit') for key in update)
-    restored = restore_class_state(entry)
-    assert (restored['class_name'], restored['class_source']) == ('gadget', 'vlm')
-    # a person's Undo walks human label writes only; the loop's write is not one
-    assert find_undo_snapshot(update['class_id_history']) is None
-
-
 def test_a_propagated_item_stays_open_to_later_fixes() -> None:
-    written = {**_vlm_item(), **class_label_update(_vlm_item(), _label())}
-    assert not is_locked_class(written)
+    written = {**_vlm_item(), **class_label_fields(_label())}
+    assert not is_locked_class(
+        class_source=written['class_source'],
+        class_validated=written['class_validated'],
+        holdout=False,
+    )
     assert not class_write_locked(written)
 
 
 def test_it_counts_as_confident_so_the_normalizer_and_residual_pool_leave_it() -> None:
     assert PROPAGATED_CLASS_SOURCE in confident_class_sources()
-    item = {**_vlm_item(), **class_label_update(_vlm_item(), _label())}
+    item = {**_vlm_item(), **class_label_fields(_label())}
     pool = residual_pool_where(exclude_holdout=False)
     bound = list(cast('list[str]', pool.params['pool_confident']))
     assert PROPAGATED_CLASS_SOURCE in bound
@@ -101,7 +90,7 @@ def test_it_counts_as_confident_so_the_normalizer_and_residual_pool_leave_it() -
 
 
 def test_it_is_not_exportable_until_a_human_validates_it() -> None:
-    item = {**_vlm_item(), **class_label_update(_vlm_item(), _label())}
+    item = {**_vlm_item(), **class_label_fields(_label())}
     # The export selects ``class_validated`` items only (the SQL clause is tested on the database),
     # and the propagated write does not set it.
     assert 'class_validated' in exportable_clause()

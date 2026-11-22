@@ -23,12 +23,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import busy, delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import (
-    FakeLifecycleOpenSearch,
-    amutate_project,
-    fake_ensure_indexes,
-    seed_default_project,
-)
+from .conftest import FakeLifecycleOpenSearch, amutate_project, seed_default_project
 
 
 pytestmark = [
@@ -44,7 +39,7 @@ def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
 
 
 def test_slow_create_cannot_resurrect_a_stale_building_delete(monkeypatch) -> None:
-    """Probe 1: block a create inside ``ensure_indexes`` (standing in
+    """Probe 1: block a create inside ``create_vector_tables`` (standing in
     for a create that has genuinely run past 120s on a degraded
     cluster, not a dead one), let a stale-building DELETE tombstone the
     same slug while it's blocked, then release the create. Before the
@@ -55,23 +50,23 @@ def test_slow_create_cannot_resurrect_a_stale_building_delete(monkeypatch) -> No
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
 
-    entered_ensure_indexes = asyncio.Event()
+    entered_create_vector_tables = asyncio.Event()
     release_create = asyncio.Event()
 
-    async def _blocking_ensure_indexes(opensearch):
-        entered_ensure_indexes.set()
+    real_create_vector_tables = lifecycle.create_vector_tables
+
+    async def _blocking_create_vector_tables(record):
+        entered_create_vector_tables.set()
         await release_create.wait()
-        await fake_ensure_indexes(opensearch)
+        return await real_create_vector_tables(record)
 
-    import src.services.curation.index_bootstrap as bootstrap_mod
-
-    monkeypatch.setattr(bootstrap_mod, 'ensure_indexes', _blocking_ensure_indexes)
+    monkeypatch.setattr(lifecycle, 'create_vector_tables', _blocking_create_vector_tables)
 
     async def _run() -> None:
         create_task = asyncio.create_task(
             lifecycle.create_project(client, slug='gamma', display_name='Gamma')
         )
-        await entered_ensure_indexes.wait()
+        await entered_create_vector_tables.wait()
 
         # Stand in for "this create has genuinely run past
         # _BUILDING_STALE_SECONDS": push the stored 'building' doc's
@@ -214,7 +209,7 @@ def test_create_best_effort_cleans_up_indexes_orphaned_by_a_stale_building_delet
     race as ``test_slow_create_cannot_resurrect_a_stale_building_delete``
     (probe 1) -- a stale-``building`` delete tombstones ``gamma`` while
     its own (still genuinely running, just slow) create is blocked inside
-    ``ensure_indexes``. When the create resumes, it creates gamma's
+    ``create_vector_tables``. When the create resumes, it creates gamma's
     indexes, then loses the MA1 ``expect_status='building'`` race on its
     final ``active`` write (the fresh status is now ``'deleted'``) and
     correctly refuses to resurrect the slug -- but by then the indexes it
@@ -228,23 +223,23 @@ def test_create_best_effort_cleans_up_indexes_orphaned_by_a_stale_building_delet
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
 
-    entered_ensure_indexes = asyncio.Event()
+    entered_create_vector_tables = asyncio.Event()
     release_create = asyncio.Event()
 
-    async def _blocking_ensure_indexes(opensearch):
-        entered_ensure_indexes.set()
+    real_create_vector_tables = lifecycle.create_vector_tables
+
+    async def _blocking_create_vector_tables(record):
+        entered_create_vector_tables.set()
         await release_create.wait()
-        await fake_ensure_indexes(opensearch)
+        return await real_create_vector_tables(record)
 
-    import src.services.curation.index_bootstrap as bootstrap_mod
-
-    monkeypatch.setattr(bootstrap_mod, 'ensure_indexes', _blocking_ensure_indexes)
+    monkeypatch.setattr(lifecycle, 'create_vector_tables', _blocking_create_vector_tables)
 
     async def _run() -> None:
         create_task = asyncio.create_task(
             lifecycle.create_project(client, slug='gamma', display_name='Gamma')
         )
-        await entered_ensure_indexes.wait()
+        await entered_create_vector_tables.wait()
 
         stale_updated_at = datetime.now(UTC) - timedelta(
             seconds=delete_mod._BUILDING_STALE_SECONDS + 1

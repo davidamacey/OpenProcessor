@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from pydantic import BaseModel, Field
 
+from src.routers.curation._item_models import ItemDoc
 from src.services.curation import wire
 from src.services.curation.class_sources import CLASS_SOURCE_ROLES
 
@@ -111,18 +112,9 @@ def test_check_detects_new_wire_key(
     assert mod.run(tmp_path, check_only=True, only=['item-wire']) == 1
 
 
-def test_itemdoc_serializer_divergence_is_fatal(
-    mod: ModuleType, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(wire, 'ITEM_WIRE_KEYS', wire.ITEM_WIRE_KEYS | {'emitted_but_undocumented'})
-    with pytest.raises(SystemExit, match='emitted_but_undocumented'):
-        mod._item_wire_facts()
-
-
 def test_committed_item_wire_matches_serializer() -> None:
     data = json.loads((CONTRACTS / 'json' / 'item_wire.json').read_text(encoding='utf-8'))
-    assert set(data['item_keys']) == set(wire.ITEM_WIRE_KEYS)
-    assert len(data['item_keys']) == len(wire.ITEM_WIRE_KEYS)
+    assert data['item_keys'] == list(ItemDoc.model_fields)
     assert data['region_keys'] == list(wire.REGION_WIRE_KEYS)
     assert all(k.startswith('region_') for k in data['region_keys'])
     assert set(data['extra_keys']['review']) == wire.REVIEW_EXTRA_KEYS

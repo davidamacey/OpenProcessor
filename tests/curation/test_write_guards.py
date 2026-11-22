@@ -244,40 +244,6 @@ class TestMergeClassRefusesFrozenCrops:
 # =============================================================================
 
 
-class TestIsHumanOwnedClassPredicate:
-    def test_true_for_human_and_human_move(self) -> None:
-        from src.clients.occ import is_locked_class
-
-        assert is_locked_class({'class_source': 'human'}) is True
-        assert is_locked_class({'class_source': 'human_move'}) is True
-
-    def test_false_for_machine_sources(self) -> None:
-        from src.clients.occ import is_locked_class
-
-        assert is_locked_class({'class_source': 'vlm'}) is False
-        assert is_locked_class({'class_source': 'classifier_model'}) is False
-        assert is_locked_class({}) is False
-
-
-class TestStripClassWriteFields:
-    def test_drops_class_fields_keeps_region_fields(self) -> None:
-        from src.clients.occ import strip_class_write_fields
-
-        update = {
-            'class_id': 5,
-            'class_source': 'vlm',
-            'label_source': 'vlm',
-            'class_validated': False,
-            'region_status': 'detected',
-            'region_bbox_norm': [0.1, 0.1, 0.2, 0.2],
-        }
-        stripped = strip_class_write_fields(update)
-        assert 'class_id' not in stripped
-        assert 'class_source' not in stripped
-        assert stripped['region_status'] == 'detected'
-        assert stripped['region_bbox_norm'] == [0.1, 0.1, 0.2, 0.2]
-
-
 class TestVlmLabelBatchHumanGuard:
     @pytest.mark.asyncio
     async def test_human_owned_crop_never_reaches_vlm(self, monkeypatch) -> None:
@@ -300,23 +266,3 @@ class TestVlmLabelBatchHumanGuard:
         fake_labeler.label_or_propose_batch.assert_not_called()
         assert result == {'predicted': 0, 'updated': 0}
         assert world.written == {}
-
-
-class TestPipelineVlmMergerHumanGuard:
-    def test_predicate_covers_pipeline_human_write_shapes(self) -> None:
-        """Deliberately NOT wired into pipeline.py's merger (unlike vlm.py
-        and bulk_writer.py): adding the same belt-and-suspenders check
-        there pushed the file close to the 700-LOC pre-commit gate
-        (``scripts/codegen/check_file_size.py``), and it would only guard
-        a window that provably doesn't exist — every human write path in
-        this codebase (crops_write.py's ``_merge_label``/``_merge`` for
-        move_crops) sets ``class_validated=True`` in the SAME atomic doc
-        as ``class_source='human'``/``'human_move'``, and pipeline.py's
-        own ``unvalidated_query`` already excludes ``class_validated=True``
-        upstream — so a human-owned doc can never reach that merger in
-        the first place. This test just pins the predicate's coverage of
-        both real human-write shapes so that invariant stays true."""
-        from src.clients.occ import is_locked_class
-
-        assert is_locked_class({'class_source': 'human', 'class_validated': True}) is True
-        assert is_locked_class({'class_source': 'human_move', 'class_validated': True}) is True

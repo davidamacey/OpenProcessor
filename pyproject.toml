@@ -236,7 +236,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 # Entry-point scripts that must run before their imports are valid: the seed scripts put the
 # repo root on sys.path first.
 "scripts/curation/seed_docs_run_results.py" = ["E402"]
-"scripts/curation/seed_docs_embeddings.py" = ["E402"]
 "scripts/curation/seed_live_harness.py" = ["E402"]
 # Standalone scripts put the repo root on sys.path before importing `src`/`scripts` (they run as
 # `python scripts/...` from a checkout or the image), so their imports cannot precede that setup.
@@ -255,7 +254,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/curation/reclassify_after_registry_growth.py" = ["E402"]
 "scripts/curation/requeue_regions.py" = ["E402"]
 "scripts/curation/run_probe.py" = ["E402"]
-"scripts/curation/seed_class_registry.py" = ["E402"]
 "scripts/curation/worker/__main__.py" = ["E402"]
 "scripts/purge_face_data.py" = ["E402"]
 "scripts/validation/validate_models.py" = ["E402"]

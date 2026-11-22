@@ -2,7 +2,7 @@
 
 A filter is a conjunction of predicates over stored items; a list inside one predicate is an OR.
 The database layer (``src/db``) imports this module, so it holds no service import: the clause
-builders that turn a filter into a query stay in :mod:`src.services.curation.item_filter`.
+builders that turn a filter into a query are in ``src/db/queries/item_filter/``.
 """
 
 from __future__ import annotations
@@ -73,7 +73,7 @@ class ItemFilter(BaseModel):
     min_blur_ratio: float | None = Field(default=None, ge=0.0)
     classifier_conf_lt: float | None = Field(default=None, ge=0.0, le=1.0)
     item_text: str | None = Field(default=None, max_length=200)
-    # Plate-text search on a box (`region_text_match_clause`): the item has a box whose folded
+    # Plate-text search on a box: the item has a box whose folded
     # text matches.
     region_text: str | None = Field(default=None, max_length=200)
     region_text_match: TextMatch = 'exact'
@@ -83,7 +83,7 @@ class ItemFilter(BaseModel):
     # exclusive, so adjacent bands (the cluster facets' histogram bins) never overlap.
     detector_conf_min: float | None = Field(default=None, ge=0.0, le=1.0)
     detector_conf_max: float | None = Field(default=None, ge=0.0, le=1.0)
-    # A review tab id (one of ``review_tab_clauses.SIMPLE_TABS``): only the items that
+    # A review tab id (one of ``review_tabs.TABS``): only the items that
     # tab's queue matches, the same clauses ``GET /review/{tab}`` runs.
     review_tab: str | None = None
     # Provenance of an item a full-image SAM 3 pass wrote.

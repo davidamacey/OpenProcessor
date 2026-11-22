@@ -173,6 +173,8 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     '_VLM_WIRE_SOURCE[outcome]': None,
     # A read of the stored item's source, handed to the lock predicate.
     "crop.source.get('class_source')": None,
+    # The same read, handed to the lock predicate by class_write_locked.
+    "source.get('class_source')": None,
     # Registry reclassification; the only unmatched source written is
     # 'vlm_unmatched' (default prefix 'vlm').
     'source.reclassified_source': 'vlm_reclassified',
@@ -398,18 +400,3 @@ def test_detector_source_is_not_confident(clean_env: pytest.MonkeyPatch) -> None
 
     assert DETECTOR_CLASS_SOURCE == 'detector'
     assert DETECTOR_CLASS_SOURCE not in confident_class_sources()
-
-
-def test_detector_source_is_in_the_check_machine_queue() -> None:
-    """The queue is 'has a class, and the source is not a human one'."""
-    from fnmatch import fnmatchcase
-
-    from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
-    from src.services.curation.review_tab_clauses import SIMPLE_TABS
-
-    must, must_not, _reason = SIMPLE_TABS['check_machine'](False, None)
-    assert {'exists': {'field': 'class_id'}} in must
-    wildcards = [c['wildcard']['class_source']['value'] for c in must_not if 'wildcard' in c]
-    assert wildcards
-    assert not any(fnmatchcase(DETECTOR_CLASS_SOURCE, w) for w in wildcards)
-    assert all(fnmatchcase('human_move', w) for w in wildcards)

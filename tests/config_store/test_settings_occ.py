@@ -29,9 +29,6 @@ def client(pg_env, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     # the strategy registry counts how many items carry each field a strategy needs

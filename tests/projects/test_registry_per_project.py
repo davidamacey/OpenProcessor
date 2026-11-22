@@ -116,29 +116,6 @@ def test_the_real_registry_is_keyed_by_the_bound_slug(tmp_path: Any, monkeypatch
         assert registry_module.get_class_registry().project == 'beta'
 
 
-def test_index_bootstrap_runs_once_per_project(tmp_path: Any, monkeypatch: Any) -> None:
-    from src.config import get_curation_config
-    from src.config.project_context import bind_project
-    from src.services.curation import index_bootstrap
-
-    created: list[str] = []
-
-    async def _fake_locked(_opensearch: Any) -> None:
-        created.append(get_curation_config().project_slug)
-        index_bootstrap._INDEXES_BOOTSTRAPPED.add(get_curation_config().project_slug)
-
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', set())
-    monkeypatch.setattr(index_bootstrap, '_bootstrap_indexes', _fake_locked)
-
-    async def _run() -> None:
-        for slug in ('alpha', 'alpha', 'beta'):
-            with bind_project(_new_record(slug, tmp_path)):
-                await index_bootstrap.ensure_indexes(object())
-
-    asyncio.run(_run())
-    assert created == ['alpha', 'beta']
-
-
 @pytest.mark.db
 @_pg
 def test_default_is_an_ordinary_bootstrapped_project() -> None:

@@ -38,6 +38,7 @@ from src.db import roles
 from src.db.engine import one_off_connection, run_with_engine
 from src.db.session import sync_deployment_tx
 from src.services.embedding_spaces.catalog import sync_catalog
+from src.services.projects.bootstrap import bootstrap_default_project
 from src.services.training.builtin_engines import seed_builtin_engines
 
 
@@ -173,10 +174,11 @@ def seed_builtin_models() -> None:
 
 
 def post_upgrade() -> None:
-    """After the schema is at head: the embedding catalog, the shipped models' engine rows, then
-    the OpenSearch migration."""
+    """After the schema is at head: the embedding catalog, the shipped models' engine rows, the
+    default project of a fresh install, then the OpenSearch migration."""
     sync_embedding_catalog()
     seed_builtin_models()
+    asyncio.run(run_with_engine(bootstrap_default_project(), 'op-migrate', one_shot=True))
     asyncio.run(run_with_engine(opensearch_run(), 'op-migrate', one_shot=True))
 
 

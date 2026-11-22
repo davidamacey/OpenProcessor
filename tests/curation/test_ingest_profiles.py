@@ -16,9 +16,9 @@ import numpy as np
 import pytest
 import structlog.testing
 
-from src.clients.curation_opensearch import RegistryClassEntry
 from src.config import DetectionProfile
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
+from src.domain.class_registry import RegistryClassEntry
 from src.services.classes.registry import RegistryDoc
 from src.services.curation.ingest_detect import WholeImageDetector
 from src.services.curation.ingest_service_factory import get_ingest_service

@@ -12,7 +12,6 @@ report handed back to the coordinator).
 from __future__ import annotations
 
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
 from src.config.region_fields import RegionFields
 from src.config.region_rejection import REJECT_REASON_HUMAN
@@ -297,8 +296,8 @@ def test_boxes_with_status_no_region_visible_clears() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_serialize_item_carries_region_boxes_and_stats() -> None:
-    from src.services.curation.wire import serialize_item
+def test_region_boxes_to_wire_carries_region_boxes_and_stats() -> None:
+    from src.services.curation.wire import region_boxes_to_wire
 
     box = RegionBox(box_id='b1', bbox_norm=(0.1, 0.2, 0.3, 0.4), state='accepted', score=0.9)
     src = {
@@ -310,7 +309,7 @@ def test_serialize_item_carries_region_boxes_and_stats() -> None:
         F.set_complete: True,
         F.revision: 2,
     }
-    item = serialize_item(src, 'x', state_fields=DEFAULT_STATE_FIELDS)
+    item = region_boxes_to_wire(src, crop_id='x', prefix='')
     # bbox_in_parent / thumbnail_url / locked are derived wire-only additions
     # on top of the stored element (the lock rule) -- not part of
     # RegionBox.to_doc(); the storage-only match keys are left off the wire.
@@ -332,10 +331,10 @@ def test_serialize_item_carries_region_boxes_and_stats() -> None:
     assert item['region_revision'] == 2
 
 
-def test_serialize_item_defaults_when_absent() -> None:
-    from src.services.curation.wire import serialize_item
+def test_region_boxes_to_wire_defaults_when_absent() -> None:
+    from src.services.curation.wire import region_boxes_to_wire
 
-    item = serialize_item({'crop_id': 'x'}, 'x', state_fields=DEFAULT_STATE_FIELDS)
+    item = region_boxes_to_wire({'crop_id': 'x'}, crop_id='x', prefix='')
     assert item['region_boxes'] == []
     assert item['region_count'] == 0
     assert item['region_rejected_count'] == 0

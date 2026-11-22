@@ -39,14 +39,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
-# Minimum active-learning probe entropy (nats) for the 'all' review
-# tab's catch-all clause. Before this, the tab matched on `exists
-# probe_pred_entropy`, which after one probe run matches almost every
-# non-holdout item -- a no-op filter in practice. Tune per-deployment;
-# 1.0 nats is a reasonable default for a handful-of-classes cohort.
-PROBE_ENTROPY_REVIEW_MIN = 1.0
-
-
 # Identity sentinel: "derive this path from ``state_dir``" (compared with
 # ``is`` in ``CurationConfig.__post_init__``, never by value).
 _FOLLOWS_STATE_DIR = Path('<follows state_dir>')

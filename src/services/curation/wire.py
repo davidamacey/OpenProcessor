@@ -19,26 +19,17 @@ from __future__ import annotations
 from dataclasses import fields as dataclass_fields
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.occ_locks import is_locked_box, is_locked_item
 from src.config.region_fields import RegionFields, get_region_fields
-from src.domain.audit_math import AUDIT_FIELDS
-from src.domain.item_geometry import crop_revision
-from src.domain.item_labels import clarity_label, rank_label
-from src.domain.item_text import ITEM_TEXT_LINES_FIELD, item_text_lines_to_wire
-from src.domain.region_boxes import RegionBox, read_boxes, region_box_display_name
-from src.services.curation.assist.item_wire import assist_to_wire
-from src.services.curation.capture_wire import item_capture_to_wire
+from src.domain.region_boxes import RegionBox, is_locked_box, read_boxes, region_box_display_name
 from src.services.curation.class_sources import (
     VLM_SUGGESTION_FIELDS,
-    class_confidence,
     vlm_suggestion,
     vlm_suggestion_dismissed,
 )
-from src.services.curation.geometry_wire import geometry_wire
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from src.db.repos.item_records import ItemRecord
 
@@ -91,35 +82,6 @@ _REGION_WIRE_PAIRS: tuple[tuple[str, str], ...] = tuple(
 )
 
 
-def item_source_excludes(vector_excludes: Sequence[str]) -> list[str]:
-    """``_source.excludes`` list for any item search/get that feeds
-    :func:`serialize_item`: heavy vectors are never shipped to a client, so it is every vector
-    field of the index (``vector_excludes``, ``vector_source_excludes()``)."""
-    return list(vector_excludes)
-
-
-def item_list_source_excludes(vector_excludes: Sequence[str]) -> list[str]:
-    """``_source.excludes`` for a *list* endpoint (card grid / review queue
-    / regions browse / semantic search) — :func:`item_source_excludes`
-    plus ``class_id_history``.
-
-    ``mask_polygon`` (up to 256 points) is only drawn on a single item's detail.
-    ``class_id_history`` (up to 32 entries) is only ever read by the
-    undo path (``label_undo.py``, which stays on
-    :func:`item_source_excludes` — it needs the history) — no list
-    renderer reads it. Shipping it in every row of a paginated list
-    response decompresses + serializes a field nobody displays.
-    """
-    return [*item_source_excludes(vector_excludes), 'class_id_history', 'mask_polygon']
-
-
-def item_context_source_excludes(vector_excludes: Sequence[str]) -> list[str]:
-    """:func:`item_list_source_excludes` keeping ``mask_polygon``: the items of
-    ``GET /images/{image_id}`` are drawn together over the source image, so
-    each carries its outline (bounded by that route's item cap)."""
-    return [e for e in item_list_source_excludes(vector_excludes) if e != 'mask_polygon']
-
-
 def region_to_wire(src: dict[str, Any], storage: RegionFields | None = None) -> dict[str, Any]:
     """Read every wire region attribute from a stored doc, keyed by its
     fixed wire name."""
@@ -137,12 +99,6 @@ def parse_xyxy(value: Any) -> tuple[float, float, float, float] | None:
     if x2 <= x1 or y2 <= y1:
         return None
     return x1, y1, x2, y2
-
-
-def _crop_token(src: dict[str, Any]) -> int:
-    """The thumbnail cache key: the token of the item's box (0 for a document without one)."""
-    box = parse_xyxy(src.get('bbox_norm'))
-    return 0 if box is None else crop_revision(box)
 
 
 def _source_to_parent(src: dict[str, Any], region: tuple[float, float, float, float]) -> Any:
@@ -228,22 +184,6 @@ def region_box_name(box: RegionBox, ordinal: int, label: str | None = None) -> s
     )
 
 
-def cluster_object(src: dict[str, Any]) -> dict[str, Any] | None:
-    """The served cluster of an item or box element, nested on the wire (plan 5.5); ``None``
-    until a partition has been projected onto it."""
-    if src.get('cluster_partition_id') is None:
-        return None
-    return {
-        'uid': src.get('cluster_uid'),
-        'partition_id': src.get('cluster_partition_id'),
-        'state': src.get('cluster_state'),
-        'score': src.get('cluster_score'),
-        'margin': src.get('cluster_margin'),
-        'assigned_by': src.get('cluster_assigned_by'),
-        'display_no': None,
-    }
-
-
 def _api_prefix() -> str:
     """The bound project's base (``{api_prefix}/projects/{slug}``): every
     served URL is scoped to the project that served it."""
@@ -291,204 +231,6 @@ def probe_actionable(
         and probe_pred_confidence is not None
         and probe_pred_confidence >= threshold
     )
-
-
-def serialize_item(
-    src: dict[str, Any],
-    fallback_id: str = '',
-    *,
-    state_fields: Mapping[str, str],
-    storage: RegionFields | None = None,
-    api_prefix: str | None = None,
-    label: str | None = None,
-) -> dict[str, Any]:
-    """Project one stored items-index document onto the wire item.
-
-    ``label`` is the region profile's slot label (:func:`slot_label`) when the caller serves many
-    items and looked it up once; without it a box with no read text looks it up itself.
-
-    ``state_fields`` maps each live item space's key to its state field
-    (``item_state_fields()``); ``embedding_states`` reports the stored state of each. ``storage`` is the ``RegionFields`` instance the document was written
-    with (default: the process-wide one); ``api_prefix`` defaults to the
-    configured ``OP_API_PREFIX`` so server-built URLs match the mount.
-    """
-    f = storage or get_region_fields()
-    prefix = _api_prefix() if api_prefix is None else api_prefix
-    boxes = read_boxes(src, f)
-    crop_id = src.get('crop_id') or fallback_id
-    image_path = src.get('image_path', '')
-    vlm_class_id, vlm_class_name = vlm_suggestion(src)
-    label_conf, label_conf_source = class_confidence(src)
-    probe_pred_class = src.get('probe_pred_class')
-    probe_disagreement = src.get('probe_disagreement')
-    probe_in_scope = None if probe_pred_class is None else probe_disagreement is not None
-    proposed = _proposed_class(src, vlm_class_id, vlm_class_name)
-    item: dict[str, Any] = {
-        'id': crop_id,
-        'crop_id': crop_id,
-        'image_id': src.get('image_id', ''),
-        'image_path': image_path,
-        'source_image_path': image_path,
-        'bbox_norm': src.get('bbox_norm') or [],
-        'class_id': src.get('class_id'),
-        'class_name': src.get('class_name', ''),
-        'class_source': src.get('class_source', ''),
-        # The detector/classifier score, whatever wrote the label.
-        'confidence': float(src.get('confidence') or 0.0),
-        # The confidence of the writer that set the label (VLM category
-        # mapped to a number, or the classifier score); null for human /
-        # merge / import labels.
-        'class_confidence': label_conf,
-        'class_confidence_source': label_conf_source,
-        'label_source': src.get('label_source', ''),
-        # Derived: either the class or the region was confirmed.
-        'label_validated': bool(
-            src.get('class_validated') or src.get(f.validated) or src.get('label_validated', False)
-        ),
-        'class_validated': bool(src.get('class_validated', False)),
-        'class_detector': src.get('class_detector'),
-        'class_detector_version': src.get('class_detector_version'),
-        'class_labeled_at': src.get('class_labeled_at'),
-        'class_labeler': src.get('class_labeler'),
-        # Categorical VLM confidence (high/medium/low).
-        'vlm_confidence': src.get('vlm_confidence'),
-        # Provenance of the VLM's most recent write: prompt pack, and which
-        # endpoint / model answered.
-        'vlm_prompt_pack': src.get('vlm_prompt_pack'),
-        'vlm_endpoint': src.get('vlm_endpoint'),
-        'vlm_model': src.get('vlm_model'),
-        # Last VLM class attempt, and why it gave no class (null = it did).
-        'vlm_class_attempted_at': src.get('vlm_class_attempted_at'),
-        'vlm_class_empty_reason': src.get('vlm_class_empty_reason'),
-        # The VLM's class answer verbatim — for vlm_unmatched, the label it
-        # named outside the registry (class_name is whatever the item
-        # already carried).
-        'vlm_raw_class': src.get('vlm_raw_class'),
-        # The VLM's unvalidated class choice (registry id + name), or a
-        # proposed new class (name only). Null otherwise.
-        'vlm_proposed_class_id': vlm_class_id,
-        'vlm_proposed_class_name': vlm_class_name,
-        # The class a one-key confirm would apply: the VLM suggestion when
-        # there is one, else the current class (or the raw unmatched VLM
-        # answer as the name).
-        **proposed,
-        **display_name_of(src, proposed['proposed_class_name']),
-        # Human flagged "needs a class the registry doesn't have yet".
-        'needs_new_class': bool(src.get('needs_new_class', False)),
-        'needs_new_class_note': src.get('needs_new_class_note'),
-        # Per item space: whether the item has a vector in it, and why not. A space the item
-        # has no state in (written before the field existed, or not built yet) is absent.
-        'embedding_states': {
-            space_key: state
-            for space_key, field in state_fields.items()
-            if (state := src.get(field))
-        },
-        'cluster': cluster_object(src),
-        'class_excluded': bool(src.get('class_excluded', False)),
-        'excluded_reason': src.get('excluded_reason'),
-        'excluded_at': src.get('excluded_at'),
-        # Set = hidden from every /review tab (discard / review_dismiss).
-        'review_dismissed_at': src.get('review_dismissed_at'),
-        'source': src.get('source') or '',
-        'test_holdout': bool(src.get('test_holdout', False)),
-        # Server-computed lock rule (src.clients.occ_locks.is_locked_item): a
-        # human- or import-owned label, box or verdict that no automated
-        # writer will touch. The client never re-derives it.
-        'label_locked': is_locked_item(src, f, boxes),
-        # Dataset-import provenance.
-        'import_ids': list(src.get('import_ids') or []),
-        'dataset_split': src.get('dataset_split'),
-        'imported_at': src.get('imported_at'),
-        'proposed_by_import': src.get('proposed_by_import'),
-        'on_negative_frame': bool(src.get('on_negative_frame', False)),
-        'import_standalone_region': bool(src.get('import_standalone_region', False)),
-        'proposal_chain': list(src.get('proposal_chain') or []),
-        # Project-combine provenance: where the copied item came from, and a
-        # label conflict the combine left for a human (``combine_conflict``).
-        'origin_project': src.get('origin_project'),
-        'origin_item_id': src.get('origin_item_id'),
-        'origin_image_id': src.get('origin_image_id'),
-        'origin_split': src.get('origin_split'),
-        'combine_conflict': bool(src.get('combine_conflict', False)),
-        'combine_conflict_origins': list(src.get('combine_conflict_origins') or []),
-        'combine_merged_origins': list(src.get('combine_merged_origins') or []),
-        'crop_rank_in_image': src.get('crop_rank_in_image'),
-        'crop_area_norm': src.get('crop_area_norm'),
-        'blur_lap_ratio': src.get('blur_lap_ratio'),
-        'clarity_label': clarity_label(src.get('blur_lap_ratio')),
-        'rank_label': rank_label(src.get('crop_rank_in_image')),
-        'proposal_name': src.get('proposal_name'),
-        'detector_class_name': src.get('detector_class_name'),
-        'detector_class_id': src.get('detector_class_id'),
-        'detector_confidence': src.get('detector_confidence'),
-        # Full-image open-vocabulary pass: the prompt that found the item, the
-        # set@revision that ran it, and the outline (source frame, normalized).
-        # List endpoints send ``mask_polygon`` as null (``item_list_source_excludes``);
-        # ``GET /crops/{id}`` and ``GET /images/{image_id}`` carry it.
-        'source_prompt': src.get('source_prompt'),
-        'open_vocab_set': src.get('open_vocab_set'),
-        'open_vocab_revision': src.get('open_vocab_revision'),
-        'mask_polygon': src.get('mask_polygon'),
-        'probe_pred_class': probe_pred_class,
-        'probe_pred_class_id': src.get('probe_pred_class_id'),
-        'probe_pred_entropy': src.get('probe_pred_entropy'),
-        # D1: null means the probe has no opinion (either it hasn't scored
-        # this item, or — when this item's current class isn't one the probe
-        # was trained on — it structurally can't disagree with a class it
-        # was never shown). The UI must treat null as "no opinion" and never
-        # offer an "accept model's class" action for it; only a real
-        # True/False value is an actual probe opinion. See
-        # src.services.curation.probe_predictions for how this is computed.
-        'probe_disagreement': probe_disagreement,
-        # Explicit, so a client never has to infer scope from
-        # probe_disagreement being null: None when the probe hasn't scored
-        # this item at all; once scored, True iff the item's class was one
-        # the probe was trained on (probe_disagreement is then a real
-        # True/False), False when the probe scored the item but the item's
-        # class is outside the probe's class set (probe_disagreement is
-        # then null — structurally no opinion, not an agreement).
-        'probe_in_scope': probe_in_scope,
-        # The probe checkpoint's version tag (see probe_predictions.py's
-        # probe_model_version) -- the closest thing this system has to a
-        # "probe run id" today; null before the probe has ever scored this
-        # item.
-        'probe_model_version': src.get('probe_model_version'),
-        # D1 follow-up: the backend's own accept/no-accept decision, so the
-        # frontend never re-derives a threshold. Null mirrors
-        # probe_in_scope/probe_disagreement (probe hasn't scored this item);
-        # true only when in-scope + disagreeing + confident enough (see
-        # CurationConfig.probe_actionable_min_confidence); false for every
-        # other case, including disagreeing-but-unsure.
-        'probe_actionable': probe_actionable(
-            probe_pred_class=probe_pred_class,
-            probe_in_scope=probe_in_scope,
-            probe_disagreement=probe_disagreement,
-            probe_pred_confidence=src.get('probe_pred_confidence'),
-        ),
-        'mistakenness_score': src.get('mistakenness_score'),
-        'mistakenness_method': src.get('mistakenness_method'),
-        'mistakenness_version': src.get('mistakenness_version'),
-        'mistakenness_scored_at': src.get('mistakenness_scored_at'),
-        'uniqueness_score': src.get('uniqueness_score'),
-        'near_dup_group_id': src.get('near_dup_group_id'),
-        'near_dup_group_size': src.get('near_dup_group_size'),
-        'near_dup_is_representative': src.get('near_dup_is_representative'),
-        'updated_at': src.get('updated_at') or '',
-        **geometry_wire(src),
-        'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={_crop_token(src)}',
-        # Every OCR line on the item crop; [] when none / not yet read.
-        'item_text_lines': item_text_lines_to_wire(src.get(ITEM_TEXT_LINES_FIELD)),
-    }
-    # The accuracy audit's state (drawn or not, the machine label it carried, the verdict).
-    item.update({key: src.get(key) for key in AUDIT_FIELDS})
-    item.update(region_to_wire(src, f))
-    item.update(
-        region_boxes_to_wire(src, f, crop_id=crop_id, prefix=prefix, label=label, boxes=boxes)
-    )
-    # The VLM's suggestions (class answer, pack attributes), apart from the labels.
-    item['capture'] = item_capture_to_wire(src)
-    item['assist'] = assist_to_wire(src.get('assist'), {b['box_id'] for b in item['region_boxes']})
-    return item
 
 
 def box_thumbnail_url(prefix: str, crop_id: str, box_id: str) -> str:
@@ -558,13 +300,6 @@ def region_boxes_to_wire(
     }
 
 
-# The document serializer still emits the two server-path keys until lane S9a deletes it; the
-# contract (``ItemDoc``) and the record serializer serve none (owner ruling F7).
-SERVER_PATH_KEYS: frozenset[str] = frozenset({'image_path', 'source_image_path'})
-ITEM_WIRE_KEYS: frozenset[str] = (
-    frozenset(serialize_item({}, 'x', state_fields={}, api_prefix='')) - SERVER_PATH_KEYS
-)
-
 # Endpoint-specific keys layered on top of the shared item. Everything
 # else is identical across endpoints.
 REVIEW_EXTRA_KEYS = frozenset({'reason'})
@@ -592,28 +327,22 @@ def region_event_payload(
 __all__ = [
     'DEFAULT_SLOT_LABEL',
     'DISPLAY_NAME_FIELDS',
-    'ITEM_WIRE_KEYS',
     'REGION_ROW_EXTRA_KEYS',
     'REGION_WIRE_ATTRS',
     'REGION_WIRE_KEYS',
     'REVIEW_EXTRA_KEYS',
     'SEARCH_EXTRA_KEYS',
-    'SERVER_PATH_KEYS',
     'TRAINING_CANDIDATE_EXTRA_KEYS',
     'WIRE_REGION_FIELDS',
     'box_thumbnail_url',
     'display_name_of',
-    'item_context_source_excludes',
     'item_display_name',
-    'item_list_source_excludes',
-    'item_source_excludes',
     'region_box_name',
     'region_box_to_wire',
     'region_boxes_to_wire',
     'region_event_payload',
     'region_to_wire',
     'region_wire_key',
-    'serialize_item',
     'serialize_record',
     'serialize_records',
 ]

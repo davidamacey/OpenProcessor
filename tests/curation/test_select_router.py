@@ -296,9 +296,6 @@ async def test_compute_diverse_order_cache_hits_when_k_caps_the_order(
 def crops_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     fake_os = AsyncMock()
     app = FastAPI()
     from _curation_app import mount_curation_routers
@@ -429,9 +426,6 @@ def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.routers.curation.select.project_tx', project_tx)
     monkeypatch.setattr('src.routers.curation.select.current_project_id', lambda: 'project-id')
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
 
     app = FastAPI()
     from _curation_app import mount_curation_routers

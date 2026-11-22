@@ -14,7 +14,7 @@ import pytest
 from _route_helpers import api_routes
 
 from src.domain import ingest_class_sources
-from src.services.curation.review_tab_clauses import SIMPLE_TABS
+from src.domain.review_tabs import TABS as SIMPLE_TABS
 from src.services.curation.review_tabs import QUEUES
 from src.services.curation.stats_dataset import count_by_proposal, rollup_class_sources
 

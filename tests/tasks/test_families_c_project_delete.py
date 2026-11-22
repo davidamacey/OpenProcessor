@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
 
 import pytest
 from fixtures.job_rows import sql
-from projects.conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
+from projects.conftest import FakeLifecycleOpenSearch
 
 from src.db.session import async_session_factory
 from src.services.projects import delete as delete_mod, lifecycle
@@ -30,11 +29,7 @@ def _env(tmp_path, monkeypatch):
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
     set_project_registry(ProjectRegistry())
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
+    yield
     curation_mod._default_curation_config = None
     set_project_registry(None)
 

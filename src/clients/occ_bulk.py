@@ -1,11 +1,9 @@
-"""Human-write-semantics batch OCC update.
+"""Human-write-semantics batch OCC: the read, merge, conditional-bulk loop that retries a 409.
 
-Split out of :mod:`src.clients.occ` to keep that module under the
-700-LOC ratchet — a real seam, not an arbitrary split: ``occ.py`` covers
-single-doc OCC (:func:`~src.clients.occ.occ_update_one`) and
-worker-semantics bulk OCC (:func:`~src.clients.occ.occ_skip_on_conflict_bulk`,
-skip-on-conflict); this module covers the third shape, human-write bulk
-OCC that retries (rather than skips) a 409.
+The person index's writer (``src/services/face_identity/person_management.py``) is the caller:
+one paged ``_mget`` plus one conditional ``_bulk`` per page, a 409 retried (not skipped) after a
+jittered backoff. The single-document and worker-semantics helpers of :mod:`src.clients.occ` are gone
+with the curation search path.
 """
 
 from __future__ import annotations
@@ -21,7 +19,6 @@ from opensearchpy.exceptions import (
 )
 
 from src.clients.occ import OCC_BULK_PAGE_SIZE
-from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
 from src.domain.nested_limit import NestedLimitError, guard_write
 
@@ -143,6 +140,38 @@ def _prepare_page(
     return pending
 
 
+_MGET_CHUNK = 256
+
+
+async def _mget_page(
+    client: AsyncOpenSearch,
+    index: str,
+    ids: list[str],
+    *,
+    source_includes: list[str] | None,
+    source_excludes: list[str] | None,
+) -> dict[str, dict[str, Any]]:
+    """The found documents of ``ids`` in ``index`` by id, one ``_mget`` per chunk of 256.
+    Each hit carries ``_seq_no`` and ``_primary_term`` beside ``_source``, for the conditional
+    write; a missing id is absent."""
+    source: dict[str, list[str]] = {}
+    if source_includes is not None:
+        source['includes'] = source_includes
+    if source_excludes is not None:
+        source['excludes'] = source_excludes
+    found: dict[str, dict[str, Any]] = {}
+    for start in range(0, len(ids), _MGET_CHUNK):
+        chunk: list[dict[str, Any]] = [
+            {'_id': i, '_index': index} for i in ids[start : start + _MGET_CHUNK]
+        ]
+        if source:
+            for doc in chunk:
+                doc['_source'] = source
+        response = await client.mget(body={'docs': chunk})
+        found.update({d['_id']: d for d in response.get('docs', []) if d.get('found')})
+    return found
+
+
 async def occ_bulk_rounds(
     client: AsyncOpenSearch,
     *,
@@ -174,8 +203,6 @@ async def occ_bulk_rounds(
     ``retry_transport`` retries the ids of a bulk request that raised a transient
     error (:func:`_is_transient`); any other error fails them at once.
     """
-    from src.clients.curation_opensearch.crops import mget_crops
-
     pending_ids = list(dict.fromkeys(ids))
     for attempt in range(max_retries + 1):
         if not pending_ids:
@@ -185,13 +212,12 @@ async def occ_bulk_rounds(
         page_starts = list(range(0, len(pending_ids), OCC_BULK_PAGE_SIZE))
         for page_idx, start in enumerate(page_starts):
             page_ids = pending_ids[start : start + OCC_BULK_PAGE_SIZE]
-            docs = await mget_crops(
+            docs = await _mget_page(
                 client,
+                index,
                 page_ids,
-                index=index,
                 source_includes=source_includes,
                 source_excludes=source_excludes,
-                seq_no=True,
             )
             pending = _prepare_page(page_ids, docs, prepare, on_failed, source_excludes)
             if not pending:
@@ -225,85 +251,10 @@ async def occ_bulk_rounds(
             await asyncio.sleep(0.05 + random.random() * 0.15)
 
 
-async def occ_update_bulk(
-    client: AsyncOpenSearch,
-    *,
-    index: str | None = None,
-    ids: list[str],
-    merge_fn: Callable[[str, dict[str, Any]], dict[str, Any]],
-    vector_excludes: list[str],
-    max_retries: int = 3,
-    refresh: bool | str = False,
-) -> dict[str, str]:
-    """Human-write-semantics bulk OCC update.
-
-    Unlike :func:`~src.clients.occ.occ_skip_on_conflict_bulk` (worker
-    semantics: a 409 means "human wins, skip"), this helper is for batch
-    endpoints that are *themselves* a human write (batch label, batch
-    move, batch undo, region batch verify) -- a 409 there means a
-    concurrent human write raced this one, and both should be retried,
-    not silently dropped. The loop is :func:`occ_bulk_rounds`.
-
-    Args:
-        client: AsyncOpenSearch instance.
-        index: Target index.
-        ids: Doc ids to update. Duplicates are de-duplicated, order
-            preserved.
-        merge_fn: ``(doc_id, source) -> update_doc``. An empty/falsy
-            return is a documented noop (recorded as ``'updated'`` with
-            nothing written).
-        vector_excludes: Every vector field of the items index, left out of the fetch
-            (``vector_source_excludes()``).
-        max_retries: Max retry rounds on 409 conflict.
-        refresh: OpenSearch refresh policy for the final bulk call of
-            each round (``True`` / ``False`` / ``'wait_for'``).
-
-    Returns:
-        Per-id status: ``'updated'``, ``'not-found'``, ``'conflict-exhausted'``
-        (a 409 that outlasted the retries), ``'nested-limit'`` (refused by the
-        nested-document limit, :mod:`src.domain.nested_limit`) or ``'error'`` (a failed bulk
-        request or a non-409 item error).
-    """
-    status: dict[str, str] = {}
-
-    def prepare(doc_id: str, doc: dict[str, Any] | None) -> dict[str, Any] | None:
-        if doc is None:
-            status[doc_id] = 'not-found'
-            return None
-        update_doc = merge_fn(doc_id, doc.get('_source') or {})
-        if not update_doc:
-            status[doc_id] = 'updated'
-            return None
-        return update_doc
-
-    def on_written(doc_id: str) -> None:
-        status[doc_id] = 'updated'
-
-    def on_failed(doc_id: str, _doc: dict[str, Any] | None, why: BulkFailure) -> None:
-        status[doc_id] = {
-            'conflict': 'conflict-exhausted',
-            'nested_limit': 'nested-limit',
-        }.get(why, 'error')
-
-    await occ_bulk_rounds(
-        client,
-        index=index or items_index(),
-        ids=ids,
-        prepare=prepare,
-        on_written=on_written,
-        on_failed=on_failed,
-        max_retries=max_retries,
-        refresh=refresh,
-        source_excludes=vector_excludes,
-    )
-    return status
-
-
 __all__ = [
     'BulkFailure',
     'BulkWriteError',
     'failed_entry',
     'occ_bulk_rounds',
-    'occ_update_bulk',
     'raise_on_failed',
 ]

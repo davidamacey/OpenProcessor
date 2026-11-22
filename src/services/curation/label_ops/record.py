@@ -19,13 +19,12 @@ from src.db.repos import job_items
 from src.db.repos.records import new_label_operation_id
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
-from src.domain.history import HUMAN_LABEL_WRITER
 from src.domain.ingest_class_sources import HUMAN_CLASS_SOURCE
 from src.services.curation.label_ops.accept_merge import accept_builder
 from src.services.curation.label_ops.adopt_merge import adoption_builder_for
 from src.services.curation.label_ops.store import NewLabelOp, create_op_in, read_op, save_op
 from src.services.jobs.service import start_job
-from src.services.record.human import CHUNK, Act, write_page
+from src.services.record.human import CHUNK, HUMAN_LABEL_WRITER, Act, write_page
 from src.utils.timeutil import now_iso
 
 

@@ -3,31 +3,16 @@ or both_wrong, on the shared item filter and as a query parameter of ``GET /crop
 
 from __future__ import annotations
 
-import pytest
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
-from pydantic import ValidationError
+from typing import TYPE_CHECKING
 
 from curation.crops_route_fakes import Scripted, scripted_client
-from src.domain.item_filter import ItemFilter
-from src.services.curation.item_filter import item_filter_clauses
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 URL = '/curation/projects/default'
-
-
-def test_the_clause_is_the_reports_own_verdict_set_narrowed_to_the_outcomes() -> None:
-    (clause,) = item_filter_clauses(
-        ItemFilter(audit_outcome=['agree', 'vlm_wrong']), embedding=DEFAULT_WRITE_FIELDS
-    )
-    filters = clause['bool']['filter']
-    assert {'term': {'audit_sample': True}} in filters
-    assert {'term': {'class_validated': True}} in filters
-    assert {'terms': {'audit_outcome': ['agree', 'vlm_wrong']}} in filters
-
-
-def test_an_unknown_outcome_is_refused() -> None:
-    with pytest.raises(ValidationError):
-        ItemFilter(audit_outcome=['sort_of_right'])
 
 
 def test_the_outcomes_reach_the_list_service_as_one_filter_field(
@@ -41,9 +26,3 @@ def test_the_outcomes_reach_the_list_service_as_one_filter_field(
         resp = listed.get(f'{URL}/crops', params={'audit_outcome': outcomes})
         assert resp.status_code == 200, resp.text
         assert script.page_calls[-1]['filter'].audit_outcome == outcomes
-
-
-def test_the_query_parameter_rejects_an_unknown_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = scripted_client(monkeypatch, Scripted())
-    resp = client.get(f'{URL}/crops', params={'audit_outcome': 'sort_of_right'})
-    assert resp.status_code == 422

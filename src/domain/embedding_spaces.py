@@ -81,20 +81,6 @@ class VectorIndexSpec(BaseModel):
     ef_construction: int = Field(default=128, ge=4, le=1000)
 
 
-class KnnMethodSpec(BaseModel):
-    """The k-NN method of one vector field, stored in ``embedding_spaces.knn_method``."""
-
-    model_config = ConfigDict(extra='forbid', frozen=True)
-
-    engine: Literal['lucene', 'faiss'] = 'lucene'
-    space_type: Literal['cosinesimil'] = 'cosinesimil'
-    m: int = Field(default=16, ge=2)
-    ef_construction: int = Field(default=128, ge=1)
-    mode: Literal['in_memory', 'on_disk'] | None = None
-    compression_level: Literal['1x', '2x', '4x', '8x', '16x', '32x'] | None = None
-    data_type: Literal['float', 'byte', 'binary'] | None = None
-
-
 def space_key(
     model_key: str, version: int, dim: int | None = None, native_dim: int | None = None
 ) -> str:

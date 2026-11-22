@@ -36,7 +36,7 @@ from src.services.record.context import fold_context
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from src.clients.curation_opensearch import ClassRegistryFile
+    from src.domain.class_registry import ClassRegistryFile
     from src.services.labeling.vlm_prompts import PromptPack
 
 logger = get_logger(__name__)

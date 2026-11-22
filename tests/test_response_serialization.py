@@ -22,7 +22,6 @@ from typing import Any
 import numpy as np
 import orjson
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 from fastapi import APIRouter, FastAPI
 from fastapi.datastructures import DefaultPlaceholder
 from fastapi.encoders import jsonable_encoder
@@ -226,23 +225,17 @@ class _Doc(BaseModel):
 
 
 def _wire_payloads() -> dict[str, Any]:
-    from src.services.curation.wire import serialize_item
-
     items = [
-        serialize_item(
-            {
-                'crop_id': f'c{i}',
-                'image_id': 'img',
-                'confidence': 0.9 - i * 1e-3,
-                'bbox_norm': [0.1, 0.2, 0.3, 0.4],
-                'region_boxes': [
-                    {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
-                ],
-            },
-            f'c{i}',
-            state_fields=DEFAULT_STATE_FIELDS,
-            api_prefix='/curation/projects/default',
-        )
+        {
+            'id': f'c{i}',
+            'crop_id': f'c{i}',
+            'image_id': 'img',
+            'confidence': 0.9 - i * 1e-3,
+            'bbox_norm': [0.1, 0.2, 0.3, 0.4],
+            'region_boxes': [
+                {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
+            ],
+        }
         for i in range(100)
     ]
     return {

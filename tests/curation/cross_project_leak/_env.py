@@ -91,7 +91,7 @@ def leak_env(
     from src.clients import task_queue
     from src.config.curation_roles import IndexRole
     from src.core.dependencies import app_state, get_async_triton
-    from src.services.curation import index_bootstrap, settings_store
+    from src.services.curation import settings_store
     from src.services.projects import guard, registry as registry_mod
     from src.services.projects.registry import ProjectRegistry
 
@@ -160,7 +160,6 @@ def leak_env(
     # those routes' bodies exercise (force=true on activate bypasses it).
     monkeypatch.setenv('OP_SEGMENTER_URL', 'http://segmenter-disabled-in-leak-test:8000')
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', set())
     # Keyed by index (audited), but its 5 s TTL would let wall-clock time
     # change which index roles a route reaches between the two passes: a frozen
     # clock keeps every entry fresh.

@@ -1,7 +1,6 @@
 """Every writer that puts a class on an item takes the class from the registry (D-47).
 
-An item stores the registry's id and spelling. The class fields are built by ``ItemLabel`` /
-``candidate_move_update``. A call to one of them outside
+An item stores the registry's id and spelling. The class fields are built by ``ItemLabel``. A call to one of them outside
 ``src/services/classes/`` that passes a literal class name or id (a class that was made up, not
 read from or ensured in the registry) is refused. The id and the name must arrive as values, so
 they can only come from ``src.services.classes`` (``get_class_registry``, ``resolve``) or from a
@@ -16,15 +15,17 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ITEM_LABEL_BUILDERS = frozenset({'human', 'imported', 'propagated'})
-FUNCTION_BUILDERS = frozenset({'candidate_move_update'})
 CLASS_ARGS = frozenset({'class_id', 'class_name'})
 
 
 def _is_builder(call: ast.Call) -> bool:
     func = call.func
-    if isinstance(func, ast.Attribute) and func.attr in ITEM_LABEL_BUILDERS:
-        return isinstance(func.value, ast.Name) and func.value.id == 'ItemLabel'
-    return isinstance(func, ast.Name) and func.id in FUNCTION_BUILDERS
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr in ITEM_LABEL_BUILDERS
+        and isinstance(func.value, ast.Name)
+        and func.value.id == 'ItemLabel'
+    )
 
 
 def _made_up(value: ast.expr) -> bool:
@@ -65,7 +66,7 @@ def test_a_planted_writer_with_made_up_names_fails(tmp_path: Path) -> None:
     planted.write_text(
         'def go():\n'
         "    a = ItemLabel.human(class_id=3, class_name='made up')\n"
-        "    b = candidate_move_update({}, class_id=1, class_name=f'x{1}', now='t')\n"
+        "    b = ItemLabel.imported(class_id=1, class_name=f'x{1}', import_id='i')\n"
         '    return a, b\n',
         encoding='utf-8',
     )

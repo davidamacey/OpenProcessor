@@ -13,14 +13,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker, _item
 from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
-from src.services.curation.review_queries import build_tab_query
-from src.services.curation.wire import serialize_item
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -128,25 +125,3 @@ class TestWorkerWrites:
         assert write.result['verified'] is False
         assert write.result['auto_confirmed'] is False
         assert 'validated' not in write.result
-
-
-def test_auto_confirmed_region_is_on_the_wire_and_not_label_validated() -> None:
-    item = serialize_item(
-        {'crop_id': 'x', F.status: 'detected', F.auto_confirmed: True, F.validated: False},
-        'x',
-        state_fields=DEFAULT_STATE_FIELDS,
-        api_prefix='',
-    )
-    assert item['region_auto_confirmed'] is True
-    assert item['region_validated'] is False
-    assert item['label_validated'] is False
-
-
-def test_region_review_tab_keeps_auto_confirmed_regions() -> None:
-    """The region tab excludes only human-validated regions, so an
-    auto-confirmed (unvalidated) region is in the human queue."""
-    _must, must_not, _reason = build_tab_query(
-        'regions', vector_field='pe_embedding', include_test=True, text=None, max_rank=None
-    )
-    assert {'term': {F.validated: True}} in must_not
-    assert not any(F.auto_confirmed in str(clause) for clause in must_not)

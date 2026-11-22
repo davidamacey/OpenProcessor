@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.config_test_stack import record_of
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
@@ -27,8 +28,7 @@ from src.services.curation import region_fp_clusters
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
 from src.services.curation.region_box_embeddings import entry_for
 from src.services.curation.region_rows import as_row
-from src.services.curation.wire import serialize_item
-from src.services.embedding_spaces.readers import item_state_fields
+from src.services.curation.wire import serialize_record
 
 
 # No-profile gating contract: this file exercises region routes, which
@@ -72,6 +72,16 @@ def _item(
 
 
 _DOCS: dict[str, dict[str, Any]] = {}
+
+
+def _wire_item(doc: dict[str, Any], crop_id: str) -> dict[str, Any]:
+    """The wire item of a seeded document, served under its own (short) crop id."""
+    base = {'image_id': uuid.UUID(int=1).hex, 'bbox_norm': [0.1, 0.1, 0.9, 0.9], **doc}
+    item = serialize_record(record_of(base, 1))
+    item.update(crop_id=crop_id, id=crop_id)
+    return item
+
+
 _ASKED: list[dict[str, Any]] = []
 _PROJECT = uuid.UUID(int=77)
 
@@ -89,9 +99,8 @@ def _rows_from_the_docs(monkeypatch: pytest.MonkeyPatch) -> None:
         _session: Any, project_id: Any, pairs: list[tuple[str, str | None, dict[str, Any]]]
     ) -> list[dict[str, Any]]:
         _ASKED.append({'project': project_id, 'pairs': pairs})
-        state_fields = await item_state_fields()
         return [
-            as_row(serialize_item(_DOCS[crop_id], crop_id, state_fields=state_fields), box_id, **k)
+            as_row(_wire_item(_DOCS[crop_id], crop_id), box_id, **k)
             for crop_id, box_id, k in pairs
             if crop_id in _DOCS
         ]
@@ -385,7 +394,7 @@ def test_suspected_fp_rows_are_read_from_the_record_for_the_served_page_only(
     assert all(
         set(keys) == {'suspected_fp_distance', 'nearest_fp_subid'} for *_p, keys in asked['pairs']
     )
-    assert body['items'][0]['image_path'].startswith('/data/')
+    assert 'image_path' not in body['items'][0]
 
 
 def test_suspected_fp_second_page_within_ttl_does_not_read_the_pool_again(

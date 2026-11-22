@@ -1,8 +1,8 @@
 """Match keys for a box's text: the compact form and the confusable-folded form.
 
 ``text_norm`` is the reading with every character that is not a letter or a digit removed, accents
-folded and upper-cased -- the same chain as the ``op_text_compact`` normalizer of the items index
-(``src/clients/curation_opensearch/text_analysis.py``): ``pattern_replace`` char filter, then the
+folded and upper-cased -- the same chain as the ``op_text_compact`` normalizer the items index had:
+``pattern_replace`` char filter, then the
 ``asciifolding`` and ``uppercase`` token filters. ``text_fold`` is ``text_norm`` after the
 profile's confusable map (O to 0 and the like). The map is per profile and the index analysis is
 fixed per index, so it is applied here, never in the index. Both are storage-only match keys.
@@ -23,9 +23,6 @@ from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-
-# The char filter's pattern: everything that is not a letter or a decimal digit.
-NON_ALNUM_PATTERN = '[^\\p{L}\\p{Nd}]'
 
 # How a plate-text search matches a box's reading (``region_text_search``).
 TextMatch = Literal['exact', 'fuzzy', 'fragment']

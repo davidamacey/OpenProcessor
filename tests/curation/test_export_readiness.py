@@ -83,9 +83,6 @@ def test_export_router_maps_nothing_to_export_to_422(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(GenericYoloExportService, 'export_dataset', _refuse)
     monkeypatch.setattr('src.routers.curation.export.current_project_id', lambda: uuid.UUID(int=5))
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
     app = FastAPI()
     from _curation_app import mount_curation_routers
 

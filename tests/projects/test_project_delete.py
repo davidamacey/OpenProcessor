@@ -5,8 +5,7 @@ slug retirement."""
 from __future__ import annotations
 
 import asyncio
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
@@ -17,27 +16,17 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import (
-    FakeLifecycleOpenSearch,
-    amutate_project,
-    fake_ensure_indexes,
-    seed_default_project,
-)
+from .conftest import FakeLifecycleOpenSearch, amutate_project, seed_default_project
+
+
+if TYPE_CHECKING:
+    from unittest.mock import MagicMock
 
 
 pytestmark = [
     pytest.mark.db,
     pytest.mark.usefixtures('projects_state_env', 'pg_registry', 'fake_photo_path'),
 ]
-
-
-@pytest.fixture(autouse=True)
-def _noop_ensure_indexes():
-    with patch(
-        'src.services.curation.index_bootstrap.ensure_indexes',
-        new=AsyncMock(side_effect=fake_ensure_indexes),
-    ):
-        yield
 
 
 def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
