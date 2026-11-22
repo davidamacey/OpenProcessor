@@ -50,7 +50,6 @@ COMPOSE_PROJECT = os.environ.get('VERIFY_COMPOSE_PROJECT', 'op-live-verify')
 # stack of a sharded run (scripts/dev/live_shards.sh) has its own directory. A relative value is
 # relative to docker/test, as compose resolves it.
 VERIFY_DATA_DIR = (COMPOSE_FILE.parent / os.environ.get('VERIFY_DATA_DIR', 'verify-data')).resolve()
-EXPORTS_DIR = VERIFY_DATA_DIR / 'projects' / 'default' / 'exports'
 
 API_URL = os.environ.get('VERIFY_API_URL', 'http://localhost:14701')
 OPENSEARCH_URL = os.environ.get('VERIFY_OPENSEARCH_URL', 'http://localhost:14702')
