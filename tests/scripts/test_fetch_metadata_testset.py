@@ -77,3 +77,10 @@ def test_select_fills_with_next_smallest_up_to_limit() -> None:
 def test_local_name_uses_the_file_id() -> None:
     cand: dict[str, Any] = fm.parse_pixls_listing(LISTING)[0]
     assert fm.local_name(cand) == '1__Canon - EOS 7D - RAW.CR2'
+
+
+def test_parse_listing_reads_lowercase_kb() -> None:
+    rows = json.loads(LISTING)
+    rows['data'][0] = _row('Kodak', 'DC120', 5, '823.56kB')
+    got = fm.parse_pixls_listing(json.dumps(rows))
+    assert got[0]['size_mb'] == pytest.approx(0.82356)

@@ -63,9 +63,9 @@ VIDEO_EXT = ('.mp4', '.mov')
 HTTP_TIMEOUT_S = 60
 EXIFTOOL_TIMEOUT_S = 900
 _HREF = re.compile(r"href='([^']+)'")
-_SIZE = re.compile(r'\(([\d.]+)\s*(KB|MB|GB)\)')
+_SIZE = re.compile(r'\(([\d.]+)\s*(KB|MB|GB)\)', re.IGNORECASE)
 _SHA = re.compile(r'\b([0-9a-f]{64})\b')
-_SIZE_MB = {'KB': 1e-3, 'MB': 1.0, 'GB': 1e3}
+_SIZE_MB = {'kb': 1e-3, 'mb': 1.0, 'gb': 1e3}
 _LICENCE_NAMES = {
     'publicdomain/zero/1.0': 'CC0-1.0',
     'licenses/by-nc-sa/4.0': 'CC-BY-NC-SA-4.0',
@@ -103,7 +103,7 @@ def parse_pixls_listing(text: str) -> list[dict[str, Any]]:
                 'licence': licence,
                 'licence_url': licence_url.replace('http://', 'https://'),
                 'sha256': sha.group(1),
-                'size_mb': float(size.group(1)) * _SIZE_MB[size.group(2)],
+                'size_mb': float(size.group(1)) * _SIZE_MB[size.group(2).lower()],
                 'make': row[0],
                 'model': row[1],
             }
