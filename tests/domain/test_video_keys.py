@@ -1,0 +1,86 @@
+"""The store keys of a prepared video version: one folder per (video, mode, attempt)."""
+
+from __future__ import annotations
+
+import uuid
+from typing import get_args
+
+import pytest
+
+from src.db.models.library import PLAYABLE_MODES
+from src.domain import video_keys
+from src.domain.storage_keys import is_store_writable, parse_key
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_video import PreparedMode
+
+
+VIDEO = uuid.UUID(hex='0123456789abcdef0123456789abcdef')
+
+
+def test_the_modes_are_the_stored_and_the_wire_ones() -> None:
+    assert video_keys.PREPARED_MODES == PLAYABLE_MODES
+    assert get_args(PreparedMode) == video_keys.PREPARED_MODES
+
+
+@pytest.mark.parametrize('mode', ['remux', 'transcode'])
+def test_the_folder_of_each_mode_is_under_the_store_root(mode: str) -> None:
+    folder = video_keys.playable_folder(12, VIDEO, mode, 7)
+    assert folder == f'store/projects/12/derived/video/{to_wire(VIDEO)}/{mode}-7'
+
+
+def test_a_folder_key_round_trips_and_is_writable() -> None:
+    folder = video_keys.playable_folder(12, VIDEO, 'remux', 7)
+    parsed = parse_key(video_keys.remux_file(folder))
+    assert parsed.root == 'store'
+    assert parsed.parts[-1] == 'remux.mp4'
+    assert is_store_writable(parsed.parts)
+    assert is_store_writable(parse_key(folder).parts)
+
+
+@pytest.mark.parametrize('mode', ['', 'direct', 'Remux', 'remux/../x', 'none'])
+def test_a_bad_mode_is_refused(mode: str) -> None:
+    with pytest.raises(ValueError, match='mode'):
+        video_keys.playable_folder(12, VIDEO, mode, 1)
+
+
+def test_a_video_id_that_is_not_a_uuid_is_refused() -> None:
+    with pytest.raises(TypeError):
+        video_keys.playable_folder(12, '../../x', 'remux', 1)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize('playable_key', [0, -3])
+def test_a_playable_key_below_one_is_refused(playable_key: int) -> None:
+    with pytest.raises(ValueError, match='playable key'):
+        video_keys.playable_folder(12, VIDEO, 'remux', playable_key)
+
+
+@pytest.mark.parametrize('name', ['init.mp4', 'seg_00000.m4s', 'seg_12345.m4s', 'index.m3u8'])
+def test_an_hls_name_is_built_in_the_folder(name: str) -> None:
+    folder = video_keys.playable_folder(12, VIDEO, 'transcode', 3)
+    assert video_keys.hls_file(folder, name) == f'{folder}/{name}'
+
+
+def test_the_internal_ffmpeg_playlist_is_built_but_not_servable() -> None:
+    folder = video_keys.playable_folder(12, VIDEO, 'transcode', 3)
+    assert video_keys.hls_file(folder, video_keys.FFMPEG_PLAYLIST) == f'{folder}/ffmpeg.m3u8'
+    assert not video_keys.HLS_NAME.fullmatch(video_keys.FFMPEG_PLAYLIST)
+
+
+@pytest.mark.parametrize(
+    'name',
+    [
+        '',
+        '../index.m3u8',
+        'seg_1.m4s',
+        'seg_000000.m4s',
+        'seg_0000a.m4s',
+        'init.mp4/x',
+        'a.mp4',
+        'index.m3u8\n',
+        'ffmpeg.m3u8.tmp',
+    ],
+)
+def test_a_name_outside_the_hls_set_is_refused(name: str) -> None:
+    folder = video_keys.playable_folder(12, VIDEO, 'transcode', 3)
+    with pytest.raises(ValueError, match='HLS'):
+        video_keys.hls_file(folder, name)

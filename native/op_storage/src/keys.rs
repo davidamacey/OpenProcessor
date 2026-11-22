@@ -97,6 +97,8 @@ pub enum DerivedKind {
     Training,
     /// Holdout snapshots.
     Snapshots,
+    /// Playable versions of a library video (prepared by the media workers).
+    Video,
 }
 
 impl DerivedKind {
@@ -109,6 +111,7 @@ impl DerivedKind {
             Self::Exports => "exports",
             Self::Training => "training",
             Self::Snapshots => "snapshots",
+            Self::Video => "video",
         }
     }
 }
@@ -323,12 +326,20 @@ mod tests {
             DerivedKind::Exports,
             DerivedKind::Training,
             DerivedKind::Snapshots,
+            DerivedKind::Video,
         ]
         .map(DerivedKind::as_str)
         .into();
         assert_eq!(
             names,
-            ["crops", "thumbs", "exports", "training", "snapshots"]
+            [
+                "crops",
+                "thumbs",
+                "exports",
+                "training",
+                "snapshots",
+                "video"
+            ]
         );
     }
 
