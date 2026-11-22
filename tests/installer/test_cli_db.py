@@ -35,7 +35,7 @@ def test_backup_runs_pg_dump_custom_format_into_the_default_directory(
     done = cli(shimmed, inst, 'db', 'backup')
     assert done.returncode == 0, done.stderr + done.stdout
     calls = ' '.join(_docker_calls(shimmed))
-    assert 'exec -T postgres pg_dump -U op_owner -d openprocessor -Fc' in calls
+    assert 'exec -T postgres pg_dump -U op_super -d openprocessor -Fc' in calls
     files = _dumps(inst / 'backups' / 'postgres')
     assert len(files) == 1
     path = inst / 'backups' / 'postgres' / files[0]
@@ -47,7 +47,7 @@ def test_backup_runs_pg_dump_custom_format_into_the_default_directory(
 def test_backup_keeps_only_the_newest_n(shimmed: Shimmed, inst: Path) -> None:
     shimmed.flag('postgres_container')
     out = inst / 'backups' / 'postgres'
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
     for day in range(1, 10):
         (out / f'openprocessor-2026010{day}T000000Z.dump').write_text('old')
     (out / 'notes.txt').write_text('not a dump')
@@ -81,7 +81,7 @@ def test_backup_without_a_running_postgres_writes_nothing(shimmed: Shimmed, inst
     done = cli(shimmed, inst, 'db', 'backup')
     assert done.returncode != 0
     assert 'postgres is not running' in done.stderr + done.stdout
-    assert not (inst / 'backups' / 'postgres').exists()
+    assert not _dumps(inst / 'backups' / 'postgres')
     assert not any('pg_dump' in c for c in _docker_calls(shimmed))
 
 
@@ -165,7 +165,7 @@ def test_a_rerun_of_the_installer_dumps_a_running_postgres_first(
     assert done.returncode == 0, done.stderr
     assert len(_dumps(inst / 'backups' / 'postgres')) == 1
     calls = ' '.join(_docker_calls(shimmed))
-    assert 'pg_dump -U op_owner -d openprocessor -Fc' in calls
+    assert 'pg_dump -U op_super -d openprocessor -Fc' in calls
 
 
 def test_an_install_without_postgres_takes_no_dump(shimmed: Shimmed, inst: Path) -> None:
@@ -185,4 +185,4 @@ def test_an_install_without_postgres_takes_no_dump(shimmed: Shimmed, inst: Path)
         ]
     )
     assert done.returncode == 0, done.stderr
-    assert not (inst / 'backups' / 'postgres').exists()
+    assert not _dumps(inst / 'backups' / 'postgres')

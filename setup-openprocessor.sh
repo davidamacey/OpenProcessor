@@ -2855,7 +2855,7 @@ do_install() {
 
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
-    for d in models pytorch_models data data/samples data/source cache cache/huggingface cache/vllm; do
+    for d in models pytorch_models data data/samples data/source cache cache/huggingface cache/vllm backups/postgres; do
         mkdir -p "${OP_DIR}/${d}"
     done
     assert_compose_config
