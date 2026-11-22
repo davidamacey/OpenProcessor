@@ -14,7 +14,7 @@ from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
 from src.domain.capture_metadata import CaptureMetadata
-from src.schemas.curation import library_organise as wire
+from src.schemas.curation import library_organise as wire, library_rules
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     WIRE_MODELS,
@@ -35,7 +35,9 @@ from src.schemas.curation.library_organise import (
 )
 
 
-MODELS = pytest.mark.parametrize('model', WIRE_MODELS, ids=lambda m: m.__name__)
+# the organise phase's models, its saved rules included (library_rules)
+ORGANISE = (*WIRE_MODELS, *library_rules.WIRE_MODELS)
+MODELS = pytest.mark.parametrize('model', ORGANISE, ids=lambda m: m.__name__)
 SCHEMA_DIR = Path(__file__).resolve().parents[2] / 'src' / 'schemas' / 'curation'
 FORBIDDEN_WORDS = ('opensearch', 'projection', 'drain', 'search_after', 'estimate', 'size_class')
 
@@ -59,7 +61,7 @@ def test_an_unknown_field_is_refused(model: type[BaseModel]) -> None:
 
 
 @pytest.mark.parametrize(
-    'model', [m for m in WIRE_MODELS if issubclass(m, LibraryResponse)], ids=lambda m: m.__name__
+    'model', [m for m in ORGANISE if issubclass(m, LibraryResponse)], ids=lambda m: m.__name__
 )
 def test_an_answer_example_names_every_field(model: type[BaseModel]) -> None:
     # The frontend stubs use the example as the served answer, so it must not leave a field out.
@@ -78,7 +80,7 @@ def test_every_model_of_the_file_is_exported() -> None:
 
 
 def test_no_field_names_the_search_service_a_projection_or_a_drain() -> None:
-    for model in WIRE_MODELS:
+    for model in ORGANISE:
         for name in model.model_fields:
             assert not any(word in name for word in FORBIDDEN_WORDS), f'{model.__name__}.{name}'
 
@@ -93,12 +95,13 @@ def test_every_list_answer_carries_a_cursor_and_the_totals() -> None:
 # --- the selection, the filter and the acts ---------------------------------
 
 
-def test_a_selection_is_ids_or_a_filter_never_both_nor_neither() -> None:
+def test_a_selection_is_ids_a_filter_or_both_never_neither() -> None:
+    # change note 1 of lane L-A3: named photos and a filter (with its months) are one selection
     LibrarySelection(image_ids=['a'])
     LibrarySelection(filter=LibraryFilter(favourite=True), buckets=['2019-06'])
+    LibrarySelection.model_validate({'image_ids': ['a'], 'filter': {}, 'buckets': ['2019-06']})
     for bad in (
         {},
-        {'image_ids': ['a'], 'filter': {}},
         {'image_ids': ['a'], 'buckets': ['2019-06']},
     ):
         with pytest.raises(ValidationError):
@@ -203,7 +206,7 @@ def test_the_library_document_has_no_paths_and_every_model_once() -> None:
     doc = json.loads(export.render_library_models_json())
     assert doc['paths'] == {}
     names = set(doc['components']['schemas'])
-    assert {m.__name__ for m in WIRE_MODELS} <= names
+    assert {m.__name__ for m in ORGANISE} <= names
     assert 'JobRefWire' in names
     assert not [n for n in names if n.endswith(('-Input', '-Output'))]
 
