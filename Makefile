@@ -303,7 +303,7 @@ test: ## Run the Docker-free pytest suite
 
 .PHONY: test-db
 test-db: ## Run the db tier (needs Docker for the test PostgreSQL, no GPU)
-	$(V)/python -m pytest tests/ -q -n 2 -m db --no-cov
+	$(V)/python -m pytest tests/ -q -n 12 --dist loadfile -m db --no-cov
 
 .PHONY: contracts
 contracts: ## Regenerate the committed API contracts under contracts/

@@ -1,0 +1,4 @@
+# Lane c2-fx-dbx (chapter 2): each xdist worker starts its own test PostgreSQL, so the controller hand-off and the mark-expression evaluator that decided whether the controller starts one are deleted.
+tests/test_pg_container_holder.py::test_a_worker_without_the_controllers_server_does_not_start_its_own	python: tests/test_pg_container_holder.py::test_a_process_starts_its_own_container_and_removes_it_at_the_end
+tests/test_pg_container_holder.py::test_the_db_tier_is_selected_by_evaluating_the_mark_expression	gone: the controller no longer decides whether to start a server; pg_server starts one only when a db test asks for it, so no mark expression is evaluated
+tests/test_pg_container_holder.py::test_the_expressions_the_repo_uses_still_evaluate_through_pytests_matcher	gone: it guarded the private pytest Expression import that the fixture no longer uses

@@ -1,11 +1,10 @@
 """The test PostgreSQL for the ``db`` tier.
 
-One server per test session, shared by every xdist worker: the controller starts a
-testcontainers PostgreSQL in ``pytest_configure`` (only when the ``-m`` expression selects
-``db``) and hands its address to the workers; a CI service container plays the same part
-through ``OP_TEST_DATABASE_URL``. Each worker migrates its own template database once, with
-the same runner production uses (roles, advisory lock, Alembic, grants), and each test module
-gets a fresh copy of it.
+One testcontainers PostgreSQL per test process: a plain run starts one, and under xdist every
+worker starts its own on first use (``pg_server``); a CI service container, or any server you have,
+is used instead through ``OP_TEST_DATABASE_URL`` (every worker then shares it). Each process
+migrates its own template database once, with the same runner production uses (roles, advisory lock,
+Alembic, grants), and each test module gets a fresh copy of it.
 
 When a database is needed and none can be reached the fixture raises
 :class:`DatabaseUnavailable`; it never skips, so a green ``-m db`` run proves something ran.
@@ -24,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 import greenlet
 import psycopg
 import pytest
-from _pytest.mark.expression import Expression
 from psycopg import sql
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import URL, Engine, make_url
@@ -111,7 +109,7 @@ class PgServer:
 
 
 class _ContainerHolder:
-    """Owns the testcontainers PostgreSQL started on the controller (or in a single process)."""
+    """Owns one testcontainers PostgreSQL: a process's own, or the events server's."""
 
     def __init__(self) -> None:
         self.container: Any = None
@@ -161,17 +159,6 @@ class _ContainerHolder:
             self.container = None
 
 
-_holder = _ContainerHolder()
-
-
-def _selects_db(markexpr: str) -> bool:
-    """Whether ``-m markexpr`` can select a test marked ``db`` (evaluated as pytest does: a test
-    with only that mark; ``not live and not families`` therefore selects it)."""
-    if not markexpr.strip():
-        return True
-    return Expression.compile(markexpr).evaluate(lambda name, /, **_kw: name == 'db')
-
-
 def _server_from_url(url: str) -> PgServer:
     u = make_url(url.replace('postgresql+psycopg://', 'postgresql://', 1))
     if u.host is None or u.username is None or u.password is None:
@@ -180,57 +167,34 @@ def _server_from_url(url: str) -> PgServer:
     return PgServer(u.host, u.port or 5432, u.username, u.password)
 
 
-def pytest_configure(config: pytest.Config) -> None:
-    if hasattr(config, 'workerinput'):
-        return
-    if os.environ.get(URL_ENV) or not _selects_db(config.getoption('markexpr') or ''):
-        return
-    if config.pluginmanager.hasplugin('xdist') and config.getoption('numprocesses', None):
-        _holder.start()
-
-
-@pytest.hookimpl(optionalhook=True)
-def pytest_configure_node(node: Any) -> None:
-    """xdist hook: hand the controller's server (or its start failure) to the worker."""
-    if _holder.server is not None:
-        node.workerinput['op_db_server'] = _holder.server.__dict__
-    if _holder.error is not None:
-        node.workerinput['op_db_error'] = _holder.error
-
-
-def pytest_unconfigure(config: pytest.Config) -> None:
-    if not hasattr(config, 'workerinput'):
-        _holder.stop()
-
-
 @pytest.fixture(scope='session')
-def pg_server(request: pytest.FixtureRequest) -> PgServer:
-    """The shared server, reachable and verified."""
-    worker_input = getattr(request.config, 'workerinput', {})
-    if worker_input.get('op_db_error'):
-        raise DatabaseUnavailable(worker_input['op_db_error'])
-    if worker_input.get('op_db_server'):
-        server = PgServer(**worker_input['op_db_server'])
-    elif os.environ.get(URL_ENV):
-        server = _server_from_url(os.environ[URL_ENV])
-    elif hasattr(request.config, 'workerinput'):
-        # A worker never starts a server: only the controller's pytest_unconfigure removes one.
-        msg = 'the controller did not start a test PostgreSQL for this worker'
-        raise DatabaseUnavailable(msg)
+def pg_server() -> Iterator[PgServer]:
+    """This process's server, reachable and verified: the one ``OP_TEST_DATABASE_URL`` names, else
+    a container of its own, started on first use and removed at the end of the session.
+
+    Under xdist every worker is its own process and so has its own container: one server for all of
+    them was measured slower, and its WAL, checkpoints and connection limit stalled every worker
+    when one of them seeded a large library. A run that selects no db test starts none."""
+    holder: _ContainerHolder | None = None
+    if url := os.environ.get(URL_ENV):
+        server = _server_from_url(url)
     else:
-        # A single process starts its own server, once, on first use.
-        if _holder.server is None and _holder.error is None:
-            _holder.start()
-        if _holder.server is None:
-            raise DatabaseUnavailable(_holder.error or 'no PostgreSQL available')
-        server = _holder.server
+        holder = _ContainerHolder()
+        holder.start()
+        if holder.server is None:
+            raise DatabaseUnavailable(holder.error or 'no PostgreSQL available')
+        server = holder.server
     try:
-        with psycopg.connect(server.conninfo()):
-            pass
-    except psycopg.OperationalError as exc:
-        msg = f'the test PostgreSQL at {server.host}:{server.port} is unreachable: {exc}'
-        raise DatabaseUnavailable(msg) from exc
-    return server
+        try:
+            with psycopg.connect(server.conninfo()):
+                pass
+        except psycopg.OperationalError as exc:
+            msg = f'the test PostgreSQL at {server.host}:{server.port} is unreachable: {exc}'
+            raise DatabaseUnavailable(msg) from exc
+        yield server
+    finally:
+        if holder is not None:
+            holder.stop()
 
 
 def _run_as_super(server: PgServer, statement: sql.SQL | sql.Composed) -> None:
