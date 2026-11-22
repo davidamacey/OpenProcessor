@@ -297,7 +297,7 @@ ph_confirm_labels() {
     local listed='[]' cursor="" page total photos
     for ((page = 0; page < 1000; page++)); do
         api GET "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"; expect 200
-        listed="$(jq -c --argjson a "$listed" '$a + [.crops[]?]' "$BODY")"
+        listed="$(jq -c -s '.[0] + [.[1].crops[]?]' <(printf '%s' "$listed") "$BODY")"
         total="$(jqb '.total // 0')"
         cursor="$(jqb '.next_cursor // empty | @uri')"
         [[ -n "$cursor" ]] || break
