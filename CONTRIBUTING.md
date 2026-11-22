@@ -65,11 +65,25 @@ a plain `pytest tests/` never touches Docker or the network.
 
 A test under `tests/db/`, or one that uses the `pg` fixture, must carry `pytest.mark.db`
 (`pytestmark = pytest.mark.db`); collection stops with an error naming any that does not
-(`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m db` with pytest-xdist: the
-fixture starts one PostgreSQL 18 container (the image and digest of `docker-compose.yml`) and
-every worker migrates its own template database on it. To use a server you already have, set
-`OP_TEST_DATABASE_URL` to a URL whose user is the superuser `op_super`
-(`postgresql://op_super:<password>@host:5432/postgres`); CI does this with a service container.
+(`tests/fixtures/db_marker_policy.py`). `make test-db` runs `-m db` with pytest-xdist
+(`-n 12 --dist loadfile`). **Every pytest process, so every xdist worker, starts its own
+PostgreSQL 18 container** (the image and digest of `docker-compose.yml`) on its first db test and
+removes it at the end. The container is a throwaway server: the data directory is on tmpfs, `fsync`
+and `full_page_writes` are off, `/dev/shm` is 256 MB and `max_connections` 400
+(`tests/fixtures/postgres.py`). `synchronous_commit` stays on, because with it off a VACUUM right
+after a bulk load cannot mark pages all-visible and the plan tests that expect an index-only scan
+flake. Each worker migrates its own template database and each test module gets a copy of it.
+Use `--dist loadfile`: a module seeds a library of 100,000 photos once, and the default `load`
+mode spreads a module over several workers so each one seeds it again (measured on the 40 plan
+files at `-n 8`: 490 s with `load`, 319 s with `loadfile`; one container shared by all workers was
+slower still, 348 s with `loadfile`, because one server's checkpoints and WAL stall every worker).
+The per-test timeout of `pyproject.toml` (400 s) covers a module's seeding; keep it. The whole
+tier (about 2,800 tests) takes about 15 minutes at `-n 12 --dist loadfile` on a 48-core host
+that other sessions share, and the 38 `events_server` tests another 1.5 minutes in one process
+(`-m events_server -p no:xdist`). To use a
+server you already have, set `OP_TEST_DATABASE_URL` to a URL whose user is the superuser
+`op_super` (`postgresql://op_super:<password>@host:5432/postgres`); CI does this with a service
+container, and every worker then shares it.
 The fixture raises when no database is reachable and never skips, so a green `-m db` run proves
 tests ran.
 
@@ -82,19 +96,19 @@ runs with); the superuser's is the one in `OP_TEST_DATABASE_URL`.
 
 The event-cursor tests (`tests/events/`, `tests/db/test_events_*.py`) use a PostgreSQL server of
 their own, because the cursor waits for the oldest open transaction of the whole server. Every test
-that uses the `pg_events` fixture carries the `events_server` marker. Under xdist each worker
-starts its own container for them; with a server you already have, set
+that uses the `pg_events` fixture carries the `events_server` marker. Each worker starts a second
+container of its own for them; with a server you already have, set
 `OP_TEST_EVENTS_DATABASE_URL` as above and run them in one process, apart from the rest of the
 tier. Against a server you already have the db tier is therefore **two commands**:
 
 ```bash
-.venv/bin/python -m pytest tests/ -q --no-cov -m "db and not events_server" -n 2
+.venv/bin/python -m pytest tests/ -q --no-cov -m "db and not events_server" -n 12 --dist loadfile
 OP_TEST_EVENTS_DATABASE_URL=postgresql://op_super:<password>@host:5432/postgres \
   .venv/bin/python -m pytest tests/ -q --no-cov -m events_server -p no:xdist
 ```
 
 A parallel run that includes the `events_server` tests against that one server stops with an
-error saying so. `make test-db` (testcontainers, one container per worker) needs no split.
+error saying so. `make test-db` (testcontainers) needs no split.
 
 Migrations keep **one Alembic head**. When two branches each add a revision, the second to merge
 rebases its migration onto the new head (it changes its `down_revision`) instead of adding a
