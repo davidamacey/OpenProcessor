@@ -102,6 +102,24 @@ CHOSEN_JS = """
 
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
 
+SIGNATURE_JS = """
+(el) => ({
+  tag: el.tagName,
+  testid: el.dataset.testid || '',
+  imageId: el.dataset.imageId || '',
+  href: el.getAttribute('href') || '',
+})
+"""
+# The opener, or its re-drawn twin: a screen that is left and returned to draws its controls again,
+# and the new element has no audit tag.
+TWIN_FOCUS_JS = """
+(sig) => {
+  const a = document.activeElement;
+  return !!a && a.tagName === sig.tag && (a.dataset.testid || '') === sig.testid
+    && (a.dataset.imageId || '') === sig.imageId && (a.getAttribute('href') || '') === sig.href;
+}
+"""
+
 CHANGED_JS = """
 (before) => {
   const a = window.__audit;
@@ -190,6 +208,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         return record
     before = page.evaluate(SNAPSHOT_JS)
     own_before = own_state(target)
+    twin = target.evaluate(SIGNATURE_JS)
     log_before = len(log.failures())
     choosers: list[Any] = []  # a file field opens the browser's chooser, which is not on the page
 
@@ -233,7 +252,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     )
     record['new_log_failures'] = log.failures()[log_before:]
     if record['dialog_opened']:
-        _close_with_escape(page, target, record, before['dialogs'])
+        _close_with_escape(page, target, record, before['dialogs'], twin)
     return record
 
 
@@ -249,19 +268,27 @@ def own_state(target: Any) -> str | None:
         return None
 
 
-def focus_is_back(target: Any, wait_ms: int = 0) -> bool:
+def focus_is_back(target: Any, wait_ms: int = 0, twin: dict[str, str] | None = None) -> bool:
     """Whether focus is on `target` (or inside it), waiting up to `wait_ms` for a screen that puts it
-    back only after its next render (a grid or map re-drawn when its dialog closes)."""
+    back only after its next render (a grid or map re-drawn when its dialog closes). With a `twin`
+    signature, the opener drawn again (a new element) counts too."""
+    page = target.page
     try:
         handle = target.element_handle(timeout=READ_WAIT_MS)
     except collect_controls.PlaywrightError:
+        handle = None
+    if handle is None and twin is None:
         return False
-    if handle is None:
-        return False
+    if handle is not None and _wait(page, FOCUS_BACK_JS, handle, wait_ms):
+        return True
+    return twin is not None and _wait(page, TWIN_FOCUS_JS, twin, wait_ms)
+
+
+def _wait(page: Any, script: str, arg: Any, wait_ms: int) -> bool:
+    if wait_ms <= 0:
+        return bool(page.evaluate(script, arg))
     try:
-        if wait_ms <= 0:
-            return bool(handle.evaluate(FOCUS_BACK_JS))
-        target.page.wait_for_function(FOCUS_BACK_JS, arg=handle, timeout=wait_ms)
+        page.wait_for_function(script, arg=arg, timeout=wait_ms)
     except collect_controls.PlaywrightError:
         return False
     return True
@@ -275,7 +302,9 @@ def _destination_loaded(page: Any) -> bool:
     return True
 
 
-def _close_with_escape(page: Any, target: Any, record: dict[str, Any], dialogs_before: int) -> None:
+def _close_with_escape(
+    page: Any, target: Any, record: dict[str, Any], dialogs_before: int, twin: dict[str, str]
+) -> None:
     page.keyboard.press('Escape')
     try:
         # Back to the dialogs that were open before the press (the photo viewer is one itself).
@@ -289,7 +318,7 @@ def _close_with_escape(page: Any, target: Any, record: dict[str, Any], dialogs_b
     except collect_controls.PlaywrightError:
         record['closed_on_escape'] = False
         return
-    record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS)
+    record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
 
 
 def press_all(

@@ -329,6 +329,26 @@ def test_focus_that_returns_after_the_next_render_counts_as_returned(page):
     assert press_controls.focus_is_back(opener) is False
 
 
+def test_focus_on_the_re_rendered_twin_of_the_opener_counts_as_returned(page):
+    # A screen that is left and returned to draws its controls again: the opener is a new element
+    # without the audit's tag. Focus on the twin (same kind of control, same photo) is focus back.
+    page.set_content(
+        '<main><a href="/p/1" data-audit-id="0" data-testid="photo-along" data-image-id="p1">A</a>'
+        '<input id="other"></main>'
+        '<script>const old = document.querySelector("a"); old.remove();'
+        'const twin = document.createElement("a"); twin.href = "/p/1";'
+        'twin.dataset.testid = "photo-along"; twin.dataset.imageId = "p1"; twin.textContent = "A";'
+        'document.querySelector("main").prepend(twin);'
+        'setTimeout(() => twin.focus(), 200);</script>'
+    )
+    opener = page.locator('[data-audit-id="0"]')
+    signature = {'tag': 'A', 'testid': 'photo-along', 'imageId': 'p1', 'href': '/p/1'}
+    assert press_controls.focus_is_back(opener, wait_ms=500) is False
+    assert press_controls.focus_is_back(opener, wait_ms=500, twin=signature) is True
+    page.locator('#other').focus()
+    assert press_controls.focus_is_back(opener, wait_ms=100, twin=signature) is False
+
+
 SLOW_ROUTER = {
     '/a': f"""<main>
       <a href="/b" {NAV_BUTTON} onclick="event.preventDefault();

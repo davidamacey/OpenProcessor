@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from '$components/ui/Icon.svelte';
+  import Button from '$components/ui/Button.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
   const kindClass = (k: 'info' | 'success' | 'warn' | 'error'): string => {
@@ -30,9 +30,10 @@
       <div class="flex items-start gap-2">
         <span class="grow whitespace-pre-wrap break-words">{t.text}</span>
         {#if t.action}
-          <button
-            type="button"
-            class="font-medium text-fg-1 underline underline-offset-2 hover:text-white"
+          <Button
+            size="sm"
+            variant="ghost"
+            class="font-medium underline underline-offset-2"
             data-testid="toast-action"
             onclick={() => {
               toastStore.dismiss(t.id);
@@ -40,16 +41,15 @@
             }}
           >
             {t.action.label}
-          </button>
+          </Button>
         {/if}
-        <button
-          type="button"
-          class="text-fg-2 hover:text-white"
+        <Button
+          size="sm"
+          variant="ghost"
+          icon="x"
           aria-label="Dismiss"
           onclick={() => toastStore.dismiss(t.id)}
-        >
-          <Icon name="x" size={14} />
-        </button>
+        />
       </div>
     </div>
   {/each}
