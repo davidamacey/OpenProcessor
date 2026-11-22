@@ -1,0 +1,131 @@
+"""The two media workers (video remux on the CPU, GPU transcode): one consumer per queue, the media
+image, the GPU only on the transcode worker, no profile, no env_file, the store read-write and every
+source read-only (INTERFACE.md section 15.4).
+
+Docs: https://docs.docker.com/compose/how-tos/gpu-support/ (device reservations),
+https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency (one pool per worker),
+https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html
+(``NVIDIA_DRIVER_CAPABILITIES``). Static parse of the compose files; no Docker runs.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+
+from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose.test_store_volume import env, mounts
+from src.config.queue import QUEUE_PROFILE, TaskQueues
+
+
+REMUX = 'media-remux-worker'
+TRANSCODE = 'media-transcode-worker'
+WORKERS = {REMUX: TaskQueues.MEDIA_REMUX, TRANSCODE: TaskQueues.MEDIA_TRANSCODE}
+HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
+DEV = REPO_ROOT / 'docker-compose.dev.yml'
+# The only read-write mounts: the prepared versions go to the store, the state volume is the
+# library worker's own.
+WRITABLE_TARGETS = {'/data/store', '/var/lib/openprocessor'}
+
+
+def _command(service: dict[str, Any]) -> str:
+    cmd = service.get('command') or ''
+    return cmd if isinstance(cmd, str) else ' '.join(str(c) for c in cmd)
+
+
+def _queues(service: dict[str, Any]) -> set[str]:
+    match = re.search(r'(?:-Q|--queues)[= ]\s*([\w,]+)', _command(service))
+    return set(match.group(1).split(',')) if match else set()
+
+
+def _consumers(services: dict[str, dict[str, Any]], queue: str) -> list[str]:
+    return sorted(
+        name
+        for name, svc in services.items()
+        if ' worker ' in f' {_command(svc)} ' and queue in _queues(svc)
+    )
+
+
+@pytest.mark.parametrize('queue', sorted(WORKERS.values()))
+def test_each_media_queue_has_exactly_one_consumer(queue: str) -> None:
+    expected = [n for n, q in WORKERS.items() if q == queue]
+    assert _consumers(_services(), queue) == expected
+    assert _consumers(_load_yaml(HARNESS)['services'], queue) == expected
+
+
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_a_media_worker_consumes_only_its_own_queue_and_is_always_up(name: str) -> None:
+    svc = _services()[name]
+    assert _queues(svc) == {WORKERS[name]}
+    assert 'profiles' not in svc
+    assert QUEUE_PROFILE[WORKERS[name]] == 'core'
+    assert f'--hostname {WORKERS[name]}@%h' in _command(svc)
+
+
+def test_the_concurrency_of_each_worker_is_its_own_setting() -> None:
+    assert '-c ${OP_MEDIA_REMUX_CONCURRENCY:-2} ' in _command(_services()[REMUX])
+    assert '-c ${OP_MEDIA_TRANSCODE_CONCURRENCY:-1} ' in _command(_services()[TRANSCODE])
+
+
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_both_workers_use_the_media_image_and_the_dev_overlay_builds_its_target(name: str) -> None:
+    image = _services()[name]['image']
+    assert image.startswith('${OP_MEDIA_IMAGE:-')
+    assert '/openprocessor-media:' in image
+    build = _load_yaml(DEV)['services'][name]['build']
+    assert build['target'] == 'media'
+
+
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_a_media_worker_parses_untrusted_files_without_the_env_file(name: str) -> None:
+    svc = _services()[name]
+    assert 'env_file' not in svc
+    assert not any('PASSWORD' in k and not k.endswith('_FILE') for k in env(svc))
+    assert svc['cap_drop'] == ['ALL']
+    assert 'no-new-privileges:true' in svc['security_opt']
+
+
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_every_mount_but_the_store_and_the_state_is_read_only(name: str) -> None:
+    found = mounts(_services()[name])
+    assert found['/data/store'] == {
+        'source': 'openprocessor-store',
+        'read_only': False,
+        'subpath': None,
+    }
+    assert found['/data/source']['read_only']
+    open_targets = {t for t, m in found.items() if not m['read_only']}
+    assert open_targets == WRITABLE_TARGETS
+
+
+def test_the_remux_worker_has_no_gpu() -> None:
+    svc = _services()[REMUX]
+    assert 'devices' not in str(svc.get('deploy', {}))
+    assert 'NVIDIA_DRIVER_CAPABILITIES' not in env(svc)
+    assert 'runtime' not in svc
+
+
+def test_the_transcode_worker_reserves_the_media_card_with_the_video_capability() -> None:
+    svc = _services()[TRANSCODE]
+    devices = svc['deploy']['resources']['reservations']['devices']
+    assert len(devices) == 1
+    assert devices[0]['driver'] == 'nvidia'
+    assert devices[0]['device_ids'] == ['${MEDIA_GPU_ID:-0}']
+    assert devices[0]['capabilities'] == ['gpu']
+    assert env(svc)['NVIDIA_DRIVER_CAPABILITIES'] == 'compute,video,utility'
+
+
+@pytest.mark.parametrize('name', sorted(WORKERS))
+def test_the_pool_healthcheck_names_the_workers_queue(name: str) -> None:
+    test = _services()[name]['healthcheck']['test']
+    assert test[-2].endswith('celery_pool_healthcheck.py')
+    assert test[-1] == WORKERS[name]
+
+
+def test_the_harness_runs_both_workers_on_the_harness_image_with_no_gpu() -> None:
+    services = _load_yaml(HARNESS)['services']
+    for name, queue in WORKERS.items():
+        assert 'deploy' not in services[name]
+        assert services[name]['healthcheck']['test'][-1] == queue

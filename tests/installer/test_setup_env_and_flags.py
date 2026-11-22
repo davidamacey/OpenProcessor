@@ -109,6 +109,7 @@ def test_host_shaped_three_gpus_write_the_placement(shimmed: Shimmed, tmp_path: 
     assert env['TRITON_GPU_ID'] == env['API_GPU_ID'] == '1'
     assert env['VLM_GPU_ID'] == '0'
     assert env['SEGMENTER_GPU_ID'] == env['OP_TRAIN_GPU_ORDER'] == env['EVALUATOR_GPU_ID'] == '2'
+    assert env['MEDIA_GPU_ID'] == '2'
     assert env['OP_GPU_ALLOWED_IDS'] == '0,1,2'
     assert env['OP_GPU_LABELS'].startswith('0=NVIDIA RTX A6000,1=NVIDIA GeForce RTX 3080 Ti')
 

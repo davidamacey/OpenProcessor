@@ -62,6 +62,54 @@ x-gateway-wrap: &gateway_wrap |
   esac
   echo "gateway-wrap: unknown service tag $$tag" >&2; exit 1
 
+# The two media workers (video remux on the CPU, GPU transcode) share everything but their queue,
+# command, healthcheck and GPU. They parse untrusted video files, so they get no `env_file`: only
+# the variables below reach them. The store is mounted read-write (they write prepared versions,
+# kind `video`); every source root and the state volume stay as the library worker has them.
+x-media-env: &media-env
+  OP_STORAGE_URL: file:///data/store
+  REMAP_SIGTERM: SIGQUIT
+  PROMETHEUS_MULTIPROC_DIR: /run/op-prom-worker
+  OP_DB_HOST: ${OP_DB_HOST:-postgres}
+  OP_DB_PORT: ${OP_DB_PORT:-5432}
+  OP_DB_NAME: ${OP_DB_NAME:-openprocessor}
+  OP_DB_APP_USER: ${OP_DB_APP_USER:-op_app}
+  OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
+  OP_QUEUE_URL: ${OP_QUEUE_URL:-redis://valkey:6379/0}
+  OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
+  OP_SOURCE_ROOT: ${OP_SOURCE_ROOT:-/data/source}
+  OP_SOURCE_PATH_ALIASES: ${OP_SOURCE_PATH_ALIASES:-}
+
+x-media-worker: &media-worker
+  image: ${OP_MEDIA_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-media:${OP_IMAGE_TAG:-0.6.0}}
+  logging: *default-logging
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+  stop_grace_period: ${OP_STOP_GRACE_JOBS:-60}s
+  environment: *media-env
+  tmpfs:
+    - /run/op-prom-worker:mode=1777
+  volumes:
+    - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+    - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+    - openprocessor-state:/var/lib/openprocessor
+    - openprocessor-store:/data/store
+    - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
+  depends_on:
+    volumes-init:
+      condition: service_completed_successfully
+    db-migrate:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+    valkey:
+      condition: service_healthy
+  networks:
+    - triton_net
+
 services:
   triton-server:
     image: ${OP_TRITON_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor-triton:${OP_IMAGE_TAG:-0.6.0}}
@@ -1063,6 +1111,49 @@ services:
         condition: service_healthy
     networks:
       - triton_net
+
+  # The `media_remux` queue's consumer (a browser-incompatible container or audio is remuxed to MP4,
+  # the video stream copied): CPU only, from the openprocessor-media image (jellyfin-ffmpeg runs as a
+  # child process). A remux never waits behind a transcode: the two queues have their own workers
+  # (a Celery worker's -c is one pool for every queue it consumes,
+  # https://docs.celeryq.dev/en/stable/userguide/workers.html#concurrency).
+  media-remux-worker:
+    <<: *media-worker
+    mem_reservation: 1g
+    command: celery -A src.tasks.app worker -Q media_remux -c ${OP_MEDIA_REMUX_CONCURRENCY:-2} --max-tasks-per-child=20 --hostname media_remux@%h -E
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_remux"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+
+  # The `media_transcode` queue's consumer: NVDEC, the CUDA tone map and NVENC on MEDIA_GPU_ID (0 or 2
+  # on the development host, never 1). The `video` driver capability is what exposes NVENC/NVDEC to the
+  # container (https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/docker-specialized.html);
+  # the reservation form is the one of the other GPU services
+  # (https://docs.docker.com/compose/how-tos/gpu-support/).
+  media-transcode-worker:
+    <<: *media-worker
+    command: celery -A src.tasks.app worker -Q media_transcode -c ${OP_MEDIA_TRANSCODE_CONCURRENCY:-1} --max-tasks-per-child=20 --hostname media_transcode@%h -E
+    environment:
+      <<: *media-env
+      NVIDIA_DRIVER_CAPABILITIES: compute,video,utility
+    healthcheck:
+      test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "media_transcode"]
+      interval: 30s
+      timeout: 15s
+      start_period: 60s
+      retries: 3
+    deploy:
+      resources:
+        reservations:
+          memory: 1g
+          devices:
+            - driver: nvidia
+              device_ids: [ '${MEDIA_GPU_ID:-0}' ]
+              capabilities:
+                - gpu
 
   jobs-beat:
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}

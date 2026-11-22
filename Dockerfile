@@ -1,20 +1,23 @@
 # =============================================================================
 # OpenProcessor images built from the repository root
 # =============================================================================
-# One build graph, three published targets that share the same runtime layers:
+# One build graph, four published targets that share the same runtime layers:
 #
 #   api        FastAPI service and the curation workers (the LAST stage, so an untargeted
 #              `docker build .` still produces the API)
 #   export     the engine-build toolchain: TensorRT, ModelOpt and the
 #              model-repo seed. `openprocessor models install` and `export` run in it.
 #   evaluator  the on-demand bake-off runner
+#   media      the two media workers (video remux and GPU transcode): the API's Python runtime
+#              plus a pinned jellyfin-ffmpeg build, run as a child process
 #
 #   base ----------------------------> runtime-base --+--> export    (+ builder-export delta)
 #   builder -> builder-export (delta)                  +--> evaluator (+ builder-eval delta)
-#           \-> builder-eval  (delta)                  +--> api
+#           \-> builder-eval  (delta)                  +--> media     (+ ffmpeg-fetch binary)
+#           \-> ffmpeg-fetch (never an image)          +--> api
 #
 # export and evaluator add only their own packages as a file-level delta over the runtime
-# site-packages (docker/buildlib/site_delta.sh), so a host that pulls all three downloads the
+# site-packages (docker/buildlib/site_delta.sh), so a host that pulls every target downloads the
 # runtime set once. OP_BUILD_SHA is declared at the very end of each target: a commit changes
 # only the last metadata layer, never a multi-GB layer's cache key.
 #
@@ -271,6 +274,56 @@ LABEL org.opencontainers.image.title="OpenProcessor Curation Evaluator" \
       org.opencontainers.image.description="On-demand detector bake-off harness runner" \
       org.opencontainers.image.vendor="OpenProcessor" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
+      org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
+# Build identity: see the export target.
+ARG OP_BUILD_SHA=""
+ENV OP_BUILD_SHA=${OP_BUILD_SHA}
+LABEL org.opencontainers.image.revision=${OP_BUILD_SHA}
+
+# -----------------------------------------------------------------------------
+# ffmpeg-fetch: the pinned jellyfin-ffmpeg build and its licence text (never reaches an image)
+# -----------------------------------------------------------------------------
+# jellyfin-ffmpeg 8.1.3-2, the portable linux64 GPL build (static, NVENC and NVDEC through the
+# driver's own libraries): https://github.com/jellyfin/jellyfin-ffmpeg/releases/tag/v8.1.3-2
+# Its source and build recipe: https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2 (builder/).
+# ADD --checksum fails the build when a byte differs
+# (https://docs.docker.com/reference/dockerfile/#add---checksum). The tarball holds only
+# `ffmpeg` and `ffprobe` and no licence file, so the GPL-3.0 text comes from the same tag.
+# Only `ffmpeg` is kept: nothing calls ffprobe (stream facts come from ExifTool).
+FROM builder AS ffmpeg-fetch
+
+ADD --checksum=sha256:1df84d04c4322902dba81c290508cdf3d89524d210b9fe03154bea6c4e3bfbb6 \
+    https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg_8.1.3-2_portable_linux64-gpl.tar.xz \
+    /tmp/ffmpeg.tar.xz
+ADD --checksum=sha256:8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903 \
+    https://raw.githubusercontent.com/jellyfin/jellyfin-ffmpeg/v8.1.3-2/COPYING.GPLv3 \
+    /out/COPYING.GPLv3
+RUN python -I -c "import tarfile; tarfile.open('/tmp/ffmpeg.tar.xz').extract('ffmpeg', '/out', filter='data')" \
+    && test -x /out/ffmpeg
+
+# -----------------------------------------------------------------------------
+# media: the two media workers (compose services media-remux-worker and media-transcode-worker)
+# -----------------------------------------------------------------------------
+# ffmpeg (GPL-3.0) is a separate program in this image, run as a child process and never linked:
+# the Python code binds no ffmpeg library. GPL-3.0 section 6: the licence text is shipped at
+# /usr/share/doc/media/ and the source is the tag named in the labels.
+FROM runtime-base AS media
+
+COPY --from=ffmpeg-fetch /out/ffmpeg /opt/ffmpeg/ffmpeg
+COPY --from=ffmpeg-fetch /out/COPYING.GPLv3 /usr/share/doc/media/COPYING.GPLv3
+COPY --chown=appuser:appuser src/ ./src/
+# The Celery pool healthcheck the compose services run; tests/test_dockerfile_hygiene.py checks
+# that the worker imports nothing else from scripts/.
+COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
+
+USER appuser
+
+ENV PYTHONPATH=/app
+
+LABEL org.opencontainers.image.title="OpenProcessor Media Workers" \
+      org.opencontainers.image.description="Video remux and GPU transcode workers; bundles jellyfin-ffmpeg 8.1.3-2 (GPL-3.0-or-later), source https://github.com/jellyfin/jellyfin-ffmpeg/tree/v8.1.3-2" \
+      org.opencontainers.image.vendor="OpenProcessor" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later AND GPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
 # Build identity: see the export target.
 ARG OP_BUILD_SHA=""

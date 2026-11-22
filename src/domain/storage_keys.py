@@ -69,8 +69,8 @@ def crop_key(project_key: int, image_id: str, name: str) -> str:
 
 
 # The kinds of derived file Python may write and delete in the store (the engine's ``DerivedKind``
-# names ``exports``, ``training`` and ``snapshots`` in ``native/op_storage/src/keys.rs``).
-STORE_WRITABLE_KINDS = frozenset({'exports', 'training', 'snapshots'})
+# names ``exports``, ``training``, ``snapshots`` and ``video`` in ``native/op_storage/src/keys.rs``).
+STORE_WRITABLE_KINDS = frozenset({'exports', 'training', 'snapshots', 'video'})
 
 
 def store_kind_key(project_key: str, kind: str, *parts: str) -> str:

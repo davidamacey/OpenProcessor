@@ -45,7 +45,9 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
 PROVED_ELSEWHERE = (TaskQueues.ASSIST_LOOP, TaskQueues.CLUSTER, TaskQueues.GPU_TRAIN)
 # The library queue has no job kind of its own yet: each library lane that routes a task module to
 # TaskQueues.LIBRARY proves its job is claimed by library-worker in its own live test.
-PROVED_LATER = (TaskQueues.LIBRARY,)
+# The two media queues are consumed by media-remux-worker and media-transcode-worker; their jobs
+# arrive with the video lanes, which prove them in their own live tests.
+PROVED_LATER = (TaskQueues.LIBRARY, TaskQueues.MEDIA_REMUX, TaskQueues.MEDIA_TRANSCODE)
 # The interactive queue carries label_op and label_undo, which need items and a class, so the case
 # is a real labeling write (test_a_label_write_and_its_undo_run_on_the_interactive_worker below).
 PROVED_HERE_WITH_DATA = (TaskQueues.INTERACTIVE,)

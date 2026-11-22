@@ -1142,6 +1142,7 @@ recommend_plan() {
     echo "SEGMENTER_GPU_ID=${ids[seg]}"
     echo "VLM_GPU_ID=${ids[vlm]}"
     echo "EVALUATOR_GPU_ID=${ids[trn]}"
+    echo "MEDIA_GPU_ID=${ids[seg]}"
     echo "OP_TRAIN_GPU_ORDER=${ids[trn]}"
     echo "OP_TRAIN_DEFAULT_GPUS=${ids[trn]}"
     echo "OP_GPU_ALLOWED_IDS=${allowed_ids}"
@@ -2824,7 +2825,7 @@ do_install() {
     SELECTED_TIERS="$(tiers_close_dependencies "$(plan_get "$plan" tiers)")"
     VLM_PICK="$(plan_get "$plan" VLM_CATALOG_ID)"
     local key val
-    for key in TRITON_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID \
+    for key in TRITON_GPU_ID API_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID EVALUATOR_GPU_ID MEDIA_GPU_ID \
             OP_TRAIN_GPU_ORDER OP_TRAIN_DEFAULT_GPUS OP_GPU_ALLOWED_IDS GPU_PROFILE \
             OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB OP_FRAME_ENGINE_BUDGET_MIB \
             OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS SEGMENTER_INSTANCES; do

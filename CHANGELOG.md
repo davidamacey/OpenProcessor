@@ -294,6 +294,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - The embed reprocess pass embeds two 64-photo chunks at once, so no chunk boundary idles the encoder: 51 against 28 img/s on about 21 MP photos with the GPU decode, 85 to 92 percent GPU busy, API CPU 0.025 s per image (#259).
 - Measurement log for the 0.7.0 work: `docs/research/v070_measurement_log.md`; research notes on the three clustering kinds and on spatial memory.
 - `/health/pe_text` reports `pid` and `cache_scope`.
+- **The media image and the two media workers** (the base of playing a video a browser cannot play). `openprocessor-media` is the API's Python runtime plus a pinned jellyfin-ffmpeg 8.1.3-2 build (GPL-3.0-or-later, a separate program run as a child process, never linked; licence text at `/usr/share/doc/media/`, source at the `v8.1.3-2` tag). `media-remux-worker` (queue `media_remux`, CPU) and `media-transcode-worker` (queue `media_transcode`, the card `MEDIA_GPU_ID`, never shared with a remux) are always on; `OP_MEDIA_REMUX_CONCURRENCY` and `OP_MEDIA_TRANSCODE_CONCURRENCY` set their pools, `OP_MEDIA_IMAGE` the image. Prepared versions are the writable store kind `video`, written only by those two workers.
 
 ### Changed
 

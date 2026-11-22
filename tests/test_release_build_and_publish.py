@@ -49,7 +49,7 @@ def sandbox(tmp_path: Path) -> Path:
         (repo / df).write_text('FROM scratch\n')
     # the root Dockerfile is multi-target
     (repo / 'Dockerfile').write_text(
-        ''.join(f'FROM scratch AS {t}\n' for t in ('export', 'evaluator', 'api'))
+        ''.join(f'FROM scratch AS {t}\n' for t in ('export', 'evaluator', 'media', 'api'))
     )
     (repo / 'VERSION').write_text('1.2.3\n')
 
@@ -526,20 +526,21 @@ def _builds(fake_bin: Path) -> list[str]:
     return [c for c in _docker_calls(fake_bin) if c.startswith('build ')]
 
 
-def test_one_dockerfile_builds_three_targets_in_cache_friendly_order(
+def test_one_dockerfile_builds_four_targets_in_cache_friendly_order(
     sandbox: Path, fake_bin: Path
 ) -> None:
     result = _run(sandbox, fake_bin, ['--dry-run'])
     assert result.returncode == 0, result.stderr
     root = [b for b in _builds(fake_bin) if '--target' in b]
     targets = [b.split('--target ')[1].split()[0] for b in root]
-    assert targets == ['api', 'export', 'evaluator']
+    assert targets == ['api', 'export', 'evaluator', 'media']
     assert all('/Dockerfile ' in b and 'docker/' not in b for b in root)
     names = [b.split('--tag ')[1].split()[0].split('/')[1] for b in root]
     assert names == [
         'openprocessor:1.2.3',
         'openprocessor-export:1.2.3',
         'openprocessor-evaluator:1.2.3',
+        'openprocessor-media:1.2.3',
     ]
     # single-stage Dockerfiles are built without --target: server, triton, segmenter, frame
     # engine, trainer and cropwright
@@ -566,10 +567,15 @@ def test_every_target_image_is_audited_against_its_own_stage(
         f'import sys\nopen("{audit_args}", "a").write(" ".join(sys.argv[1:]) + "\\n")\n'
     )
     subprocess.run(['git', 'commit', '-q', '-am', 'stub audit'], cwd=sandbox, check=True)
-    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,evaluator'])
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,export,evaluator,media'])
     assert result.returncode == 0, result.stderr
     lines = audit_args.read_text().splitlines()
-    assert [ln.split('--target ')[1].split()[0] for ln in lines] == ['api', 'export', 'evaluator']
+    assert [ln.split('--target ')[1].split()[0] for ln in lines] == [
+        'api',
+        'export',
+        'evaluator',
+        'media',
+    ]
 
 
 def test_report_dir_writes_a_critical_and_high_json_report_per_image(

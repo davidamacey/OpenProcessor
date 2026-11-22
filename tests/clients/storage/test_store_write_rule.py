@@ -1,4 +1,4 @@
-"""Python may write and delete three kinds of derived file in the store, nothing else."""
+"""Python may write and delete four kinds of derived file in the store, nothing else."""
 
 from __future__ import annotations
 
@@ -30,6 +30,14 @@ def test_a_write_and_a_delete_work_in_each_writable_kind(rooted: RootedStore, ki
     assert not rooted.exists(key)
 
 
+def test_a_prepared_video_folder_is_written_and_deleted(rooted: RootedStore) -> None:
+    folder = 'store/projects/12/derived/video/0123456789abcdef0123456789abcdef/remux-7'
+    rooted.write_atomic(f'{folder}/remux.mp4', b'mp4')
+    assert rooted.local_path_for(f'{folder}/remux.mp4', write=True).read_bytes() == b'mp4'
+    assert rooted.delete_prefix(folder) == 1
+    assert not rooted.exists(f'{folder}/remux.mp4')
+
+
 @pytest.mark.parametrize(
     'key',
     [
@@ -55,9 +63,9 @@ def test_a_read_path_of_a_read_only_key_is_still_handed_out(rooted: RootedStore)
     assert rooted.local_path_for('store/projects/12/derived/crops/img/a.jpg').name == 'a.jpg'
 
 
-def test_the_writable_kinds_are_the_engines_three() -> None:
+def test_the_writable_kinds_are_the_engines_four() -> None:
     source = KEYS_RS.read_text()
-    names = set(re.findall(r'Self::(?:Exports|Training|Snapshots) => "(\w+)"', source))
+    names = set(re.findall(r'Self::(?:Exports|Training|Snapshots|Video) => "(\w+)"', source))
     assert names == STORE_WRITABLE_KINDS
 
 

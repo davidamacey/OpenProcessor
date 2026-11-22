@@ -23,6 +23,7 @@ IMAGE_KEYS_TABLE=(
     "server|OP_SERVER_IMAGE|build|docker/op-server/Dockerfile|openprocessor-server|"
     "export|OP_EXPORT_IMAGE|build|Dockerfile|openprocessor-export|export"
     "evaluator|OP_EVALUATOR_IMAGE|build|Dockerfile|openprocessor-evaluator|evaluator"
+    "media|OP_MEDIA_IMAGE|build|Dockerfile|openprocessor-media|media"
     "triton|OP_TRITON_IMAGE|build|Dockerfile.triton|openprocessor-triton|"
     "segmenter|OP_SEGMENTER_IMAGE|build|docker/segmenter/Dockerfile|openprocessor-segmenter|"
     "frame_engine|OP_FRAME_ENGINE_IMAGE|build|docker/frame-engine/Dockerfile|openprocessor-frame-engine|"

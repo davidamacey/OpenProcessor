@@ -188,7 +188,7 @@ def test_two_gpus_12_and_48() -> None:
     assert rc == 0
     assert kv['TRITON_GPU_ID'] == kv['API_GPU_ID'] == '0'
     assert kv['VLM_GPU_ID'] == kv['SEGMENTER_GPU_ID'] == '1'
-    assert kv['OP_TRAIN_GPU_ORDER'] == kv['EVALUATOR_GPU_ID'] == '1'
+    assert kv['OP_TRAIN_GPU_ORDER'] == kv['EVALUATOR_GPU_ID'] == kv['MEDIA_GPU_ID'] == '1'
     assert kv['VLM_CATALOG_ID'] == 'gemma-4-e4b'
     assert any('train-mode' in w for w in warns)
 
@@ -214,6 +214,7 @@ def test_three_gpus_shaped_like_this_host() -> None:
     assert kv['TRITON_GPU_ID'] == '1'
     assert kv['VLM_GPU_ID'] == '0'
     assert kv['SEGMENTER_GPU_ID'] == kv['OP_TRAIN_GPU_ORDER'] == kv['EVALUATOR_GPU_ID'] == '2'
+    assert kv['MEDIA_GPU_ID'] == '2'
     assert kv['GPU_PROFILE'] == 'small'
     assert kv['OP_GPU_ALLOWED_IDS'] == '0,1,2'
     assert kv['VLM_GPU_TOTAL_MIB'] == str(48 * 1024)

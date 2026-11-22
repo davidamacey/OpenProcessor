@@ -24,6 +24,8 @@ PYTHON_SERVICES = (
     'flower',
     'cluster-worker',
     'library-worker',
+    'media-remux-worker',
+    'media-transcode-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
 )

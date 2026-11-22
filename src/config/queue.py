@@ -33,6 +33,8 @@ class TaskQueues:
     GPU_EVAL = 'gpu_eval'
     CLUSTER = 'cluster'
     LIBRARY = 'library'
+    MEDIA_REMUX = 'media_remux'
+    MEDIA_TRANSCODE = 'media_transcode'
 
     ALL: tuple[str, ...] = (
         JOBS,
@@ -47,6 +49,8 @@ class TaskQueues:
         GPU_EVAL,
         CLUSTER,
         LIBRARY,
+        MEDIA_REMUX,
+        MEDIA_TRANSCODE,
     )
 
 
@@ -65,6 +69,8 @@ QUEUE_PROFILE: dict[str, str] = {
     TaskQueues.GPU_EVAL: 'evaluator',
     TaskQueues.CLUSTER: 'curation',
     TaskQueues.LIBRARY: 'core',
+    TaskQueues.MEDIA_REMUX: 'core',
+    TaskQueues.MEDIA_TRANSCODE: 'core',
 }
 
 # Queues whose tasks are not ``jobs`` rows (beat ticks): they have a route and no job kind.

@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from src.config.storage import StorageRootPaths
 
-# ``store`` is read only except three kinds of derived file (``is_store_writable``).
+# ``store`` is read only except four kinds of derived file (``is_store_writable``).
 READ_ONLY_ROOTS = frozenset({'source'})
 # Roots that exist only when a setting names a directory for them: the setting a message points at.
 _ROOT_SETTINGS = {'store': 'OP_STORAGE_URL (a file:// URL)'}
@@ -54,7 +54,7 @@ class RootedStore:
         if write and parsed.root in READ_ONLY_ROOTS:
             raise ReadOnlyRootError(f'storage root {parsed.root!r} is read only')
         if write and parsed.root == 'store' and not is_store_writable(parsed.parts):
-            msg = f'storage key {key!r} is read only: only exports, training and snapshots may be written'
+            msg = f'storage key {key!r} is read only: only exports, training, snapshots and video may be written'
             raise ReadOnlyRootError(msg)
         if not parsed.parts:
             raise ValueError(f'storage key names a root, not an object: {key!r}')

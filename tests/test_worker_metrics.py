@@ -32,6 +32,8 @@ WORKER_SERVICES = (
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
+    'media-remux-worker',
+    'media-transcode-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
 )
@@ -51,13 +53,12 @@ def test_scrape_job_covers_every_celery_worker_by_dns() -> None:
     assert dns['port'] == int(worker_metrics.DEFAULT_PORT)
     assert set(dns['names']) == set(WORKER_SERVICES)
     assert any(r.get('target_label') == 'service' for r in job['relabel_configs'])
-    compose = (REPO_ROOT / 'docker-compose.yml').read_text()
+    services = yaml.safe_load((REPO_ROOT / 'docker-compose.yml').read_text())['services']
     for service in WORKER_SERVICES:
-        block = compose.split(f'\n  {service}:\n', 1)[1].split('\n  ', 1)[0]
-        assert (
-            'PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker'
-            in compose.split(f'\n  {service}:\n', 1)[1].split('\n\n  ', 1)[0]
-        ), block
+        environment = services[service]['environment']
+        if isinstance(environment, list):
+            environment = dict(e.split('=', 1) for e in environment)
+        assert environment['PROMETHEUS_MULTIPROC_DIR'] == '/run/op-prom-worker', service
 
 
 def test_every_jobs_queue_dashboard_metric_is_defined_in_code() -> None:
