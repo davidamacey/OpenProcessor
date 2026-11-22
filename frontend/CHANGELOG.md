@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Export: opening the page sends no request that writes or counts; "Show counts" asks the server how many images and objects an export with the chosen options would hold (the answer is a POST because it carries the filter), and once asked the counts follow the options ("Recount" while it is shown).
 - The cluster card's needs-review count means the objects in the cluster that no person confirmed yet (not validated); the comment on `needs_review_count` in `types.ts` says so. No behaviour changed.
 - Export and Train name an export, never a server path: the export answers, the dataset list and the export status carry `export_name` (and `profile_name` for a single-class export) instead of `export_dir`, `path`, `manifest_path`, `data_yaml_path` and `current_symlink`; the Train form sends `dataset_export: {profile_name, export_name}` (the body `TrainStartRequest`; no path or lineage field) and the dataset picker keys a version by both names, so two profiles with the same version name stay apart; a run's lineage shows `export` (the name). Old runs' lineage keeps no path to read.
 - Sort coverage (`GET /methods`, `GET /review/{tab}`): `field_coverage` is `0` when no item of the project carries the sort's field and `null` otherwise, read from the record on every request; `field_coverage_total` is the exact item total. Screens behave as before (only a confirmed `0` hides a sort); the type comments say so.

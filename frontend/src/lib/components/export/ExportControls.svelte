@@ -23,12 +23,14 @@
 
   let { run, hasMulticlassExport }: Props = $props();
 
-  // The served counts an export with these options would write, re-read (debounced) when an
-  // option or the filter changes.
+  // The served counts an export with these options would write: asked for with the button (the
+  // preview is a POST, so opening the page sends none), then re-read (debounced) when an option
+  // or the filter changes.
   $effect(() => {
     void run.requireFullyLabeled;
     void run.collapseNearDuplicates;
     void JSON.stringify(run.exportFilter.toBody());
+    if (!run.previewRequested) return;
     const t = setTimeout(() => void run.refreshPreview(), 400);
     return () => clearTimeout(t);
   });
@@ -71,6 +73,16 @@
       />
       Collapse near-duplicates
     </label>
+    <button
+      type="button"
+      class="btn"
+      data-testid="export-show-counts"
+      title="Count the images and objects an export with these options would hold. Writes nothing."
+      onclick={() => void run.requestPreview()}
+      disabled={run.previewing}
+    >
+      {run.previewing ? 'Counting…' : run.previewRequested ? 'Recount' : 'Show counts'}
+    </button>
     <button
       type="button"
       class="btn btn-primary"
