@@ -198,7 +198,7 @@ def _entry(tmp_path: Path, name: str, size: int = 4096) -> MediaEntry:
 async def _scan(
     ctx: _Ctx, client: _Client, project: uuid.UUID, policy: str, entries: list[MediaEntry]
 ) -> Any:
-    return await scan.scan_chunk(cast('Any', ctx), cast('Any', client), project, policy, entries)
+    return await scan.scan_chunk(cast('Any', ctx), cast('Any', client), project, 7, policy, entries)
 
 
 @pytest.fixture
