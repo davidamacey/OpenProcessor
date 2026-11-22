@@ -66,6 +66,7 @@
         variant="primary"
         loading={busy}
         disabled={name.trim() === ''}
+        title={name.trim() === '' ? 'Type a keyword first' : undefined}
         data-testid="keyword-save">{confirmLabel}</Button
       >
     </div>

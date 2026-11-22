@@ -89,6 +89,14 @@
     return () => session.reset();
   });
 
+  const disabledReason = $derived(
+    status === 'loading'
+      ? 'The tracks are still loading'
+      : status === 'failed'
+        ? 'Load the tracks again first'
+        : 'Upload or choose a track first',
+  );
+
   async function apply(): Promise<void> {
     const req = request;
     if (!req) return;
@@ -113,7 +121,7 @@
   applyLabel="Geotag from this track"
   valid={request !== null}
   idleText="Choose a track to see which photos would get a position."
-  disabledReason="Upload or choose a track first"
+  {disabledReason}
   onapply={() => void apply()}
   {onclose}
 >
