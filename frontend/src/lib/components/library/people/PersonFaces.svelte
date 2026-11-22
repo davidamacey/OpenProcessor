@@ -29,8 +29,11 @@
     onchanged: () => void;
     /** A face was chosen as the cover. */
     oncover: (faceId: string) => Promise<void>;
+    /** Set while this tab shows its empty state, so the header keeps the card's act as the only
+     *  primary one. */
+    empty?: boolean;
   }
-  let { person, onchanged, oncover }: Props = $props();
+  let { person, onchanged, oncover, empty = $bindable(false) }: Props = $props();
 
   let shown = $state('all');
   const list = new CursorList<FaceCard>((cursor, signal) =>
@@ -48,6 +51,10 @@
     });
   });
   $effect(() => () => list.dispose());
+  $effect(() => {
+    empty = list.status === 'ready' && list.items.length === 0;
+    return () => (empty = false);
+  });
 
   const chosen = new SvelteSet<string>();
   let busy = $state<string | null>(null);

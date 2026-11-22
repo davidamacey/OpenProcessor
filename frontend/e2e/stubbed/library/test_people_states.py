@@ -121,3 +121,24 @@ def test_unnamed_person_text_reaches_4_5_to_1_on_the_people_grid(stub, page, app
     expect(unnamed).to_be_visible()
     ratio = unnamed.evaluate(SURFACE_RATIO)
     assert ratio >= 4.5, ratio
+
+
+def test_an_empty_person_tab_keeps_one_primary_act_on_the_screen(stub, page, app_url):
+    data = serve_people(stub)
+    _no_photos(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{_person_url(data)}')
+    expect(page.get_by_test_id('empty-state')).to_contain_text(
+        'No photos of Ana yet', timeout=ACTION_TIMEOUT_MS
+    )
+    screen = page.get_by_test_id('person-screen')
+    expect(screen.locator('.btn-primary')).to_have_count(1)
+    expect(screen.get_by_test_id('person-review')).to_be_visible()
+
+    data.person('Ana').faces = [f for f in data.person('Ana').faces if f.state == 'suggested']
+    page.goto(f'{app_url}{_person_url(data, query="?tab=faces")}')
+    expect(page.get_by_test_id('person-faces').get_by_test_id('empty-state')).to_contain_text(
+        'No faces yet', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(screen.locator('.btn-primary')).to_have_count(1)
+    expect(screen.get_by_test_id('person-review')).to_be_visible()

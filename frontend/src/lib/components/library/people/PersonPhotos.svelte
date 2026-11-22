@@ -28,8 +28,11 @@
     /** The served counts that decide the empty state's one next step. */
     suggested: number;
     faces: number;
+    /** Set while this tab shows its empty state, so the header keeps the card's act as the only
+     *  primary one. */
+    empty?: boolean;
   }
-  let { personId, name, suggested, faces }: Props = $props();
+  let { personId, name, suggested, faces, empty = $bindable(false) }: Props = $props();
 
   const filter = $derived({ ...NO_FILTER, person: [personId] });
   const base = $derived<`/library/people/${string}`>(
@@ -42,6 +45,10 @@
     void store.show(filter);
   });
   $effect(() => () => store.dispose());
+  $effect(() => {
+    empty = store.status === 'ready' && store.buckets.length === 0;
+    return () => (empty = false);
+  });
 
   let busy = $state<string | null>(null);
 
