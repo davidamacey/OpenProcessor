@@ -10,7 +10,7 @@ from __future__ import annotations
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from tests.live import conftest as live
+from tests.live import _run, conftest as live
 
 
 if TYPE_CHECKING:
@@ -26,7 +26,7 @@ def test_the_snapshot_asks_docker_for_this_compose_project_only(
         seen.append(argv)
         return subprocess.CompletedProcess(argv, 0, stdout='b\t\t\na\t\t\n', stderr='')
 
-    monkeypatch.setattr(live.subprocess, 'run', fake_run)
+    monkeypatch.setattr(_run.subprocess, 'run', fake_run)
 
     assert live.docker_ps_snapshot() == 'a\nb'
     assert f'label=com.docker.compose.project={live.COMPOSE_PROJECT}' in seen[0]
