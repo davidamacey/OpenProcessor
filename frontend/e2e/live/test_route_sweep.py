@@ -41,7 +41,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import is_allowlisted_bad_response, page_path
+from conftest import api_get, is_allowlisted_bad_response, page_path
 from fixtures.wire import REGION_TAB_URL_ID
 
 
@@ -87,6 +87,13 @@ def _route_slug(path: str) -> str:
     return slug or 'root'
 
 
+# The queue counter renders in the Review header whatever the queue holds ("—" when empty).
+REVIEW_READY = '[data-testid="queue-counter"]'
+
+# The Map is a Workspace view, offered only on a project whose served `GET /map` says it has
+# located photos; elsewhere the Workspace opens its first view and there is no map to mount.
+MAP_PATH = '/workspace?view=map'
+
 # (path, a selector proving the route actually mounted its real content,
 # not just an empty shell / loading spinner). `{region_class}` is filled
 # from the deployment's served region profile; routes that need one skip
@@ -98,19 +105,19 @@ ROUTES: list[tuple[str, str]] = [
     ('/workspace?view=clusters&class_name={region_class}', 'h1:has-text("Clusters")'),
     ('/workspace?view=gallery', '[data-testid="gallery-view"]'),
     ('/workspace?view=detections', '[data-testid="detections-view"]'),
-    ('/review?tab=all', '[data-testid="queue-counter"]'),
-    ('/review?tab=uncertainty', '[data-testid="queue-counter"]'),
-    ('/review?tab=model_disagreements', '[data-testid="queue-counter"]'),
-    ('/review?tab=classifier_blind_spots', '[data-testid="queue-counter"]'),
-    ('/review?tab=new_class_proposals', '[data-testid="queue-counter"]'),
-    (f'/review?tab={REGION_TAB_URL_ID}', '[data-testid="queue-counter"]'),
+    ('/workspace?view=review&queue=to_label', REVIEW_READY),
+    ('/workspace?view=review&queue=check_machine', REVIEW_READY),
+    ('/workspace?view=review&queue=disagreements', REVIEW_READY),
+    ('/workspace?view=review&queue=new_class_proposals', REVIEW_READY),
+    ('/workspace?view=review&queue=audit', REVIEW_READY),
+    (f'/workspace?view=review&queue={REGION_TAB_URL_ID}', REVIEW_READY),
     ('/classes', 'h1:has-text("Classes")'),
     ('/export', 'h1:has-text("Export dataset")'),
     ('/train', 'h1:has-text("Train model")'),
     ('/models', '[data-testid="models-status"] span:has-text("Updated")'),
     ('/bakeoff', '[data-testid="dataset-picker"]'),
-    ('/settings', 'h1:has-text("Deployment defaults")'),
-    ('/map', 'h1:has-text("Map")'),
+    ('/settings', 'h1:has-text("General")'),
+    (MAP_PATH, '[data-testid="map-canvas"]'),
 ]
 
 # The one global (non-project-scoped) page this tier also sweeps —
@@ -157,9 +164,11 @@ def test_route_mounts_cleanly(
     ready_selector: str,
     screenshot_run_dir: Path,
 ) -> None:
-    needs_region = '{region_class}' in path or path == f'/review?tab={REGION_TAB_URL_ID}'
+    needs_region = '{region_class}' in path or path.endswith(f'queue={REGION_TAB_URL_ID}')
     if needs_region and live_region_profile is None:
         pytest.skip('this deployment serves no region profile')
+    if path == MAP_PATH and not api_get(live_url, live_project, '/map').get('available'):
+        pytest.skip('the project has no served map (no GPS photos, or a drop location policy)')
     if live_region_profile is not None:
         path = path.replace('{region_class}', live_region_profile['region_class_name'])
     gp = guarded_page
