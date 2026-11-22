@@ -105,7 +105,8 @@ async def entity_keys_by_id(
     session: AsyncSession, project: uuid.UUID, entity_ids: Sequence[str]
 ) -> dict[str, int]:
     """The key of each wire id that names an entity of the project (``uq_entities_entity_id``),
-    keyed by the id as given; an unknown id is absent. One read for the whole set."""
+    keyed by the id as given; an unknown id is absent. One read for the whole set. A malformed id
+    raises ``ValueError``: a route validates its ids (the wire model) before it calls this."""
     wanted = {uuid.UUID(e): e for e in entity_ids}
     if not wanted:
         return {}

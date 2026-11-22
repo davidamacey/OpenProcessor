@@ -171,7 +171,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'phase 5',
     ),
     'entity_state': (
-        'none before phase 5 (the entity fold)',
+        'gallery_state.store_entity_states and create_machine_entity (lane GF)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
     ),
@@ -181,7 +181,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'storage steps 2-4',
     ),
     'face_state': (
-        'none before phase 5 (the face fold)',
+        'gallery_state.store_face_states (lane GF)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
     ),
@@ -221,7 +221,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'storage steps 2-4',
     ),
     'membership_state': (
-        'none before phase 5 (the membership fold)',
+        'gallery_state.store_memberships and delete_photo_memberships (lane GF)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
     ),
@@ -256,7 +256,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'phase 5',
     ),
     'photo_state': (
-        'none before phase 5 (the photo fold)',
+        'photo_state.store_photo_states through store_states and the gallery acts (lane GF)',
         'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
         'phase 5',
     ),

@@ -415,7 +415,8 @@ async def store_face_states(
     session: AsyncSession, project: uuid.UUID, face_keys: Sequence[int]
 ) -> int:
     """Refold the faces from their claims and edges (with the analyser names); the rows changed. A
-    new face folds to ``unassigned``."""
+    new face folds to ``unassigned``. The caller holds the faces (rank 7): a writer of person edges
+    that refolds without them races a person's confirm on the same face."""
     refs = await face_refs(session, face_keys)
     if not refs:
         return 0

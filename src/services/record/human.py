@@ -538,7 +538,9 @@ class RevisionConflictError(Exception):
 class KeywordExistsError(Exception):
     """A keyword of that name already exists under that parent: 409 ``keyword_exists``.
     ``entity_id`` is the existing keyword's wire id when the builder found it, ``None`` when a
-    racing write was caught by ``uq_entity_state_keyword``."""
+    racing write was caught by ``uq_entity_state_keyword``. Only :func:`run_gallery_one` maps the
+    violation, so a keyword create, rename or move is a one-subject act; the bulk path raises the
+    raw ``IntegrityError``."""
 
     def __init__(self, entity_id: str | None) -> None:
         super().__init__(f'keyword exists: {entity_id}')
