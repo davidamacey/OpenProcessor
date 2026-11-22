@@ -778,22 +778,72 @@ def test_confirm_one_class_then_train_single_class_subset(fake, tmp_path):
     assert spec['single_cls'] is True
 
 
-def test_confirm_spreads_the_crops_over_as_many_photos_as_it_can(fake, tmp_path):
-    # the export splits by photo: 40 crops that share 20 photos leave too few for train and val
+def test_confirm_labels_whole_photos_smallest_first(fake, tmp_path):
+    # The probe's test mAP counts every unlabelled object in a test photo as a false positive, so
+    # the walk labels whole photos: every crop of each chosen photo, smallest photos first, until
+    # --confirm-crops; small photos leave enough photos for train, val and test.
     routes = _vlm_routes(_endpoints(('env', 'env', 'ready')))
     routes[('POST', f'{P}/vlm/endpoints/env/activate')] = (200, {'active': {'name': 'env'}})
-    crops = [{'crop_id': f'c{i}', 'image_id': f'p{i // 2}'} for i in range(60)]
-    routes[('GET', f'{P}/crops')] = (200, {'total': 60, 'crops': crops})
+    sizes = [
+        9,
+        1,
+        7,
+        2,
+        12,
+        3,
+        5,
+        1,
+        8,
+        2,
+        6,
+        3,
+        4,
+        2,
+        10,
+        3,
+        1,
+        4,
+        2,
+        5,
+    ] * 3  # 267 crops, 60 photos
+    crops = [
+        {'crop_id': f'c{p}_{k}', 'image_id': f'p{p:02d}'}
+        for p, n in enumerate(sizes)
+        for k in range(n)
+    ]
+    crops.sort(key=lambda c: c['crop_id'][::-1])  # a photo's crops are spread over the pages
+    page = 100
+
+    def listing(_payload, query):
+        start = int(query.get('cursor', ['0'])[0])
+        assert int(query['limit'][0]) <= 500
+        nxt = start + page
+        return 200, {
+            'total': len(crops),
+            'crops': crops[start:nxt],
+            'next_cursor': str(nxt) if nxt < len(crops) else None,
+        }
+
+    routes[('GET', f'{P}/crops')] = (200, listing)
     routes[('GET', f'{P}/classes')] = (200, {'classes': [{'class_id': 7, 'class_name': 'x'}]})
     for c in crops:
         routes[('PUT', f'{P}/crops/{c["crop_id"]}/label')] = (200, {'class_id': 7})
     f = fake(routes)
     proc, data = run(f, tmp_path, '--only', 'vlm_label,confirm_labels', '--confirm-crops', '40')
-    crop_ids = {r[1].split('/crops/')[1].split('/')[0] for r in f.raw if r[0] == 'PUT'}
-    assert len(crop_ids) == 40
-    photos = {c['image_id'] for c in crops if c['crop_id'] in crop_ids}
-    assert len(photos) == 30, proc.stdout
     assert by_name(data)['confirm_labels']['status'] == 'pass', proc.stdout
+    confirmed = {r[1].split('/crops/')[1].split('/')[0] for r in f.raw if r[0] == 'PUT'}
+    by_photo: dict[str, set[str]] = {}
+    for c in crops:
+        by_photo.setdefault(c['image_id'], set()).add(c['crop_id'])
+    chosen = {p for p, ids in by_photo.items() if ids & confirmed}
+    assert all(by_photo[p] <= confirmed for p in chosen), 'a chosen photo is only partly labelled'
+    assert 40 <= len(confirmed) < 40 + max(sizes)
+    assert max(len(by_photo[p]) for p in chosen) <= min(
+        len(ids) for p, ids in by_photo.items() if p not in chosen
+    ), 'a larger photo was chosen before a smaller one'
+    # the export splits by photo; 20 photos fill train, val and the 5-photo test holdout
+    assert len(chosen) >= 20, sorted(chosen)
+    assert any('whole photos' in e for e in by_name(data)['confirm_labels']['evidence'])
 
 
 def test_promote_uses_the_namespaced_triton_name(fake, tmp_path):

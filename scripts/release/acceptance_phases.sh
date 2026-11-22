@@ -291,11 +291,22 @@ ph_confirm_labels() {
     api GET "${PROJECT_API}/classes"; expect 200
     class_id="$(jqb '[.classes[]? | (.class_id // .id)] | .[0] // empty')"
     [[ -n "$class_id" ]] || fail "project has no classes to confirm against"
-    # The export splits by photo (a photo never straddles train, val and test), so crops that
-    # share a few photos cannot fill all three splits: one crop per photo first, then the rest.
-    api GET "${PROJECT_API}/crops?limit=500"; expect 200
-    ids="$(jqb "[.crops[]?] as \$all | (\$all | unique_by(.image_id // .crop_id // .id)) as \$one
-        | (\$one + (\$all - \$one)) | map(.crop_id // .id) | .[0:${CONFIRM_CROPS}]")"
+    # Whole photos, smallest first: the probe's test mAP counts every unlabelled object in a test
+    # photo as a false positive, and the export splits by photo, so every crop of each chosen
+    # photo is confirmed and small photos leave enough photos for train, val and test.
+    local listed='[]' cursor="" page total photos
+    for ((page = 0; page < 1000; page++)); do
+        api GET "${PROJECT_API}/crops?limit=500${cursor:+&cursor=${cursor}}"; expect 200
+        listed="$(jq -c --argjson a "$listed" '$a + [.crops[]?]' "$BODY")"
+        total="$(jqb '.total // 0')"
+        cursor="$(jqb '.next_cursor // empty | @uri')"
+        [[ -n "$cursor" ]] || break
+    done
+    [[ "$(jq 'length' <<< "$listed")" -ge "$total" ]] || fail "listed $(jq 'length' <<< "$listed") of ${total} crops"
+    ids="$(jq -c --argjson n "$CONFIRM_CROPS" 'group_by(.image_id // .crop_id // .id) | sort_by(length)
+        | reduce .[] as $g ([]; if length >= $n then . else . + $g end) | map(.crop_id // .id)' <<< "$listed")"
+    photos="$(jq --argjson ids "$ids" '[.[] | select((.crop_id // .id) as $c | $ids | index($c))
+        | (.image_id // .crop_id // .id)] | unique | length' <<< "$listed")"
     for cid in $(jq -r '.[]' <<< "$ids"); do
         api_json PUT "${PROJECT_API}/crops/${cid}/label" "$(jq -nc --argjson c "$class_id" '{class_id:$c, label_source:"human"}')"
         expect 200
@@ -305,6 +316,7 @@ ph_confirm_labels() {
     api GET "${PROJECT_API}/crops?label_source=human&label_validated=true&limit=1"; expect 200
     [[ "$(jqb '.total // 0')" -ge "$n" ]] || fail "only $(jqb '.total // 0') human-validated crops, wanted >= ${n}"
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
+    ev "labelled ${photos} whole photos (every crop of each, smallest first): the train phase's mAP50 is read on whole-photo labels (val and test)"
 }
 
 # near_dup_post LEVEL: queue the level's run (202). A 409 job_busy waits, bounded by PHASE_TIMEOUT
@@ -399,7 +411,7 @@ ph_train() {
     }
     poll "$TRAIN_TIMEOUT" _trained || fail "training ${job} did not finish in ${TRAIN_TIMEOUT}s"
     [[ "$(jqb '.state')" == finished ]] || fail "training ended $(jqb '.state'): $(jqb '.error // ""')"
-    ev "training finished; map50=$(jqb '.eval.map50 // "n/a"')"
+    ev "training finished; map50=$(jqb '.eval.map50 // "n/a"') (split $(jqb '.eval.split // "n/a"'), whole-photo labels)"
 }
 
 ph_bakeoff() {
