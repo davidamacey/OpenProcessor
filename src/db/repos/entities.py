@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 # parent cycle.
 _SUBTREE = text(
     """WITH RECURSIVE sub(entity_key) AS (
-  SELECT unnest(:keys)
+  SELECT unnest(CAST(:keys AS bigint[]))
   UNION
   SELECT s.entity_key FROM entity_state s JOIN sub ON s.parent_key = sub.entity_key
   WHERE s.kind = 'keyword'
