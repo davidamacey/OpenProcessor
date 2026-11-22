@@ -173,7 +173,7 @@ def compact_sql() -> str:
     kinds = ',\n'.join([*(_upsert(spec) for spec in SPECS), *cluster_sql.UPSERTS])
     return f"""WITH batch AS (
   SELECT project_id, kind, delta_id FROM sum_deltas
-  WHERE project_id = :p LIMIT :batch FOR UPDATE SKIP LOCKED
+  WHERE project_id = :p ORDER BY kind, delta_id LIMIT :batch FOR UPDATE SKIP LOCKED
 ), moved AS (
   DELETE FROM sum_deltas d USING batch b
   WHERE (d.project_id, d.kind, d.delta_id) = (b.project_id, b.kind, b.delta_id)
