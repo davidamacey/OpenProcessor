@@ -85,7 +85,7 @@ fn hevc_codec_string(entry: &str, config: &[u8]) -> Option<String> {
     let used = constraints
         .iter()
         .rposition(|b| *b != 0)
-        .map_or(0, |last| last + 1);
+        .map_or(1, |last| last + 1);
     let mut text = format!(
         "{entry}.{space}{profile}.{:X}.{tier}{}",
         compatibility.reverse_bits(),
@@ -216,6 +216,55 @@ mod tests {
         assert_eq!(video_bit_depth("hvc1", None, Some(&MAIN10)), Some(10));
     }
 
+    /// Reference vectors: the first 13 bytes of an `hvcC` box (version, profile space, tier and
+    /// profile, the 32 compatibility flags, the 6 constraint bytes, the level) and the `codecs`
+    /// value the reference implementations give them:
+    /// - GPAC `rfc_6381_get_codec_hevc` (`src/media_tools/isom_tools.c`) and FFmpeg
+    ///   `set_hevc_codec_str` (`libavformat/codecstring.c`, FFmpeg 8.0): compatibility flags
+    ///   bit-reversed in hex, tier letter and decimal level, constraint bytes in hex with trailing
+    ///   zero bytes dropped but the first always written.
+    /// - FFmpeg 6.1.1's HLS muxer does not derive the string: it writes the fixed text
+    ///   `hvc1.<profile>.4.L<level>.B01` (seen: a Main stream gives `hvc1.1.4.L30.B01`), so it is
+    ///   no reference for the middle fields.
+    /// - Apple's HLS authoring specification shows `hvc1.2.4.L123.B0` for iPhone Main 10 video,
+    ///   which is the `iphone` row.
+    const VECTORS: [([u8; 13], &str); 4] = [
+        // `hev1_sdr.mp4` (libx265, Main, 8-bit): compatibility 0x60000000 -> 6, constraints 90.
+        (
+            [1, 0x01, 0x60, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 30],
+            "hvc1.1.6.L30.90",
+        ),
+        // `hevc_hlg.mp4` (libx265, Main 10): compatibility 0x20000000 -> 4.
+        (
+            [1, 0x02, 0x20, 0, 0, 0, 0x90, 0, 0, 0, 0, 0, 30],
+            "hvc1.2.4.L30.90",
+        ),
+        // iPhone HEVC: Main 10, level 5.1 (153), constraint byte B0.
+        (
+            [1, 0x02, 0x20, 0, 0, 0, 0xb0, 0, 0, 0, 0, 0, 153],
+            "hvc1.2.4.L153.B0",
+        ),
+        // Main 4:4:4-style header with two constraint bytes: 9E 08, trailing zeros dropped.
+        (
+            [1, 0x04, 0x08, 0, 0, 0, 0x9e, 0x08, 0, 0, 0, 0, 120],
+            "hvc1.4.10.L120.9E.8",
+        ),
+    ];
+
+    #[test]
+    fn hevc_matches_the_reference_vectors() {
+        for (head, expected) in VECTORS {
+            let mut config = [0_u8; 23];
+            config[..13].copy_from_slice(&head);
+            config[17] = 0xf8;
+            assert_eq!(
+                video_codec_string("hvc1", None, Some(&config)).as_deref(),
+                Some(expected),
+                "{head:02x?}"
+            );
+        }
+    }
+
     #[test]
     fn hev1_is_kept_as_read() {
         assert_eq!(
@@ -227,7 +276,8 @@ mod tests {
     #[test]
     fn hevc_tier_space_and_empty_constraints() {
         // Main profile, high tier, level 93, compatibility 0x6000_0000 (profiles 1 and 2), no
-        // constraint bits: the usual `hvc1.1.6.H93`.
+        // constraint bits: the first constraint byte is always written, as GPAC's
+        // `rfc_6381_get_codec_hevc` and FFmpeg's `set_hevc_codec_str` write it.
         let mut config = [0_u8; 23];
         config[0] = 1;
         config[1] = 0x20 | 1;
@@ -236,13 +286,13 @@ mod tests {
         config[17] = 0xf8;
         assert_eq!(
             video_codec_string("hvc1", None, Some(&config)).as_deref(),
-            Some("hvc1.1.6.H93")
+            Some("hvc1.1.6.H93.0")
         );
         assert_eq!(video_bit_depth("hvc1", None, Some(&config)), Some(8));
         config[1] |= 0x40; // profile space 1 is written A
         assert_eq!(
             video_codec_string("hvc1", None, Some(&config)).as_deref(),
-            Some("hvc1.A1.6.H93")
+            Some("hvc1.A1.6.H93.0")
         );
     }
 

@@ -63,8 +63,9 @@ async fn an_hlg_hevc_clip_gives_the_exact_codec_string_depth_and_transfer() {
     // hvcC bytes `01 02 20 00 00 00 90 00 00 00 00 00 1e f0 00 fc fd fa fa`: profile space 0,
     // profile 2 (Main 10), compatibility flags 0x20000000 whose bit-reversed value is 0x4, tier 0
     // and level 0x1e = 30 (L30), constraint bytes 90 00 00 00 00 00 without the trailing zeros
-    // (ISO/IEC 14496-15 Annex E). ffmpeg's HLS muxer prints `hvc1.2.4.L30.B01` for the same file,
-    // which agrees up to the constraint bytes; a cross-check of those against MP4Box is owed.
+    // (ISO/IEC 14496-15 Annex E; GPAC's `rfc_6381_get_codec_hevc` and FFmpeg 8's
+    // `set_hevc_codec_str` give the same). FFmpeg 6.1.1's HLS muxer prints a fixed
+    // `hvc1.2.4.L30.B01` for every Main 10 file: it does not read the constraint bytes.
     assert_eq!(video.fourcc, "hvc1");
     assert_eq!(video.codec_string.as_deref(), Some("hvc1.2.4.L30.90"));
     assert_eq!(video.bit_depth, Some(10));
