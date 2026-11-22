@@ -41,6 +41,7 @@ def _run_probe(
     vlm: str = '1',
     faces: str = '1',
     posted: list[str] | None = None,
+    widths: dict[str, int] | None = None,
 ) -> subprocess.CompletedProcess:
     class H(BaseHTTPRequestHandler):
         def _send(self, body: dict) -> None:
@@ -57,7 +58,8 @@ def _run_probe(
             if posted is not None:
                 posted.append(self.path)
             self.rfile.read(int(self.headers.get('Content-Length', 0)))
-            self._send({'embedding': [0.0] * 512})
+            w = {'/embed/image': 1024, '/embed/text': 1024, **(widths or {})}
+            self._send({'embedding': [0.0] * w.get(self.path, 1024)})
 
         def log_message(self, *a: object) -> None:
             pass
@@ -124,3 +126,14 @@ def test_health_probes_through_the_front_not_a_hardcoded_port() -> None:
     body = text[text.index('run_health() {') :]
     body = body[: body.index('\n}\n')]
     assert '"$_API_PROBE_PY" "$cur" "$vlm_on" "$faces_on" "http://api:8000"' in body
+
+
+def test_probe_accepts_the_served_width_not_a_fixed_512() -> None:
+    assert _run_probe(HEALTH_OK, widths={'/embed/image': 1024, '/embed/text': 1024}).returncode == 0
+    assert _run_probe(HEALTH_OK, widths={'/embed/image': 512, '/embed/text': 512}).returncode == 0
+
+
+def test_probe_fails_when_text_and_image_widths_differ() -> None:
+    r = _run_probe(HEALTH_OK, widths={'/embed/image': 1024, '/embed/text': 512})
+    assert r.returncode == 1
+    assert '/embed/text' in r.stdout + r.stderr
