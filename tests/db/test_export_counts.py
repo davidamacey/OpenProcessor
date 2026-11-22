@@ -271,6 +271,48 @@ async def test_unlabeled_objects_are_counted_on_photos_that_hold_an_exportable_i
 
 
 @pytest.mark.asyncio
+async def test_a_photo_with_two_exportable_items_counts_its_unclassed_items_once(
+    world: Any,
+) -> None:
+    pg, _ = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        seed_items(conn, project, 300)
+        photo = conn.execute(
+            'SELECT photo_key FROM item_state WHERE project_id = %s AND class_validated '
+            'ORDER BY photo_key LIMIT 1',
+            (project,),
+        ).fetchone()[0]  # type: ignore[index]
+        for validated in (True, False, False):
+            conn.execute(
+                'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid())',
+                (project, photo),
+            )
+            conn.execute(
+                'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+                'geometry_source, geometry_revision, class_id, class_validated, region_revision, '
+                'created_at, updated_at) SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '
+                "'{0,0,1,1}', 0.5, 2, 'detector', 0, CASE WHEN %s THEN 0 END, %s, 0, now(), now() "
+                'FROM items i WHERE i.project_id = %s AND NOT EXISTS '
+                '(SELECT 1 FROM item_state s WHERE s.item_key = i.item_key)',
+                (validated, validated, project),
+            )
+    async with async_session_factory()() as session, project_tx(session, project):
+        total = await repo.unlabeled_on_exportable(
+            session, project, cap=1000, excluded_detector_ids=()
+        )
+    truth = _scalar(
+        pg,
+        'SELECT count(*) FROM item_state u WHERE u.project_id = %s AND u.class_id IS NULL '
+        'AND NOT u.class_validated AND EXISTS (SELECT 1 FROM item_state v '
+        'WHERE v.photo_key = u.photo_key AND v.class_validated AND NOT v.excluded)',
+        project,
+    )
+    assert truth >= 2  # the photo has at least two exportable items and two unclassed ones
+    assert (total.n, total.capped) == (truth, False)
+
+
+@pytest.mark.asyncio
 async def test_the_unlabeled_count_stops_at_its_cap(world: Any) -> None:
     _pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):

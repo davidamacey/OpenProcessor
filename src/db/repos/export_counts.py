@@ -83,18 +83,26 @@ PENDING_STATUSES = [
     RegionStatus.PENDING_DETECTION.value,
     RegionStatus.PENDING_VERIFICATION.value,
 ]
-# The lateral probe fixes the plan: each unclassed item looks up its photo's items by
-# ``ix_item_state_photo_rank`` and the outer ``LIMIT`` stops the walk. A hash semi join would read
-# every validated item of the project before the first row. An unclassed object of a switched-off
-# detector is ignored (it is not on the export), and a photo holds an exportable item only through
-# a detector that is on.
+# The walk starts at the photos that hold an exportable item (the labelled side: a person's work, the
+# smaller side of a library) and looks up each photo's items by ``ix_item_state_photo_rank``; the
+# outer ``LIMIT`` stops it. Starting from the unclassed items instead reads every one of them when no
+# photo mixes the two (half the project at a million items). ``DISTINCT ON`` is a sort-based dedupe
+# (no hash), so a photo with two exportable items is counted once. The photo's items come from a
+# subquery with ``OFFSET 0``: PostgreSQL does not pull a subquery with ``LIMIT``/``OFFSET`` up into
+# the join and does not push the unclassed conditions into it, so the lookup is by photo and the
+# planner cannot take the class index (project, class NULL) and filter by photo instead. An unclassed
+# object of a switched-off detector is ignored (it is not on the export), and a photo holds an
+# exportable item only through a detector that is on.
 _UNLABELED_ON_EXPORTABLE = (
-    'SELECT count(*) FROM (SELECT 1 FROM item_state u CROSS JOIN LATERAL ('
-    'SELECT 1 FROM item_state v WHERE v.photo_key = u.photo_key '
-    'AND v.project_id = :project AND {exportable} AND {in_choice_v} LIMIT 1) x '
-    'WHERE u.project_id = :project AND u.class_id IS NULL AND NOT u.class_validated '
-    'AND NOT u.excluded AND NOT u.holdout AND u.review_dismissed_at IS NULL '
-    'AND {in_choice_u} LIMIT :limit) c'
+    'SELECT count(*) FROM (SELECT 1 FROM ('
+    'SELECT DISTINCT ON (v.photo_key) v.photo_key FROM item_state v '
+    'WHERE v.project_id = :project AND {exportable} AND {in_choice_v} ORDER BY v.photo_key) ph '
+    'CROSS JOIN LATERAL (SELECT 1 FROM ('
+    'SELECT s.class_id, s.class_validated, s.excluded, s.holdout, s.review_dismissed_at, '
+    's.detector_analyser_id FROM item_state s '
+    'WHERE s.photo_key = ph.photo_key AND s.project_id = :project OFFSET 0) u '
+    'WHERE u.class_id IS NULL AND NOT u.class_validated AND NOT u.excluded AND NOT u.holdout '
+    'AND u.review_dismissed_at IS NULL AND {in_choice_u} LIMIT :limit) x LIMIT :limit) c'
 )
 
 

@@ -178,6 +178,16 @@ Index(
     ),
 )
 
+Index(
+    'ix_item_state_adoptable',
+    ItemStateRow.project_id,
+    ItemStateRow.detector_class_name,
+    postgresql_where=text(
+        'detector_class_name IS NOT NULL AND class_id IS NULL AND NOT class_validated '
+        'AND NOT excluded AND NOT holdout'
+    ),
+)
+
 
 class BoxStateRow(Base):
     """One row per live box: the machine box folded with its box claims."""
