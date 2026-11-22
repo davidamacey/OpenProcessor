@@ -73,6 +73,8 @@ class Record:
     detections: list[dict[str, Any]] = field(default_factory=list)
     """Each found object's ``detections`` row, with ``photo_key`` and ``crop_id`` added."""
     results: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    opinions: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    """Crop id to the ``class_opinions`` rows its found object carried (its class, the fold's input)."""
     captures: list[dict[str, Any]] = field(default_factory=list)
     analysers: dict[tuple[str, str, str], int] = field(default_factory=dict)
     analyser_params: dict[int, dict[str, Any]] = field(default_factory=dict)
@@ -238,6 +240,9 @@ class Record:
                         obj.bbox
                     )  # the fold follows the machine
                 keys[obj.crop_id] = self.items[obj.crop_id][0]
+                self.opinions[obj.crop_id] = [
+                    dict(o) for o in obj.results.get('class_opinions', ())
+                ]
                 self.detections = [
                     d
                     for d in self.detections

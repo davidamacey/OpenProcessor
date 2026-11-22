@@ -74,7 +74,9 @@ async def test_selected_mode_still_embeds_an_unclassed_item_above_the_minimum(
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     unclassed = _by_score(record_rows)[0.3]
     assert unclassed[0] in record_rows.vectors_of('item_space')
-    assert unclassed[1]['class_id'] is None
+    # below the floor: the row keeps the detector's own label as lineage, the item gets no class
+    assert unclassed[1]['class_name'] == 'gadget'
+    assert record_rows.opinions[unclassed[1]['crop_id']] == []
     assert len(record_rows.vectors_of('item_space')) == 3  # every item embedded, classed or not
 
 
