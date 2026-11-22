@@ -20,6 +20,7 @@ from src.services.periodic import (
     serving_inventory,
     sum_compact,
     upload_sweep,
+    video_cache,
 )
 from src.services.periodic.runner import run_periodic
 from src.tasks.app import app
@@ -120,3 +121,9 @@ def sum_compact_tick() -> None:
 def sum_drift_check_tick() -> None:
     """Start the nightly recount that corrects any drift of the summaries, for every project."""
     run_periodic('sum_drift_check', sum_compact.drift_tick())
+
+
+@app.task(name='op.periodic.video_cache', **_TICK)
+def video_cache_tick() -> None:
+    """Fail dead video preparations and evict prepared versions over the cache bound."""
+    run_periodic('video_cache', video_cache.tick())

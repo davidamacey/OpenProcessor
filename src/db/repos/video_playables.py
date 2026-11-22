@@ -1,0 +1,325 @@
+"""``video_playables``: one row per prepared copy of a video (a remux or a transcode).
+
+Every function takes a session already inside a project transaction (the cache eviction a
+deployment transaction) and never commits. A job writes its row by ``playable_key``, an identity
+value never reused, so a late job of a replaced attempt matches no row and writes nothing.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.domain import job_states
+from src.domain.video_codec import VideoFacts
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+#: A ``preparing`` row whose job is in one of these states will never finish (``interrupted`` is
+#: not terminal, but the lifecycle replaces it rather than wait for a resume).
+DEAD_JOB_STATUSES = tuple(
+    sorted((job_states.TERMINAL - {job_states.COMPLETED}) | {job_states.INTERRUPTED})
+)
+
+
+@dataclass(frozen=True)
+class PlayableRow:
+    """One row with what the lifecycle decides on: its job's status and its ages by the database clock."""
+
+    playable_key: int
+    state: str
+    job_id: uuid.UUID | None
+    job_status: str | None
+    ready_s: float | None
+    bytes: int
+    failure: str | None
+    dead: bool
+    since_update_s: float
+
+
+@dataclass(frozen=True)
+class FolderRow:
+    """A row with what names its folder, for the cache's removals."""
+
+    playable_key: int
+    project_key: int
+    video_id: uuid.UUID
+    mode: str
+    bytes: int
+    last_played_at: dt.datetime
+
+
+@dataclass(frozen=True)
+class JobPlayable:
+    """The row a job prepares and the video it prepares it from."""
+
+    playable_key: int
+    video_key: int
+    video_id: uuid.UUID
+    path: str
+    source_state: str
+    facts: VideoFacts
+
+
+# The unique index uq_video_playables_video_mode and uq_library_videos_video_id: the video is
+# named by the job's params, the job id only proves this is still the row that job was made for.
+_FOR_JOB = text(
+    'SELECT p.playable_key, v.video_key, v.video_id, v.path, v.source_state, v.container, v.codec, '
+    'v.codec_string, v.audio_codec, v.bit_depth, v.transfer, v.width, v.height, v.rotation_deg, '
+    'v.frame_rate, v.size_bytes, v.duration_s '
+    'FROM library_videos v JOIN video_playables p ON p.video_key = v.video_key '
+    'WHERE v.project_id = :project AND v.video_id = :video_id AND p.project_id = :project '
+    'AND p.mode = :mode AND p.job_id = :job_id'
+)
+_PROGRESS = text(
+    'UPDATE video_playables SET ready_s = :ready_s, bytes = :bytes, updated_at = now() '
+    "WHERE playable_key = :key AND state = 'preparing' RETURNING playable_key"
+)
+_READY = text(
+    "UPDATE video_playables SET state = 'ready', ready_s = :ready_s, bytes = :bytes, "
+    "failure = NULL, updated_at = now() WHERE playable_key = :key AND state = 'preparing' "
+    'RETURNING playable_key'
+)
+_FAILED = text(
+    "UPDATE video_playables SET state = 'failed', failure = :reason, ready_s = NULL, bytes = 0, "
+    "updated_at = now() WHERE playable_key = :key AND state = 'preparing' RETURNING playable_key"
+)
+
+
+async def get_for_job(
+    session: AsyncSession, project: uuid.UUID, video_id: uuid.UUID, mode: str, job_id: uuid.UUID
+) -> JobPlayable | None:
+    """The row ``job_id`` was started for with its video, or ``None`` when the row was replaced."""
+    row = (
+        await session.execute(
+            _FOR_JOB, {'project': project, 'video_id': video_id, 'mode': mode, 'job_id': job_id}
+        )
+    ).one_or_none()
+    if row is None:
+        return None
+    facts = VideoFacts(
+        container=row.container,
+        codec=row.codec,
+        codec_string=row.codec_string,
+        audio_codec=row.audio_codec,
+        bit_depth=row.bit_depth,
+        transfer=row.transfer,
+        width=row.width,
+        height=row.height,
+        rotation_deg=row.rotation_deg,
+        frame_rate=row.frame_rate,
+        size_bytes=row.size_bytes,
+        duration_s=row.duration_s,
+    )
+    return JobPlayable(
+        row.playable_key, row.video_key, row.video_id, row.path, row.source_state, facts
+    )
+
+
+async def set_progress(
+    session: AsyncSession, playable_key: int, ready_s: float, size_bytes: int
+) -> bool:
+    """Record how much is playable and how many bytes the folder holds; ``False``: no preparing row."""
+    result = await session.execute(
+        _PROGRESS, {'key': playable_key, 'ready_s': ready_s, 'bytes': size_bytes}
+    )
+    return result.first() is not None
+
+
+async def set_ready(
+    session: AsyncSession, playable_key: int, ready_s: float, size_bytes: int
+) -> bool:
+    """The copy is complete; ``False``: the row is gone or no longer preparing."""
+    result = await session.execute(
+        _READY, {'key': playable_key, 'ready_s': ready_s, 'bytes': size_bytes}
+    )
+    return result.first() is not None
+
+
+async def set_failed(session: AsyncSession, playable_key: int, reason: str) -> bool:
+    """The attempt failed for ``reason`` (a ``PLAYABLE_FAILURES`` word); its bytes are released."""
+    result = await session.execute(_FAILED, {'key': playable_key, 'reason': reason})
+    return result.first() is not None
+
+
+# A row is dead when it prepares and its job can no longer finish: the job ended any way but
+# completed (or was interrupted), is gone, or was never recorded within the grace after the insert.
+_DEAD = (
+    "(p.state = 'preparing' AND CASE WHEN p.job_id IS NULL "
+    'THEN p.created_at < now() - make_interval(secs => CAST(:grace AS double precision)) '
+    'ELSE j.id IS NULL OR j.status = ANY(:dead) END)'
+)
+_VIEW = text(
+    'SELECT p.playable_key, p.state, p.job_id, j.status AS job_status, p.ready_s, p.bytes, '
+    f'p.failure, {_DEAD} AS dead, extract(epoch FROM now() - p.updated_at) AS since_update_s '  # nosec B608  the fixed _DEAD fragment, values bound
+    'FROM video_playables p LEFT JOIN jobs j ON j.id = p.job_id '
+    'WHERE p.project_id = :project AND p.video_key = :video_key AND p.mode = :mode'
+)
+_INSERT = text(
+    'INSERT INTO video_playables (project_id, video_key, mode, state) '
+    "VALUES (:project, :video_key, :mode, 'preparing') "
+    'ON CONFLICT (project_id, video_key, mode) DO NOTHING RETURNING playable_key'
+)
+_FIND = text(
+    'SELECT playable_key FROM video_playables '
+    'WHERE project_id = :project AND video_key = :video_key AND mode = :mode'
+)
+_DELETE_ONE = text(
+    "DELETE FROM video_playables WHERE playable_key = :key AND project_id = :project AND state <> 'ready' "
+    'RETURNING playable_key'
+)
+_SET_JOB = text(
+    'UPDATE video_playables SET job_id = :job_id WHERE playable_key = :key AND job_id IS NULL '
+    'RETURNING playable_key'
+)
+_TOUCH = text(
+    'UPDATE video_playables SET last_played_at = now() '
+    'WHERE project_id = :project AND video_key = :video_key AND mode = :mode RETURNING playable_key'
+)
+_TOTAL = text('SELECT COALESCE(sum(bytes), 0) FROM video_playables')
+_FOLDER_ROW = (
+    'SELECT p.playable_key, pr.lock_key AS project_key, v.video_id, p.mode, p.bytes, p.last_played_at '
+    'FROM video_playables p JOIN library_videos v ON v.video_key = p.video_key '
+    'JOIN projects pr ON pr.id = p.project_id '
+)
+# The unplayed-for-an-hour rows, least recently played first, from ix_video_playables_lru; the
+# lock keeps a viewer's touch from landing between the read and the removal.
+_LRU_FIRST = text(
+    _FOLDER_ROW + "WHERE p.state = 'ready' AND p.last_played_at < :cutoff "
+    'ORDER BY p.last_played_at, p.playable_key LIMIT :limit FOR UPDATE OF p SKIP LOCKED'
+)
+_LRU_NEXT = text(
+    _FOLDER_ROW + "WHERE p.state = 'ready' AND p.last_played_at < :cutoff "
+    'AND (p.last_played_at, p.playable_key) > (:after_at, :after_key) '
+    'ORDER BY p.last_played_at, p.playable_key LIMIT :limit FOR UPDATE OF p SKIP LOCKED'
+)
+_DEAD_ROWS = text(
+    _FOLDER_ROW + 'LEFT JOIN jobs j ON j.id = p.job_id '
+    f'WHERE {_DEAD} ORDER BY p.playable_key LIMIT :limit'
+)
+_DELETE_BY_KEY = text(
+    'DELETE FROM video_playables WHERE playable_key = :key RETURNING playable_key'
+)
+
+
+def _row(row: Any) -> PlayableRow:
+    return PlayableRow(
+        row.playable_key,
+        row.state,
+        row.job_id,
+        row.job_status,
+        row.ready_s,
+        row.bytes,
+        row.failure,
+        row.dead,
+        float(row.since_update_s),
+    )
+
+
+async def view(
+    session: AsyncSession,
+    project: uuid.UUID,
+    video_key: int,
+    mode: str,
+    *,
+    grace_s: float,
+) -> PlayableRow | None:
+    """The row of ``(project, video, mode)`` with its job joined, or ``None`` when there is none."""
+    row = (
+        await session.execute(
+            _VIEW,
+            {
+                'project': project,
+                'video_key': video_key,
+                'mode': mode,
+                'grace': grace_s,
+                'dead': list(DEAD_JOB_STATUSES),
+            },
+        )
+    ).one_or_none()
+    return None if row is None else _row(row)
+
+
+async def insert_or_get(
+    session: AsyncSession, project: uuid.UUID, video_key: int, mode: str
+) -> tuple[int | None, bool]:
+    """``(playable_key, created)``: the row this call made, or the winner's when it lost the race.
+
+    The key is ``None`` only when the winner's row was removed again before it could be read.
+    """
+    params = {'project': project, 'video_key': video_key, 'mode': mode}
+    made = (await session.execute(_INSERT, params)).scalar_one_or_none()
+    if made is not None:
+        return made, True
+    return (await session.execute(_FIND, params)).scalar_one_or_none(), False
+
+
+async def replace(
+    session: AsyncSession, project: uuid.UUID, old_key: int, video_key: int, mode: str
+) -> tuple[int | None, bool]:
+    """Delete the dead or failed row ``old_key`` and insert the next attempt: ``(key, created)``.
+
+    A row someone else already replaced (or that became ``ready``) is left alone: ``(None, False)``.
+    """
+    gone = await session.execute(_DELETE_ONE, {'key': old_key, 'project': project})
+    if gone.first() is None:
+        return None, False
+    return await insert_or_get(session, project, video_key, mode)
+
+
+async def set_job(session: AsyncSession, playable_key: int, job_id: uuid.UUID) -> bool:
+    """Record the job the row waits for, inside that job's own transaction."""
+    result = await session.execute(_SET_JOB, {'key': playable_key, 'job_id': job_id})
+    return result.first() is not None
+
+
+async def touch(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
+    """Record that the version was played now (``last_played_at`` only); ``False``: no such row."""
+    result = await session.execute(
+        _TOUCH, {'project': project, 'video_key': video_key, 'mode': mode}
+    )
+    return result.first() is not None
+
+
+async def total_bytes(session: AsyncSession) -> int:
+    """Bytes of every row of every project, preparing and ready alike (a deployment transaction)."""
+    return int((await session.execute(_TOTAL)).scalar_one())
+
+
+async def lru_page(
+    session: AsyncSession,
+    cutoff: dt.datetime,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[FolderRow]:
+    """``limit`` ``ready`` rows not played since ``cutoff``, least recently played first, locked.
+
+    ``after`` is the last row of the previous page (keyset). A row another transaction holds is skipped.
+    """
+    params: dict[str, Any] = {'cutoff': cutoff, 'limit': limit}
+    if after is None:
+        result = await session.execute(_LRU_FIRST, params)
+    else:
+        params.update(after_at=after[0], after_key=after[1])
+        result = await session.execute(_LRU_NEXT, params)
+    return [FolderRow(*row) for row in result]
+
+
+async def dead_rows(session: AsyncSession, grace_s: float, limit: int) -> list[FolderRow]:
+    """Up to ``limit`` preparing rows whose job cannot finish, across projects."""
+    result = await session.execute(
+        _DEAD_ROWS, {'grace': grace_s, 'dead': list(DEAD_JOB_STATUSES), 'limit': limit}
+    )
+    return [FolderRow(*row) for row in result]
+
+
+async def delete(session: AsyncSession, playable_key: int) -> bool:
+    """Remove the row (its folder is already gone); ``False``: it was removed already."""
+    return (await session.execute(_DELETE_BY_KEY, {'key': playable_key})).first() is not None

@@ -1,0 +1,92 @@
+"""Plans of the statements ``db/repos/video_playables.py`` runs (pending the wave run: PostgreSQL 18).
+
+Read against the library the G0a plan test builds (300 playables, 200 ready, a neighbour project),
+through its ``planner`` fixture; the statements are the repository's own text, not copies. The row of
+one (project, video, mode) and the touch use the unique index or the (video_key) index (the planner
+may take either: a video has at most two rows); the eviction's page uses
+``ix_video_playables_lru`` and never scans the table. ``total_bytes`` and the dead-row read scan
+``video_playables`` on purpose: the table holds at most the cache's rows (a version is at least one
+file of the bound), so the test asserts its row count stays under 10,000 and prints the plans.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+from typing import Any
+
+import pytest
+import test_library_index_plans as library_plans
+
+from src.db.repos import video_playables as repo
+
+
+pytestmark = pytest.mark.db
+
+planner = library_plans.planner  # the fixture that builds (or reads) the library of the gate
+explain = library_plans.explain
+MAX_ROWS = 10_000
+UNIQUE = 'uq_video_playables_video_mode'
+VIDEO_KEY = 'ix_video_playables_video_key'
+LRU = 'ix_video_playables_lru'
+
+
+def sql_of(statement: Any) -> str:
+    """The repository statement with psycopg's parameter style."""
+    return re.sub(r':([a-z_]+)', r'%(\1)s', statement.text)
+
+
+@pytest.fixture
+def params(planner) -> dict[str, Any]:
+    conn, base = planner
+    row = conn.execute(
+        'SELECT video_key, mode FROM video_playables WHERE project_id = %s ORDER BY playable_key LIMIT 1',
+        (base['p'],),
+    ).fetchone()
+    return {
+        'project': base['p'],
+        'video_key': row[0],
+        'mode': row[1],
+        'grace': 60.0,
+        'dead': list(repo.DEAD_JOB_STATUSES),
+        'cutoff': dt.datetime.now(dt.UTC),
+        'after_at': dt.datetime(2000, 1, 1, tzinfo=dt.UTC),
+        'after_key': 0,
+        'limit': 100,
+    }
+
+
+CASES = (
+    ((UNIQUE, VIDEO_KEY), repo._VIEW),
+    ((UNIQUE, VIDEO_KEY), repo._TOUCH),
+    ((LRU,), repo._LRU_FIRST),
+    ((LRU,), repo._LRU_NEXT),
+)
+
+
+@pytest.mark.parametrize(
+    ('indexes', 'statement'), CASES, ids=[f'{"/".join(c[0])}:{i}' for i, c in enumerate(CASES)]
+)
+def test_each_playable_statement_uses_its_index_and_never_scans_the_table(
+    planner,
+    params,
+    indexes: tuple[str, ...],
+    statement: Any,
+) -> None:
+    conn, _ = planner
+    plan = explain(conn, sql_of(statement), params)
+    assert any(index in plan for index in indexes), f'none of {indexes} is used:\n{plan}'
+    assert 'Seq Scan on video_playables' not in plan, plan
+
+
+def test_the_two_statements_that_scan_by_design_read_a_bounded_table(
+    planner,
+    params,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    conn, _ = planner
+    rows = conn.execute('SELECT count(*) FROM video_playables').fetchone()[0]
+    assert rows < MAX_ROWS
+    with capsys.disabled():
+        for name, statement in (('total_bytes', repo._TOTAL), ('dead_rows', repo._DEAD_ROWS)):
+            print(f'\n-- {name} ({rows} rows)\n{explain(conn, sql_of(statement), params)}')

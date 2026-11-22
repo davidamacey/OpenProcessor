@@ -14,6 +14,7 @@ from src.config.job_kinds import (
     gpu_export,
     gpu_train,
     infra,
+    library_video,
     near_dup,
     near_dup_core,
     promote,
@@ -44,6 +45,7 @@ _MODULES = (
     source_backfill,
     region_text,
     record_derived,
+    library_video,
 )
 
 
