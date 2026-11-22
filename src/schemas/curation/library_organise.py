@@ -142,7 +142,8 @@ class LibraryFilter(LibraryWire):
 
 
 class LibrarySelection(LibraryWire):
-    """The photos an act applies to: named ids, or all a filter matches. Never an exclusion list."""
+    """The photos an act applies to: named ids, all a filter (and its buckets) matches, or both at
+    once (their union, one operation). Never an exclusion list."""
 
     model_config = example(image_ids=[IMAGE_ID])
 
@@ -154,8 +155,8 @@ class LibrarySelection(LibraryWire):
 
     @model_validator(mode='after')
     def _one_form(self) -> Self:
-        if (self.image_ids is None) == (self.filter is None):
-            raise ValueError('give exactly one of image_ids or filter')
+        if self.image_ids is None and self.filter is None:
+            raise ValueError('give image_ids, a filter or both')
         if self.buckets is not None and self.filter is None:
             raise ValueError('buckets narrow a filter selection')
         return self
@@ -829,6 +830,7 @@ class SmartAlbum(LibraryResponse):
         pinned=False,
         count=52,
         count_capped=False,
+        count_unknown=False,
         cover_url=None,
         revision=1,
     )
@@ -840,6 +842,9 @@ class SmartAlbum(LibraryResponse):
     pinned: bool
     count: int
     count_capped: bool = False
+    count_unknown: bool = Field(
+        default=False, description='The count timed out; `count` means nothing.'
+    )
     cover_url: str | None
     revision: int
 
@@ -948,7 +953,7 @@ class FacetValue(LibraryResponse):
 class Facets(LibraryResponse):
     model_config = example(fields={'class_name': [sample(FacetValue)]})
 
-    fields: dict[str, list[FacetValue]]
+    fields: dict[FacetField, list[FacetValue]]
 
 
 class ByContentResponse(LibraryResponse):

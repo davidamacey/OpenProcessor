@@ -1,0 +1,75 @@
+"""The library filter registry: every field is answered by a family or refused as pending."""
+
+from __future__ import annotations
+
+import uuid
+
+import pytest
+
+from src.db.queries.item_filter.registry import FilterNotMovedError
+from src.db.queries.item_filter.scope import FilterScope
+from src.db.queries.library_filter import FAMILIES, ORDERS, PENDING, known_fields
+from src.domain.library_filter import FILTER_FIELDS, LibraryFilterSpec
+from src.schemas.curation.library_organise import LibraryFilter
+from src.services.library.query import ListSpec, build, spec_of
+
+
+SCOPE = FilterScope(project_id=uuid.uuid4())
+
+
+def test_the_domain_filter_has_the_fields_of_the_wire_filter() -> None:
+    assert frozenset(LibraryFilter.model_fields) == FILTER_FIELDS
+
+
+def test_every_wire_field_is_registered_or_pending() -> None:
+    assert frozenset(LibraryFilter.model_fields) == known_fields()
+
+
+def test_no_field_has_two_answers() -> None:
+    answered = [name for fam in FAMILIES.values() for name in fam.fields]
+    pending = [name for fields in PENDING.values() for name in fields]
+    every = answered + pending
+    assert len(every) == len(set(every))
+
+
+def test_no_rule_field_is_served_twice() -> None:
+    served = [r.field for fam in FAMILIES.values() for r in fam.rule_fields]
+    assert len(served) == len(set(served))
+
+
+@pytest.mark.parametrize(
+    ('field', 'value'),
+    [
+        ('place', ['country:PT']),
+        ('text', 'harbour'),
+        ('person', ['5d0b8a0e1c0e4f7e8d3a0a4c9a2b7e11']),
+        ('person_any', ['5d0b8a0e1c0e4f7e8d3a0a4c9a2b7e11']),
+    ],
+)
+def test_place_text_and_people_are_registered_refusals(field: str, value: object) -> None:
+    wire = LibraryFilter(**{field: value})
+    with pytest.raises(FilterNotMovedError) as refused:
+        build(SCOPE, ListSpec(spec_of(wire)))
+    assert refused.value.fields == (field,)
+
+
+def test_an_empty_filter_builds_the_shown_list_of_the_project() -> None:
+    built = build(SCOPE, ListSpec(LibraryFilterSpec()))
+    assert built.where[0] == 's.project_id = CAST(:flt0 AS uuid)'
+    assert built.params['flt0'] == SCOPE.project_id
+    assert built.where[1] == 's.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived'
+    assert built.segments == ('v', 'n')
+
+
+def test_the_orders_and_their_indexes() -> None:
+    assert {name: o.index for name, o in ORDERS.items()} == {
+        'taken': 'ix_photo_state_taken',
+        'added': 'ix_photo_state_added',
+        'trashed': 'ix_photo_state_trashed',
+    }
+    assert build(SCOPE, ListSpec(LibraryFilterSpec(), 'added')).segments == ('v',)
+
+
+def test_an_unknown_order_is_refused() -> None:
+    with pytest.raises(ValueError, match='order'):
+        build(SCOPE, ListSpec(LibraryFilterSpec(), 'position'))

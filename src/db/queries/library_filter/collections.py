@@ -1,0 +1,110 @@
+"""The collections family: albums and keywords a photo belongs to (``membership_state``).
+
+Each test is an ``EXISTS`` probe of the photo's memberships on ``ix_membership_state_subject``
+``(project_id, subject_kind, subject_key)``, so it is TRUE or FALSE, never NULL. An album id is
+turned into its key once per statement by an uncorrelated subquery on ``uq_entities_entity_id`` (an
+InitPlan, evaluated once). A keyword path matches the keyword and every keyword below it
+(``entity_state.path`` is the parent's path, ``/``, the name).
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.domain.library_rules_schema import RuleFieldSpecRow
+
+
+if TYPE_CHECKING:
+    from src.db.queries.item_filter.scope import Binder, FilterScope
+    from src.domain.library_filter import LibraryFilterSpec
+
+FIELDS = frozenset({'album', 'not_in_album', 'keyword'})
+RULE_FIELDS = (
+    RuleFieldSpecRow(
+        'keyword',
+        'Keywords',
+        'string_list',
+        ('contains_any', 'contains_all', 'contains_none'),
+        facet=True,
+    ),
+)
+
+_MEMBER = (
+    'SELECT 1 FROM membership_state m{join} WHERE m.project_id = s.project_id '
+    "AND m.subject_kind = 'photo' AND m.subject_key = s.photo_key AND {test}"
+)
+
+
+def _exists(test: str, join: str = '') -> str:
+    return f'EXISTS ({_MEMBER.format(join=join, test=test)})'
+
+
+def _project(scope: FilterScope, b: Binder) -> str:
+    if scope.project_id is None:
+        msg = 'a collections filter needs the bound project'
+        raise ValueError(msg)
+    return b.bind(scope.project_id, cast='uuid')
+
+
+def in_album(album_id: str, scope: FilterScope, b: Binder) -> str:
+    """The photos of the album ``album_id`` (an unknown id matches nothing)."""
+    try:
+        wanted = uuid.UUID(album_id)
+    except ValueError as exc:
+        msg = f'album: {album_id!r} is not an album id'
+        raise ValueError(msg) from exc
+    project, entity = _project(scope, b), b.bind(wanted, cast='uuid')
+    key = f"(SELECT entity_key FROM entities WHERE project_id = {project} AND entity_id = {entity} AND kind = 'album')"  # nosec B608  constant fragments; values are bound
+    return _exists(f'm.entity_key = {key}')
+
+
+def _any_album() -> str:
+    return _exists("e.kind = 'album'", join=' JOIN entities e ON e.entity_key = m.entity_key')
+
+
+def _paths(value: Any) -> list[str]:
+    if not isinstance(value, list) or not value or not all(isinstance(v, str) and v for v in value):
+        msg = 'keyword: give a list of keyword paths'
+        raise ValueError(msg)
+    return sorted({v.strip('/') for v in value})
+
+
+def _keyword(path: str, b: Binder) -> str:
+    bound = b.bind(path)
+    return f"(es.path = {bound} OR starts_with(es.path, {bound} || '/'))"
+
+
+def _keywords(paths: list[str], b: Binder) -> str:
+    tests = ' OR '.join(_keyword(p, b) for p in paths)
+    return _exists(
+        f"es.kind = 'keyword' AND ({tests})",
+        join=' JOIN entity_state es ON es.entity_key = m.entity_key',
+    )
+
+
+def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
+    """One null-free test of this family."""
+    del scope
+    if field == 'keyword':
+        paths = _paths(value)
+        if op == 'contains_any':
+            return _keywords(paths, b)
+        if op == 'contains_all':
+            return '(' + ' AND '.join(_keywords([p], b) for p in paths) + ')'
+        if op == 'contains_none':
+            return f'NOT {_keywords(paths, b)}'
+    msg = f'{field}: the operator {op!r} is not served'
+    raise ValueError(msg)
+
+
+def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
+    """The album and keyword fields of ``f``; ``keyword`` keeps photos that hold every path."""
+    out: list[str] = []
+    if f.album is not None:
+        out.append(in_album(f.album, scope, b))
+    if f.not_in_album is not None:
+        out.append(f'NOT {_any_album()}' if f.not_in_album else _any_album())
+    if f.keyword:
+        out.append(condition('keyword', 'contains_all', list(f.keyword), scope, b))
+    return out

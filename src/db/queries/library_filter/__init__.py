@@ -1,0 +1,197 @@
+"""The library filter's families, its orders and the statements every library list is read with.
+
+The registry pattern of the item filter (:mod:`src.db.queries.item_filter.registry`): a family is one
+module of this package with its filter ``fields``, a ``clauses`` builder that makes one conjunct per
+set field by calling its own ``condition`` (so a filter and a rule run the same SQL), and the
+``rule_fields`` it serves. A field whose family has not landed is in ``PENDING`` and refuses with
+:class:`~src.db.queries.item_filter.registry.FilterNotMovedError` (400), so a list never ignores a
+predicate. A lane that fills a slot adds its module to ``FAMILIES`` and deletes its ``PENDING`` entry;
+a lane that adds an order adds one line to ``ORDERS``.
+
+Every statement reads ``photo_state s`` of the bound project; its WHERE is, in this order: the
+project, the visibility list, the filter's families, the view clauses, the bucket narrowing, then
+the keyset of the page (:mod:`src.db.queries.keyset`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Protocol
+
+from src.db.queries.item_filter.registry import FilterNotMovedError
+from src.db.queries.keyset import SortKey, SortSpec, order_terms, sort_spec
+from src.db.queries.library_filter import collections, time, visibility
+from src.domain.library_filter import set_fields
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.db.queries.item_filter.scope import Binder, FilterScope
+    from src.db.queries.keyset import Segment
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.domain.library_rules_schema import RuleFieldSpecRow
+
+
+class _Clauses(Protocol):
+    def __call__(self, f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]: ...
+
+
+class _Condition(Protocol):
+    def __call__(self, field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str: ...
+
+
+@dataclass(frozen=True)
+class LibraryFamily:
+    """One family: the filter fields it answers, their clauses, one rule condition, its rule fields."""
+
+    fields: frozenset[str]
+    clauses: _Clauses
+    condition: _Condition
+    rule_fields: tuple[RuleFieldSpecRow, ...]
+
+
+FAMILIES: dict[str, LibraryFamily] = {
+    'time': LibraryFamily(time.FIELDS, time.clauses, time.condition, time.RULE_FIELDS),
+    'visibility': LibraryFamily(
+        visibility.FIELDS, visibility.clauses, visibility.condition, visibility.RULE_FIELDS
+    ),
+    'collections': LibraryFamily(
+        collections.FIELDS, collections.clauses, collections.condition, collections.RULE_FIELDS
+    ),
+}
+
+# family -> the filter fields it will answer; the lane named beside each fills it.
+PENDING: dict[str, tuple[str, ...]] = {
+    # this lane (L-A3), step 2
+    'capture': ('camera_model', 'lens_model'),
+    'location': ('has_location', 'geo_bbox'),
+    'objects': ('class_name',),
+    # this lane (L-A3), steps 4 and 5: a smart album inlines its stored rule
+    'smart_album': ('smart_album',),
+    # lane L-A6
+    'place': ('place',),
+    'text': ('text',),
+    # lane L-P2 (the people slot, INTERFACE section 5)
+    'people': ('person', 'person_any'),
+}
+
+
+@dataclass(frozen=True)
+class Order:
+    """A library order: its keyset sort and the index that serves it."""
+
+    sort: SortSpec
+    index: str
+
+
+_TAKEN = SortKey('s.taken_local', 'timestamp', 'desc', nullable=True)
+ORDERS: dict[str, Order] = {
+    # two segments: dated (v), then undated (n)
+    'taken': Order(
+        sort_spec('taken', [_TAKEN], tiebreak='s.photo_key', tiebreak_kind='bigint'),
+        'ix_photo_state_taken',
+    ),
+    'added': Order(
+        sort_spec('added', [], tiebreak='s.photo_key', tiebreak_kind='bigint', direction='desc'),
+        'ix_photo_state_added',
+    ),
+    # lane L-A1's trash list, newest trashed first
+    'trashed': Order(
+        sort_spec(
+            'trashed',
+            [SortKey('s.trashed_at', 'timestamptz', 'desc')],
+            tiebreak='s.photo_key',
+            tiebreak_kind='bigint',
+        ),
+        'ix_photo_state_trashed',
+    ),
+}
+
+
+def known_fields() -> frozenset[str]:
+    """Every filter field a family answers or a pending entry names."""
+    answered = [f.fields for f in FAMILIES.values()]
+    pending = [frozenset(fields) for fields in PENDING.values()]
+    return frozenset().union(*answered, *pending)
+
+
+def refuse_pending(set_names: frozenset[str]) -> None:
+    """Raise :class:`FilterNotMovedError` when ``set_names`` holds a field of a pending family;
+    callers run it before they open a transaction."""
+    for family, fields in PENDING.items():
+        used = tuple(name for name in fields if name in set_names)
+        if used:
+            raise FilterNotMovedError(family, used)
+
+
+def family_of_rule_field(field: str) -> LibraryFamily | None:
+    """The family that serves the rule field ``field``, or ``None``."""
+    return next(
+        (fam for fam in FAMILIES.values() if any(r.field == field for r in fam.rule_fields)), None
+    )
+
+
+def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
+    """The project, the visibility list and the families' conjuncts of ``f`` over ``photo_state s``.
+
+    Raises:
+        FilterNotMovedError: a pending field is set.
+        ValueError: a malformed value (a date, an id), named by its field.
+    """
+    refuse_pending(set_fields(f))
+    if scope.project_id is None:
+        msg = 'a library list needs the bound project'
+        raise ValueError(msg)
+    parts = [
+        f's.project_id = {b.bind(scope.project_id, cast="uuid")}',
+        visibility.visibility_clause(f.visibility),
+    ]
+    for family in FAMILIES.values():
+        parts.extend(family.clauses(f, scope, b))
+    return parts
+
+
+def page_sql(where: Sequence[str], sort: SortSpec, seg: Segment, *, limit_param: str) -> str:
+    """One segment of a page: the keys of up to ``:limit_param`` photos in the order of ``sort``,
+    with the sort's columns ``k0..`` so the last row mints the next cursor."""
+    return (
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'WHERE {" AND ".join(where)} ORDER BY {order_terms(sort, seg)} LIMIT :{limit_param}'
+    )
+
+
+def capped_count_sql(where: Sequence[str], *, cap_param: str) -> str:
+    """How many photos ``where`` keeps, stopping at ``:cap_param`` rows."""
+    inner = f'SELECT 1 FROM photo_state s WHERE {" AND ".join(where)} LIMIT :{cap_param}'  # nosec B608  constant fragments; values are bound
+    return f'SELECT count(*) FROM ({inner}) t'  # nosec B608  constant fragments
+
+
+def exact_count_sql(where: Sequence[str]) -> str:
+    """How many photos ``where`` keeps, every one counted (a caller that asked for no cap)."""
+    return f'SELECT count(*) FROM photo_state s WHERE {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
+
+
+def summary_count_sql(vis_param: str, bucket_tests: Sequence[str]) -> str:
+    """The photos of the visibility values ``:vis_param`` from ``sum_timeline_now`` (exact), in the
+    summary buckets ``bucket_tests`` (conjuncts over its ``bucket`` column; none: all)."""
+    where = ['project_id = :sum_project', f'vis = ANY(:{vis_param})', *bucket_tests]
+    return f'SELECT COALESCE(sum(n), 0) FROM sum_timeline_now WHERE {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
+
+
+__all__ = [
+    'FAMILIES',
+    'ORDERS',
+    'PENDING',
+    'FilterNotMovedError',
+    'LibraryFamily',
+    'Order',
+    'capped_count_sql',
+    'exact_count_sql',
+    'family_of_rule_field',
+    'filter_conjuncts',
+    'known_fields',
+    'page_sql',
+    'refuse_pending',
+    'summary_count_sql',
+]

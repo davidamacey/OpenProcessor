@@ -71,8 +71,8 @@ export interface CameraRow {
   serial_suffix: string | null;
   photos: number;
   videos: number;
-  time_sources: Record<string, unknown>;
-  offsets: Record<string, unknown>;
+  time_sources: Record<string, number>;
+  offsets: Record<string, number>;
   first_taken: string | null;
   last_taken: string | null;
 }
@@ -161,7 +161,7 @@ export interface FacetValue {
 }
 
 export interface Facets {
-  fields: Record<string, unknown>;
+  fields: Partial<Record<"year" | "class_name" | "place_country" | "camera_model" | "lens_model" | "keyword" | "person", FacetValue[]>>;
 }
 
 export interface FacetsQuery {
@@ -217,7 +217,7 @@ export interface GroupingStatus {
   last_run_at: string | null;
   faces_total: number;
   faces_unassigned: number;
-  thresholds: Record<string, unknown>;
+  thresholds: Record<string, number>;
   model: string;
 }
 
@@ -305,7 +305,7 @@ export interface LibraryFilter {
 export interface LibraryOpResponse {
   dry_run: boolean;
   n_photos: number;
-  changes: Record<string, unknown>;
+  changes: Record<string, number>;
   op_id: string | null;
   job_id: string | null;
 }
@@ -343,7 +343,7 @@ export interface LibrarySummary {
   videos_total: number;
   tracks_total: number;
   photos_undated: number;
-  coverage: Record<string, unknown>;
+  coverage: Record<string, CoverageCount>;
   favourites: number;
   albums: number;
   places_total: number;
@@ -385,7 +385,7 @@ export interface MediaSelection {
 export interface MergeRequest {
   person_ids: string[];
   into_person_id: string;
-  expected_revisions: Record<string, unknown>;
+  expected_revisions: Record<string, number>;
 }
 
 export interface MetadataErrorDetail {
@@ -449,8 +449,8 @@ export interface ObjectCount {
 
 export interface OpSample {
   media_id: string;
-  before: Record<string, unknown>;
-  after: Record<string, unknown>;
+  before: Record<string, string | number | boolean | null>;
+  after: Record<string, string | number | boolean | null>;
 }
 
 export interface OperationRow {
@@ -553,7 +553,7 @@ export interface PhotoDetail {
   keywords: string[];
   albums: AlbumRef[];
   annotations: PhotoAnnotations;
-  signals: Record<string, unknown>;
+  signals: Record<string, PhotoSignalWire>;
   track_id: string | null;
   near_dup_group_id: string | null;
   preview_url: string;
@@ -831,6 +831,7 @@ export interface SmartAlbum {
   pinned: boolean;
   count: number;
   count_capped: boolean;
+  count_unknown: boolean;
   cover_url: string | null;
   revision: number;
 }
