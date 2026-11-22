@@ -63,23 +63,6 @@ def test_heap_for_host_is_half_of_ram_clamped(tmp_path: Path, ram_gib: int, heap
     assert result.stdout.strip() == heap
 
 
-@pytest.mark.parametrize(
-    ('heap', 'per_gb', 'budget'),
-    [
-        ('1g', '', '20'),
-        ('2g', '', '40'),
-        ('4g', '', '80'),
-        ('8g', '', '160'),
-        ('3g', '30', '90'),
-        ('2048m', '', '40'),
-    ],
-)
-def test_soft_shard_budget(heap: str, per_gb: str, budget: str) -> None:
-    result = _bash(f'source "{HEAP_LIB}"; opensearch_shard_budget "{heap}" "{per_gb}"')
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == budget
-
-
 def test_heap_for_host_fails_without_memtotal(tmp_path: Path) -> None:
     bad = tmp_path / 'meminfo'
     bad.write_text('MemFree: 1 kB\n')
@@ -158,8 +141,8 @@ def test_test_harness_compose_keeps_its_fixed_heap() -> None:
     assert 'OPENSEARCH_HEAP' not in test_compose
 
 
-def test_env_template_documents_heap_and_shard_knob() -> None:
+def test_env_template_documents_the_heap() -> None:
     text = (REPO_ROOT / 'env.template').read_text()
     assert re.search(r'^OPENSEARCH_HEAP=2g$', text, re.MULTILINE)
-    assert re.search(r'^# OP_SHARDS_PER_HEAP_GB=20$', text, re.MULTILINE)
+    assert 'OP_SHARDS_PER_HEAP_GB' not in text
     assert 'RAM/2, 2-30 GB' in text

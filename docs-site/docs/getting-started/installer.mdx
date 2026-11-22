@@ -33,7 +33,7 @@ The installer then:
 5. exports the TensorRT engines inside the containers (engines already on disk
    that Triton loads are kept, not rebuilt), starts everything and runs a health
    check;
-6. prints a summary with the URLs, the OpenSearch heap and shard budget, the
+6. prints a summary with the URLs, the OpenSearch heap, the
    security note and the management commands.
 
 **Needs:** Linux, Docker with Compose v2, an NVIDIA GPU with the NVIDIA
@@ -149,8 +149,8 @@ served and probes it. See [VLM selection](../guides/vlm-selection.mdx).
 ## OpenSearch heap sizing
 
 The installer sets `OPENSEARCH_HEAP` to half of host RAM (2 to 30 GB) and never
-overwrites a value you set. The table, the shard budget and the kernel setting are on
-[Memory, disk and storage](../deployment/sizing-and-storage.mdx#opensearch-heap-and-shards).
+overwrites a value you set. The table and the kernel setting are on
+[Memory, disk and storage](../deployment/sizing-and-storage.mdx#opensearch-heap).
 
 ## Upgrade, repair, rollback, uninstall
 

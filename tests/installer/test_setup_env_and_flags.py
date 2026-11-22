@@ -41,22 +41,11 @@ def test_opensearch_heap_is_half_of_ram_clamped(shimmed: Shimmed, ram_gib: int, 
     assert env_file(shimmed)['OPENSEARCH_HEAP'] == heap
 
 
-def test_summary_prints_heap_and_soft_shard_budget(shimmed: Shimmed) -> None:
+def test_summary_prints_the_heap_and_no_shard_budget(shimmed: Shimmed) -> None:
     result = configure(shimmed, OP_MEMINFO_PATH=_meminfo(shimmed, 16))
     assert result.returncode == 0, result.stderr
-    assert 'OpenSearch  : heap 8g, soft shard budget 160 (20 shards per heap GB)' in result.stdout
-
-
-def test_summary_budget_uses_the_user_heap_and_shard_knob(shimmed: Shimmed) -> None:
-    mem = _meminfo(shimmed, 16)
-    assert configure(shimmed, OP_MEMINFO_PATH=mem).returncode == 0
-    env_path = shimmed.root / 'inst' / '.env'
-    text = env_path.read_text().replace('OPENSEARCH_HEAP=8g', 'OPENSEARCH_HEAP=3g', 1)
-    env_path.write_text(text + 'OP_SHARDS_PER_HEAP_GB=25\n')
-    result = configure(shimmed, OP_MEMINFO_PATH=mem)
-    assert result.returncode == 0, result.stderr
-    assert env_file(shimmed)['OPENSEARCH_HEAP'] == '3g'
-    assert 'OpenSearch  : heap 3g, soft shard budget 75 (25 shards per heap GB)' in result.stdout
+    assert 'OpenSearch  : heap 8g' in result.stdout
+    assert 'shard budget' not in result.stdout
 
 
 def test_rerun_is_idempotent_and_keeps_user_values(shimmed: Shimmed) -> None:

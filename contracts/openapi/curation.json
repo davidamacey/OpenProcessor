@@ -5893,7 +5893,7 @@
             "type": "integer"
           },
           "needs_review_count": {
-            "description": "The review queue sort key. Interim, until the owner decides what needs review means for a cluster: the live members that are not validated yet.",
+            "description": "The review queue sort key: the live objects in the cluster that no person confirmed yet (not validated). An import-validated label counts as confirmed, the same as the lock rule treats it.",
             "title": "Needs Review Count",
             "type": "integer"
           },

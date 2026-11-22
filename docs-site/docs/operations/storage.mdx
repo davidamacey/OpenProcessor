@@ -45,6 +45,38 @@ about 90 GiB of index and needs about 180 GiB free. Merges rewrite data many tim
 real index merged 68 GB in total to hold a few GB), so free space is a hard requirement, not a
 comfort.
 
+## Where your labels live
+
+A project's photos, items, boxes, labels, clusters and vectors are rows in PostgreSQL (the
+record). A label is a claim in an append-only log; the item's current class, boxes and flags are
+folded from the machine results and the live claims, so a machine write never overwrites what a
+person decided. OpenSearch holds only the core search indexes (`visual_search_*`). Back up the
+database with `./openprocessor db backup`; the commands are on
+[Upgrade, repair and back up](./upgrade-and-backup.mdx#back-up-your-data). The developer page
+[The storage record](../developer-guide/storage-record.mdx) lists the tables.
+
+The measured sizes above were taken with the per-project OpenSearch indexes that chapter 2 of the
+rebuild replaced. They describe OpenSearch as a store, not the record.
+
+## What a rebuild is
+
+The current state (`item_state`, `box_state`) and the summaries (the counts the cluster cards and
+review tabs show) are derived from the claims and results. A rebuild recomputes them from the
+record and writes only the rows that differ; it never changes a claim. The job kind
+`fold_rebuild` refolds a project in chunks and resumes after a pause, and the periodic worker
+recounts the summaries and corrects any drift. Nothing is emptied while readers run.
+
+## An install made before this chapter
+
+Chapter 1 kept each project's search indexes and nothing reads them now. A project created
+before the record store has no record and ingest refuses it with `project_predates_record`: create a new project and ingest
+again (a wipe and re-ingest, not a conversion). Removing the old indexes is one manual step, and
+no code does it: delete the OpenSearch indexes whose names start with the old prefix
+(`op_prj_` unless you had set a prefix of your own) and end in `__images` or `__items`,
+for example `curl -X DELETE 'localhost:4607/op_prj_cars__items'`, one index at a time. Check the
+list first with `curl -s 'localhost:4607/_cat/indices?v'`, and never delete the
+`visual_search_*` indexes this way.
+
 ## Put the databases on SSD or NVMe (`OP_DATA_DIR`)
 
 PostgreSQL, OpenSearch and Valkey keep their data in Docker named volumes, which live in Docker's

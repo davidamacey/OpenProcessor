@@ -31,6 +31,8 @@ RETIRED_REMOVED_ENV=(
     "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
     "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
     "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
+    "OP_PROJECT_INDEX_PREFIX|projects own no search index; see docs-site/docs/operations/storage.mdx"
+    "OP_SHARDS_PER_HEAP_GB|there is no per-project index, so there is no shard budget"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE

@@ -55,7 +55,7 @@ API_URL = os.environ.get('VERIFY_API_URL', 'http://localhost:14701')
 OPENSEARCH_URL = os.environ.get('VERIFY_OPENSEARCH_URL', 'http://localhost:14702')
 FAKE_VLM_URL = os.environ.get('VERIFY_FAKE_VLM_URL', 'http://localhost:14704')
 
-# Must match docker/test/compose.yml's OP_API_PREFIX and OP_PROJECT_INDEX_PREFIX.
+# Must match docker/test/compose.yml's OP_API_PREFIX.
 API_PREFIX = os.environ.get('VERIFY_API_PREFIX', '/curation')
 # Every curation route lives under the project prefix.
 PROJECT_SLUG = os.environ.get('VERIFY_PROJECT', 'default')

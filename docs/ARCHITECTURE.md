@@ -48,7 +48,7 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
               |  api-py   |-------->| triton-server  |  TensorRT engines (GPU)
               | (FastAPI) |         +----------------+
               |           |  HTTP   +----------------+
-              |           |-------->| opensearch     |  k-NN: items, images, vectors
+              |           |-------->| opensearch     |  core k-NN (visual_search_*)
               |           |  SQL    +----------------+
               |           |-------->| postgres       |  projects, classes, configs, jobs,
               |           |  Valkey |                |  events, spaces, partitions
@@ -72,12 +72,12 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
 
 Two surfaces share one process (the Python API, behind the Rust front):
 
-- The **inference API** (`/detect`, `/faces`, `/embed`, `/search`, `/ingest`,
-  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`), also
-  mounted under `/v1`. It writes to the global `visual_search_*` indexes.
+- The **inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`,
+  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`, `/jobs`); all but
+  `/health` and `/jobs` are also mounted under `/v1`. It writes to the global `visual_search_*` indexes.
 - The **curation API** (`/curation`, no `/v1` twin). Everything project scoped
-  lives under `/curation/projects/{project}/`. Project-bound code can only see
-  that project's indexes and directories.
+  lives under `/curation/projects/{project}/`. A project's data is rows
+  in the PostgreSQL record, scoped by row-level security.
 
 The service layer (`src/services/`) has no FastAPI dependency. Routers under
 `src/routers/` and `src/routers/curation/` are thin HTTP adapters over it.
@@ -96,10 +96,10 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and calls the TensorRT models in `triton-server` as a client; inputs travel as slices of one CUDA shared-memory region registered with Triton. `native/frame_engine/`, `docker/frame-engine/` |
 | `api` | none | 4603 | The Rust front (`op-server api`, `native/op_server`, `docker/op-server/`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`) and forwards every other request, bodies and event streams streamed, to `api-py`. At most 4096 requests in flight (the 4097th gets 503 with `Retry-After`; each Python worker keeps its own limit of 512 and its 503 passes through; `/live` and `/metrics/front` are never counted), idle connections closed after 75 s, 30 s to finish in-flight requests at stop |
 | `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 32)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
-| `opensearch` | none | 4607 | k-NN indexes for items, images and vectors; the control data is not here |
+| `opensearch` | none | 4607 | The global `visual_search_*` k-NN indexes of the core routes; a curation project owns no index |
 | `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record. Row-level security scopes every project query. Internal only |
 | `valkey` | none | | Valkey 9: the Celery broker and the event wake-ups. Internal only, password required |
-| `db-migrate` | none | | One-shot: Alembic upgrade and OpenSearch index migration; the API and every worker wait for it and refuse to start at another schema revision |
+| `db-migrate` | none | | One-shot: Alembic upgrade and the migration of the global OpenSearch indexes; the API and every worker wait for it and refuse to start at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker` | none | | Celery workers for the `jobs` (default concurrency 4), `interactive` (label operations, concurrency 2), `periodic` and `open_vocab` queues |
 | `jobs-beat` | none | | The beat scheduler, one replica (`src/tasks/beat_schedule.py`: reaper, ingest dispatch, open-vocabulary sweep, serving inventory, near-duplicate rescore, cluster refresh and the rest) |
 | `cluster-worker` | `curation` | | Celery worker for the `cluster` queue (clustering runs, one task per child process) |
@@ -171,18 +171,18 @@ A generic active-learning stack for building a labeled image dataset in any
 domain. A domain is configured with data (class registry, region profile,
 prompt pack, VLM endpoint), not by forking code. Four dataclasses carry the
 deployment-specific parts: `CurationConfig` (roots, prefixes, dimensions),
-`RegionFields` (storage names of the region fields), `DetectionProfile` (the
+`DetectionProfile` (the
 region stage as data) and `RegionStatus` (the pipeline state machine). The
 design rationale is in
 [design/curation_design_rationale.md](design/curation_design_rationale.md).
 
 | Area | Path | Responsibility |
 |---|---|---|
-| Config | `src/config/` | Curation config, region fields, detection profile, project records and context, retired-env guard |
-| Projects | `src/services/projects/` | Registry, lifecycle, the OpenSearch guard, clone, combine, capacity |
+| Config | `src/config/` | Curation config, detection profile, project records and context, retired-env guard |
+| Projects | `src/services/projects/` | Registry, lifecycle, the OpenSearch guard (it refuses every index request while a project is bound), clone, combine, capacity |
 | Config store | `src/services/config_store/` | Prompt packs, region profiles, activations, VLM endpoint registry |
 | Control plane | `src/db/`, `src/tasks/` | SQLAlchemy models and Alembic revisions, repositories, `project_tx`, the Celery app, task modules, the beat schedule |
-| OpenSearch client | `src/clients/curation_opensearch/` | Index bodies, mapping migrations, item helpers |
+| OpenSearch client | `src/clients/opensearch/` | The global `visual_search_*` indexes of the core routes |
 | OCC | `src/clients/occ.py`, `occ_locks.py` | Optimistic-concurrency writes, the lock rule |
 | Ingest and import | `src/services/curation/ingest*.py`, `dataset_import/` | Item creation, duplicate detection, labeled-dataset import |
 | Regions | `src/services/curation/region_*.py`, `src/services/detection/` | Box list, edits, verification, text, embeddings, detector and segmenter cascade |
@@ -212,7 +212,7 @@ A project is a named, isolated dataset workspace. The project records are rows i
 | Resource | Where |
 |---|---|
 | Control data | PostgreSQL rows carrying the project id (classes, config documents and activations, settings, keymap, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, loop records); row-level security limits a transaction to its project (`project_tx`) |
-| Indexes | `{OP_PROJECT_INDEX_PREFIX}{slug}__{role}`, default prefix `op_prj_`, roles `images` and `items` |
+| Photos, items, boxes, claims, current state, vectors, summaries | PostgreSQL tables carrying the project id (see [The storage record](../docs-site/docs/developer-guide/storage-record.mdx)); a project owns no search index |
 | Exports, bake-off eval sets | `OP_PROJECTS_DATA_ROOT/<slug>/` (default `./data/projects/<slug>/`) |
 | Uploads | `OP_STATE_DIR/projects/<slug>/` |
 | MLflow experiment | `openprocessor-<slug>` |
@@ -230,18 +230,18 @@ starting with a letter. `combine`, `new`, `all`, `none`, `projects`, `global`,
 
 | Action | Route | Notes |
 |---|---|---|
-| Create | `POST /curation/projects` | Answers 202 with the project in status `building` and the `project_create` job in `job_id`; the directories, indexes and settings clone (optional `clone_settings_from` and `clone_axes`) run in that job, which ends the project `active` (or `failed`). A repeat with the same `Idempotency-Key` answers 200 with the first job; `GET /curation/jobs/{job_id}` reads a job by id |
+| Create | `POST /curation/projects` | Answers 202 with the project in status `building` and the `project_create` job in `job_id`; the directories and settings clone (optional `clone_settings_from` and `clone_axes`) run in that job, which ends the project `active` (or `failed`). A repeat with the same `Idempotency-Key` answers 200 with the first job; `GET /curation/jobs/{job_id}` reads a job by id |
 | Rename, describe | `PATCH /curation/projects/{project}` | Needs `expected_revision`; the slug is immutable |
 | Archive, unarchive | `POST /curation/projects/{project}/archive`, `POST /curation/projects/{project}/unarchive` | An archived project refuses writes (`project_archived`); workers skip it |
 | Copy settings | `POST /curation/projects/{project}/clone_settings` | Axes: `settings_defaults`, `classes`, `activations`, `keymap`, `prompt_packs`, `vlm_activation` |
-| Delete | `DELETE /curation/projects/{project}` | `?dry_run=true` reports what would go; a real delete needs `?confirm=<slug>` and answers 202 while it drains and removes indexes and directories. `default` cannot be deleted |
+| Delete | `DELETE /curation/projects/{project}` | `?dry_run=true` reports what would go; a real delete needs `?confirm=<slug>` and answers 202 while it drains and removes the project's rows and directories. `default` cannot be deleted |
 
 **The guard.** Every OpenSearch client is wrapped by a transport-level guard
 (`src/services/projects/guard.py`). It allows only request shapes the code
-really sends, aimed at the bound project's concrete index names. Index-less
-searches, wildcards, `_all`, aliases, `_reindex`, `_sql`, snapshots and any
-request that names another project's index raise `CrossProjectAccess`. Unbound
-code can touch only indexes no project owns (the `visual_search_*` set).
+really sends. A project owns no index, so a request that names any index while a
+project is bound is refused with `CrossProjectAccess`; index-less searches,
+wildcards, `_all`, aliases, `_reindex`, `_sql` and snapshots are refused too.
+Unbound code can touch only the `visual_search_*` set.
 Workers are not bound to one project: each cycle they list active projects,
 skip paused ones and bind one project around that project's work. Scripts bind
 with `--project`.
@@ -259,14 +259,15 @@ cancelled and resumed. Undoing a combine is deleting the target project.
 
 ## Data model
 
-Two stores, split by what they hold. **PostgreSQL** holds the control data: what
-exists and how it is configured. **OpenSearch** holds the bulk data: images,
-items, boxes and their vectors. A row in one store names the other's documents
-by id only.
+Two stores. **PostgreSQL** holds everything a curation project has: the control data (what
+exists and how it is configured) and the record of the photos, items, boxes, claims, current
+state, vectors and summaries. **OpenSearch** holds only the global `visual_search_*` indexes of
+the core routes. The record's tables, the claim log, the fold and the vector tables are described
+in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
 | PostgreSQL (`src/db/models/`) | Holds |
 |---|---|
-| `projects`, `project_slugs`, `project_indexes`, `class_registries`, `project_classes`, `project_settings`, `project_keymaps`, `project_state` | Project records and retired slugs, the class registry (classes, names, hotkeys, the next class id), shared defaults, keymaps, the pause flag |
+| `projects`, `project_slugs`, `class_registries`, `project_classes`, `project_settings`, `project_keymaps`, `project_state` | Project records and retired slugs, the class registry (classes, names, hotkeys, the next class id), shared defaults, keymaps, the pause flag |
 | `config_documents`, `config_revisions`, `config_activations` | Prompt packs, region and ingest profiles, VLM endpoints, serving, cluster, near-duplicate and loop-preset documents |
 | `jobs`, `job_attempts`, `job_items`, `events`, `stream_worker_claims` | Every job, its attempts and items, the event stream, the stream workers' project claims |
 | `embedding_model_versions`, `embedding_spaces`, `embedding_reindex_runs` | The embedding registry |
@@ -275,19 +276,11 @@ by id only.
 | `assist_loop_*`, `vlm_usage_hourly` | The auto-label loop record and VLM usage |
 | `privacy_purges` | Counts-only record of every purge of stored faces or text |
 | `models`, `model_shares`, `training_runs`, `bakeoff_runs`, `serving_reports` | Promoted models, sharing, training and bake-off runs, which Triton server holds which model |
+| `photos`, `items`, `claims`, `detections`, `region_boxes`, `item_state`, `box_state`, `sum_deltas` and the summary tables, `vec.*` | The storage record: photos and their items, the claim log, machine results, the folded current state, tallies and one vector table per embedding space |
 
-| OpenSearch index role | Holds | Key fields |
-|---|---|---|
-| `images` | One document per ingested source image | `image_id`, `image_path`, `imohash`, `phash`, `capture`, `embedding` (512-d), `pe_embedding` (1024-d) |
-| `items` | One document per crop (item) | see below |
-
-**Items** carry the class (`class_id`, `class_name`, `class_source`,
-`class_validated`), the crop `bbox_norm` in the source frame, the served
-cluster (`cluster_partition_id`, `cluster_uid`, `cluster_state`, `cluster_score`,
-`cluster_margin`), the near-duplicate projection (`near_dup_group_id`,
-`near_dup_is_representative`, ...), quality and score fields, VLM
-provenance (`vlm_endpoint`, `vlm_model`, `vlm_prompt_pack`), import and combine
-provenance, and the region fields described next. The exact wire keys are in
+**Items** are rows in `items`; an item's class, boxes, flags and revisions are the fold of its
+machine results and its live claims (`item_state`, `box_state`). A person's decision is a claim, so
+a machine write cannot overwrite it. The exact wire keys are in
 [`contracts/json/item_wire.json`](../contracts/json/item_wire.json).
 
 **The class registry is a PostgreSQL table per project**, written with optimistic
@@ -304,12 +297,8 @@ registry at one moment. The ingest secondary detector, and the primary when
 `OP_INGEST_PRIMARY_ASSIGNS_CLASS` is set, resolve the registry class named like the model's
 output, never the output index.
 
-**Schema revisions.** One Alembic head (`src/db/migrations/versions/`):
-`0001_control_plane`, `0002_research_seams`, `0003_near_duplicates`,
-`0004_privacy_purges` (the `privacy_purges` table, whose CHECK keeps it to counts)
-and `0006_model_sharing_revision` (a monotonic `sharing_revision` on `models`).
+**Schema revisions.** One Alembic head (`src/db/migrations/versions/`).
 `db-migrate` applies them; the API and workers refuse to start at another revision.
-Revision `0007_region_text` is planned for the plate-text work and not on this branch.
 
 The global indexes (`visual_search_global`, `_vehicles`, `_people`, `_faces`,
 `_ocr`) belong to the inference API and are described in
@@ -333,16 +322,15 @@ ingest -> primary detector -> items (crops)
        -> review: per-box accept / reject / false positive / edit
 ```
 
-**Storage.** `region_boxes` is a `nested` field on the item, so a query such as
-"a box with detector X and state accepted" means one box. N=1 is a list of one
-box; there is no second code path. Element keys are fixed: `box_id` (`b1`, `b2`,
+**Storage.** A box is a row of `region_boxes` (its result) and `box_state` (its current
+state), so a query such as "a box with detector X and state accepted" means one box. N=1 is a
+list of one box; there is no second code path. Element keys are fixed: `box_id` (`b1`, `b2`,
 never reused inside an item), `bbox_norm`, `state`, `score`, `detector`,
 `detector_version`, `source`, `rejection_reason`, `text`, `text_raw`,
 `text_source`, `text_confidence`, `cluster_id`, `cluster_subid`,
-`cluster_distance`, `detected_at` and more. Per-box vectors are in the sibling
-nested field `region_box_embeddings` (`box_id`, `bbox_norm`, `embedding`), so
-an edit that rewrites the box list cannot silently delete embeddings. A vector
-whose box moved since it was computed is stale and dropped.
+`cluster_distance`, `detected_at` and more. Per-box vectors are rows of the box-target vector
+table of the project's primary space; a vector whose box moved since it was computed is stale and
+dropped.
 
 **Item summary fields**: `region_status`, `region_count`, `region_rejected_count`,
 `region_max_score`, `region_set_complete`, `region_revision` (bumped by any
@@ -485,19 +473,16 @@ time. Single-target forms:
 
 An encoder build is a **model version** (`embedding_model_versions`: model key, version,
 modalities, native dimension, distance, precision, the Triton models that serve it, the engine
-parity against the reference, licence). One vector field in one project index, written by one
+parity against the reference, licence). One vector table of one project, written by one
 model version for one target at one dimension, is a **space** (`embedding_spaces`). The registry
-stores the physical field names (`vector_field`, `state_field`, and for a box the `nested_path`);
-every reader takes them from a resolved space and never computes them (`src/domain/embedding_spaces.py`).
-A project's existing PE-Core layout is its default space under the 0.6.0 names (`pe_embedding`,
-`embedding_state`, `region_box_embeddings`), so nothing moves on upgrade.
+stores the table's name (`vector_table`, `vec.v<lock_key>_<target code>_<space_key>`); every reader
+takes it from a resolved space and never computes it (`src/domain/embedding_spaces.py`).
 
 - **Targets and roles.** A space targets `item`, `box`, `frame` or `item_text`. Per target one
   space is `primary` (always `ready`; search and clustering read it), others are `optional` or
-  `candidate`, at most three live per target. The index role is `images` or `items`.
+  `candidate`, at most three live per target.
 - **Lifecycle.** `POST /curation/projects/{project}/embedding/spaces` registers a space
-  (202), `.../spaces/{space_key}/build` fills it with a reindex run (202; a PIT scan,
-  an encoder pass, an OCC write guarded by box geometry, cancellable at
+  (202), `.../spaces/{space_key}/build` fills it with a reindex run (202; an encoder pass over the subjects, cancellable at
   `.../embedding/reindex-runs/{run_id}/cancel`), `.../promote` flips it to primary and
   `.../retire` removes it (202). The flip is one transaction fenced on the space `revision`,
   and bumps the project's config epoch so every worker re-resolves its spaces. A promote starts
@@ -779,9 +764,8 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
   are split from deployment totals per process (`src/config/api_pools.py`, formulas in
   [INSTALLATION.md](../INSTALLATION.md#api-worker-count)), so the count is a tuning knob and
   several replicas need only `API_WORKERS=1` and `OP_API_REPLICAS`.
-- OpenSearch heap is sized from RAM by the installer (half of RAM, clamped to 2-30 GB, `scripts/lib/opensearch_heap.sh`). Each
-  project adds two indexes, so watch the shard budget
-  ([INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing)).
+- OpenSearch heap is sized from RAM by the installer (half of RAM, clamped to 2-30 GB, `scripts/lib/opensearch_heap.sh`);
+  it serves the global indexes only ([INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing)).
 - Job state, events and claims live in PostgreSQL and the broker is Valkey, so API
   and worker replicas need no shared job directory. Several hosts also need a shared
   POSIX volume for uploads and exports; the GPU-arbiter overlay is

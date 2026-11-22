@@ -272,8 +272,8 @@ export interface Cluster {
   /** Members each review tab would show for this cluster, by tab id. A tab the store has not
    *  counted for this cluster is absent, never 0. */
   review_counts?: Record<string, number>;
-  /** The review queue sort key of a served cluster card: the live members not validated yet
-   *  (interim, owner question 14.3-1). Absent on a region cluster card, which has no review queue. */
+  /** The review queue sort key of a served cluster card: the live objects no person confirmed
+   *  yet (not validated). Absent on a region cluster card, which has no review queue. */
   needs_review_count?: number;
   /** Quality flag ids; labels and descriptions are the response's
    *  `flag_vocabulary`. */

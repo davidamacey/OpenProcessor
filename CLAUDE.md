@@ -38,13 +38,15 @@ and no GPU: `.venv/bin/python -m pytest tests/ -q --no-cov -m 'not live and not 
 ## Project overview
 
 OpenProcessor is a backend for computer-vision dataset curation and training
-with a fast inference API on NVIDIA Triton underneath. The API runs on FastAPI
-at port 4603.
+with a fast inference API on NVIDIA Triton underneath. Port 4603 is the Rust
+front (`api`, `native/op_server`): it answers `/live` and `/metrics/front` and
+forwards every other request to the FastAPI app (`api-py`, not published).
 
-- **Inference API** (`/detect`, `/faces`, `/embed`, `/search`, `/ingest`,
-  `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`): YOLO11 and
-  YOLO26 detection, SCRFD + ArcFace faces, MobileCLIP embeddings, PP-OCRv6.
-  Also served under `/v1`.
+- **Inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`,
+  `/ingest`, `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`,
+  `/jobs`): YOLO11 and YOLO26 detection, SCRFD + ArcFace faces, MobileCLIP
+  embeddings, PP-OCRv6. All but `/health` and `/jobs` are also served under
+  `/v1`.
 - **Curation subsystem** (`/curation`, no `/v1` twin): isolated projects,
   ingest, a region stage producing one or many boxes per item, VLM labeling,
   review, dataset import, combine, export, training and promotion. Cropwright
@@ -61,7 +63,7 @@ at port 4603.
 | `src/clients/` | Triton, OpenSearch (`curation_opensearch/` has the index bodies and mapping migrations), OCC helpers (`occ*.py`, the lock rule in `occ_locks.py`), PE encoder |
 | `src/db/` | PostgreSQL control plane: SQLAlchemy models, Alembic migrations (`migrations/versions/`), repositories (`repos/`), the session helpers `project_tx` and `deployment_tx` (`session.py`) |
 | `src/tasks/` | Celery app, the task modules (one per job family), the beat schedule and the reaper; routes for them are in `src/config/task_routes/` |
-| `src/config/` | `CurationConfig`, `RegionFields`, `DetectionProfile`, `RegionStatus`, project records and context, job kinds, task routes, retired-env guard |
+| `src/config/` | `CurationConfig`, `DetectionProfile`, `RegionStatus`, project records and context, job kinds, task routes, retired-env guard |
 | `src/domain/` | Pure rules and field vocabularies shared by clients and services (`region_boxes`, `history`, `embedding_state`, `item_text`, `audit_math`, `ingest_class_sources`); imports only `config` and `utils` |
 | `src/schemas/` | Wire models (`curation/`, `bakeoff/`, `embed`, `ingest`, ...); routers and services import them, they import neither |
 | `native/` | Rust workspace of the native frame engine: `gpu_frame` (general GPU parts), `frame_engine` (product part); `frame_engine/kernels/*.cu` is the one copy of the CUDA kernel sources, read by this Rust engine. Gates: `cargo fmt/clippy/test/deny` hooks scoped to `^native/`, CI job `native` |
@@ -181,13 +183,10 @@ body. The core route list is in [README.md](README.md#api-endpoints).
 ## Curation subsystem: rules that matter when editing
 
 - **Projects.** Every curation route is `/curation/projects/{project}/...`.
-  A project owns its OpenSearch indexes
-  (`{OP_PROJECT_INDEX_PREFIX}{slug}__{role}`), directories and class registry.
-  Code reads names through the bound project (`src/config/project_context.py`),
-  never through a constant. The OpenSearch guard
-  (`src/services/projects/guard.py`) refuses any request that reaches an index
-  the bound project does not own. Construct OpenSearch clients only through
-  the factory and `make_script_opensearch`. A script binds a project with
+  A project owns its rows in the record store (PostgreSQL), its directories and
+  its class registry; it owns no search index. Code reads names through the
+  bound project (`src/config/project_context.py`), never through a constant.
+  A script binds a project with
   `--project` (default `$OP_CURATION_PROJECT`, else `default`).
 - **Regions are lists.** `region_boxes` is a nested list per item; one region
   is a list of one. Box elements have fixed keys (`box_id`, `bbox_norm`, `state`,

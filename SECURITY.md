@@ -13,7 +13,7 @@ access control:
 - `DELETE /query/image/{id}` — deletes indexed data with no confirmation.
 - `DELETE /curation/projects/{project}/models/{model_name}` — unloads and
   removes a promoted model from Triton.
-- `DELETE /curation/projects/{project}` — deletes a project's indexes and
+- `DELETE /curation/projects/{project}` — deletes a project's rows and
   directories. A real delete needs only `?confirm=<slug>`.
 - `POST /ingest/directory` — performs an arbitrary server-side
   filesystem path read; anyone who can reach this endpoint can make the
@@ -33,7 +33,7 @@ control: any caller can address any project.
 Within that boundary, image bytes are authorized per object (OWASP API1:2023,
 [broken object level authorization](https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/)).
 `GET /curation/projects/{project}/images/{image_id}/file` and `/thumbnail` serve pixels
-by image id, and only when that project's own images index holds the id; any other id
+by image id, and only when that project's own record holds the photo; any other id
 answers the same 404 as an unknown one, and no route takes a file path, so one project
 cannot read, or probe for, what another ingested. What stays deployment-level is the list of
 mounted source roots and the folder walk an ingest source or bulk preview does to
@@ -207,7 +207,7 @@ send to a third party.
 
 Recognized text (OCR lines, region text, registration plates) is ordinary,
 searchable label data. Any caller that can reach the API can read and search
-it. Curation projects keep it in their own indexes and project delete removes
+it. Curation projects keep it in their own record rows and project delete removes
 it. The core `/search/ocr` index is deployment-wide and outside project
 isolation; empty it with `./openprocessor ocr purge --dry-run` (counts)
 and `--yes` (delete). It writes a counts-only

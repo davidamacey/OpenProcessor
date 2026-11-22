@@ -43,5 +43,4 @@ recovered by the reaper; see [Jobs](jobs.mdx).
   cache.
 - The GPU arbiter overlay is single-host.
 - Upgrades are stop-the-world: old and new processes never run together.
-- Each project adds two OpenSearch indexes; watch the shard budget
-  ([Memory, disk and storage](../deployment/sizing-and-storage.mdx)).
+- A project adds no OpenSearch index: its data is rows in PostgreSQL.

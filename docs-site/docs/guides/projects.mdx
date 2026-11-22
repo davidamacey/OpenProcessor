@@ -5,10 +5,10 @@ title: Projects
 
 # Projects
 
-A project is an isolated dataset workspace with its own OpenSearch indexes, directories,
+A project is an isolated dataset workspace with its own record rows, directories,
 class registry, prompt packs, region profiles, keymap and active VLM endpoint. A request is
 bound to one project by its URL, and the storage layer refuses any access that would reach
-another project's indexes.
+another project's rows.
 
 Examples assume `API=http://localhost:4603`.
 
@@ -35,7 +35,6 @@ Examples assume `API=http://localhost:4603`.
 
 | Resource | Location |
 |---|---|
-| Indexes | `<OP_PROJECT_INDEX_PREFIX><slug>__<role>` (default prefix `op_prj_`) |
 | Class registry, config documents, settings, jobs | PostgreSQL rows carrying the project id |
 | Exports | the store, `projects/<project key>/derived/exports/` (`<project key>` is the project's integer key) |
 | Bake-off eval sets | `<OP_PROJECTS_DATA_ROOT>/<slug>/bakeoff_eval/` |
@@ -69,7 +68,7 @@ The list has `projects` (each with `slug`, `status`, `revision`, `is_default`, `
 project's `counts` (images, items, validated) are exact totals read from the project's summaries.
 
 Create answers 202 with `project`, `warnings` and `keymap_clone_conflicts`. It writes a
-`building` record, creates indexes and directories, optionally clones settings, then flips to
+`building` record, creates directories, optionally clones settings, then flips to
 `active`; a failure midway leaves the record `failed`, never partly active.
 
 `clone_settings_from` names an `active` or `archived` project. `clone_axes` limits what is
@@ -98,7 +97,7 @@ curl -s -X DELETE "$API/curation/projects/cars?dry_run=true"
 curl -s -X DELETE "$API/curation/projects/cars?confirm=cars"
 ```
 
-The dry run lists `indexes`, `dirs`, `mlflow_experiment`, `promoted_models`, `running_jobs`,
+The dry run lists `dirs`, `mlflow_experiment`, `promoted_models`, `running_jobs`,
 `referenced_by` (other projects using its shared models) and `blocking` / `blocking_detail`.
 The real delete needs `confirm` equal to the slug and answers 202 with status `deleting`;
 removal runs in the background. Poll `GET /curation/projects/{project}` until 404, or follow

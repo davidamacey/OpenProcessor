@@ -65,8 +65,8 @@ ph_docs_selfhosted() {
     [[ -z "$ext" ]] || fail "openapi.json references external scripts: ${ext}"
 }
 
-# create_project_and_wait SLUG [STATE_KEY]: POST /projects answers 202 `building` and builds the
-# indexes in a job; waits for `active`, stops at `failed` or the phase timeout. STATE_KEY, when
+# create_project_and_wait SLUG [STATE_KEY]: POST /projects answers 202 `building` and finishes the
+# create in a job; waits for `active`, stops at `failed` or the phase timeout. STATE_KEY, when
 # given, is set to 1 as soon as the create is accepted (cleanup deletes what exists by then).
 create_project_and_wait() {
     local slug="$1" key="${2:-}"

@@ -13,30 +13,24 @@ PostgreSQL, OpenSearch and Valkey data belong on SSD or NVMe. Set `OP_DATA_DIR` 
 directory there; the installer and `./openprocessor status` warn when the data sits on a rotating
 disk. Details and the move procedure: [Storage and sizing](../operations/storage.mdx#put-the-databases-on-ssd-or-nvme-op_data_dir).
 
-## OpenSearch heap and shards
+## OpenSearch heap
 
 The installer sets `OPENSEARCH_HEAP` to half of host RAM, never below 2 GB and
 never above 30 GB (the JVM's compressed-pointer limit is about 31 GB). Minimum
 and maximum heap are equal (`-Xms` equals `-Xmx`), memory is locked
 (`bootstrap.memory_lock`, `memlock` unlimited) and the file limit is 65536.
 
-| Host RAM | Heap | Soft shard budget (20 per heap GB) |
-|---|---|---|
-| under 6 GiB | 2g | 40 |
-| 8 GiB | 4g | 80 |
-| 16 GiB | 8g | 160 |
-| 32 GiB | 16g | 320 |
-| 60 GiB and up | 30g (cap) | 600 |
+| Host RAM | Heap |
+|---|---|
+| under 6 GiB | 2g |
+| 8 GiB | 4g |
+| 16 GiB | 8g |
+| 32 GiB | 16g |
+| 60 GiB and up | 30g (cap) |
 
-A heap you set in `.env` is never overwritten. Every project adds six shards
-(six single-shard indexes). The budget is heap GB times `OP_SHARDS_PER_HEAP_GB`
-(default 20), so a 16 GiB host holds about 26 projects within the budget.
-
-Creating a project is not checked against the budget: the figure sizes the heap, and
-the API neither warns nor refuses a create for the cluster's shard count.
-
-The installer summary prints the heap and the budget, for example `OpenSearch  : heap 4g, soft shard budget 80 (20 shards per heap GB)`. To make room, raise `OPENSEARCH_HEAP` (about 1 GB per 20 shards) and run
-`./openprocessor restart opensearch`.
+A heap you set in `.env` is never overwritten. A project adds no OpenSearch index, so the
+heap serves the core search indexes only (visual search and the stored core routes). To change
+it, edit `OPENSEARCH_HEAP` and run `./openprocessor restart opensearch`.
 
 ### Host kernel setting
 
