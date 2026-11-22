@@ -181,6 +181,21 @@ async def test_a_busy_source_is_refused(
 
 
 @pytest.mark.asyncio
+async def test_a_summary_compaction_on_a_source_does_not_block_a_combine(
+    record_world: RecordWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The periodic compaction rewrites tallies, not items or classes, and starts on its own."""
+    from src.services.projects import busy
+
+    world = record_world
+    await _two_sources(world)
+    compaction = busy.JobRef(kind='sum_compact', job_id='01a2026f-6ecb-7a65-96bb-954fae26ca79')
+    monkeypatch.setattr(busy, '_active_job_rows', lambda record: [compaction])
+    result = await _preview(world, world.request(['cars-a', 'cars-b'], FULL_MAPPING))
+    assert not [e for e in result.errors if e.code == 'source_busy']
+
+
+@pytest.mark.asyncio
 async def test_preview_sha_changes_when_a_source_changes(record_world: RecordWorld) -> None:
     world = record_world
     await _two_sources(world)

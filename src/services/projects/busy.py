@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from src.config.job_kinds import KINDS
 from src.config.project_context import ProjectHasNoIdError
 from src.db.engine import get_poll_engine
 from src.db.session import sync_deployment_tx
@@ -119,4 +120,14 @@ def running_jobs(record: ProjectRecord) -> list[JobRef]:
     return [*_active_job_rows(record), *_detection_worker_inflight(record)]
 
 
-__all__ = ['JobRef', 'running_jobs']
+def blocking_jobs(record: ProjectRecord) -> list[JobRef]:
+    """The busy jobs that block an archive, a delete or a combine source: ``running_jobs`` without
+    the maintenance kinds (a summary compaction rewrites tallies, not items, classes or boxes)."""
+    return [
+        j
+        for j in running_jobs(record)
+        if not ((kind := KINDS.get(j.kind)) is not None and kind.maintenance)
+    ]
+
+
+__all__ = ['JobRef', 'blocking_jobs', 'running_jobs']

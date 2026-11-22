@@ -7,9 +7,9 @@ runs through the harness API, and the assertions read the stores: 0 failed photo
 stored photo carries the object reference ``s3://<bucket>/<key>#etag=<etag>`` of the version that
 was fetched.
 
-MinIO's credentials are read from the environment (``AWS_ACCESS_KEY_ID``, ``AWS_SECRET_ACCESS_KEY``)
-or, when those are unset, from ``artifacts_local/minio-live.env``, the file the compose overlay
-reads. Nothing here prints them.
+The overlay's credentials are the fixed throwaway values of the disposable harness (the module
+constants below), the way ``compose.yml`` fixes the harness's database secrets. A stack without the
+overlay has no MinIO: the module is then skipped with that reason (``_classes.NEEDS_S3_OVERLAY``).
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from botocore.config import Config
 
 from . import _compose
 from ._ingest_support import IngestProject, ingest_project, picture
-from .conftest import REPO_ROOT, wait_for_state
+from .conftest import wait_for_state
 
 
 if TYPE_CHECKING:
@@ -37,36 +37,21 @@ pytestmark = pytest.mark.live
 BULK_TERMINAL = ('completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted')
 OBJECTS_COLOURS = ((200, 30, 30), (30, 200, 30))
 BULK_COLOURS = ((30, 30, 200), (220, 220, 30), (30, 220, 220))
-CREDENTIAL_FILE = REPO_ROOT / 'artifacts_local' / 'minio-live.env'
-
-
-def _credentials() -> tuple[str, str]:
-    key, secret = os.environ.get('AWS_ACCESS_KEY_ID'), os.environ.get('AWS_SECRET_ACCESS_KEY')
-    if key and secret:
-        return key, secret
-    assert CREDENTIAL_FILE.is_file(), (
-        f'MinIO credentials: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY or create {CREDENTIAL_FILE} '
-        '(docker/test/compose.s3.yml says how)'
-    )
-    values = dict(
-        line.split('=', 1)
-        for line in CREDENTIAL_FILE.read_text().splitlines()
-        if '=' in line and not line.lstrip().startswith('#')
-    )
-    return values['AWS_ACCESS_KEY_ID'].strip(), values['AWS_SECRET_ACCESS_KEY'].strip()
+# docker/test/compose.s3.yml fixes the same values for MinIO and the services that read it.
+ACCESS_KEY = 'verify-s3-access'
+SECRET_KEY = 'verify-s3-secret'  # nosec B105 - the throwaway credential of the disposable harness
 
 
 @pytest.fixture(scope='module')
 def bucket() -> tuple[Any, str]:
     """A boto3 client on the harness MinIO and the allowed bucket (made when missing)."""
-    key, secret = _credentials()
     port = os.environ.get('S3TEST_PORT', '5392')
     client = boto3.client(
         's3',
         endpoint_url=f'http://127.0.0.1:{port}',
         region_name='us-east-1',
-        aws_access_key_id=key,
-        aws_secret_access_key=secret,
+        aws_access_key_id=ACCESS_KEY,
+        aws_secret_access_key=SECRET_KEY,
         config=Config(s3={'addressing_style': 'path'}, connect_timeout=5, read_timeout=30),
     )
     name = os.environ.get('S3TEST_BUCKET', 'op-s3-test')

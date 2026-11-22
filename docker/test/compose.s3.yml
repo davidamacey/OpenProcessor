@@ -17,18 +17,17 @@
 #   (the Python API, which lists and checks them) and jobs-worker (which runs a bulk ingest) reach it as http://minio:9000, and MinIO reaches the
 #   webhook at http://front:8000.
 # * The only published port is on 127.0.0.1.
-# * Credentials are NOT in this file: these three services read
-#   artifacts_local/minio-live.env (in the repo root) (gitignored; keys MINIO_ROOT_USER,
-#   MINIO_ROOT_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY). Create it
-#   with random values before the first start.
+# * The credentials are fixed throwaway values of this disposable stack, like the harness's own
+#   database secrets (verify-data-init in compose.yml): no file to create, and
+#   tests/live/test_live_s3_sources.py knows them. Never use them anywhere else.
 # * The data lives in the named volume s3test_data (removed by the line above).
 # * Only the api, front and jobs-worker containers learn the endpoint and the allow-list, as
 #   OP_S3_* literals here (no .env edit). The allow-list is the one test bucket.
 # =============================================================================
 x-s3-client: &s3-client
-  env_file:
-    - ../../artifacts_local/minio-live.env
   environment:
+    - AWS_ACCESS_KEY_ID=verify-s3-access
+    - AWS_SECRET_ACCESS_KEY=verify-s3-secret
     - OP_S3_ALLOWED=${S3TEST_BUCKET:-op-s3-test}
     - OP_S3_ENDPOINT_URL=http://minio:9000
     - OP_S3_REGION=us-east-1
@@ -39,8 +38,9 @@ services:
     profiles: ['s3test']
     image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server /data
-    env_file:
-      - ../../artifacts_local/minio-live.env
+    environment:
+      - MINIO_ROOT_USER=verify-s3-access
+      - MINIO_ROOT_PASSWORD=verify-s3-secret
     ports:
       - '127.0.0.1:${S3TEST_PORT:-5392}:9000'
     volumes:

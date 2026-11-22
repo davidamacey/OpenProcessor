@@ -16,6 +16,7 @@ from src.services.projects import lifecycle
 from src.services.projects.combine import runs
 from src.services.projects.combine.execute import load_plan, plan_documents
 from src.services.projects.combine.models import (
+    CLONE_AXES,
     CombineIssue,
     CombinePreview,
     CombineRequest,
@@ -37,9 +38,6 @@ from src.services.rejections import rejection
 logger = get_logger(__name__)
 
 RESUMABLE_STATUSES = frozenset({'interrupted', 'paused'})
-
-# The target is a new project: its own keymap and classes are not cloned.
-_CLONE_AXES = ['settings_defaults', 'activations', 'prompt_packs']
 
 _SLUG_ERRORS = frozenset({'slug_taken', 'slug_retired', 'slug_invalid'})
 
@@ -110,9 +108,11 @@ def _unreadable(
 
 
 async def start(request: CombineStartRequest) -> dict[str, str]:
-    """Validate, create the ``building`` target, persist the plan and queue the job.
+    """Validate, claim the ``building`` target, persist the plan and queue the job.
 
-    Returns ``{job_id, target}``; the work runs in a worker (``combine``, scope: the target).
+    Returns ``{job_id, target}``; the work runs in a worker (``combine``, scope: the target),
+    which builds the target's directories and vector tables first: the API holds no ``op_vector``
+    credential.
     """
     plain = CombineRequest.model_validate(request.model_dump(exclude={'expected_preview_sha'}))
     result, analysis = await preview(plain)
@@ -132,14 +132,13 @@ async def start(request: CombineStartRequest) -> dict[str, str]:
         )
     params, document = plan_documents(analysis, result.preview_sha)
     slugs = [r.slug for r in analysis.records]
-    target, _warnings = await lifecycle.create_project(
+    target = await lifecycle.claim_project(
         slug=request.target.slug,
         display_name=request.target.display_name,
         description=request.target.description,
         clone_settings_from=request.settings_from,
-        clone_axes=_CLONE_AXES if request.settings_from else None,
+        clone_axes=CLONE_AXES if request.settings_from else None,
         origin={'kind': 'combine', 'sources': slugs},
-        activate=False,
     )
 
     async def with_rows(session: Any, job: Any) -> None:

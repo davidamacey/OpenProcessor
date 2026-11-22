@@ -1,12 +1,6 @@
 # Tests that are red until a named slice of chapter 2: one `<node id> <slice>` per line.
 # Whole files are listed by their function ids (a function id covers every parametrization).
 # Each slice removes its own lines; the list is empty when the chapter ends (lane S9a deletes it).
-tests/live/test_live_seed_from_detector.py::test_seed_matches_the_detector_block S1a-ii
-tests/live/test_class_registry_live.py::test_eight_processes_add_eight_distinct_classes_and_one_shared S1a-ii
-tests/live/test_class_registry_live.py::test_the_routes_read_and_write_the_same_registry S1a-ii
-tests/live/test_live_images.py::test_gallery_sort_and_cursor_are_stable S1a-ii
-tests/live/test_live_images.py::test_image_detail_items_equal_the_crops_listing S1a-ii
-tests/live/test_live_images.py::test_pixels_are_served_by_image_id S1a-ii
 frontend/e2e/live/test_map_renders.py::test_map_renders_a_canvas_when_photos_have_gps S1a-ii
 frontend/e2e/live/test_writes.py::test_ingest_lands_in_the_project_status S1a-ii
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/ingest] S1a-ii
@@ -14,24 +8,10 @@ frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/workspace?view
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/workspace?view=gallery] S1a-ii
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/map] S1a-ii
 tests/live/test_live_classes.py::test_merge_success_relabels_items S2a-ii
-tests/live/test_live_classes.py::test_registry_lists_the_seeded_classes_with_live_counts S2b
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/dashboard] S2b
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/classes] S2b
-tests/live/test_live_embedding_state.py::test_item_reads_carry_embedding_states S3
-tests/live/test_live_embedding_state.py::test_dataset_stats_break_down_embedding S3
-tests/live/test_live_embedding_state.py::test_ordered_page_reports_unembedded S3
-tests/live/test_live_generic_detector.py::test_policy_round_trip_and_revision_check S3
-tests/live/test_live_generic_detector.py::test_selected_mode_needs_a_criterion S3
-tests/live/test_live_generic_detector.py::test_preview_counts_the_stored_items_and_writes_nothing S3
-tests/live/test_live_generic_detector.py::test_the_shared_filter_applies_to_every_list_route S3
-tests/live/test_live_generic_detector.py::test_bulk_exclude_on_a_selection_dry_run_changes_nothing S3
-tests/live/test_live_generic_detector.py::test_embed_missing_dry_run_reports_exact_counts S3
-tests/live/test_live_generic_detector.py::test_region_box_edit_reports_the_vector_refresh S3
-tests/live/test_live_regions.py::test_region_browse_reflects_the_human_edits S4a
 tests/live/test_live_regions.py::test_training_candidate_cohorts_are_queryable S4a
-tests/live/test_live_regions.py::test_region_stage_pause_resume_round_trip S4a
 tests/live/test_live_ocr.py::test_ocr_predict_returns_the_pipeline_text_and_boxes S4a
-tests/live/test_live_ocr.py::test_ocr_predict_filters_by_recognition_score_and_refuses_an_empty_upload S4a
 frontend/e2e/live/test_data_agreement.py::test_dashboard_cluster_count_agrees_with_stats_dataset S4a
 frontend/e2e/live/test_data_agreement.py::test_dashboard_labeled_total_is_the_served_total_and_its_rows_add_up S4a
 frontend/e2e/live/test_data_agreement.py::test_region_queue_total_agrees_with_review_regions S4a
@@ -45,44 +25,17 @@ frontend/e2e/live/test_data_agreement.py::test_gallery_total_agrees_with_images_
 frontend/e2e/live/test_deep_link.py::test_deep_link_lands_on_the_requested_crop S4a
 frontend/e2e/live/test_writes.py::test_region_confirm_then_undo S4b
 frontend/e2e/live/test_writes.py::test_editor_draws_moves_deletes_and_undoes_in_the_browser S4b
-tests/live/test_one_vs_n.py::test_sequential_scenario_has_an_empty_diff S5
-tests/live/test_one_vs_n.py::test_concurrent_scenario_keeps_its_invariants S5
-tests/live/test_one_vs_n.py::test_pool_sizes_follow_the_worker_knob S5
-tests/live/test_live_clusters.py::test_region_clustering_partitions_the_region_pool S6a
-tests/live/test_live_clusters.py::test_region_cluster_cards_list_the_serving_clusters S6a
-tests/live/test_live_clusters.py::test_fp_centroid_build_then_suspected_false_positives S6a
-tests/live/test_live_clusters.py::test_embedding_scorers_report_their_missing_prerequisite S6a
-tests/live/test_live_clusters.py::test_scores_cancel_on_an_idle_job_is_a_no_op S6a
-tests/live/test_live_clusters.py::test_unknown_scorer_is_rejected S6a
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/workspace?view=clusters] S6c
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/workspace?view=clusters&class_name={region_class}] S6c
-tests/live/test_live_combine.py::test_combine_preview_refuses_an_unknown_source S7a
-tests/live/test_live_train.py::test_preflight_reports_checks_and_queues_no_run S7b-i
-tests/live/test_live_train.py::test_start_queues_a_run_and_stops_no_container S7b-i
 tests/live/test_live_train.py::test_fake_trainer_drives_the_run_to_finished S7b-i
 tests/live/test_live_train.py::test_manifest_is_served_for_a_finished_run S7b-i
-tests/live/test_live_train.py::test_cancel_stops_the_run_at_an_epoch_boundary S7b-i
-tests/live/test_live_train.py::test_unknown_job_id_is_a_404 S7b-i
-tests/live/test_live_train.py::test_campaign_submit_then_cancel_campaign S7b-i
-tests/live/test_live_train.py::test_profiles_and_presets_are_served S7b-i
-tests/live/test_live_train_promote.py::test_train_finishes_then_promote_succeeds_and_the_model_is_listed S7b-i
-tests/live/test_live_models_promote.py::test_upload_refuses_a_file_that_is_not_a_checkpoint S7b-i
-tests/live/test_live_models_promote.py::test_upload_validates_queues_and_completes_through_the_worker S7b-i
-tests/live/test_live_models_promote.py::test_export_refuses_a_bad_name_and_an_unknown_model S7b-i
-tests/live/test_live_models_promote.py::test_promote_is_gated_below_the_score_bar S7b-i
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/train] S7b-i
 tests/live/test_live_export.py::test_export_writes_labels_artifacts_and_flips_the_current_symlink S7b-ii
 tests/live/test_live_export.py::test_export_is_deterministic_across_two_tags S7b-ii
-tests/live/test_live_export.py::test_export_status_and_dataset_listing_see_both_runs S7b-ii
 tests/live/test_live_export.py::test_registry_artifact_is_served_byte_for_byte S7b-ii
-tests/live/test_live_export.py::test_unknown_export_artifact_is_a_404 S7b-ii
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/export] S7b-ii
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/review?tab=new_class_proposals] S8a-ii
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/review?tab=classifier_blind_spots] S8b
-tests/live/test_live_open_vocab.py::test_schema_and_template S8d
-tests/live/test_live_open_vocab.py::test_lifecycle_and_activation_gate S8d
-tests/live/test_live_open_vocab.py::test_reprocess_without_an_active_set_is_refused S8d
-tests/live/test_live_open_vocab.py::test_image_selectors_refuse_item_scopes S8d
 frontend/e2e/live/test_writes.py::test_draw_move_delete_survive_a_redetect S8d
 
 # S7b-ii: the export selects through validated_export_query (the search form) and item_write_fields, which a record project has no state field for.

@@ -17,6 +17,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import socket
 import subprocess  # nosec B404 - drives the harness's own compose project
 import time
 import uuid
@@ -348,6 +349,22 @@ def _is_internal_index(name: str) -> bool:
     return name.startswith(_INTERNAL_INDEX_PREFIXES)
 
 
+S3_OVERLAY_MISSING = (
+    'needs the S3 overlay: no MinIO listens on the S3TEST_PORT; bring it up with '
+    '-f docker/test/compose.s3.yml --profile s3test (docker/test/README.md, "The S3 overlay")'
+)
+
+
+def _s3_overlay_listening() -> bool:
+    """Whether the overlay's MinIO accepts connections on its loopback port."""
+    port = int(os.environ.get('S3TEST_PORT', '5392'))
+    try:
+        with socket.create_connection(('127.0.0.1', port), timeout=2.0):
+            return True
+    except OSError:
+        return False
+
+
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Mark every live test whose module is not classified isolated ``live_serial``.
@@ -355,11 +372,14 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     ``-m 'live and not live_serial'`` is the part that may run on several xdist workers; see
     ``_classes.py``. Runs first so the ``-m`` expression sees the marker.
     """
-    from tests.live._classes import ISOLATED
+    from tests.live._classes import ISOLATED, NEEDS_S3_OVERLAY
 
+    no_s3 = pytest.mark.skip(reason=S3_OVERLAY_MISSING)
     for item in items:
         if Path(str(item.path)).parent == Path(__file__).parent and item.path.stem not in ISOLATED:
             item.add_marker(pytest.mark.live_serial)
+        if item.path.stem in NEEDS_S3_OVERLAY and not _s3_overlay_listening():
+            item.add_marker(no_s3)
 
 
 @pytest.fixture(scope='session', autouse=True)

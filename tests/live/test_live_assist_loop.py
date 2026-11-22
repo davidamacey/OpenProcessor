@@ -295,7 +295,10 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     propagated = {i: d for i, d in after.items() if d.get('class_source') == 'assist_propagated'}
     assert len(propagated) == state['totals']['items_propagated']
     for doc in propagated.values():
-        assert doc['class_detector_version'] == loop_id
+        # The record names the opinion's analyser; the loop owns its writes by their label
+        # operation, which the rollback dry run below counts.
+        assert doc['class_detector'] == 'assist_propagate'
+        assert doc['class_detector_version'] == '1'
         assert doc['class_name'] == 'box'
         assert doc['class_validated'] is False
     _assert_locked_items_untouched(loop_project['before'], after, loop_project)

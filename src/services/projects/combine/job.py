@@ -16,7 +16,10 @@ from src.db.models.datasets import CombineRun
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.projects import lifecycle
 from src.services.projects.combine.execute import load_plan, run_combine
+from src.services.projects.combine.models import CLONE_AXES
+from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
+from src.services.projects.store import get_row
 
 
 if TYPE_CHECKING:
@@ -50,6 +53,21 @@ def _settle_for(target: ProjectRecord) -> Callable[[bool], Awaitable[None]]:
     return settle
 
 
+async def _build_target(slug: str, settings_from: str | None) -> None:
+    """The target's directories, vector tables, cloned settings and class seed. The API claimed
+    the ``building`` row but holds no ``op_vector`` credential; every step checks what exists, so
+    a resume builds the same project again."""
+    record = record_from_row(await get_row(slug))
+    if record.status != 'building':
+        return
+    await lifecycle.build_project(
+        record,
+        clone_settings_from=settings_from,
+        clone_axes=CLONE_AXES if settings_from else None,
+        activate=False,
+    )
+
+
 async def _location_policy_of(target: ProjectRecord) -> str:
     with bind_project(target):
         return await get_location_policy()
@@ -65,6 +83,7 @@ async def run_combine_job(ctx: JobContext) -> dict[str, Any] | None:
     if document is None:
         raise CombineJobError(f'job {ctx.job_id} has no combine run')
     plan = load_plan(ctx.params, document)
+    await _build_target(str(ctx.project_slug), plan.request.settings_from)
     target = await _lookup(str(ctx.project_slug))
     sources = [await _lookup(s.project) for s in plan.request.sources]
     return await run_combine(

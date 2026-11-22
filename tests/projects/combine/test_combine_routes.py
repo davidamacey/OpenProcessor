@@ -41,11 +41,17 @@ def _body(**extra: Any) -> dict[str, Any]:
 async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, monkeypatch):
     world = record_world
     await build(world)
-    calls: dict[str, list[Any]] = {'create': [], 'finish': [], 'bound': []}
+    calls: dict[str, list[Any]] = {'create': [], 'build': [], 'finish': [], 'bound': []}
 
-    async def create_project(**kwargs: Any):
+    async def claim_project(**kwargs: Any):
         calls['create'].append(kwargs)
-        return await world.project(kwargs['slug'], [], status='building'), []
+        record = await world.project(kwargs['slug'], [], status='building')
+        sql(world.pg, "UPDATE projects SET status = 'building' WHERE id = %s", record.id)
+        return record
+
+    async def build_project(record: Any, **kwargs: Any):
+        calls['build'].append((record.slug, kwargs))
+        return []
 
     async def finish_building(record: Any, *, ok: bool = True):
         calls['finish'].append((record.slug, ok))
@@ -58,7 +64,8 @@ async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, 
         return await real_copy(ctx, source_index, page)
 
     monkeypatch.setattr(execute.record_copy, 'copy_page', spying_copy)
-    monkeypatch.setattr(lifecycle, 'create_project', create_project)
+    monkeypatch.setattr(lifecycle, 'claim_project', claim_project)
+    monkeypatch.setattr(lifecycle, 'build_project', build_project)
     monkeypatch.setattr(lifecycle, 'finish_building', finish_building)
     app = FastAPI()
     app.include_router(global_router, prefix='/curation')
@@ -108,7 +115,9 @@ async def test_start_inserts_one_queued_job_with_its_rows_and_sends_one_message(
         (1, 'cars-b'),
     ]
     assert api.calls['create'][0]['origin']['kind'] == 'combine'  # type: ignore[attr-defined]
-    assert api.calls['create'][0]['activate'] is False  # type: ignore[attr-defined]
+    assert 'activate' not in api.calls['create'][0]  # type: ignore[attr-defined]
+    # the API holds no op_vector credential: it claims the row and builds nothing
+    assert api.calls['build'] == []  # type: ignore[attr-defined]
     status = (await api.get(f'/curation/projects/combine/{job_id}')).json()
     assert status['status'] == 'queued'
     assert status['sources'] == ['cars-a', 'cars-b']
@@ -143,6 +152,10 @@ async def test_the_task_runs_in_the_target_scope_and_activates_it(
     assert job['report']['images_copied'] == 5
     assert job['next_steps'][0]['action'] == 'recluster'
     assert set(api.calls['bound']) == {'combined'}  # type: ignore[attr-defined]
+    # the job builds the building target (no settings clone: none was asked for) before it fills it
+    assert api.calls['build'] == [  # type: ignore[attr-defined]
+        ('combined', {'clone_settings_from': None, 'clone_axes': None, 'activate': False})
+    ]
     assert api.calls['finish'] == [('combined', True)]  # type: ignore[attr-defined]
     target = record_world.records['combined']
     assert sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', target.id) == [(5,)]
@@ -155,6 +168,30 @@ async def test_the_task_runs_in_the_target_scope_and_activates_it(
         'added',
     )
     assert pending == [('image', 5), ('item', 5)]
+
+
+@pytest.mark.asyncio
+async def test_the_job_clones_the_settings_of_the_chosen_source_into_the_target(
+    api: httpx.AsyncClient, worker_app, producer
+) -> None:
+    body = _body(settings_from='cars-a')
+    preview = (await api.post('/curation/projects/combine/preview', json=body)).json()
+    started = await api.post(
+        '/curation/projects/combine', json={**body, 'expected_preview_sha': preview['preview_sha']}
+    )
+    assert started.status_code == 202, started.text
+    assert api.calls['build'] == []  # type: ignore[attr-defined]
+    await _run_task(worker_app, started.json()['job_id'])
+    assert api.calls['build'] == [  # type: ignore[attr-defined]
+        (
+            'combined',
+            {
+                'clone_settings_from': 'cars-a',
+                'clone_axes': ['settings_defaults', 'activations', 'prompt_packs'],
+                'activate': False,
+            },
+        )
+    ]
 
 
 @pytest.mark.asyncio

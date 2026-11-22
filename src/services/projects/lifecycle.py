@@ -32,8 +32,8 @@ from src.services.projects.lifecycle_checks import (
     _last_active_check,
     _require_revision,
     _require_transition,
+    blocking_jobs,
     busy_message,
-    running_jobs,
 )
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.registry import get_project_registry
@@ -115,7 +115,7 @@ async def create_vector_tables(record: ProjectRecord) -> list[str]:
     return await create_space_tables(record.lock_key, spaces)
 
 
-async def create_project(
+async def claim_project(
     *,
     slug: str,
     display_name: str,
@@ -123,17 +123,14 @@ async def create_project(
     clone_settings_from: str | None = None,
     clone_axes: list[str] | None = None,
     origin: dict | None = None,
-    activate: bool = True,
-) -> tuple[ProjectRecord, list[dict[str, Any]]]:
-    """Validate, row ``building`` (Postgres first), then :func:`build_project`.
+    stages: CreateStages | None = None,
+) -> ProjectRecord:
+    """Validate and write the ``building`` row (Postgres first), nothing else.
 
-    The create route does not call this: it queues the ``project_create`` job, whose handler runs
-    :func:`build_project`. A combine's target is created here, in its own job.
-
-    ``origin`` is stored on the row (a combine's target names its job and sources).
-    ``activate=False`` stops with the verified record still ``building`` for a caller that fills
-    the project first and then calls :func:`finish_building`."""
-    stages = CreateStages()
+    No directory, vector table or clone is made: those need the ``op_vector`` role, which only the
+    job workers hold, so an API request that claims a slug leaves :func:`build_project` to a job.
+    ``origin`` is stored on the row (a combine's target names its sources)."""
+    stages = stages or CreateStages()
     await validate_create(
         slug=slug,
         clone_settings_from=clone_settings_from,
@@ -147,17 +144,37 @@ async def create_project(
                 slug, display_name=display_name, description=description, origin=origin
             ),
         )
-    record = record_from_row(row)
+    return record_from_row(row)
+
+
+async def create_project(
+    *,
+    slug: str,
+    display_name: str,
+    description: str = '',
+    clone_settings_from: str | None = None,
+    clone_axes: list[str] | None = None,
+) -> tuple[ProjectRecord, list[dict[str, Any]]]:
+    """:func:`claim_project`, then :func:`build_project`, in the calling process.
+
+    Only a process that holds the ``op_vector`` role may call this; the create route queues the
+    ``project_create`` job instead, and a combine claims its target and builds it in its job."""
+    stages = CreateStages()
+    record = await claim_project(
+        slug=slug,
+        display_name=display_name,
+        description=description,
+        clone_settings_from=clone_settings_from,
+        clone_axes=clone_axes,
+        stages=stages,
+    )
     warnings = await build_project(
         record,
         clone_settings_from=clone_settings_from,
         clone_axes=clone_axes,
-        activate=activate,
         stages=stages,
     )
-    if activate:
-        record = record_from_row(await get_row(record.slug))
-    return record, warnings
+    return record_from_row(await get_row(record.slug)), warnings
 
 
 async def build_project(
@@ -354,7 +371,7 @@ async def archive_project(
     record = await _get_mutable_record(slug)
     _require_transition(record, 'archive', ARCHIVABLE_STATUSES)
     _require_revision(record, expected_revision)
-    jobs = await running_jobs(record)
+    jobs = await blocking_jobs(record)
     if jobs:
         raise rejection(
             409,

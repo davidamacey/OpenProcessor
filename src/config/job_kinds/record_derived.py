@@ -16,6 +16,7 @@ KINDS: tuple[JobKind, ...] = (
         hard_limit_s=6 * 60,
         max_queue_wait_s=15 * 60,
         exclusive_group='sum_compact',
+        maintenance=True,
     ),
     JobKind(
         name='fold_rebuild',

@@ -177,7 +177,7 @@ async def resolve_sources(
             )
         elif jobs := [
             j
-            for j in busy.running_jobs(record)
+            for j in busy.blocking_jobs(record)
             if not (j.kind == 'combine' and j.job_id == ignore_job)
         ]:
             errors.append(

@@ -26,23 +26,17 @@ S3_KEYS = {
     'OP_S3_ENDPOINT_URL': 'http://minio:9000',
     'OP_S3_REGION': 'us-east-1',
     'OP_S3_PATH_STYLE': '1',
-    'AWS_ACCESS_KEY_ID': 'test-key',
-    'AWS_SECRET_ACCESS_KEY': 'test-secret',
+    'AWS_ACCESS_KEY_ID': 'verify-s3-access',
+    'AWS_SECRET_ACCESS_KEY': 'verify-s3-secret',
 }
 
 
 def _render(tmp_path: Path) -> dict[str, dict[str, object]]:
-    """Render the pair from a copy: the overlay reads `artifacts_local/minio-live.env` of the
-    repository root, a gitignored file a checkout does not have."""
+    """Render the pair from a copy of the two files: the overlay needs no file of the checkout."""
     folder = tmp_path / 'docker' / 'test'
     folder.mkdir(parents=True)
     for name in ('compose.yml', 'compose.s3.yml'):
         shutil.copy(HARNESS_DIR / name, folder / name)
-    credentials = tmp_path / 'artifacts_local'
-    credentials.mkdir()
-    (credentials / 'minio-live.env').write_text(
-        'AWS_ACCESS_KEY_ID=test-key\nAWS_SECRET_ACCESS_KEY=test-secret\n'
-    )
     done = subprocess.run(
         [
             'docker',

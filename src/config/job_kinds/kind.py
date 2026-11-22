@@ -24,6 +24,10 @@ class JobKind:
     ``exclusive_group`` / ``exclusive_scope``: at most one active job per (project, group,
     scope value); the scope names the ``params`` key whose value narrows the group, ``''``
     meaning the whole project. ``None`` means no exclusivity.
+
+    ``maintenance``: a job the system starts on its own to keep derived data tidy (a summary
+    compaction). It never changes an item, a class or a box, so it does not block an archive, a
+    delete or a combine source; a delete still cancels it and waits for it to stop.
     """
 
     name: str
@@ -40,6 +44,7 @@ class JobKind:
     pausable: bool = False
     slice_s: int | None = None
     gpu_affinity: GpuAffinity = 'none'
+    maintenance: bool = False
 
     def __post_init__(self) -> None:
         if self.queue not in TaskQueues.ALL:
