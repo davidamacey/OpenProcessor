@@ -4,6 +4,7 @@ copies are kept for them; Escape and Cancel erase nothing."""
 
 from __future__ import annotations
 
+import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from people_stub import KEPT_SENTENCE, serve_people
 from playwright.sync_api import expect
@@ -103,3 +104,21 @@ def test_a_failed_count_shows_the_reason_and_cannot_be_confirmed(stub, page, app
     )
     expect(dialog.get_by_role('button', name='Forget Ana')).to_be_disabled()
     assert _non_dry_forgets(stub) == []
+
+
+@pytest.mark.parametrize('width', [1440, 430])
+def test_a_failed_forget_says_why_inside_the_dialog_above_its_buttons(stub, page, app_url, width):
+    data = serve_people(stub)
+    dialog = _open_dialog(page, app_url, data)
+    page.set_viewport_size({'width': width, 'height': 900})
+    expect(dialog.get_by_test_id('forget-counts')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    sentence = 'The faces could not be erased. Nothing was changed; try again in a moment.'
+    stub.on('POST', r'/forget$', (503, {'detail': sentence}))
+    dialog.get_by_role('button', name='Forget Ana').click()
+    error = dialog.get_by_role('alert').filter(has_text=sentence)
+    expect(error).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    box = error.bounding_box()
+    confirm = dialog.get_by_role('button', name='Forget Ana').bounding_box()
+    assert box['y'] + box['height'] <= confirm['y'], (box, confirm)
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role('button', name='Forget Ana')).to_be_enabled()
