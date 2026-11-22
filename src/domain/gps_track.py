@@ -216,6 +216,10 @@ def parse_gpx(data: bytes, *, max_bytes: int) -> tuple[str | None, list[tuple[Tr
     except (GPXException, ValueError) as exc:
         msg = f'not a GPX file: {exc}'
         raise GpxRefusedError(msg) from exc
+    if gpx.version is None:
+        # gpxpy accepts any well-formed XML; the GPX schema makes `version` a required attribute of the root.
+        msg = 'not a GPX file: the root has no version'
+        raise GpxRefusedError(msg)
     segments: list[tuple[TrackFix, ...]] = []
     for track in gpx.tracks:
         for part in track.segments:

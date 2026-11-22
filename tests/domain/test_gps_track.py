@@ -117,7 +117,6 @@ def test_a_file_over_the_limit_and_a_file_with_an_entity_are_refused_before_pars
 
 
 def test_segments_become_rows_and_bad_points_are_dropped() -> None:
-    pytest.importorskip('gpxpy')
     creator, segments = parse_gpx(GPX, max_bytes=GPX_MAX_BYTES)
     assert creator == 'Garmin Edge'
     assert [len(s) for s in segments] == [2, 1], 'the (0,0) point and the point without time go'
@@ -130,6 +129,5 @@ def test_segments_become_rows_and_bad_points_are_dropped() -> None:
 
 
 def test_something_that_is_not_gpx_is_refused() -> None:
-    pytest.importorskip('gpxpy')
     with pytest.raises(GpxRefusedError, match='not a GPX'):
         parse_gpx(b'<html></html>', max_bytes=GPX_MAX_BYTES)
