@@ -12,17 +12,17 @@ from typing import Any
 
 import pytest
 
-from .conftest import EXPORTS_DIR
+from ._record import exports_dir
 
 
 pytestmark = pytest.mark.live
 
 # The API names an export by its folder; the test reads the same bytes through the host side of the
-# bind mount (``EXPORTS_DIR``, as configured in docker/test/compose.yml).
+# store mount (``exports_dir``: the project's derived exports folder, docker/test/compose.yml).
 
 
 def _host_path(export_name: str) -> Any:
-    return EXPORTS_DIR / export_name
+    return exports_dir() / export_name
 
 
 @pytest.fixture(scope='module')
@@ -76,7 +76,7 @@ def test_export_writes_labels_artifacts_and_flips_the_current_symlink(
     assert registry['export_id_map'], registry
     assert set(registry['export_id_map'].values()) == set(range(len(registry['export_id_map'])))
 
-    current = EXPORTS_DIR / 'current'
+    current = exports_dir() / 'current'
     assert current.is_symlink(), 'the current symlink was not flipped'
     # The link is a sibling name, so it stays valid however the export root
     # is mounted; compare it to the export directory's own name.
@@ -107,7 +107,9 @@ def test_export_is_deterministic_across_two_tags(
     }
     assert first_labels == second_labels
 
-    assert (EXPORTS_DIR / 'current').readlink().as_posix() == _host_path(second['export_name']).name
+    assert (exports_dir() / 'current').readlink().as_posix() == _host_path(
+        second['export_name']
+    ).name
 
 
 def test_export_status_and_dataset_listing_see_both_runs(api_client: Any) -> None:

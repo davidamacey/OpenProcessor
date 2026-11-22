@@ -8,12 +8,16 @@ placement of an item, a project's row counts) are read with ``psql`` through ``_
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.curation.seed_live_harness import COHORTS, seed_crop_id
 
 from ._compose import psql
-from .conftest import PROJECT_SLUG, all_crops
+from .conftest import PROJECT_SLUG, VERIFY_DATA_DIR, all_crops
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 _COHORT_SIZES = {cohort.prefix: cohort.size for cohort in COHORTS}
@@ -60,6 +64,14 @@ def placement(crop_id: str, slug: str = PROJECT_SLUG) -> dict[str, Any]:
         f"AND crop_id = '{crop_id}'::uuid) LIMIT 1) x"
     )
     return dict(json.loads(out)) if out else {}
+
+
+def exports_dir(slug: str = PROJECT_SLUG) -> Path:
+    """The host side of a project's exports folder: ``<store>/projects/<key>/derived/exports``, the
+    key being ``projects.lock_key`` (no route serves it)."""
+    slug = slug.replace("'", "''")
+    key = int(psql(f"SELECT lock_key FROM projects WHERE slug = '{slug}'"))  # nosec B608
+    return VERIFY_DATA_DIR / 'store' / 'projects' / str(key) / 'derived' / 'exports'
 
 
 def cohort_cluster_uid(prefix: str) -> str:

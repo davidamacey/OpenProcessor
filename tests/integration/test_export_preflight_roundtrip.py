@@ -41,9 +41,7 @@ pytest_plugins = ['_records_world']
 @pytest.mark.db
 @pytest.mark.usefixtures('world')
 @pytest.mark.asyncio
-async def test_include_classes_filter_actually_applies_to_a_real_export(
-    tmp_path,
-):
+async def test_include_classes_filter_actually_applies_to_a_real_export(export_store):
     reg = InMemoryRegistry()
     car_id = reg.add('car')
     truck_id = reg.add('truck')
@@ -64,9 +62,9 @@ async def test_include_classes_filter_actually_applies_to_a_real_export(
         for i in range(10)
     ]
 
-    cfg = CurationConfig(export_root=tmp_path / 'exports')
+    # The export folder is a key in the store the ``export_store`` fixture points OP_STORAGE_URL at.
     service = GenericYoloExportService(
-        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
+        FakeExportSource(rows_from_docs(docs)), config=CurationConfig(), registry=reg
     )
     result = await service.export_dataset(seed=42)
     export_dir = Path(result.export_dir)
