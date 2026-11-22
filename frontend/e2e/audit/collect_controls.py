@@ -19,12 +19,15 @@ Destructive controls are never pressed here; this script only looks.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import contextlib
 import importlib
 import json
+import multiprocessing
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -101,6 +104,34 @@ INSPECT_JS = """
     const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis';
     return hides && el.scrollWidth > el.clientWidth + 1;
   };
+  // A ::before or ::after laid over the control widens what a finger hits without widening its
+  // box. The reach is what the browser answers to for points around the control.
+  const REACH_PX = 24;
+  const pseudoReach = (el) => {
+    const stretches = ['::before', '::after'].some((p) => {
+      const cs = getComputedStyle(el, p);
+      return cs.content !== 'none' && cs.content !== 'normal'
+        && (cs.position === 'absolute' || cs.position === 'fixed');
+    });
+    if (!stretches) return null;
+    el.scrollIntoView({ block: 'center', inline: 'center' });
+    const b = el.getBoundingClientRect();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const top = Math.max(0, Math.floor(b.top) - REACH_PX);
+    const bottom = Math.min(window.innerHeight, Math.ceil(b.bottom) + REACH_PX);
+    const left = Math.max(0, Math.floor(b.left) - REACH_PX);
+    const right = Math.min(window.innerWidth, Math.ceil(b.right) + REACH_PX);
+    for (let y = top; y < bottom; y++) {
+      for (let x = left; x < right; x++) {
+        const hit = document.elementFromPoint(x + 0.5, y + 0.5);
+        if (hit && el.contains(hit)) {
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1);
+          y0 = Math.min(y0, y); y1 = Math.max(y1, y + 1);
+        }
+      }
+    }
+    return x1 > x0 ? { width: x1 - x0, height: y1 - y0 } : null;
+  };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
     const own = el.getBoundingClientRect();
@@ -113,6 +144,8 @@ INSPECT_JS = """
     const row = el.tagName === 'A' ? el.closest('li, tr, [role=listitem]') : null;
     const rowBlock = !!row && text(row).length > 0 && text(el).length >= text(row).length * 0.5;
     if (rowBlock) r = row.getBoundingClientRect();
+    const reach = rowBlock ? null : pseudoReach(el);
+    if (reach && reach.width * reach.height > r.width * r.height) r = reach;
     const label = labelOf(el);
     return {
       audit_id: index,
@@ -206,31 +239,105 @@ SCROLL_EXTRA_JS = """
 }).map((el) => el.scrollHeight - el.clientHeight));
 """
 
+# Marks the scroll container with the most to scroll and returns how far it can go.
+LONGEST_SCROLLER_JS = """
+() => {
+  document.querySelectorAll('[data-audit-scroller]').forEach((e) => e.removeAttribute('data-audit-scroller'));
+  let best = null, room = 0;
+  for (const el of document.querySelectorAll('body *')) {
+    const cs = getComputedStyle(el);
+    if ((cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.clientHeight > 200
+        && el.scrollHeight - el.clientHeight > room) {
+      best = el; room = el.scrollHeight - el.clientHeight;
+    }
+  }
+  if (best) best.setAttribute('data-audit-scroller', '');
+  return room;
+}
+"""
 
-def settle_images(page: Any) -> None:
-    """Wait until every picture on the page has loaded or failed, so a shot never shows a
-    thumbnail or avatar half way in. A picture that never settles is shot as it is."""
-    with contextlib.suppress(PlaywrightError):
-        page.wait_for_function(
-            '() => [...document.images].every((i) => i.complete)', timeout=IMAGE_WAIT_MS
-        )
+DIALOG_OPEN_JS = """
+() => [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]
+  .some((d) => d.checkVisibility())
+"""
+
+# Lazy images load only when scrolled near, so each is made eager; the answer is how many pictures
+# the page has and how many are still on their way. A decoded picture is one the shot can paint.
+IMAGES_JS = """
+async () => {
+  const images = [...document.images];
+  images.forEach((i) => { if (i.loading === 'lazy') i.loading = 'eager'; });
+  const pending = images.filter((i) => !i.complete).length;
+  await Promise.all(images.filter((i) => i.complete).map((i) => i.decode().catch(() => null)));
+  return [images.length, pending];
+}
+"""
+IMAGE_QUIET_MS = 200  # the picture count must hold still this long: a page adds avatars late
 
 
-def capture_whole(page: Any, path: Path) -> None:
+def settle_images(page: Any, timeout_ms: int = IMAGE_WAIT_MS) -> None:
+    """Wait until every picture on the page has loaded (or failed) and no more are being added, so a
+    shot never shows a thumbnail or avatar half way in. A picture that never settles is shot as it
+    is after `timeout_ms`."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    settled_at: int | None = None
+    while time.monotonic() < deadline:
+        count, pending = page.evaluate(IMAGES_JS)
+        if pending == 0 and settled_at == count:
+            return
+        settled_at = count if pending == 0 else None
+        page.wait_for_timeout(IMAGE_QUIET_MS)
+
+
+def capture_whole(page: Any, path: Path) -> list[Path]:
     """Picture the page with its scroll containers shown in full: the app scrolls inside its own
     box, so a plain full-page shot ends at the window. The window is made as tall as the longest
-    scroller needs, then put back."""
+    scroller needs, then put back.
+
+    With a dialog open the shot is the window itself (a dialog sits mid-way down a tall page). A
+    scroller longer than the window also gets its top and its end at full size, since a very tall
+    shot is scaled down when it is looked at; those files (`<name>-top.png`, `<name>-end.png`) are
+    returned."""
+    settle_images(page)
     size = page.viewport_size
+    if page.evaluate(DIALOG_OPEN_JS):
+        page.screenshot(path=str(path))
+        return []
     extra = int(page.evaluate(SCROLL_EXTRA_JS))
-    grown = extra > 0
-    if grown:
+    crops = _capture_ends(page, path) if extra > size['height'] else []
+    if extra > 0:
         page.set_viewport_size(
             {'width': size['width'], 'height': min(size['height'] + extra, MAX_CAPTURE_PX)}
         )
     settle_images(page)
     page.screenshot(path=str(path), full_page=True)
-    if grown:
+    if extra > 0:
         page.set_viewport_size(size)
+    return crops
+
+
+def _capture_ends(page: Any, path: Path) -> list[Path]:
+    """The window on the start and on the end of the longest scroller, then back to the start."""
+    room = int(page.evaluate(LONGEST_SCROLLER_JS))
+    scroller = page.locator('[data-audit-scroller]')
+    top = path.with_name(f'{path.stem}-top.png')
+    end = path.with_name(f'{path.stem}-end.png')
+    page.screenshot(path=str(top))
+    scroller.evaluate('(el, y) => { el.scrollTop = y; }', room)
+    settle_images(page)
+    page.screenshot(path=str(end))
+    scroller.evaluate('(el) => { el.scrollTop = 0; }')
+    return [top, end]
+
+
+DESCRIBE_FOCUSED_JS = """
+() => {
+  const el = document.activeElement;
+  if (!el || el === document.body || !el.matches(':focus-visible')) return null;
+  const id = el.getAttribute('data-testid') || el.id || '';
+  return `${el.tagName.toLowerCase()}${id ? `[${id}]` : ''}: ${(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 40)}`;
+}
+"""
 
 
 def capture_focus(page: Any, path: Path) -> str | None:
@@ -238,18 +345,82 @@ def capture_focus(page: Any, path: Path) -> str | None:
     control's description, or None when no control took focus."""
     for _ in range(FOCUS_TABS):
         page.keyboard.press('Tab')
-        described = page.evaluate(
-            """() => {
-              const el = document.activeElement;
-              if (!el || el === document.body || !el.matches(':focus-visible')) return null;
-              const id = el.getAttribute('data-testid') || el.id || '';
-              return `${el.tagName.toLowerCase()}${id ? `[${id}]` : ''}: ${(el.innerText || el.getAttribute('aria-label') || '').trim().slice(0, 40)}`;
-            }"""
-        )
+        described = page.evaluate(DESCRIBE_FOCUSED_JS)
         if described:
             page.screenshot(path=str(path))
             return described
     return None
+
+
+MAIN_ACTS_JS = """
+(max) => {
+  const usable = (el) => {
+    const r = el.getBoundingClientRect();
+    return !el.disabled && r.width > 0 && r.height > 0 && el.checkVisibility();
+  };
+  const nameOf = (el) => (el.innerText || el.getAttribute('aria-label') || '').trim();
+  const isMain = (el) => el.classList.contains('btn-primary') || el.classList.contains('btn-danger')
+    || el.getAttribute('type') === 'submit';
+  const pick = (candidates) => {
+    const seen = new Set();
+    return candidates.filter((el) => usable(el) && !seen.has(nameOf(el)) && seen.add(nameOf(el)))
+      .slice(0, max);
+  };
+  // The view's own main acts; a screen with none marked is shown by the first controls of its
+  // content area or dialog (not the header and sidebar every screen shares).
+  let acts = pick([...document.querySelectorAll('button')].filter(isMain));
+  if (!acts.length) {
+    acts = pick([...document.querySelectorAll('main button, main a[href], [role=dialog] button')]);
+  }
+  acts.forEach((el, i) => el.setAttribute('data-audit-act', String(i)));
+  return acts.map((_, i) => i);
+}
+"""
+
+RING_JS = """
+(el) => {
+  const cs = getComputedStyle(el);
+  const outline = cs.outlineStyle !== 'none' && parseFloat(cs.outlineWidth) > 0;
+  return el.matches(':focus-visible') && (outline || cs.boxShadow !== 'none');
+}
+"""
+FOCUS_ACTS = 4
+FOCUS_MARGIN_PX = 24
+
+
+def capture_focus_acts(page: Any, folder: Path, stem: str) -> list[dict[str, Any]]:
+    """The keyboard focus ring on each of the view's own main acts (primary, danger and submit
+    buttons; with none, the first controls of its content or dialog; up to `FOCUS_ACTS`), as a close
+    picture of each. A press of Tab first makes the page
+    treat focus as the keyboard's. Each record names the control, its picture and whether a ring
+    (an outline or a shadow) is drawn."""
+    found = []
+    page.keyboard.press('Tab')
+    for index in page.evaluate(MAIN_ACTS_JS, FOCUS_ACTS):
+        target = page.locator(f'[data-audit-act="{index}"]')
+        target.focus()
+        described = page.evaluate(DESCRIBE_FOCUSED_JS)
+        box = target.bounding_box()
+        picture = folder / f'{stem}-focus-{index + 1}.png'
+        clip = None
+        if box:
+            vw, vh = page.viewport_size['width'], page.viewport_size['height']
+            left, top = max(0, box['x'] - FOCUS_MARGIN_PX), max(0, box['y'] - FOCUS_MARGIN_PX)
+            clip = {
+                'x': left,
+                'y': top,
+                'width': min(vw - left, box['width'] + 2 * FOCUS_MARGIN_PX),
+                'height': min(vh - top, box['height'] + 2 * FOCUS_MARGIN_PX),
+            }
+        page.screenshot(path=str(picture), clip=clip)
+        found.append(
+            {
+                'control': described or 'unfocusable',
+                'picture': str(picture),
+                'ring': bool(target.evaluate(RING_JS)),
+            }
+        )
+    return found
 
 
 def control_failures(data: dict[str, Any], width: int) -> list[str]:
@@ -365,9 +536,84 @@ def serve_app(preset: str | None) -> Iterator[str]:
 def parse_args(description: str, argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument('out', type=Path, help='output folder')
-    parser.add_argument('--route', help='only views whose id or path contains this text')
+    parser.add_argument(
+        '--route',
+        action='append',
+        help='only views whose id or path contains this text (repeat for several)',
+    )
     parser.add_argument('--app-url', help='a running `vite preview` (default: build and serve)')
+    parser.add_argument(
+        '--jobs', type=int, default=1, help='browsers working at once, each on its share of views'
+    )
     return parser.parse_args(argv)
+
+
+def split_work(views: list[Any], jobs: int) -> list[list[int]]:
+    """The indices of `views` shared among `jobs` workers so each has about the same number of
+    states (the work of a view is its states times widths); each share is in view order."""
+    shares: list[list[int]] = [[] for _ in range(max(1, jobs))]
+    load = [0] * len(shares)
+    for index in sorted(range(len(views)), key=lambda i: -len(views[i].states)):
+        lightest = load.index(min(load))
+        shares[lightest].append(index)
+        load[lightest] += len(views[index].states)
+    return [sorted(share) for share in shares if share]
+
+
+@dataclass(frozen=True)
+class Plan:
+    """What a run does with each view state, the same for every worker."""
+
+    app_url: str
+    out: Path
+    widths: tuple[int, ...]
+    focus: bool
+    fail_on_log: bool
+    analyse_module: str
+    analyse_name: str
+    route: tuple[str, ...] | None
+
+
+def _analyse_of(plan: Plan) -> Analyse:
+    return getattr(importlib.import_module(plan.analyse_module), plan.analyse_name)  # type: ignore[no-any-return]
+
+
+def audit_views(views: list[Any], plan: Plan, analyse: Analyse) -> list[list[dict[str, Any]]]:
+    """Open each state of `views` at each width of `plan`, picture it and run `analyse`; one list of
+    results per view."""
+    per_view: list[list[dict[str, Any]]] = []
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(args=['--use-gl=angle', '--use-angle=gl-egl'])
+        for view in views:
+            results: list[dict[str, Any]] = []
+            per_view.append(results)
+            for state in view.states:
+                for width in plan.widths:
+                    shot = Shot(
+                        width,
+                        focus=plan.focus and width == plan.widths[0] and state is view.states[0],
+                    )
+                    results.append(
+                        _audit_one(
+                            browser,
+                            plan.app_url,
+                            view,
+                            state,
+                            shot,
+                            plan.out,
+                            analyse,
+                            plan.fail_on_log,
+                        )
+                    )
+        browser.close()
+    return per_view
+
+
+def _audit_share(plan: Plan, indices: list[int]) -> list[list[dict[str, Any]]]:
+    """One worker process: the views at `indices` of the selected registry."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    chosen = states.select(states.all_views(), list(plan.route) if plan.route else None)
+    return audit_views([chosen[i] for i in indices], plan, _analyse_of(plan))
 
 
 def run_audit(
@@ -378,48 +624,38 @@ def run_audit(
     fail_on_log: bool = True,
     views: list[Any] | None = None,
     widths: tuple[int, ...] = WIDTHS,
-    light: bool = False,
+    focus: bool = False,
 ) -> int:
     """Open every selected view state at every width, picture it, run `analyse`, write `<name>.json`.
 
     `analyse(session)` returns a dict with a `failures` list. Returns the exit code:
     1 when any failure, an uncovered route or a state that would not open was recorded. With
-    `light`, each state is also pictured once with the browser asking for a light colour scheme
-    (the widest width only; a picture, no analysis), and the first state of each view gets one
-    picture with a control focused.
+    `focus`, the first state of each view also gets pictures of a control focused: the first
+    keyboard stop and each main act. With `--jobs N` (and no `views` given, so each worker can
+    read the registry itself) N browsers each take their share of the views.
     """
     args = parse_args(__doc__ or name, argv)
-    views = views if views is not None else states.all_views()
-    selected = states.select(views, args.route)
-    uncovered = [] if args.route else states.uncovered_routes(views)
-    results: list[dict[str, Any]] = []
-    with serve_app(args.app_url) as app_url, sync_playwright() as pw:
-        browser = pw.chromium.launch(args=['--use-gl=angle', '--use-angle=gl-egl'])
-        for view in selected:
-            for state in view.states:
-                for width in widths:
-                    shot = Shot(
-                        width, focus=light and width == widths[0] and state is view.states[0]
-                    )
-                    results.append(
-                        _audit_one(
-                            browser, app_url, view, state, shot, args.out, analyse, fail_on_log
-                        )
-                    )
-                if light:
-                    results.append(
-                        _audit_one(
-                            browser,
-                            app_url,
-                            view,
-                            state,
-                            Shot(widths[0], 'light'),
-                            args.out,
-                            None,
-                            False,
-                        )
-                    )
-        browser.close()
+    all_selected = views if views is not None else states.all_views()
+    selected = states.select(all_selected, args.route)
+    uncovered = [] if args.route else states.uncovered_routes(all_selected)
+    with serve_app(args.app_url) as app_url:
+        plan = Plan(
+            app_url,
+            args.out,
+            widths,
+            focus,
+            fail_on_log,
+            Path(sys.modules[analyse.__module__].__file__ or '').stem,
+            analyse.__name__,
+            tuple(args.route) if args.route else None,
+        )
+        shares = split_work(selected, args.jobs) if views is None else [list(range(len(selected)))]
+        per_view = (
+            audit_views(selected, plan, analyse)
+            if len(shares) == 1
+            else _audit_in_workers(plan, shares)
+        )
+    results = [r for view_results in per_view for r in view_results]
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
     gaps = len({g for r in results for g in r.get('stub_gaps', [])})
     args.out.mkdir(parents=True, exist_ok=True)
@@ -431,35 +667,44 @@ def run_audit(
     return 1 if failures else 0
 
 
-def audit_context(browser: Any, width: int, scheme: str = 'dark') -> Any:
-    """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work."""
+def _audit_in_workers(plan: Plan, shares: list[list[int]]) -> list[list[dict[str, Any]]]:
+    """The results of every share, put back in the view order a single run would have used."""
+    with concurrent.futures.ProcessPoolExecutor(
+        max_workers=len(shares), mp_context=multiprocessing.get_context('spawn')
+    ) as pool:
+        done = list(pool.map(_audit_share, [plan] * len(shares), shares))
+    by_index = {
+        index: view_results
+        for share, share_results in zip(shares, done, strict=True)
+        for index, view_results in zip(share, share_results, strict=True)
+    }
+    return [by_index[index] for index in sorted(by_index)]
+
+
+def audit_context(browser: Any, width: int) -> Any:
+    """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work. At phone
+    width it emulates touch (`hover: none`, `pointer: coarse`), so a control shown only on hover is
+    shown as it is on a phone. The app is dark only, so the colour scheme is never varied."""
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],
-        color_scheme=scheme,
+        color_scheme='dark',
+        has_touch=width <= NARROW,
     )
 
 
 @dataclass(frozen=True)
 class Shot:
-    """How one view state is pictured: at `width`, under a colour `scheme`, and whether the
-    focus-ring picture is taken as well."""
+    """How one view state is pictured: at `width`, and whether the focus pictures are taken as well."""
 
     width: int
-    scheme: str = 'dark'
     focus: bool = False
-
-    @property
-    def suffix(self) -> str:
-        return f'{self.width}' + ('' if self.scheme == 'dark' else f'-{self.scheme}')
 
 
 class Session:
     """One view state open on a page of its own; `reopen` starts it again on a fresh page."""
 
-    def __init__(
-        self, browser: Any, app_url: str, view: Any, state: Any, width: int, scheme: str = 'dark'
-    ) -> None:
+    def __init__(self, browser: Any, app_url: str, view: Any, state: Any, width: int) -> None:
         self.browser, self.app_url, self.view, self.state, self.width = (
             browser,
             app_url,
@@ -467,7 +712,6 @@ class Session:
             state,
             width,
         )
-        self.scheme = scheme
         self.context: Any = None
         self.page: Any = None
         self.stub: Any = None
@@ -489,7 +733,7 @@ class Session:
 
     def _open(self) -> None:
         self.close()
-        self.context = audit_context(self.browser, self.width, self.scheme)
+        self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)
@@ -520,17 +764,17 @@ def _audit_one(
         'view': view.id,
         'state': state.name,
         'width': width,
-        'scheme': shot.scheme,
         'failures': [],
     }
-    session = Session(browser, app_url, view, state, width, shot.scheme)
+    session = Session(browser, app_url, view, state, width)
     try:
         session.reopen()
         folder = out / view.id
         folder.mkdir(parents=True, exist_ok=True)
-        picture = folder / f'{state.name}-{shot.suffix}.png'
-        capture_whole(session.page, picture)
+        picture = folder / f'{state.name}-{width}.png'
+        crops = capture_whole(session.page, picture)
         entry['picture'] = str(picture.relative_to(out))
+        entry['crops'] = [str(c.relative_to(out)) for c in crops]
         if analyse is not None:
             entry.update(analyse(session))
         if fail_on_log and not state.quiet:
@@ -543,6 +787,10 @@ def _audit_one(
                 if focused
                 else None
             )
+            entry['focus_acts'] = [
+                {**act, 'picture': str(Path(act['picture']).relative_to(out))}
+                for act in capture_focus_acts(session.page, folder, f'{state.name}-{width}')
+            ]
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests
         entry['stub_gaps'] = sorted(set(session.stub_gaps + session.log.stub_gaps))
@@ -559,7 +807,7 @@ def analyse_controls(session: Session) -> dict[str, Any]:
 
 
 def main(argv: list[str] | None = None, views: list[Any] | None = None) -> int:
-    return run_audit('controls', analyse_controls, argv, views=views, light=True)
+    return run_audit('controls', analyse_controls, argv, views=views, focus=True)
 
 
 if __name__ == '__main__':

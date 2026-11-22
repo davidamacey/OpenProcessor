@@ -211,7 +211,8 @@ def serve_collections(
             count = _find(c.smart_albums, 'smart_album_id', query['smart_album'][0])['count']
         elif 'keyword' in query:
             count = _find(c.keywords, 'path', query['keyword'][0])['count']
-        elif query.get('visibility') in (['hidden'], ['archived']):
+        elif query.get('visibility') in (['hidden'], ['archived']) and not capped:
+            # With `capped` these lists are long too (the state a list past the cap shows).
             count = 14 if query['visibility'] == ['hidden'] else 37
         elif 'favourite' in query:
             count = lib.total // 9

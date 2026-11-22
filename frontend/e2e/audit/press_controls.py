@@ -321,6 +321,20 @@ def _close_with_escape(
     record['focus_returned'] = focus_is_back(target, wait_ms=ESCAPE_WAIT_MS, twin=twin)
 
 
+def _retag(page: Any, controls: list[dict[str, Any]]) -> None:
+    """Point `controls` at the elements now on the page. The page replaced some of them (a toolbar
+    drawn again after "Select all", a screen opened afresh), and a tag is only an index into one
+    reading of the page, so the page is read again and each control takes the next unclaimed
+    element with the same role and name. A control with no twin gets tag -1 (gone)."""
+    fresh = collect_controls.inspect_page(page)['controls']
+    for control in controls:
+        key = (control['role'], control['name'])
+        twin = next((f for f in fresh if (f['role'], f['name']) == key), None)
+        control['audit_id'] = -1 if twin is None else twin['audit_id']
+        if twin is not None:
+            fresh.remove(twin)
+
+
 def press_all(
     page: Any,
     log: Any,
@@ -333,7 +347,9 @@ def press_all(
     start_url = page.url
     controls = collect_controls.inspect_page(page)['controls'][:max_controls]
     records = []
-    for control in controls:
+    for position, control in enumerate(controls):
+        if page.locator(f'[data-audit-id="{control["audit_id"]}"]').count() != 1:
+            _retag(page, controls[position:])
         record = _press_one(page, control, log)
         records.append(record)
         left_page = (
@@ -344,7 +360,7 @@ def press_all(
         if left_page and reopen is not None:
             page, log = reopen()
             page.evaluate(WATCH_JS)
-            collect_controls.inspect_page(page)  # tags the controls again
+            _retag(page, controls[position + 1 :])
     return records
 
 

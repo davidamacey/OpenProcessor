@@ -565,11 +565,11 @@ def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
         lambda: collect_controls.main([str(out), '--app-url', fixture_site], [view])
     )
     report = json.loads((out / 'controls.json').read_text())
-    assert [r['failures'] for r in report['results']] == [[], [], []]
-    assert [r['scheme'] for r in report['results']] == ['dark', 'dark', 'light']
+    assert [r['failures'] for r in report['results']] == [[], []]
+    assert [r['width'] for r in report['results']] == [1440, 430]
     assert (out / 'fixture' / 'full-1440.png').stat().st_size > 0
     assert (out / 'fixture' / 'full-430.png').stat().st_size > 0
-    assert (out / 'fixture' / 'full-1440-light.png').stat().st_size > 0
+    assert not list((out / 'fixture').glob('*light*'))  # the app is dark only
     focus = report['results'][0]['focus']
     assert (out / focus['picture']).stat().st_size > 0
     assert 'button' in focus['control']
@@ -610,7 +610,7 @@ def test_a_run_exits_non_zero_when_a_check_fails(fixture_site, tmp_path, monkeyp
 def test_the_scripts_take_an_output_folder_and_an_optional_route(argv):
     args = collect_controls.parse_args('t', argv)
     assert args.out == Path('out')
-    assert args.route == (argv[2] if len(argv) > 2 else None)
+    assert args.route == ([argv[2]] if len(argv) > 2 else None)
 
 
 # ---- the states a person really sees: held and failed reads (UX-T3 A1, A4, A5)
@@ -864,13 +864,6 @@ def test_the_picture_waits_for_slow_images(page):
     assert page.evaluate('() => document.images[0].complete') is True
 
 
-def test_a_light_pass_asks_the_browser_for_a_light_scheme(page):
-    context = collect_controls.audit_context(page.context.browser, 800, 'light')
-    light = context.new_page()
-    assert light.evaluate('() => matchMedia("(prefers-color-scheme: light)").matches') is True
-    context.close()
-
-
 def test_a_keyboard_focus_picture_names_the_control_that_took_focus(page, tmp_path):
     page.set_viewport_size({'width': 800, 'height': 600})
     page.set_content('<main><button style="width:80px;height:32px">First</button></main>')
@@ -924,3 +917,266 @@ def test_a_control_that_also_shows_on_focus_is_not_hover_only(page):
         ' style="width:44px;height:44px">o</button></div>'
     )
     assert not any('visible only on hover' in f for f in failures_of(page, html))
+
+
+# ---- UX-T4: what the audit tooling measured wrongly or missed (T1 to T13)
+
+
+def media_matches(page, width: int, query: str) -> bool:
+    context = collect_controls.audit_context(page.context.browser, width)
+    try:
+        return bool(context.new_page().evaluate('(q) => matchMedia(q).matches', query))
+    finally:
+        context.close()
+
+
+def test_the_phone_width_pass_emulates_touch_and_the_desktop_pass_does_not(page):
+    # T3: a control shown only under `@media (hover: none)` is there on a phone.
+    assert media_matches(page, 430, '(hover: none)') is True
+    assert media_matches(page, 430, '(pointer: coarse)') is True
+    assert media_matches(page, 1440, '(hover: hover)') is True
+    assert media_matches(page, 1440, '(hover: none)') is False
+
+
+def test_no_light_scheme_is_offered_until_the_app_has_one(page):
+    # T1: the pictures are dark only, so the browser is never asked for a light scheme.
+    assert media_matches(page, 1440, '(prefers-color-scheme: dark)') is True
+    assert media_matches(page, 430, '(prefers-color-scheme: light)') is False
+
+
+def test_the_hit_area_of_a_pseudo_element_counts_as_the_targets_size(page):
+    # T4: a 16 px chip button whose ::after stretches the hit area to 32 px is a 32 px target.
+    html = (
+        '<style>.x{position:absolute;left:50px;top:50px;width:16px;height:16px;padding:0;border:0}'
+        '.x::after{content:"";position:absolute;inset:-8px}</style>'
+        '<div style="padding:30px"><button class="x" aria-label="Remove" title="Remove">'
+        f'{ICON}</button></div>'
+    )
+    found = failures_of(page, html)
+    assert not [f for f in found if 'under 24' in f]
+    (button,) = collect_controls.inspect_page(page)['controls']
+    # Hit testing rounds a pixel at the edge, so the reach is the box widened by 8 px a side, +-1.
+    assert 32 <= button['width'] <= 33 and 32 <= button['height'] <= 33
+
+
+def test_a_small_button_with_no_pseudo_element_is_still_small(page):
+    html = '<div style="padding:30px"><button aria-label="Remove" title="Remove" style="width:16px;height:16px">x</button></div>'
+    assert any('under 24' in f for f in failures_of(page, html))
+
+
+REPLACED = """
+<main>
+  <div id="host"><button id="b">Select all</button> <button id="c">Empty trash</button></div>
+  <script>
+    document.getElementById('b').onclick = () => {
+      document.getElementById('host').innerHTML =
+        '<button id="b2">Selected</button> <button id="c2" onclick="this.textContent = 1 + 1">Empty trash</button>';
+    };
+  </script>
+</main>
+"""
+
+
+def test_a_control_the_page_drew_again_is_found_again_and_pressed(page):
+    # T5: pressing "Select all" re-draws the toolbar; "Empty trash" is then a new element.
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(REPLACED)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    trash = records['Empty trash']
+    assert trash['skipped'] == ''
+    assert trash['changed'] is True
+
+
+def test_a_control_that_is_really_gone_is_skipped_with_that_reason(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(
+        '<main><button onclick="document.getElementById(\'gone\').remove()">Remove</button>'
+        '<button id="gone">Vanishing</button></main>'
+    )
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'gone' in records['Vanishing']['skipped']
+
+
+LATE_IMAGE = (
+    '<main><div id="host"></div></main><script>setTimeout(() => {'
+    'const i = new Image(); i.src = "/late.svg"; i.width = 4; i.height = 4;'
+    'document.getElementById("host").append(i); }, 100);</script>'
+)
+
+
+def test_the_picture_waits_for_an_image_the_page_adds_after_it_looked(page):
+    # T6: the count of images was zero when the old wait looked, so it returned at once.
+    serve_site(page, {'/': LATE_IMAGE})
+
+    def slow(route):
+        page.wait_for_timeout(600)
+        route.fulfill(
+            status=200,
+            content_type='image/svg+xml',
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+        )
+
+    page.route(f'{SITE}/late.svg', slow)
+    page.goto(f'{SITE}/')
+    collect_controls.settle_images(page)
+    assert page.evaluate('() => document.images.length === 1 && document.images[0].complete')
+
+
+def test_the_picture_loads_images_the_page_would_load_only_when_scrolled_to(page):
+    serve_site(
+        page,
+        {
+            '/': '<div style="height:5000px"></div><img loading="lazy" src="/low.svg" width="4" height="4">',
+            '/low.svg': '',
+        },
+    )
+    page.route(
+        f'{SITE}/low.svg',
+        lambda r: r.fulfill(
+            status=200,
+            content_type='image/svg+xml',
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+        ),
+    )
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.goto(f'{SITE}/')
+    collect_controls.settle_images(page)
+    assert page.evaluate('() => document.images[0].complete && document.images[0].naturalWidth')
+
+
+def test_the_route_option_can_be_given_more_than_once_and_keeps_every_match():
+    # T7: one run can shoot `library` and `projects`.
+    views = [
+        states.View('library-a', '/p/x/library', ()),
+        states.View('projects', '/projects', ()),
+        states.View('settings', '/settings', ()),
+    ]
+    args = collect_controls.parse_args('d', ['out', '--route', 'library', '--route', 'projects'])
+    assert args.route == ['library', 'projects']
+    assert [v.id for v in states.select(views, args.route)] == ['library-a', 'projects']
+    assert len(states.select(views, None)) == 3
+
+
+def test_the_hidden_and_archived_many_states_hold_far_more_photos_than_full(page):
+    # T8: with a capped total the list is long, not the 14 or 37 of the full state.
+    data = states.load('library.stub_data')
+    path = f'{data.LIBRARY_PREFIX}/library/timeline/buckets'
+    for view_id, visibility in (('library-hidden', 'hidden'), ('library-archived', 'archived')):
+        totals = {}
+        for name in ('full', 'many'):
+            open_served_state(page, view_id, name)
+            body = answer_of(page, f'{path}?visibility={visibility}')[1]
+            totals[name] = json.loads(body)['total']
+            page.unroute_all()
+        assert totals['many'] > 100 * totals['full'] / 14, (view_id, totals)
+
+
+def test_the_viewer_has_a_state_for_the_open_more_menu_and_the_smart_album_pin_both_ways():
+    # T9
+    assert view_of('library-photo-more').state('full').reveal is not None
+    pin = view_of('library-smart-album-pin')
+    assert pin.state('full') is not None and pin.state('on').reveal is not None
+    assert view_of('library-photo-live').state('playing').reveal is not None
+
+
+def test_the_viewer_serves_a_grouped_face_state_and_an_ungrouped_face_state(page):
+    # T13
+    data = states.load('library.stub_data')
+    detail = f'{data.LIBRARY_PREFIX}/library/photos/{data.photo_id("2024-12", 3)}'
+    open_served_state(page, 'library-photo-faces', 'full')
+    faces = json.loads(answer_of(page, detail)[1])['faces']
+    assert len(faces) >= 2 and all(f['person_id'] for f in faces)
+    page.unroute_all()
+    open_served_state(page, 'library-photo-ungrouped-face', 'full')
+    faces = json.loads(answer_of(page, detail)[1])['faces']
+    assert [bool(f['person_id']) for f in faces] == [True, False]
+
+
+DIALOG_PAGE = (
+    '<main><div style="height:3000px">long</div></main>'
+    '<div role="dialog" style="position:fixed;top:100px;left:100px;width:300px;height:200px;background:#fff">'
+    '<button>Close</button></div>'
+)
+
+
+def test_a_state_with_an_open_dialog_is_pictured_at_the_window_not_8000_px(page, tmp_path):
+    # T10
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<div style="height:600px;overflow-y:auto"><div style="height:5000px">tall</div></div>'
+        '<div role="dialog" style="position:fixed;top:100px;left:100px;width:300px;height:200px">'
+        '<button>Close</button></div>'
+    )
+    out = tmp_path / 'dlg.png'
+    crops = collect_controls.capture_whole(page, out)
+    assert png_height(out) == 600
+    assert crops == []
+
+
+def test_a_long_scroller_also_gets_its_top_and_its_end_at_full_size(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<div style="height:600px;overflow-y:auto"><div style="height:5000px">'
+        '<p>first</p><p style="position:absolute;top:4900px">last</p></div></div>'
+    )
+    out = tmp_path / 'long.png'
+    crops = collect_controls.capture_whole(page, out)
+    assert [c.name for c in crops] == ['long-top.png', 'long-end.png']
+    assert all(png_height(c) == 600 for c in crops)
+    assert page.viewport_size == {'width': 800, 'height': 600}
+
+
+FOCUS_ACTS = (
+    '<style>button:focus-visible{outline:3px solid #f0f}</style><main>'
+    '<button class="btn-primary" style="width:90px;height:44px">Save</button>'
+    '<button class="btn-danger" style="width:90px;height:44px">Delete</button>'
+    '<button style="width:90px;height:44px">Cancel</button></main>'
+)
+
+
+def test_the_focus_ring_is_pictured_on_each_main_act_not_only_the_first_tab_stop(page, tmp_path):
+    # T2
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(FOCUS_ACTS)
+    found = collect_controls.capture_focus_acts(page, tmp_path, 'full-1440')
+    assert [f['control'].split(':')[0] for f in found] == ['button', 'button']
+    assert [f['control'].split(': ')[1] for f in found] == ['Save', 'Delete']
+    assert all((tmp_path / f['picture']).stat().st_size > 0 for f in found)
+    assert [f['ring'] for f in found] == [True, True]
+
+
+def test_a_view_with_no_marked_main_act_is_shown_by_the_first_controls_of_its_content(
+    page, tmp_path
+):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<nav><button style="width:90px;height:44px">Menu</button></nav><main>'
+        '<button style="width:90px;height:44px">Open</button><a href="/x">Next</a></main>'
+    )
+    found = collect_controls.capture_focus_acts(page, tmp_path, 'full-1440')
+    assert [f['control'].split(': ')[1] for f in found] == ['Open', 'Next']
+
+
+def test_a_main_act_with_no_focus_ring_is_recorded_as_having_none(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<style>button{outline:none}</style><main>'
+        '<button class="btn-primary" style="width:90px;height:44px">Save</button></main>'
+    )
+    (found,) = collect_controls.capture_focus_acts(page, tmp_path, 'full-1440')
+    assert found['ring'] is False
+
+
+def test_the_work_is_split_over_jobs_by_state_count_and_kept_in_order():
+    # The whole audit in one run: views go to N workers, results come back in view order.
+    views = [
+        states.View(
+            f'v{i}', '/', tuple(states.State(n, lambda _s: None) for n in 'abc'[: 1 + i % 3])
+        )
+        for i in range(10)
+    ]
+    parts = collect_controls.split_work(views, 3)
+    assert sorted(i for part in parts for i in part) == list(range(10))
+    sizes = [sum(len(views[i].states) for i in part) for part in parts]
+    assert max(sizes) - min(sizes) <= 3
+    assert collect_controls.split_work(views, 1) == [list(range(10))]

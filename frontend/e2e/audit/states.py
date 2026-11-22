@@ -259,12 +259,34 @@ def _viewer_views() -> list[View]:
     def full(stub: Any) -> None:
         viewer.serve_viewer(stub)
 
-    def faces(stub: Any) -> None:
-        v = viewer.serve_viewer(stub)
-        v.faces[data.photo_id('2024-12', 3)] = [
-            {'face_id': 'f1', 'box': [0.1, 0.2, 0.3, 0.5], 'person_id': 'per-1', 'name': 'Ana'},
-            {'face_id': 'f2', 'box': [0.6, 0.2, 0.8, 0.5], 'person_id': None, 'name': None},
-        ]
+    def faces_of(*, grouped: bool) -> Serve:
+        # Faces the library has grouped carry a `person_id`; those found but not yet grouped do not.
+        def run(stub: Any) -> None:
+            v = viewer.serve_viewer(stub)
+            v.faces[data.photo_id('2024-12', 3)] = [
+                {
+                    'face_id': 'f1',
+                    'box': [0.1, 0.2, 0.3, 0.5],
+                    'person_id': 'person-000',
+                    'name': 'Ana',
+                },
+                {
+                    'face_id': 'f2',
+                    'box': [0.6, 0.2, 0.8, 0.5],
+                    'person_id': 'person-001' if grouped else None,
+                    'name': None,
+                },
+            ]
+
+        return run
+
+    faces = faces_of(grouped=True)
+    ungrouped_face = faces_of(grouped=False)
+
+    def more_menu(page: Any) -> None:
+        # The zoom steps live in this menu below md, where the toolbar hides them.
+        page.get_by_test_id('viewer-more').click()
+        page.get_by_role('menu').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     def held(*, fail: bool) -> Serve:
         # Only the photo's own read waits or fails, so the viewer's frame shows its skeleton or
@@ -432,6 +454,12 @@ def _viewer_views() -> list[View]:
             ),
         ),
         View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
+        View(
+            'library-photo-ungrouped-face',
+            photo,
+            (State('full', ungrouped_face, image, show_faces),),
+        ),
+        View('library-photo-more', photo, (State('full', full, image, more_menu),)),
         View('library-photo-info', photo, (State('full', full, image, info_open),)),
         View(
             'library-photo-capture-time',
@@ -924,6 +952,13 @@ def _collection_views() -> list[View]:
         page.get_by_test_id('add-group').first.click()
         page.get_by_test_id('add-test').first.click()
 
+    def pinned_on(page: Any) -> None:
+        pin = page.get_by_test_id('smart-album-pinned')
+        pin.click()
+        page.locator('[data-testid=smart-album-pinned][aria-pressed=true]').wait_for(
+            state='visible', timeout=STEP_TIMEOUT_MS
+        )
+
     def selecting_trash(page: Any) -> None:
         page.get_by_test_id('trash-photo').first.click()
         page.get_by_test_id('restore').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -986,6 +1021,19 @@ def _collection_views() -> list[View]:
                     '[data-testid=rule-loading]',
                 ),
                 State('failed', smart_new_failed, '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-smart-album-pin',
+            f'{url}/smart-albums/new',
+            (
+                State('full', serve(), '[data-testid=smart-album-pinned][aria-pressed=false]'),
+                State(
+                    'on',
+                    serve(),
+                    '[data-testid=smart-album-pinned]',
+                    pinned_on,
+                ),
             ),
         ),
         View(
@@ -1265,6 +1313,9 @@ def _bundle_views() -> list[View]:
     def playing(page: Any) -> None:
         page.get_by_test_id('motion-player').hover()
         page.get_by_test_id('motion-video').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+        page.locator('[data-testid=motion-toggle][aria-pressed=true]').wait_for(
+            state='visible', timeout=STEP_TIMEOUT_MS
+        )
 
     def unplayable(page: Any) -> None:
         page.get_by_test_id('motion-player').hover()
@@ -1350,11 +1401,11 @@ def all_views() -> list[View]:
     return merged + EXTRA_VIEWS + confirm_views.build() + project_views.build()
 
 
-def select(views: list[View], route_filter: str | None) -> list[View]:
-    """The views whose id or path contains the filter text; all of them for no filter."""
-    if not route_filter:
+def select(views: list[View], route_filters: list[str] | None) -> list[View]:
+    """The views whose id or path contains any of the filter texts; all of them for no filter."""
+    if not route_filters:
         return views
-    return [v for v in views if route_filter in v.id or route_filter in v.path]
+    return [v for v in views if any(f in v.id or f in v.path for f in route_filters)]
 
 
 def _route_regex(route: str) -> re.Pattern[str]:
