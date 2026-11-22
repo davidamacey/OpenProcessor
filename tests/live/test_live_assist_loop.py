@@ -56,15 +56,19 @@ def _request(loop_project: dict[str, Any], **over: Any) -> dict[str, Any]:
     return body
 
 
-def _docs(cohorts: list[str], api: Any) -> dict[str, dict[str, Any]]:
-    """The items of the given seeded cohorts as the loop project serves them (every item, held out
-    and excluded ones too), with the serving partition's placement of each as ``cluster_uid``,
-    ``cluster_partition_id`` and ``cluster_state``."""
-    wanted = {crop_id for cohort in cohorts for crop_id in cohort_crop_ids(cohort, 1000)}
+def _docs(cohorts: list[str] | None, api: Any) -> dict[str, dict[str, Any]]:
+    """The items of the given seeded cohorts (``None``: every item of the project) as the loop
+    project serves them (held out and excluded ones too), with the serving partition's placement
+    of each as ``cluster_uid``, ``cluster_partition_id`` and ``cluster_state``."""
+    wanted = (
+        None
+        if cohorts is None
+        else {crop_id for cohort in cohorts for crop_id in cohort_crop_ids(cohort, 1000)}
+    )
     placed = placements(PROJECT)
     docs: dict[str, dict[str, Any]] = {}
     for crop in all_crops(api, PREFIX, include_test=True, include_excluded=True):
-        if crop['crop_id'] not in wanted:
+        if wanted is not None and crop['crop_id'] not in wanted:
             continue
         where = placed.get(crop['crop_id'], {})
         docs[crop['crop_id']] = {
@@ -76,9 +80,11 @@ def _docs(cohorts: list[str], api: Any) -> dict[str, dict[str, Any]]:
     return dict(sorted(docs.items()))
 
 
-def _roots(api: Any) -> dict[str, dict[str, Any]]:
-    """Every item seeded into the three candidate cohorts."""
-    return _docs(COHORTS, api)
+def _items(api: Any) -> dict[str, dict[str, Any]]:
+    """Every item of the loop project. A root cluster of the run also holds members it took from
+    other cohorts, and the loop writes those too, so a count of what the loop wrote must not stop
+    at the three candidate cohorts."""
+    return _docs(None, api)
 
 
 def _serve_partition(api: Any) -> list[str]:
@@ -187,7 +193,7 @@ def loop_project(api: Any, seeded: dict[str, Any], fake_vlm: Any) -> Iterator[di
             json={'class_id': person_class, 'label_source': 'human'},
         )
         assert r.status_code == 200, r.text
-    before = _roots(api)
+    before = _items(api)
     held = [i for i in humans if before[i].get('test_holdout')]
     assert 1 <= len(held) <= 4, held
     yield {'humans': humans, 'held': held, 'before': before, 'root_uids': root_uids}
@@ -266,7 +272,7 @@ def test_a_dry_run_sizes_the_loop_and_writes_nothing(
     assert 0 < state['plan']['eligible_items'] <= 58, state['plan']
     assert state['plan']['fits_budget'] is True
     assert api.get(f'{PREFIX}/assist/loops').json() == {'loops': []}
-    assert _roots(api) == loop_project['before']
+    assert _items(api) == loop_project['before']
     assert fake_vlm.get('/__stats').json()['counts'] == {}
 
 
@@ -291,7 +297,7 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert state['totals']['items_propagated'] > 0, state['totals']
     assert state['audit']['status'] == 'off'
 
-    after = _roots(api)
+    after = _items(api)
     propagated = {i: d for i, d in after.items() if d.get('class_source') == 'assist_propagated'}
     assert len(propagated) == state['totals']['items_propagated']
     for doc in propagated.values():
@@ -326,7 +332,7 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert dry.status_code == 200, dry.text
     assert dry.json()['restored'] == len(propagated), dry.text
     assert dry.json()['kept_changed'] == 0
-    assert _roots(api) == after, 'a rollback dry run writes nothing'
+    assert _items(api) == after, 'a rollback dry run writes nothing'
 
     # A person edits one propagated item after the loop: the rollback keeps it.
     edited = next(iter(propagated))
@@ -339,7 +345,7 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert real.json()['restored'] == len(propagated) - 1
     assert real.json()['kept_changed'] == 1
 
-    restored = _roots(api)
+    restored = _items(api)
     for crop_id in propagated:
         if crop_id == edited:
             assert restored[crop_id]['class_source'] == 'human'
@@ -364,7 +370,7 @@ def test_a_cluster_that_fails_the_gate_is_split_then_left_for_review(
 ) -> None:
     fake_vlm.post('/__reset')
     fake_vlm.post('/__control', json={'class_cycle': ['box', 'box', 'box', 'envelope']})
-    before = _roots(api)
+    before = _items(api)
     start = api.post(f'{PREFIX}/assist/loops', json=_request(loop_project, seed=11))
     assert start.status_code == 200, start.text
     loop_id = start.json()['loop_id']
@@ -381,7 +387,7 @@ def test_a_cluster_that_fails_the_gate_is_split_then_left_for_review(
     assert 'pass' not in roots.values(), roots
     assert state['totals']['clusters_left_for_review'] > 0
     assert state['totals']['items_left_for_review'] > 0
-    after = _roots(api)
+    after = _items(api)
     written = [d for d in after.values() if d.get('class_source') == 'assist_propagated']
     assert len(written) == state['totals']['items_propagated']
     _assert_locked_items_untouched(before, after, loop_project)
