@@ -274,7 +274,6 @@ _.PlaybackQuery  # src/schemas/curation/library_video.py wire model of a route: 
 _.PlaybackRequest  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.PlaybackPlan  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.transcode  # src/config/media.py MediaSettings field: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.cache_max_gb  # src/config/media.py MediaSettings field: first caller lane L-V3a-2 (chapter 4); entry removed by that lane
 _.from_env  # src/config/media.py MediaSettings reader: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.probe_specs  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
@@ -290,3 +289,6 @@ _.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state w
 _.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane
 _.hls_file  # src/domain/video_keys.py a file of an HLS folder: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.live_capable  # src/db/repos/worker_liveness.py a fresh row whose capability is true: first caller lane L-V3b (chapter 4); entry removed by that lane
+_.prepare  # src/services/library/video/lifecycle.py start or join a prepared version: first caller lane L-V3b (chapter 4); entry removed by that lane
+_.touch  # src/services/library/video/lifecycle.py record a play: first caller lane L-V3b (chapter 4); entry removed by that lane
+_.view  # src/services/library/video/lifecycle.py the state of one mode of one video: first caller lane L-V3b (chapter 4); entry removed by that lane
