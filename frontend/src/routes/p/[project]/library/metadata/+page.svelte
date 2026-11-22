@@ -9,6 +9,7 @@
   import ReportStats from '$components/library/report/ReportStats.svelte';
   import { isEmptyReport } from '$components/library/report/reportRows';
   import Button from '$components/ui/Button.svelte';
+  import CopyId from '$components/ui/CopyId.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -131,8 +132,9 @@
         <CameraTable cameras={view.report.cameras} />
       {/if}
     </Section>
-    <p class="text-meta text-fg-3" data-testid="report-parser">
-      Read with metadata reader {view.report.parser}
+    <p class="flex items-center gap-1 text-meta text-fg-3" data-testid="report-parser">
+      Read with the metadata reader
+      <CopyId what="Metadata reader version" value={view.report.parser} />
     </p>
   {/if}
 </PageShell>

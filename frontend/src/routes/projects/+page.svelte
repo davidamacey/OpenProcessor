@@ -1,5 +1,6 @@
 <script lang="ts">
   import PageHeader from '$components/ui/PageHeader.svelte';
+  import CopyId from '$components/ui/CopyId.svelte';
   /**
    * `/projects` — the global project management page (not
    * project-scoped). Lists the served projects (the server decides which
@@ -249,15 +250,15 @@
               data-testid="project-row-{p.slug}"
             >
               <td class="px-3 py-2 max-md:w-full">
-                <div class="text-fg-1">
+                <div class="flex flex-wrap items-center gap-1 text-fg-1">
                   {p.display_name}
                   {#if p.is_default}
-                    <span class="ml-1 rounded bg-surface-2 px-1 text-caption text-fg-2"
-                      >default</span
+                    <span class="rounded bg-surface-2 px-1 text-caption text-fg-2"
+                      >Default project</span
                     >
                   {/if}
+                  <CopyId what="Project address" value={p.slug} />
                 </div>
-                <div class="text-caption text-fg-3"><code>{p.slug}</code></div>
                 {#if p.description}
                   <div class="mt-0.5 text-meta text-fg-2">{p.description}</div>
                 {/if}
