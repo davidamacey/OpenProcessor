@@ -32,8 +32,8 @@ from src.services.projects.lifecycle_checks import (
     _last_active_check,
     _require_revision,
     _require_transition,
+    blocking_jobs,
     busy_message,
-    running_jobs,
 )
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.registry import get_project_registry
@@ -354,7 +354,7 @@ async def archive_project(
     record = await _get_mutable_record(slug)
     _require_transition(record, 'archive', ARCHIVABLE_STATUSES)
     _require_revision(record, expected_revision)
-    jobs = await running_jobs(record)
+    jobs = await blocking_jobs(record)
     if jobs:
         raise rejection(
             409,

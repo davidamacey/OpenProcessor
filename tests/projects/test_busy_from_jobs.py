@@ -11,7 +11,7 @@ from fixtures.job_rows import insert_row, make_project, sql
 
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
-from src.services.projects.busy import running_jobs
+from src.services.projects.busy import blocking_jobs, running_jobs
 
 
 pytestmark = pytest.mark.db
@@ -118,6 +118,14 @@ def test_a_combine_run_makes_its_source_projects_busy(world) -> None:
         source_record.slug,
     )
     assert [(j.kind, j.job_id) for j in running_jobs(source_record)] == [('combine', str(job))]
+
+
+def test_a_maintenance_job_is_busy_but_not_blocking(world) -> None:
+    project, record = make(world)
+    compact = insert_row(world, project, 'running', kind='sum_compact')
+    train = insert_row(world, project, 'running', kind='reprocess')
+    assert {j.job_id for j in running_jobs(record)} == {str(compact), str(train)}
+    assert [j.job_id for j in blocking_jobs(record)] == [str(train)]
 
 
 def test_a_record_with_no_database_id_fails_closed(world) -> None:

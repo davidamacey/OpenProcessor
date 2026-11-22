@@ -172,3 +172,33 @@ def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch)
         assert 'retry' in message
 
     asyncio.run(_run())
+
+
+def test_a_maintenance_job_does_not_refuse_an_archive(monkeypatch) -> None:
+    """A periodic summary compaction starts on its own and rewrites no item, class or box."""
+    from src.services.projects import busy
+
+    async def _run() -> None:
+        client = FakeLifecycleOpenSearch()
+        set_project_registry(ProjectRegistry())
+        await seed_default_project(client)
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        monkeypatch.setattr(
+            busy,
+            'running_jobs',
+            lambda _rec: [busy.JobRef(kind='sum_compact', job_id='job-1')],
+        )
+        archived = await lifecycle.archive_project(slug='cars', expected_revision=record.revision)
+        assert archived.status == 'archived'
+        assert [j.kind for j in await lifecycle_checks.running_jobs(record)] == ['sum_compact']
+        monkeypatch.setattr(
+            busy,
+            'running_jobs',
+            lambda _rec: [
+                busy.JobRef(kind='sum_compact', job_id='job-1'),
+                busy.JobRef(kind='train', job_id='run-7'),
+            ],
+        )
+        assert [j.kind for j in await lifecycle_checks.blocking_jobs(record)] == ['train']
+
+    asyncio.run(_run())

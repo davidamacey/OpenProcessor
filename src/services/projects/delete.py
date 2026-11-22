@@ -106,7 +106,7 @@ async def dry_run_delete(*, slug: str) -> dict[str, Any]:
     from src.services.projects.lifecycle_checks import (
         _LAST_ACTIVE_MESSAGE,
         _other_active_slugs,
-        running_jobs,
+        blocking_jobs,
     )
 
     record = _require_found(await _resolve_existing(slug), slug)
@@ -118,7 +118,7 @@ async def dry_run_delete(*, slug: str) -> dict[str, Any]:
                 'message': 'The default project can be archived but not deleted.',
             }
         )
-    jobs = await running_jobs(record)
+    jobs = await blocking_jobs(record)
     if jobs:
         blocking.append({'code': 'project_busy', 'message': f'{len(jobs)} job(s) still running'})
     registry = get_project_registry()
@@ -218,8 +218,8 @@ async def delete_project(
     from src.services.projects.lifecycle_checks import (
         _last_active_check,
         _require_transition,
+        blocking_jobs,
         busy_message,
-        running_jobs,
     )
 
     # Read the row ONCE, fresh from the database, and run every precondition check plus the write
@@ -262,7 +262,7 @@ async def delete_project(
     if confirm != slug:
         raise rejection(422, 'confirm_mismatch', f"confirm must equal the slug '{slug}'")
 
-    jobs = await running_jobs(record)
+    jobs = await blocking_jobs(record)
     if jobs:
         raise rejection(
             409,
