@@ -260,6 +260,18 @@ def _clusters(api: Any, prefix: str) -> dict[str, Any]:
     return _json(api.get(f'{prefix}/clusters?max_clusters=1000&per_cluster=0'), 'clusters', 200)
 
 
+def wait_job(api: Any, prefix: str, job_id: str) -> None:
+    """Follow a job (`GET /jobs/{id}`) to a clean end; a failed, cancelled or interrupted one fails."""
+
+    def ended() -> bool:
+        doc = _json(api.get(f'{prefix}/jobs/{job_id}'), f'job {job_id}', 200)
+        if doc['status'] in ('failed', 'cancelled', 'interrupted'):
+            raise AssertionError(f'job {job_id} ended {doc["status"]}: {doc["error_message"]}')
+        return doc['status'] in ('completed', 'completed_with_errors')
+
+    poll(f'job {job_id} to end', ended)
+
+
 def _with_items(listed: dict[str, Any]) -> dict[str, Any] | None:
     return listed if listed['items'] else None
 
@@ -279,15 +291,7 @@ def ensure_clusters(api: Any, prefix: str, *, refresh_wait_s: float = 120.0) -> 
     if with_clusters is not None:
         return with_clusters
     queued = _json(api.post(f'{prefix}/clusters/runs', data={'target': 'item'}), 'cluster run', 202)
-    job = queued['job_id']
-
-    def ended() -> bool:
-        doc = _json(api.get(f'{prefix}/jobs/{job}'), 'cluster run job', 200)
-        if doc['status'] in ('failed', 'cancelled', 'interrupted'):
-            raise AssertionError(f'cluster run {job} ended {doc["status"]}: {doc["error_message"]}')
-        return doc['status'] in ('completed', 'completed_with_errors')
-
-    poll(f'cluster run {job} to end', ended)
+    wait_job(api, prefix, queued['job_id'])
     return poll(
         'the served partition to have clusters', lambda: _with_items(_clusters(api, prefix))
     )
@@ -324,6 +328,41 @@ def validated_in_cluster(api: Any, prefix: str, uid: str) -> int:
         api.get(f'{prefix}/crops?cluster_uid={uid}&label_validated=true&limit=1'), 'crops', 200
     )
     return int(page['total'])
+
+
+def _queue_near_duplicates(api: Any, prefix: str, level: str) -> str:
+    """Queue a run of one level; a 409 `job_busy` waits for the job it names, then queues again."""
+    for _ in range(10):
+        resp = api.post(f'{prefix}/near_duplicates/runs', data={'level': level})
+        busy = resp.status == 409 and resp.json().get('detail', {}).get('error') == 'job_busy'
+        if not busy:
+            return str(_json(resp, f'near-duplicate {level} run', 202)['job_id'])
+        wait_job(api, prefix, resp.json()['detail']['active_job_id'])
+    raise AssertionError(f'near-duplicate {level} run: still busy after ten waits')
+
+
+def refresh_near_duplicates(api: Any, prefix: str) -> None:
+    """Run both levels and wait until no level is stale: the holdout freeze and the export refuse
+    (409 `near_dup_stale`) before that, and confirmed labels make the groups stale."""
+
+    def levels() -> list[dict[str, Any]]:
+        return list(
+            _json(api.get(f'{prefix}/near_duplicates/status'), 'near-dup status', 200)['levels']
+        )
+
+    def current(level: dict[str, Any]) -> bool:
+        return not level['stale_reasons'] and level['current_run'] is not None
+
+    wait_job(api, prefix, _queue_near_duplicates(api, prefix, 'image'))
+    poll(
+        'the image-level groups to be current',
+        lambda: any(lv['level'] == 'image' and current(lv) for lv in levels()),
+    )
+    _queue_near_duplicates(api, prefix, 'item')
+    poll(
+        'no near-duplicate level to be stale',
+        lambda: (lv := levels()) and all(current(x) for x in lv),
+    )
 
 
 # -- step 2: holdout, export, train, promote, infer, clean-up --------------------------
