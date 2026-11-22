@@ -35,6 +35,7 @@ describe('Chip', () => {
     const close = el.querySelector(
       'button[aria-label="Remove tag"]',
     ) as HTMLButtonElement;
+    expect(close.title).toBe('Remove tag');
     close.click();
     expect(onremove).toHaveBeenCalledOnce();
   });

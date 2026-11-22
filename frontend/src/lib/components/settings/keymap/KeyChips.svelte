@@ -28,8 +28,9 @@
     >
       {formatShortcutKey(k)}
       <button
-        class="text-fg-3 hover:text-danger-text"
+        class="inline-flex size-6 items-center justify-center text-fg-3 hover:text-danger-text"
         aria-label={`remove ${k}`}
+        title={`Remove ${k}`}
         onclick={() => onremove(k)}
       >
         <Icon name="x" size={14} />
