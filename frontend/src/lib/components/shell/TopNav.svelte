@@ -90,7 +90,7 @@
   <div class="flex shrink-0 items-center gap-2 text-body font-semibold tracking-tight">
     <button
       type="button"
-      class="flex shrink-0 items-center justify-center rounded-control border border-line-strong transition-transform duration-150 hover:scale-110"
+      class="flex shrink-0 items-center justify-center rounded-control border border-line-strong transition-transform duration-150 hover:scale-110 max-md:min-h-11 max-md:min-w-11"
       onclick={() => (aboutOpen = true)}
       aria-label="About {appName}"
       title="About {appName}"

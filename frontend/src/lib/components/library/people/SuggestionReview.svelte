@@ -214,7 +214,7 @@
           class="aspect-square w-full max-w-md rounded-card max-md:max-w-72"
         />
         <a
-          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline"
+          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline max-md:min-h-11"
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
