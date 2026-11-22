@@ -21,7 +21,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -30,21 +30,30 @@ collect_controls = importlib.import_module('collect_controls')
 WIDTH = 1440
 CHANGE_WAIT_MS = 1000
 ESCAPE_WAIT_MS = 1000
+DESTINATION_WAIT_MS = 5000
+READ_WAIT_MS = 1000
 MAX_CONTROLS = 80
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 
 WATCH_JS = """
 () => {
   if (window.__audit) return;
-  const audit = { mutations: 0, requests: 0 };
+  const audit = { mutations: 0, requests: 0, pending: 0 };
   window.__audit = audit;
   new MutationObserver((m) => { audit.mutations += m.length; })
     .observe(document.documentElement, { subtree: true, childList: true, attributes: true,
                                          characterData: true });
   const fetch0 = window.fetch;
-  window.fetch = function (...a) { audit.requests += 1; return fetch0.apply(this, a); };
+  window.fetch = function (...a) {
+    audit.requests += 1; audit.pending += 1;
+    return fetch0.apply(this, a).finally(() => { audit.pending -= 1; });
+  };
   const send0 = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function (...a) { audit.requests += 1; return send0.apply(this, a); };
+  XMLHttpRequest.prototype.send = function (...a) {
+    audit.requests += 1; audit.pending += 1;
+    this.addEventListener('loadend', () => { audit.pending -= 1; });
+    return send0.apply(this, a);
+  };
 }
 """
 
@@ -68,6 +77,29 @@ OWN_STATE_JS = """
 ])
 """
 
+COVERED_JS = """
+(el) => {
+  el.scrollIntoView({ block: 'center', inline: 'center' });
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+  return !!hit && !el.contains(hit);
+}
+"""
+
+# A screen is loaded when its main region has words in it, or it has a heading.
+DESTINATION_JS = """
+() => {
+  const main = document.querySelector('main, [role=main]');
+  return (!!main && (main.innerText || '').trim().length > 0) || !!document.querySelector('h1');
+}
+"""
+
+CHOSEN_ROLES = frozenset({'radio', 'tab', 'menuitemradio'})
+# Pressing the option that is already chosen changes nothing, by design.
+CHOSEN_JS = """
+(el) => el.checked === true || ['aria-checked', 'aria-selected'].some((a) => el.getAttribute(a) === 'true')
+"""
+
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
 
 CHANGED_JS = """
@@ -86,15 +118,33 @@ def _same_address(a: str, b: str) -> bool:
     return urlparse(a)[:5] == urlparse(b)[:5]
 
 
-def press_failures(record: dict[str, Any]) -> list[str]:
-    """The failing conditions of step A that one press record meets."""
+def _opens_another_screen(current: str, href: str) -> bool:
+    return bool(href) and _path(urljoin(current, href)) != _path(current)
+
+
+def _path(url: str) -> str:
+    return urlparse(url).path
+
+
+def press_failures(record: dict[str, Any], *, expects_failures: bool = False) -> list[str]:
+    """The failing conditions of step A that one press record meets.
+
+    A press that opens another screen is judged by that screen having loaded: the requests it
+    makes are the audit of that screen, answered by its own stub, not by this view's.
+    `expects_failures` is for a state that shows a failure on purpose (failed requests are its
+    point).
+    """
     where = f'{record["role"]} {record["element"]} ({record["name"]})'
     found = []
     if record['skipped']:
         return found
     if not record['changed']:
         found.append(f'{where}: does nothing visible')
-    found += [f'{where}: {f} after the press' for f in record['new_log_failures']]
+    if record['left_screen']:
+        if not record['destination_loaded']:
+            found.append(f'{where}: its destination shows nothing')
+    elif not expects_failures:
+        found += [f'{where}: {f} after the press' for f in record['new_log_failures']]
     if record['dialog_opened']:
         if not record['closed_on_escape']:
             found.append(f'{where}: its dialog does not close on Escape')
@@ -108,6 +158,8 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'skipped': '',
         'changed': False,
         'address_changed': False,
+        'left_screen': False,
+        'destination_loaded': None,
         'dialog_opened': False,
         'closed_on_escape': None,
         'focus_returned': None,
@@ -130,20 +182,44 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     ):
         record['skipped'] = 'leaves the app'
         return record
+    if control['role'] in CHOSEN_ROLES and target.evaluate(CHOSEN_JS):
+        record['skipped'] = 'already chosen'
+        return record
+    if target.evaluate(COVERED_JS):
+        record['skipped'] = 'covered by another element (an open dialog or overlay)'
+        return record
     before = page.evaluate(SNAPSHOT_JS)
-    own_before = target.evaluate(OWN_STATE_JS)
+    own_before = own_state(target)
     log_before = len(log.failures())
+    choosers: list[Any] = []  # a file field opens the browser's chooser, which is not on the page
+
+    def on_chooser(chooser: Any) -> None:
+        choosers.append(chooser)
+
+    page.on('filechooser', on_chooser)
     target.click(timeout=CHANGE_WAIT_MS * 3)
+    if control['role'] == 'link' and _opens_another_screen(page.url, href):
+        # A client-side router moves the address after it has loaded the next screen.
+        with contextlib.suppress(collect_controls.PlaywrightError):
+            page.wait_for_function(
+                '(from) => location.href !== from', arg=before['href'], timeout=DESTINATION_WAIT_MS
+            )
     with contextlib.suppress(collect_controls.PlaywrightError):  # a timeout is the finding
         page.wait_for_function(CHANGED_JS, arg=before, timeout=CHANGE_WAIT_MS)
+    with contextlib.suppress(collect_controls.PlaywrightError):  # the log must hold the answers
+        page.wait_for_function(
+            '() => !window.__audit || window.__audit.pending <= 0', timeout=CHANGE_WAIT_MS
+        )
     after = page.evaluate(SNAPSHOT_JS)
+    page.remove_listener('filechooser', on_chooser)
     record['address_changed'] = not _same_address(before['href'], after['href'])
+    record['left_screen'] = _path(before['href']) != _path(after['href'])
+    if record['left_screen']:
+        record['destination_loaded'] = _destination_loaded(page)
     record['dialog_opened'] = after['dialogs'] > before['dialogs']
     record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
     record['requests'] = after['requests'] - before['requests']
-    record['own_state_changed'] = (
-        target.count() == 1 and target.evaluate(OWN_STATE_JS) != own_before
-    )
+    record['own_state_changed'] = own_state(target) != own_before
     record['changed'] = any(
         (
             after['mutations'] > before['mutations'],
@@ -152,27 +228,57 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             record['dialog_opened'],
             record['message'],
             record['own_state_changed'],
+            choosers,
         )
     )
     record['new_log_failures'] = log.failures()[log_before:]
     if record['dialog_opened']:
-        _close_with_escape(page, target, record)
+        _close_with_escape(page, target, record, before['dialogs'])
     return record
 
 
-def _close_with_escape(page: Any, target: Any, record: dict[str, Any]) -> None:
+def own_state(target: Any) -> str | None:
+    """The control's own attributes and text; None once it has left the page.
+
+    A client-side router changes the address first and replaces the page a moment later, so a
+    control can vanish between two reads of it; that must not wait out the page's timeout.
+    """
+    try:
+        return target.evaluate(OWN_STATE_JS, timeout=READ_WAIT_MS)
+    except collect_controls.PlaywrightError:
+        return None
+
+
+def focus_is_back(target: Any) -> bool:
+    try:
+        return bool(target.evaluate(FOCUS_BACK_JS, timeout=READ_WAIT_MS))
+    except collect_controls.PlaywrightError:
+        return False
+
+
+def _destination_loaded(page: Any) -> bool:
+    try:
+        page.wait_for_function(DESTINATION_JS, timeout=DESTINATION_WAIT_MS)
+    except collect_controls.PlaywrightError:
+        return False
+    return True
+
+
+def _close_with_escape(page: Any, target: Any, record: dict[str, Any], dialogs_before: int) -> None:
     page.keyboard.press('Escape')
     try:
+        # Back to the dialogs that were open before the press (the photo viewer is one itself).
         page.wait_for_function(
-            "() => ![...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]"
-            '.some((d) => d.checkVisibility())',
+            "(n) => [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]"
+            '.filter((d) => d.checkVisibility()).length <= n',
+            arg=dialogs_before,
             timeout=ESCAPE_WAIT_MS,
         )
         record['closed_on_escape'] = True
     except collect_controls.PlaywrightError:
         record['closed_on_escape'] = False
         return
-    record['focus_returned'] = target.count() == 1 and target.evaluate(FOCUS_BACK_JS)
+    record['focus_returned'] = focus_is_back(target)
 
 
 def press_all(
@@ -184,12 +290,17 @@ def press_all(
     """Press each control of `page` once. `reopen` gives back a fresh `(page, log)` of the same
     state; it is used after a press that left the page or left a dialog open."""
     page.evaluate(WATCH_JS)
+    start_url = page.url
     controls = collect_controls.inspect_page(page)['controls'][:max_controls]
     records = []
     for control in controls:
         record = _press_one(page, control, log)
         records.append(record)
-        left_page = record['address_changed'] or record['closed_on_escape'] is False
+        left_page = (
+            record['address_changed']
+            or record['closed_on_escape'] is False
+            or page.url != start_url
+        )
         if left_page and reopen is not None:
             page, log = reopen()
             page.evaluate(WATCH_JS)
@@ -205,7 +316,9 @@ def analyse_presses(session: Any) -> dict[str, Any]:
     records = press_all(session.page, session.log, reopen)
     return {
         'presses': records,
-        'failures': [f for r in records for f in press_failures(r)],
+        'failures': [
+            f for r in records for f in press_failures(r, expects_failures=session.state.quiet)
+        ],
     }
 
 

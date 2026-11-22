@@ -12,9 +12,11 @@ import importlib
 import json
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import sync_playwright
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -74,6 +76,50 @@ def test_a_page_wider_than_430_px_is_reported_only_at_430(page):
     assert not any('scrolls sideways' in f for f in failures_of(page, wide, 1440))
 
 
+SR_ONLY = (
+    'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;'
+    'clip:rect(0,0,0,0);white-space:nowrap'
+)
+
+
+def test_visually_hidden_text_is_not_reported_as_clipped(page):
+    # `sr-only` text is meant for a screen reader: wider than its one-pixel box, and not a finding.
+    html = f'<h1 style="{SR_ONLY}">A heading only a screen reader hears</h1><p>Visible</p>'
+    assert not any('wider than its box' in f for f in failures_of(page, html))
+
+
+def test_a_visibly_clipped_label_next_to_hidden_text_is_still_reported(page):
+    html = (
+        f'<span style="{SR_ONLY}">Hidden</span>'
+        '<div style="width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis">'
+        'A label far longer than its box</div>'
+    )
+    found = [f for f in failures_of(page, html) if 'wider than its box' in f]
+    assert len(found) == 1
+    assert 'A label far' in found[0]
+
+
+def test_a_full_width_scroller_is_not_a_page_that_scrolls_sideways(page):
+    # The page itself fits 430 px; the table scrolls inside its own box. That is listed in the
+    # inventory for the vision audit, but it is not the page scrolling.
+    html = (
+        '<div style="overflow-x:auto;width:100%"><div style="width:900px;height:20px">table</div>'
+        '</div>'
+    )
+    assert not any('scrolls sideways' in f for f in failures_of(page, html, 430))
+    assert collect_controls.inspect_page(page)['wide_containers']
+
+
+def test_a_checkbox_inside_a_wide_label_has_the_labels_target(page):
+    # Pressing the words toggles the box, so the target is the label, not the 13 px square.
+    labelled = (
+        '<label style="display:flex;width:200px;height:32px"><input type="checkbox"> Show</label>'
+    )
+    assert not any('under 24' in f for f in failures_of(page, labelled))
+    bare = '<input type="checkbox" aria-label="Show" style="width:13px;height:13px">'
+    assert any('under 24' in f for f in failures_of(page, bare))
+
+
 def test_a_clean_page_reports_nothing(page):
     assert failures_of(page, CLEAN) == []
     assert failures_of(page, CLEAN, 430) == []
@@ -96,6 +142,10 @@ def test_every_route_of_the_app_has_a_view_or_is_reported():
     assert '/p/[project]/classes' not in uncovered
     fake = [states.View('fake', '/p/default/ghost', ())]
     assert '/p/[project]/classes' in states.uncovered_routes(fake)
+
+
+def test_no_route_of_the_app_is_left_without_a_view():
+    assert states.uncovered_routes(states.all_views()) == []
 
 
 def run_outside_the_event_loop(call):
@@ -164,6 +214,269 @@ def test_a_console_error_after_a_press_is_reported(page):
     assert any('boom' in f for f in press_controls.press_failures(record))
 
 
+def test_a_request_the_stub_does_not_serve_is_a_stub_gap_not_a_failure(page):
+    # The harness stub answers a request nobody registered with 501. That is a hole in the audit's
+    # stubs, listed on its own so it is fixed there, and not a finding about the product.
+    pages = {'/a': '<main><p>x</p></main>'}
+    serve_site(page, pages)
+    page.route(
+        f'{SITE}/curation/**',
+        lambda route: route.fulfill(
+            status=501 if 'unserved' in route.request.url else 404, body='{}'
+        ),
+    )
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+    page.evaluate("Promise.all([fetch('/curation/unserved'), fetch('/curation/missing')])")
+    page.wait_for_timeout(200)
+    assert [f for f in log.failures() if '/curation/unserved' in f] == []
+    assert any('/curation/missing 404' in f for f in log.failures())
+    assert any('/curation/unserved' in g for g in log.stub_gaps)
+
+
+def test_a_request_the_stub_could_not_answer_is_a_stub_gap_too(page):
+    class RaisingStub:
+        handler_errors = [f'GET {SITE}/curation/broken: ValueError()']
+
+    serve_site(page, {'/a': '<main><p>x</p></main>'})
+    page.route(f'{SITE}/curation/**', lambda route: route.fulfill(status=500, body='{}'))
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+    log.stub = RaisingStub()
+    page.evaluate("Promise.all([fetch('/curation/broken'), fetch('/curation/down')])")
+    page.wait_for_timeout(200)
+    assert any('/curation/broken' in g for g in log.stub_gaps)
+    assert [f for f in log.failures() if '/curation/down 500' in f]
+    assert not [f for f in log.failures() if '/curation/broken' in f]
+    assert not [f for f in log.failures() if f.startswith('console: Failed to load')]
+
+
+def test_a_request_the_page_cancels_itself_is_not_a_failure(page):
+    # A map drops the tiles of the zoom level it just left; that is the page working.
+    serve_site(page, {'/a': '<main><p>x</p></main>'})
+    page.route(f'{SITE}/slow', lambda route: page.wait_for_timeout(500) or route.abort())
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+    page.evaluate(
+        "() => { const c = new AbortController(); fetch('/slow', {signal: c.signal}).catch(() => 0);"
+        ' setTimeout(() => c.abort(), 100); }'
+    )
+    page.wait_for_timeout(900)
+    assert log.failures() == []
+
+
+SITE = 'http://fixture.test'
+NAV_BUTTON = 'style="display:inline-block;width:90px;height:32px"'
+
+
+def serve_site(page, pages: dict[str, str]) -> None:
+    """Answers `http://fixture.test/<path>` from `pages`; any other path is a 404."""
+
+    def handle(route):
+        path = route.request.url.removeprefix(SITE).split('?')[0]
+        if path in pages:
+            route.fulfill(status=200, content_type='text/html', body=pages[path])
+        else:
+            route.fulfill(status=404, content_type='application/json', body='{}')
+
+    page.route(f'{SITE}/**', handle)
+
+
+def press_site(page, pages: dict[str, str]) -> list[dict]:
+    serve_site(page, pages)
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.goto(f'{SITE}/a')
+    return press_controls.press_all(page, collect_controls.PageLog(page))
+
+
+def test_a_link_that_opens_a_screen_is_judged_by_that_screen_loading(page):
+    # The next screen makes a request this page's stub never served; that is the next screen's own
+    # audit, not a failure of the link.
+    pages = {
+        '/a': f'<main><a href="/b" {NAV_BUTTON}>Next screen</a></main>',
+        '/b': '<main><h1>Next</h1></main><script>fetch("/missing")</script>',
+    }
+    (record,) = press_site(page, pages)
+    assert record['destination_loaded'] is True
+    assert any('/missing' in f for f in record['new_log_failures'])
+    assert press_controls.press_failures(record) == []
+
+
+def test_a_control_that_leaves_the_page_during_a_press_is_a_change_not_a_timeout(page):
+    # A client-side router moves the address first and replaces the page a moment later, so the
+    # control can vanish between two reads of it. Reading it again must not wait for it.
+    page.set_content('<main><button data-audit-id="0">Go</button></main>')
+    gone = page.locator('[data-audit-id="7"]')
+    started = time.monotonic()
+    assert press_controls.own_state(gone) is None
+    assert time.monotonic() - started < 3
+    here = press_controls.own_state(page.locator('[data-audit-id="0"]'))
+    assert here is not None
+    assert press_controls.focus_is_back(gone) is False
+
+
+SLOW_ROUTER = {
+    '/a': f"""<main>
+      <a href="/b" {NAV_BUTTON} onclick="event.preventDefault();
+        setTimeout(() => {{ history.pushState({{}}, '', '/b');
+          document.body.innerHTML = '<main><h1>Next</h1></main>'; }}, 400)">Go</a>
+      <button {NAV_BUTTON} onclick="document.title = 'other'">Other</button></main>""",
+}
+
+
+def test_a_link_that_moves_the_address_late_is_followed_and_the_rest_are_still_pressed(page):
+    # Without waiting for the address, the page is replaced under the next presses and every one of
+    # them is skipped as "gone from the page".
+    serve_site(page, SLOW_ROUTER)
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+
+    def reopen():
+        page.goto(f'{SITE}/a')
+        return page, log
+
+    records = {r['name']: r for r in press_controls.press_all(page, log, reopen)}
+    assert records['Go']['left_screen'] is True
+    assert records['Go']['destination_loaded'] is True
+    assert records['Other']['skipped'] == ''
+    assert records['Other']['changed'] is True
+
+
+def test_a_button_that_opens_the_file_chooser_did_something(page):
+    pages = {
+        '/a': f"""<main><input id="f" type="file" hidden>
+          <button {NAV_BUTTON} onclick="document.getElementById('f').click()">Choose files</button>
+          </main>"""
+    }
+    records = press_site(page, pages)
+    (record,) = [r for r in records if r['name'] == 'Choose files']
+    assert record['changed'] is True
+    assert press_controls.press_failures(record) == []
+
+
+def test_the_audit_context_lets_a_copy_button_reach_the_clipboard(fixture_site):
+    def copy() -> str:
+        with sync_playwright() as pw:
+            own = pw.chromium.launch()
+            context = collect_controls.audit_context(own, 1440)
+            page = context.new_page()
+            page.goto(fixture_site)
+            page.evaluate("navigator.clipboard.writeText('copied')")
+            text = page.evaluate('navigator.clipboard.readText()')
+            own.close()
+            return text
+
+    assert run_outside_the_event_loop(copy) == 'copied'
+
+
+def test_a_link_whose_screen_shows_nothing_is_reported(page):
+    pages = {'/a': f'<main><a href="/b" {NAV_BUTTON}>Next screen</a></main>', '/b': ''}
+    (record,) = press_site(page, pages)
+    assert any('destination shows nothing' in f for f in press_controls.press_failures(record))
+
+
+def test_a_failed_request_after_a_press_that_stays_on_the_screen_is_reported(page):
+    pages = {'/a': f'<main><button {NAV_BUTTON} onclick="fetch(\'/missing\')">Load</button></main>'}
+    (record,) = press_site(page, pages)
+    assert any('/missing' in f for f in press_controls.press_failures(record))
+
+
+def test_failed_requests_of_a_state_that_expects_them_are_not_reported(page):
+    pages = {'/a': f'<main><button {NAV_BUTTON} onclick="fetch(\'/missing\')">Load</button></main>'}
+    (record,) = press_site(page, pages)
+    assert press_controls.press_failures(record, expects_failures=True) == []
+
+
+def test_the_states_that_show_a_failure_on_purpose_are_quiet():
+    def serve(_stub):
+        return None
+
+    assert states.State('failed', serve).quiet
+    assert states.State('loading', serve).quiet
+    assert not states.State('full', serve).quiet
+    assert states.State('full', serve, expects_failures=True).quiet
+    by_id = {v.id: v for v in states.all_views()}
+    assert by_id['review-source-missing'].state('full').quiet
+    assert not by_id['workspace-review'].state('full').quiet
+
+
+COVERED_PAGE = """
+<main>
+  <button id="under" style="position:absolute;left:10px;top:10px;width:90px;height:32px"
+    onclick="document.title='pressed'">Under the dialog</button>
+  <div role="dialog" style="position:fixed;inset:0;background:#0003;z-index:5">
+    <button id="inside" style="position:absolute;left:400px;top:300px;width:90px;height:32px"
+      onclick="document.title='inside'">Inside</button>
+  </div>
+</main>
+"""
+
+
+def test_a_control_behind_an_open_dialog_is_skipped_not_failed(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(COVERED_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'covered' in records['Under the dialog']['skipped']
+    assert press_controls.press_failures(records['Under the dialog']) == []
+    assert records['Inside']['skipped'] == ''
+    assert page.title() == 'inside'
+
+
+NESTED_PAGE = """
+<main>
+  <div role="dialog" aria-label="Viewer" style="padding:8px">
+    <button id="open" style="width:110px;height:32px" onclick="openInner()">Open inner</button>
+    <div id="inner" role="dialog" hidden style="padding:8px">
+      <button style="width:60px;height:32px">Inside</button>
+    </div>
+  </div>
+</main>
+<script>
+  let opener = null;
+  function openInner() {
+    opener = document.activeElement;
+    document.getElementById('inner').hidden = false;
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.getElementById('inner').hidden) return;
+    document.getElementById('inner').hidden = true;
+    opener.focus();
+  });
+</script>
+"""
+
+
+def test_a_dialog_opened_inside_another_closes_on_escape_when_only_it_closes(page):
+    # The photo viewer is itself a dialog; Escape closing the one opened above it is correct.
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(NESTED_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert records['Open inner']['dialog_opened'] is True
+    assert press_controls.press_failures(records['Open inner']) == []
+
+
+CHOICES_PAGE = """
+<main>
+  <div role="radiogroup" aria-label="Where">
+    <button role="radio" aria-checked="true" style="width:100px;height:32px">Here</button>
+    <button role="radio" aria-checked="false" style="width:100px;height:32px"
+      onclick="this.setAttribute('aria-checked', 'true')">There</button>
+  </div>
+</main>
+"""
+
+
+def test_an_already_chosen_radio_is_skipped_not_reported_as_doing_nothing(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(CHOICES_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'already chosen' in records['Here']['skipped']
+    assert press_controls.press_failures(records['Here']) == []
+    assert records['There']['skipped'] == ''
+    assert records['There']['changed'] is True
+
+
 WORDS_PAGE = """
 <title>Fixture screen</title>
 <main>
@@ -222,6 +535,27 @@ def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
     assert (out / 'fixture' / 'full-1440.png').stat().st_size > 0
     assert (out / 'fixture' / 'full-430.png').stat().st_size > 0
     assert code == 0
+
+
+def test_a_state_that_fails_to_open_once_is_opened_again(fixture_site):
+    attempts: list[int] = []
+
+    def flaky(_stub):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise collect_controls.PlaywrightError('net::ERR_FAILED')
+
+    view = states.View('fixture', '/', (states.State('full', flaky),))
+
+    def open_it() -> int:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            session = collect_controls.Session(browser, fixture_site, view, view.states[0], 1440)
+            session.reopen()
+            browser.close()
+        return len(attempts)
+
+    assert run_outside_the_event_loop(open_it) == 2
 
 
 def test_a_run_exits_non_zero_when_a_check_fails(fixture_site, tmp_path, monkeypatch):

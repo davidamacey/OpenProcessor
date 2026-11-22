@@ -21,12 +21,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import baseline
+import project_views
+
 
 E2E_DIR = Path(__file__).resolve().parents[1]
 ROUTES_DIR = E2E_DIR.parent / 'src' / 'routes'
 
 
-def _load(module: str) -> Any:
+def load(module: str) -> Any:
     """Import a harness, fixture or stubbed-test module by name; they live beside this package."""
     for directory in (E2E_DIR, E2E_DIR / 'stubbed'):
         if str(directory) not in sys.path:
@@ -35,6 +38,10 @@ def _load(module: str) -> Any:
 
 
 STATE_NAMES = ('full', 'empty', 'loading', 'failed', 'many')
+# States whose failed requests are the point of the picture.
+QUIET_STATES = frozenset({'loading', 'failed'})
+# `full` pages of the axe list that show a failure on purpose (a source file that is missing).
+_SHOWS_FAILURE = frozenset({'cluster-detail-source-missing', 'review-source-missing'})
 STEP_TIMEOUT_MS = 15_000
 SETTLE_MS = 800
 
@@ -44,7 +51,7 @@ _BOOTSTRAP = re.compile(
     r'/projects$|/health$|/map(\?|$)|(thumbnail|region_thumbnail|preview|/source)(/|$|\?)'
 )
 # Routes that only redirect; they show no screen of their own.
-_REDIRECT_ONLY = frozenset({'/', '/[...legacy]'})
+_REDIRECT_ONLY = frozenset({'/', '/[...legacy]', '/p/[project]'})
 
 Serve = Callable[[Any], None]
 Reveal = Callable[[Any], None]
@@ -56,6 +63,12 @@ class State:
     serve: Serve
     ready: str | None = None  # selector proving the data loaded; None: settle for a moment
     reveal: Reveal | None = None  # opens a panel or dialog the state shows
+    expects_failures: bool = False  # the view shows a failed read or file on purpose
+
+    @property
+    def quiet(self) -> bool:
+        """Failed requests and console errors are expected here and are not failures."""
+        return self.name in QUIET_STATES or self.expects_failures
 
 
 @dataclass(frozen=True)
@@ -80,7 +93,7 @@ def _hold_api(stub: Any, *, fail: bool) -> None:
     stub.page.route(f'**{stub.api_prefix}/**', handle)
 
 
-def _degraded(serve: Serve, *, fail: bool) -> Serve:
+def degraded(serve: Serve, *, fail: bool) -> Serve:
     def run(stub: Any) -> None:
         serve(stub)
         _hold_api(stub, fail=fail)
@@ -89,17 +102,17 @@ def _degraded(serve: Serve, *, fail: bool) -> Serve:
 
 
 def _from_axe_pages() -> list[View]:
-    PAGES = _load('test_a11y_axe').PAGES
+    PAGES = load('test_a11y_axe').PAGES
 
     views = []
     for entry in PAGES:
         view_id, path, serve, ready = entry[:4]
         reveal = entry[4] if len(entry) > 4 else None
-        states = [State('full', serve, ready, reveal)]
+        states = [State('full', serve, ready, reveal, view_id in _SHOWS_FAILURE)]
         if reveal is None:
             states += [
-                State('loading', _degraded(serve, fail=False)),
-                State('failed', _degraded(serve, fail=True)),
+                State('loading', degraded(serve, fail=False)),
+                State('failed', degraded(serve, fail=True)),
             ]
         views.append(View(view_id, path, tuple(states)))
     return views
@@ -110,8 +123,8 @@ def _override_images(stub: Any, body: dict) -> None:
 
 
 def _gallery_states() -> tuple[State, ...]:
-    serve = _load('test_gallery_view').serve
-    contract = _load('fixtures.contract')
+    serve = load('test_gallery_view').serve
+    contract = load('fixtures.contract')
 
     def empty(stub: Any) -> None:
         serve(stub, [])
@@ -129,8 +142,8 @@ def _gallery_states() -> tuple[State, ...]:
 
 
 def _cluster_states() -> tuple[State, ...]:
-    serve_clusters = _load('test_a11y_axe').serve_clusters
-    cluster_list = _load('fixtures.contract').cluster_list
+    serve_clusters = load('test_a11y_axe').serve_clusters
+    cluster_list = load('fixtures.contract').cluster_list
 
     def empty(stub: Any) -> None:
         serve_clusters(stub)
@@ -142,7 +155,7 @@ def _cluster_states() -> tuple[State, ...]:
 
 def _library_views() -> list[View]:
     """The library shell and the Photos timeline (lane L-F1a), on `library/stub_data.py`."""
-    data = _load('library.stub_data')
+    data = load('library.stub_data')
     tile = '[data-testid=photo-tile]'
 
     def full(stub: Any) -> None:
@@ -219,8 +232,8 @@ def _library_views() -> list[View]:
 
 def _viewer_views() -> list[View]:
     """The photo viewer (lane L-F1b), on `library/viewer_stub.py`."""
-    data = _load('library.stub_data')
-    viewer = _load('library.viewer_stub')
+    data = load('library.stub_data')
+    viewer = load('library.viewer_stub')
     photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 3)}'
     image = '[data-testid=viewer-image]'
 
@@ -366,7 +379,7 @@ def _viewer_views() -> list[View]:
         stub.on(
             'GET',
             rf'^{data.API_PREFIX}/projects$',
-            _load('fixtures.wire').projects_response(
+            load('fixtures.wire').projects_response(
                 data.API_PREFIX, [data.library_project()], default_slug=data.LIBRARY_SLUG
             ),
         )
@@ -513,7 +526,7 @@ def _viewer_views() -> list[View]:
 
 def _metadata_report_views() -> list[View]:
     """The metadata report (lane L-F0), on `library/stub_data.py`."""
-    data = _load('library.stub_data')
+    data = load('library.stub_data')
     ready = '[data-testid=report-stats]'
 
     def full(stub: Any) -> None:
@@ -562,7 +575,7 @@ def _metadata_report_views() -> list[View]:
 
 def _project_link_views() -> list[View]:
     """The create dialog, the switcher and the workspace details link (lane L-F5)."""
-    links = _load('test_library_project_links')
+    links = load('test_library_project_links')
 
     by_id = {v[0]: v for v in links.VIEWS}
     create = by_id['create-dialog']
@@ -591,19 +604,25 @@ def _project_link_views() -> list[View]:
 def _people_views() -> list[View]:
     """The people screens (lane L-PF), on `library/people_stub.py`: the People grid, a person's
     page with its photos and faces, the "same person?" review, and their dialogs."""
-    data = _load('library.people_stub')
+    data = load('library.people_stub')
     base = '/p/holiday/library/people'
     ana = f'{base}/person-000'
 
+    def served(stub: Any, **kw: Any) -> Any:
+        # A photo on a person's page opens the viewer, so its reads are served too; the people
+        # screens' own reads go on top, since both serve the same library.
+        load('library.viewer_stub').serve_viewer(stub)
+        return data.serve_people(stub, **kw)
+
     def serve(**kw: Any) -> Serve:
-        return lambda stub: data.serve_people(stub, **kw)
+        return lambda stub: served(stub, **kw)
 
     def degraded(pattern: str, *, fail: bool, **kw: Any) -> Serve:
         """Only the reads matching `pattern` wait forever or answer 500, so the shell mounts and
         the screen's own skeleton or failure shows."""
 
         def run(stub: Any) -> None:
-            data.serve_people(stub, **kw)
+            served(stub, **kw)
 
             def handle(route: Any) -> None:
                 if not re.search(pattern, urlparse(route.request.url).path):
@@ -752,6 +771,7 @@ def _people_views() -> list[View]:
 
 def _no_photos(data: Any) -> Serve:
     def run(stub: Any) -> None:
+        load('library.viewer_stub').serve_viewer(stub)
         data.serve_people(stub).person('Ana').photo_count = 0
 
     return run
@@ -763,8 +783,8 @@ def _collection_views() -> list[View]:
     library_dir = str(E2E_DIR / 'stubbed' / 'library')
     if library_dir not in sys.path:
         sys.path.insert(0, library_dir)
-    stub_mod = _load('collections_stub')
-    url = _load('library.stub_data').LIBRARY_URL
+    stub_mod = load('collections_stub')
+    url = load('library.stub_data').LIBRARY_URL
     tile = '[data-testid=photo-tile]'
     served = 'The list could not be read. Try again in a moment.'
 
@@ -965,10 +985,10 @@ def _collection_views() -> list[View]:
                 State('empty', lambda stub: dup(stub, groups=[]), empty_state),
                 State(
                     'loading',
-                    _degraded(dup, fail=False),
+                    degraded(dup, fail=False),
                     '[data-testid=duplicates-loading]',
                 ),
-                State('failed', _degraded(dup, fail=True), '[data-testid=error-state]'),
+                State('failed', degraded(dup, fail=True), '[data-testid=error-state]'),
             ),
         ),
     ]
@@ -977,8 +997,8 @@ def _collection_views() -> list[View]:
 def _places_search_views() -> list[View]:
     """Places, the map, the tracks, one track and Search (lane L-F3), on
     `library/stub_places_search.py`."""
-    data = _load('library.stub_data')
-    stubs = _load('library.stub_places_search')
+    data = load('library.stub_data')
+    stubs = load('library.stub_places_search')
     places = f'{data.LIBRARY_URL}/places'
     search = f'{data.LIBRARY_URL}/search'
 
@@ -1164,8 +1184,8 @@ def _places_search_views() -> list[View]:
 
 def _bundle_views() -> list[View]:
     """Photos that are several files (lane L-F4), on `library/bundles_stub.py`."""
-    data = _load('library.stub_data')
-    bundles = _load('library.bundles_stub')
+    data = load('library.stub_data')
+    bundles = load('library.bundles_stub')
     image = '[data-testid=viewer-image]'
 
     def at(i: int) -> str:
@@ -1250,7 +1270,7 @@ def all_views() -> list[View]:
         'workspace-clusters': _cluster_states(),
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
-    return merged + EXTRA_VIEWS
+    return merged + EXTRA_VIEWS + project_views.build()
 
 
 def select(views: list[View], route_filter: str | None) -> list[View]:
@@ -1288,8 +1308,11 @@ def uncovered_routes(views: list[View], routes_dir: Path = ROUTES_DIR) -> list[s
 
 def open_state(page: Any, app_url: str, view: View, state: State) -> Any:
     """Show `state` of `view` on a fresh page and return the stub that serves it."""
-    _load('harness.assets').serve_app_through_harness(page, app_url)
-    stub = _load('harness.stub').Stub(page)
+    load('harness.assets').serve_app_through_harness(page, app_url)
+    stub = load('harness.stub').Stub(page)
+    baseline.serve_baseline(stub)
+    if urlparse(view.path).path.startswith(f'/p/{load("library.stub_data").LIBRARY_SLUG}/'):
+        baseline.serve_library_family(stub)
     state.serve(stub)
     page.goto(f'{app_url}{view.path}', timeout=STEP_TIMEOUT_MS)
     if state.ready:

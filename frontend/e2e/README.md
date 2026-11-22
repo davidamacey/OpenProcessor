@@ -26,14 +26,28 @@ answers requests with the stub, so no backend runs.
 | `press_controls.py`   | `presses.json` (1440 px)                                         | a control does nothing visible; a console error or failed request follows a press; a dialog does not close on Escape or does not return focus                                                                |
 | `collect_words.py`    | `words.json`                                                     | a view would not open; a route has no view                                                                                                                                                                   |
 
-The `loading` and `failed` states expect failed requests and are not failed for them.
+The `loading` and `failed` states expect failed requests and are not failed for them, nor is a
+state built with `expects_failures=True` (a source file that is missing on purpose).
+
+What the scripts do not count, so that every reported failure is a finding about the product:
+
+- `audit/baseline.py` serves the reads every project screen makes (dashboard stats, readiness,
+  keymap, map, settings and preset lists) from the stubbed tests' fixtures before a view's own
+  stub, so a press that opens another screen finds its reads served. A view's own `serve` wins.
+- Text that is visually hidden (`sr-only`, the router announcer) is not "wider than its box", and
+  a full-width area that scrolls inside its own box (a table, the filmstrip) is listed as
+  `wide_containers` for the vision audit, not counted as the page scrolling sideways.
+- A press on a link that opens another screen is judged by that screen having loaded; the
+  requests it makes belong to that screen's own view. A control behind an open dialog is skipped
+  (`skipped: covered`), not timed out.
 
 ## The registry of views
 
 `audit/states.py` lists every view and its states (`full`, `empty`, `loading`, `failed`,
 `many`), each with the stub that shows it. `full` states come from `PAGES` in
 `stubbed/test_a11y_axe.py`; `loading` and `failed` are derived from them. A frontend lane that
-adds a screen appends a `View(...)` to `EXTRA_VIEWS`. `uncovered_routes()` lists the routes under
+adds a screen appends a `View(...)` to `EXTRA_VIEWS` (`audit/project_views.py` holds the project and
+deployment screens). `uncovered_routes()` lists the routes under
 `src/routes/` that no view opens; each one fails the audit.
 
 The tooling's own tests are `audit/test_audit_tooling.py`, on fixture pages.

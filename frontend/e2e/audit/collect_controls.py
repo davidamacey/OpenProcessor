@@ -41,9 +41,10 @@ states = importlib.import_module(
 WIDTHS = (1440, 430)
 NARROW = 430
 MIN_TARGET_PX = 24
+OPEN_ATTEMPTS = 2
+STUB_GAP_STATUS = 501  # the harness stub's answer to a request nobody registered
 VIEWPORT_HEIGHT = 1000
 NAV_TIMEOUT_MS = 20_000
-QUIET_STATES = frozenset({'loading', 'failed'})  # their failed requests are the point
 
 INSPECT_JS = """
 () => {
@@ -61,6 +62,14 @@ INSPECT_JS = """
   const ids = (el, attr) =>
     (el.getAttribute(attr) || '').split(/\\s+/).filter(Boolean)
       .map((id) => text(document.getElementById(id))).filter(Boolean).join(' ');
+  // Text a screen reader hears but nobody sees (`sr-only`, the router's announcer): a one-pixel box
+  // or a clipped one. Its text is meant to be wider than its box.
+  const visuallyHidden = (el) => {
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el);
+    return (r.width <= 1 && r.height <= 1) || cs.clip.replace(/[ px]/g, '') === 'rect(0,0,0,0)'
+      || cs.clipPath === 'inset(50%)';
+  };
   const labelOf = (el) => {
     const own = el.labels && el.labels.length ? text(el.labels[0]) : '';
     return own || text(el);
@@ -89,7 +98,11 @@ INSPECT_JS = """
   };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
-    const r = el.getBoundingClientRect();
+    const own = el.getBoundingClientRect();
+    // Pressing a field's label presses the field, so the target is the larger of the two boxes.
+    const wrap = el.labels && el.labels[0] && visible(el.labels[0])
+      ? el.labels[0].getBoundingClientRect() : own;
+    const r = wrap.width * wrap.height > own.width * own.height ? wrap : own;
     const cs = getComputedStyle(el);
     const label = labelOf(el);
     return {
@@ -102,6 +115,7 @@ INSPECT_JS = """
         || el.getAttribute('data-tooltip') || '').trim(),
       icon_only: !label && !!el.querySelector('svg, img'),
       inline_link: el.tagName === 'A' && cs.display === 'inline',
+      visually_hidden: visuallyHidden(el),
       width: Math.round(r.width * 10) / 10,
       height: Math.round(r.height * 10) / 10,
       enabled: !(el.disabled || el.getAttribute('aria-disabled') === 'true'),
@@ -109,7 +123,8 @@ INSPECT_JS = """
     };
   });
   const clippedText = [...document.querySelectorAll('body *')]
-    .filter((el) => visible(el) && text(el) && !el.children.length && clipped(el))
+    .filter((el) => visible(el) && !visuallyHidden(el) && text(el) && !el.children.length
+      && clipped(el))
     .map((el) => ({ element: describe(el), text: text(el).slice(0, 80) }));
   const root = document.documentElement;
   const wide = [...document.querySelectorAll('body *')].filter((el) => {
@@ -122,7 +137,7 @@ INSPECT_JS = """
     clipped_text: clippedText,
     page_scroll_width: root.scrollWidth,
     viewport_width: window.innerWidth,
-    scrolls_sideways: root.scrollWidth > window.innerWidth + 1 || wide.length > 0,
+    scrolls_sideways: root.scrollWidth > window.innerWidth + 1,
     wide_containers: wide,
   };
 }
@@ -143,7 +158,8 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
             found.append(f'{where}: no accessible name')
         if c['icon_only'] and not c['tooltip']:
             found.append(f'{where} ({c["name"] or "unnamed"}): icon-only without a tooltip')
-        if not c['inline_link'] and min(c['width'], c['height']) < MIN_TARGET_PX:
+        small = min(c['width'], c['height']) < MIN_TARGET_PX
+        if small and not c['inline_link'] and not c['visually_hidden']:
             found.append(f'{where} ({c["name"]}): target {c["width"]}x{c["height"]} px under 24')
         if c['clipped']:
             found.append(f'{where} ({c["name"]}): text is clipped')
@@ -158,26 +174,42 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
 
 
 class PageLog:
-    """Console errors and failed requests of one page."""
+    """Console errors and failed requests of one page; `stub_gaps` are the requests the audit's
+    stub did not serve (501) or could not answer (its handler raised), kept apart because they are
+    not findings about the product. Set `stub` to the page's stub to know the second kind."""
 
     def __init__(self, page: Any) -> None:
         self.console_errors: list[str] = []
         self.failed_requests: list[str] = []
-        page.on(
-            'console', lambda m: self.console_errors.append(m.text) if m.type == 'error' else None
-        )
+        self.stub_gaps: list[str] = []
+        self.stub: Any = None
+        page.on('console', self._console)
         page.on('pageerror', lambda e: self.console_errors.append(f'pageerror: {e}'))
-        page.on(
-            'requestfailed', lambda r: self.failed_requests.append(f'{r.method} {r.url} failed')
-        )
-        page.on(
-            'response',
-            lambda r: (
-                self.failed_requests.append(f'{r.request.method} {r.url} {r.status}')
-                if r.status >= 400
-                else None
-            ),
-        )
+        page.on('requestfailed', self._request_failed)
+        page.on('response', self._response)
+
+    def _request_failed(self, request: Any) -> None:
+        if request.failure != 'net::ERR_ABORTED':  # the page cancelled it itself
+            self.failed_requests.append(f'{request.method} {request.url} failed')
+
+    def _console(self, message: Any) -> None:
+        # The browser's line for a failed load names no address; the response and
+        # request-failed handlers have it, and classify it.
+        if message.type == 'error' and not message.text.startswith('Failed to load resource'):
+            self.console_errors.append(message.text)
+
+    def _response(self, response: Any) -> None:
+        line = f'{response.request.method} {response.url} {response.status}'
+        if response.status == STUB_GAP_STATUS or self._stub_raised(response):
+            self.stub_gaps.append(line)
+        elif response.status >= 400:
+            self.failed_requests.append(line)
+
+    def _stub_raised(self, response: Any) -> bool:
+        if response.status < 500 or self.stub is None:
+            return False
+        prefix = f'{response.request.method} {response.url}: '
+        return any(e.startswith(prefix) for e in self.stub.handler_errors)
 
     def failures(self) -> list[str]:
         return [f'console: {m}' for m in self.console_errors] + [
@@ -192,7 +224,7 @@ def serve_app(preset: str | None) -> Iterator[str]:
     if url:
         yield url.rstrip('/')
         return
-    server = states._load('harness.server')
+    server = states.load('harness.server')
     build = subprocess.run(
         ['npm', 'run', 'build'],
         cwd=server.ROOT,
@@ -257,11 +289,22 @@ def run_audit(
         )
         browser.close()
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
+    gaps = len({g for r in results for g in r.get('stub_gaps', [])})
     args.out.mkdir(parents=True, exist_ok=True)
     report = {'results': results, 'uncovered_routes': uncovered}
     (args.out / f'{name}.json').write_text(json.dumps(report, indent=2))
-    sys.stdout.write(f'{name}: {len(results)} view states, {failures} failures -> {args.out}\n')
+    sys.stdout.write(
+        f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps -> {args.out}\n'
+    )
     return 1 if failures else 0
+
+
+def audit_context(browser: Any, width: int) -> Any:
+    """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work."""
+    return browser.new_context(
+        viewport={'width': width, 'height': VIEWPORT_HEIGHT},
+        permissions=['clipboard-read', 'clipboard-write'],
+    )
 
 
 class Session:
@@ -279,16 +322,29 @@ class Session:
         self.page: Any = None
         self.stub: Any = None
         self.log: Any = None
+        self.stub_gaps: list[str] = []  # of the pages this session has already closed
 
     def reopen(self) -> None:
+        """Open the state on a fresh page; one retry, since a busy server sometimes drops a first
+        navigation and that must not cost a whole view its results."""
+        if self.log is not None:
+            self.stub_gaps += self.log.stub_gaps
+        for attempt in range(OPEN_ATTEMPTS):
+            try:
+                self._open()
+                return
+            except PlaywrightError:
+                if attempt == OPEN_ATTEMPTS - 1:
+                    raise
+
+    def _open(self) -> None:
         self.close()
-        self.context = self.browser.new_context(
-            viewport={'width': self.width, 'height': VIEWPORT_HEIGHT}
-        )
+        self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)
         self.stub = states.open_state(self.page, self.app_url, self.view, self.state)
+        self.log.stub = self.stub
 
     def close(self) -> None:
         if self.context is not None:
@@ -319,10 +375,11 @@ def _audit_one(
         session.page.screenshot(path=str(picture), full_page=True)
         entry['picture'] = str(picture.relative_to(out))
         entry.update(analyse(session))
-        if fail_on_log and state.name not in QUIET_STATES:
+        if fail_on_log and not state.quiet:
             entry['failures'] += session.log.failures()
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests
+        entry['stub_gaps'] = sorted(set(session.stub_gaps + session.log.stub_gaps))
     except (PlaywrightError, AssertionError) as exc:
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:
