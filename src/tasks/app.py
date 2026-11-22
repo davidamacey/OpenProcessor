@@ -39,6 +39,7 @@ TASK_MODULES = (
     'src.tasks.source_backfill',
     'src.tasks.region_text',
     'src.tasks.record_derived',
+    'src.tasks.library_video',
 )
 
 app = build_app(TASK_MODULES)

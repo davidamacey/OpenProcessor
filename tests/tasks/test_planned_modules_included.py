@@ -27,6 +27,7 @@ TASK_FAMILIES = (
     'b4_fanout',
     'b4_project',
     'beat_schedule',
+    'library_video',
     'clustering',
     'embedding_reindex',
     'near_dup',

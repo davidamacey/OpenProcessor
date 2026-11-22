@@ -288,7 +288,5 @@ _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a
 _.LIBRARY_SOURCE_SCAN  # src/config/advisory_locks.py advisory lock class of the source scan: first caller lane L-N10 (chapter 4); entry removed by that lane
 _.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state write: first caller lane GF (chapter 4); entry removed by that lane
 _.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane
-_.playable_folder  # src/domain/video_keys.py the store folder of one prepared video version: first caller lane L-V3a-2 (chapter 4); entry removed by that lane
-_.remux_file  # src/domain/video_keys.py the remuxed MP4 inside a folder: first caller lane L-V3a-2 (chapter 4); entry removed by that lane
 _.hls_file  # src/domain/video_keys.py a file of an HLS folder: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.live_capable  # src/db/repos/worker_liveness.py a fresh row whose capability is true: first caller lane L-V3b (chapter 4); entry removed by that lane
