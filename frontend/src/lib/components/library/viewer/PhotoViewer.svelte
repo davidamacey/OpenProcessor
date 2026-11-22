@@ -22,6 +22,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { resolveApiUrl } from '$lib/api';
   import { plural } from '$lib/format/plural';
+  import { ACT_LABELS } from '$lib/library/bulkActions';
   import type { PhotoViewerState } from '$lib/library/photoViewerState.svelte';
   import { SLOTS } from '$lib/library/slots';
   import { keymapStore } from '$stores/keymap.svelte';
@@ -109,7 +110,7 @@
     },
     {
       id: 'trash',
-      label: 'Move to Trash',
+      label: ACT_LABELS.trash,
       icon: 'trash',
       tone: 'danger',
       disabled: busy !== null,
@@ -145,6 +146,9 @@
   }
 
   const BAR = 'max-md:min-h-11';
+  const favouriteLabel = $derived(
+    annotations?.favourite ? ACT_LABELS.unfavourite : ACT_LABELS.favourite,
+  );
 </script>
 
 <svelte:window {onkeydown} />
@@ -215,11 +219,9 @@
     <Button
       variant="ghost"
       icon="favourite"
-      aria-label={annotations?.favourite ? 'Remove from Favourites' : 'Add to Favourites'}
+      aria-label={favouriteLabel}
       aria-pressed={annotations?.favourite ?? false}
-      title="{annotations?.favourite
-        ? 'Remove from Favourites'
-        : 'Add to Favourites'} ({glyph('library.favourite')})"
+      title="{favouriteLabel} ({glyph('library.favourite')})"
       class="{BAR} {annotations?.favourite ? 'text-danger-text' : ''}"
       loading={busy === 'favourite' || busy === 'unfavourite'}
       disabled={!detail ||

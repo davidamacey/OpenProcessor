@@ -72,7 +72,7 @@ def test_named_filter_and_order_are_asked_of_the_server(stub, page, app_url):
     page.wait_for_function(
         "() => !document.body.innerText.includes('Unnamed person')", timeout=ACTION_TIMEOUT_MS
     )
-    page.get_by_role('radio', name='Name', exact=True).click()
+    page.get_by_role('radio', name='Name A-Z', exact=True).click()
     page.wait_for_function(
         """() => document.querySelector('[data-testid=person-tile] a span.truncate')
             ?.textContent === 'Ana'""",
@@ -149,9 +149,9 @@ def test_merge_needs_two_people_and_asks_which_to_keep(stub, page, app_url):
     _choose(page, 'Ana')
     merge = page.get_by_test_id('people-bulk-merge')
     expect(merge).to_be_disabled()
-    expect(merge).to_have_attribute('title', 'Choose at least two people to merge')
+    expect(merge).to_have_attribute('title', 'Select at least two people to merge')
     page.get_by_role('button', name='Select Bruno').first.click()
-    expect(page.get_by_test_id('people-bulk-count')).to_have_text('2 chosen')
+    expect(page.get_by_test_id('people-bulk-count')).to_have_text('2 people selected')
     merge.click()
     dialog = page.get_by_role('dialog', name='Merge people')
     expect(dialog.get_by_role('radio', name=re.compile('^Ana'))).to_be_checked()
@@ -164,7 +164,20 @@ def test_merge_needs_two_people_and_asks_which_to_keep(stub, page, app_url):
     assert body['person_ids'] == [ana_id]
 
 
-def test_hiding_chosen_people_applies_at_once_and_undo_shows_them_again(stub, page, app_url):
+def test_the_selection_bar_says_selected_and_clears_the_selection(stub, page, app_url):
+    serve_people(stub)
+    _open(page, app_url)
+    _choose(page, 'Ana', 'Bruno')
+    expect(page.get_by_test_id('people-bulk-count')).to_have_text('2 people selected')
+    expect(page.get_by_test_id('people-bulk-merge')).to_have_attribute(
+        'title', 'Merge the selected people'
+    )
+    expect(page.get_by_test_id('people-bulk')).not_to_contain_text('chosen')
+    page.get_by_test_id('people-bulk').get_by_role('button', name='Clear the selection').click()
+    expect(page.get_by_test_id('people-bulk-count')).to_have_text('0 people selected')
+
+
+def test_hiding_selected_people_applies_at_once_and_undo_shows_them_again(stub, page, app_url):
     data = serve_people(stub)
     _open(page, app_url)
     _choose(page, 'Ana', 'Bruno')
@@ -259,7 +272,7 @@ def test_rejecting_faces_applies_at_once_with_the_served_count_and_undo(stub, pa
     _open(page, app_url, f'{_person_url(data, "Ana")}?tab=faces', ready='face-tile')
     page.get_by_test_id('face-tile').nth(0).get_by_role('button').first.click()
     page.get_by_test_id('face-tile').nth(1).get_by_role('button').first.click()
-    expect(page.get_by_test_id('faces-bar-count')).to_have_text('2 faces chosen')
+    expect(page.get_by_test_id('faces-bar-count')).to_have_text('2 faces selected')
     page.get_by_test_id('faces-bar-reject').click()
     expect(page.get_by_text('2 faces marked as not Ana')).to_be_visible()
     expect(page.get_by_text('22 faces').first).to_be_visible()
@@ -275,7 +288,7 @@ def test_use_as_cover_needs_exactly_one_face(stub, page, app_url):
     tiles.nth(2).get_by_role('button').first.click()
     cover = page.get_by_test_id('faces-bar-cover')
     expect(cover).to_be_disabled()
-    expect(cover).to_have_attribute('title', 'Choose one face to use as the cover')
+    expect(cover).to_have_attribute('title', 'Select one face to use as the cover')
     tiles.nth(2).get_by_role('button').first.click()
     cover.click()
     expect(page.get_by_text('Cover changed')).to_be_visible()
@@ -351,11 +364,11 @@ def test_reviewing_the_last_face_ends_in_an_empty_state_with_the_way_back(stub, 
     expect(page.get_by_role('link', name='Back to Ana').last).to_be_visible()
 
 
-def test_review_all_at_once_confirms_the_chosen_faces(stub, page, app_url):
+def test_review_all_at_once_confirms_the_selected_faces(stub, page, app_url):
     data = serve_people(stub)
     _review(page, app_url, data, mode_all=True)
     page.get_by_test_id('review-select-all').click()
-    expect(page.get_by_test_id('review-bar-count')).to_have_text('7 faces chosen')
+    expect(page.get_by_test_id('review-bar-count')).to_have_text('7 faces selected')
     page.get_by_test_id('review-bar-confirm').click()
     expect(page.get_by_text('7 faces confirmed as Ana')).to_be_visible()
     expect(page.get_by_text('No suggestions to review')).to_be_visible()

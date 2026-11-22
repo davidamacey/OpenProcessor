@@ -141,7 +141,7 @@ def test_favourite_key_writes_and_offers_undo(stub, page, app_url):
         page.keyboard.press('f')
     expect(fav).to_have_attribute('aria-pressed', 'true')
     assert photo_id(first, 3) in v.favourite
-    expect(page.get_by_text('1 photo added to Favourites')).to_be_visible()
+    expect(page.get_by_text('1 photo added to favourites')).to_be_visible()
     page.keyboard.press('f')
     expect(fav).to_have_attribute('aria-pressed', 'false')
 
@@ -163,7 +163,7 @@ def test_delete_moves_to_trash_and_carries_on_with_the_next_photo(stub, page, ap
         page.keyboard.press('Delete')
     assert photo_id(first, 3) in v.trashed
     expect(page).to_have_url(_photo_url(app_url, photo_id(first, 4)))
-    expect(page.get_by_text('1 photo moved to Trash')).to_be_visible()
+    expect(page.get_by_text('1 photo moved to trash')).to_be_visible()
 
 
 def test_the_keys_leave_a_text_field_alone(stub, page, app_url):
@@ -247,7 +247,7 @@ def test_at_430_the_acts_are_reachable_without_sideways_scroll(stub, page, app_u
         box = page.get_by_test_id(testid).bounding_box()
         assert box['height'] >= 43, (testid, box)
     page.get_by_test_id('viewer-more').click()
-    for name in ('Mark as pick', 'Mark as reject', 'Zoom in', 'Move to Trash'):
+    for name in ('Mark as pick', 'Mark as reject', 'Zoom in', 'Move to trash'):
         expect(page.get_by_role('menuitem', name=name)).to_be_visible()
 
 

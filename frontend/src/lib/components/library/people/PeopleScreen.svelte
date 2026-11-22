@@ -15,6 +15,7 @@
   import type { PersonCard } from '$contracts/ts/libraryWire';
   import { PEOPLE_PAGE_LIMIT, getPeople, startGrouping } from '$lib/api_libraryPeople';
   import { apiErrorText } from '$lib/api_errors';
+  import { plural } from '$lib/format/plural';
   import { CursorList } from '$lib/components/library/people/cursorList.svelte';
   import GroupingStatusLine from '$lib/components/library/people/GroupingStatusLine.svelte';
   import MergePeopleDialog from '$lib/components/library/people/MergePeopleDialog.svelte';
@@ -70,18 +71,18 @@
       id: 'merge',
       label: 'Merge',
       icon: 'merge',
-      disabledReason: chosen.size < 2 ? 'Choose at least two people to merge' : undefined,
-      title: 'Merge the chosen people',
+      disabledReason: chosen.size < 2 ? 'Select at least two people to merge' : undefined,
+      title: 'Merge the selected people',
     },
     {
       id: 'hide',
       label: hideLabel,
       icon: hideLabel === 'Hide' ? 'eye-off' : 'eye',
-      disabledReason: chosen.size === 0 ? 'Choose people first' : undefined,
+      disabledReason: chosen.size === 0 ? 'Select people first' : undefined,
       title:
         hideLabel === 'Hide'
-          ? 'Hide the chosen people from People'
-          : 'Show the chosen people in People again',
+          ? 'Hide the selected people from people'
+          : 'Show the selected people in people again',
     },
   ]);
 
@@ -135,7 +136,7 @@
         <Button
           icon={selecting ? 'check' : 'circle-check'}
           aria-pressed={selecting}
-          title={selecting ? 'Stop choosing people' : 'Choose people to merge or hide'}
+          title={selecting ? 'Stop selecting people' : 'Select people to merge or hide'}
           data-testid="people-select"
           onclick={() => (selecting ? finish() : (selecting = true))}
           >{selecting ? 'Done' : 'Select'}</Button
@@ -151,9 +152,10 @@
 
   {#if selecting}
     <SelectionBar
-      summary="{chosen.size.toLocaleString()} chosen"
-      ariaLabel="Acts on the chosen people"
+      summary="{plural(chosen.size, 'person', 'people')} selected"
+      ariaLabel="Acts on the selected people"
       testid="people-bulk"
+      onclear={() => chosen.clear()}
       acts={barActs}
       busy={busy ? 'hide' : null}
       onact={(id) => (id === 'merge' ? (merging = true) : void hideOrShow())}

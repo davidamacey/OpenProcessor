@@ -75,7 +75,7 @@
       label: 'Use as cover',
       icon: 'cover',
       disabledReason:
-        chosen.size === 1 ? undefined : 'Choose one face to use as the cover',
+        chosen.size === 1 ? undefined : 'Select one face to use as the cover',
     },
   ]);
 
@@ -110,10 +110,14 @@
   }
 </script>
 
-<div class="px-3 md:px-4 {chosen.size > 0 ? 'pb-24' : 'pb-6'}" data-testid="person-faces">
+<div
+  class="px-4 md:px-gutter {chosen.size > 0 ? 'pb-24' : 'pb-6'}"
+  data-testid="person-faces"
+>
   <div class="mb-4 flex flex-wrap items-center gap-3">
     <Segmented
-      label="Show faces"
+      label="Show"
+      showLabel
       value={shown}
       options={[
         { value: 'all', label: 'All' },
@@ -128,9 +132,10 @@
   </div>
   {#if chosen.size > 0}
     <SelectionBar
-      summary="{plural(chosen.size, 'face')} chosen"
-      ariaLabel="Acts on the chosen faces"
+      summary="{plural(chosen.size, 'face')} selected"
+      ariaLabel="Acts on the selected faces"
       testid="faces-bar"
+      onclear={() => chosen.clear()}
       {acts}
       {busy}
       onact={(id) => void act(id)}
