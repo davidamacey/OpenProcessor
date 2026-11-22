@@ -51,7 +51,12 @@
   "IFD0:ImageDescription",
   "XMP-dc:Subject",
   "IPTC:Keywords",
-  "XMP-lr:HierarchicalSubject"
+  "XMP-lr:HierarchicalSubject",
+  "Keys:CreationDate",
+  "UserData:DateTimeOriginal",
+  "QuickTime:CreateDate",
+  "Keys:Make",
+  "Keys:Model"
  ],
  "file_error_key": "ExifTool:Error",
  "policies": [
@@ -17472,6 +17477,1465 @@
    }
   },
   {
+   "name": "quicktime_rule_apple",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "make_table",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "quicktime_rule_samsung",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "samsung"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "make_table",
+    "time_precision": "second",
+    "camera_make": "samsung",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "quicktime_rule_google",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Google"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "make_table",
+    "time_precision": "second",
+    "camera_make": "Google",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "quicktime_rule_gopro",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "GoPro"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T13:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": "GoPro",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset_negative_half_hour",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11-05:30"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T19:52:11",
+    "offset_minutes": -330,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset_fraction",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11.25+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.25",
+    "taken_utc": "2024-03-05T13:22:11.25",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "subsecond",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset_nine_digit_fraction",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11.123456789+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.123456",
+    "taken_utc": "2024-03-05T13:22:11.123456",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "subsecond",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset_t_separator",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05T14:22:11+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset_padded",
+   "tags": {
+    "Keys:CreationDate": "  2024:03:05 14:22:11+01:00  "
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_user_offset",
+   "tags": {
+    "UserData:DateTimeOriginal": "2024:03:05 14:22:11+09:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T05:22:11",
+    "offset_minutes": 540,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_keys_offset_beats_user_offset",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
+    "UserData:DateTimeOriginal": "2024:03:05 14:22:11+09:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_user_offset_beats_bare_keys",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11",
+    "UserData:DateTimeOriginal": "2024:03:05 14:22:11+09:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T05:22:11",
+    "offset_minutes": 540,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_offset_beats_gps_and_table",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple",
+    "GPS:GPSDateStamp": "2024:03:05",
+    "GPS:GPSTimeStamp": "13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_offset_out_of_range_is_bare",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11+15:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_offset_minutes_60_is_bare",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:75"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_zulu_is_not_a_container_date",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11Z"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_offset_without_colon_is_not_a_container_date",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11+0100"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_bare_keys",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_bare_user",
+   "tags": {
+    "UserData:DateTimeOriginal": "2024:03:05 14:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_bare_integer_date",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T13:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_bare_order_keys_first",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11",
+    "UserData:DateTimeOriginal": "2020:01:01 00:00:00",
+    "QuickTime:CreateDate": "2019:01:01 00:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_unset_integer_date",
+   "tags": {
+    "QuickTime:CreateDate": "0000:00:00 00:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_unset_then_user",
+   "tags": {
+    "QuickTime:CreateDate": "0000:00:00 00:00:00",
+    "UserData:DateTimeOriginal": "2024:03:05 14:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_garbled_keys_then_integer",
+   "tags": {
+    "Keys:CreationDate": "soon",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T13:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_number",
+   "tags": {
+    "QuickTime:CreateDate": 20240305
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_null",
+   "tags": {
+    "QuickTime:CreateDate": null
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_feb_30",
+   "tags": {
+    "QuickTime:CreateDate": "2024:02:30 13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_gps_stamps_give_the_offset",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 14:22:11",
+    "GPS:GPSDateStamp": "2024:03:05",
+    "GPS:GPSTimeStamp": "13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "gps_utc_delta",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_gps_composite_gives_the_offset",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11",
+    "Composite:GPSDateTime": "2024:03:05 13:22:11Z"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "gps_utc_delta",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_gps_out_of_range",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:06 14:22:11",
+    "GPS:GPSDateStamp": "2024:03:05",
+    "GPS:GPSTimeStamp": "13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-06T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_gps_beats_table",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 14:22:11",
+    "Keys:Make": "Apple",
+    "GPS:GPSDateStamp": "2024:03:05",
+    "GPS:GPSTimeStamp": "13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "gps_utc_delta",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_table_utc_writer",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "make_table",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_table_utc_writer_ifd0_make",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "IFD0:Make": " SAMSUNG "
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "make_table",
+    "time_precision": "second",
+    "camera_make": "SAMSUNG",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_table_local_writer",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "GoPro"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T13:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": "GoPro",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_table_unknown_make",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Unheard Of Cameras"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T13:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": "Unheard Of Cameras",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_table_applies_to_the_integer_date_only",
+   "tags": {
+    "Keys:CreationDate": "2024:03:05 14:22:11",
+    "Keys:Make": "Apple"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_table_make_with_fraction_in_keys_is_not_utc",
+   "tags": {
+    "UserData:DateTimeOriginal": "2024:03:05 14:22:11.5",
+    "Keys:Make": "Apple"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11.5",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "subsecond",
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_year_0001_offset_overflow",
+   "tags": {
+    "Keys:CreationDate": "0001:01:01 00:30:00+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "1-01-01T00:30:00",
+    "taken_utc": null,
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_year_9999_offset_overflow",
+   "tags": {
+    "Keys:CreationDate": "9999:12:31 23:30:00-01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "9999-12-31T23:30:00",
+    "taken_utc": null,
+    "offset_minutes": -60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_year_0999_unpadded",
+   "tags": {
+    "Keys:CreationDate": "0999:06:15 10:00:00+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "999-06-15T10:00:00",
+    "taken_utc": "999-06-15T09:00:00",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_arabic_digits",
+   "tags": {
+    "Keys:CreationDate": "\u0662\u0660\u0662\u0664:03:05 14:22:11+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_photo_clock_wins",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "2024:03:05 14:22:11",
+    "QuickTime:CreateDate": "2020:01:01 00:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "exif_original",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "container_wins_over_gps_clock_alone",
+   "tags": {
+    "QuickTime:CreateDate": "2024:03:05 14:22:11",
+    "GPS:GPSDateStamp": "2024:03:04",
+    "GPS:GPSTimeStamp": "01:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "video_make_model_from_keys",
+   "tags": {
+    "Keys:Make": " Apple ",
+    "Keys:Model": "iPhone 15"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": "Apple",
+    "camera_model": "iPhone 15",
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "video_make_ifd0_wins",
+   "tags": {
+    "IFD0:Make": "Photo Maker",
+    "Keys:Make": "Apple",
+    "IFD0:Model": "P1",
+    "Keys:Model": "K1"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": "Photo Maker",
+    "camera_model": "P1",
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "video_make_falls_through_when_ifd0_empty",
+   "tags": {
+    "IFD0:Make": "  ",
+    "Keys:Make": "Apple"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": "Apple",
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "photo_utc_overflow_year_0001",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "0001:01:01 00:30:00",
+    "ExifIFD:OffsetTimeOriginal": "+01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "1-01-01T00:30:00",
+    "taken_utc": null,
+    "offset_minutes": 60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "photo_utc_overflow_year_9999",
+   "tags": {
+    "ExifIFD:DateTimeOriginal": "9999:12:31 23:30:00",
+    "ExifIFD:OffsetTimeOriginal": "-01:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "9999-12-31T23:30:00",
+    "taken_utc": null,
+    "offset_minutes": -60,
+    "time_source": "exif_original",
+    "offset_source": "exif_offset",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
    "name": "recorded:native/frame_engine/tests/golden/host/damaged_bad_huffman_data_gpu.jpg",
    "tags": {
     "SourceFile": "native/frame_engine/tests/golden/host/damaged_bad_huffman_data_gpu.jpg"
@@ -20118,6 +21582,112 @@
      "dog",
      "bird"
     ]
+   }
+  },
+  {
+   "name": "recorded:scenario/video_phone_keys",
+   "tags": {
+    "SourceFile": "scenario/video_phone_keys.mp4",
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple",
+    "Keys:Model": "Test Phone"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T14:22:11",
+    "taken_utc": "2024-03-05T13:22:11",
+    "offset_minutes": 60,
+    "time_source": "container",
+    "offset_source": "container_offset",
+    "time_precision": "second",
+    "camera_make": "Apple",
+    "camera_model": "Test Phone",
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": {
+     "latitude": 47.5,
+     "longitude": 8.25,
+     "altitude_m": 410.0,
+     "accuracy_m": null,
+     "heading_deg": null,
+     "precision": "exact",
+     "speed_mps": null,
+     "direction_ref": null,
+     "datum": null
+    },
+    "has_location": true,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "recorded:scenario/video_integer_date_only",
+   "tags": {
+    "SourceFile": "scenario/video_integer_date_only.mp4",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": "2024-03-05T13:22:11",
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "container",
+    "offset_source": "none",
+    "time_precision": "second",
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
+   }
+  },
+  {
+   "name": "recorded:scenario/video_no_date",
+   "tags": {
+    "SourceFile": "scenario/video_no_date.mp4",
+    "QuickTime:CreateDate": "0000:00:00 00:00:00"
+   },
+   "expected": {
+    "exif_status": "ok",
+    "parser": "capture@2",
+    "taken_local": null,
+    "taken_utc": null,
+    "offset_minutes": null,
+    "time_source": "none",
+    "offset_source": "none",
+    "time_precision": null,
+    "camera_make": null,
+    "camera_model": null,
+    "lens_model": null,
+    "focal_length_mm": null,
+    "focal_length_35mm": null,
+    "orientation": null,
+    "location": null,
+    "has_location": false,
+    "camera_serial": null,
+    "software": null,
+    "title": null,
+    "caption": null,
+    "keywords_read": []
    }
   }
  ],
@@ -28224,6 +29794,110 @@
       "speed_mps": 10.0,
       "direction_ref": "M",
       "datum": "WGS-84"
+     },
+     "has_location": true,
+     "camera_serial": null,
+     "software": null,
+     "title": null,
+     "caption": null,
+     "keywords_read": []
+    }
+   }
+  },
+  {
+   "name": "recorded:scenario/video_phone_keys",
+   "tags": {
+    "SourceFile": "scenario/video_phone_keys.mp4",
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple",
+    "Keys:Model": "Test Phone"
+   },
+   "expected": {
+    "drop": {
+     "exif_status": "ok",
+     "parser": "capture@2",
+     "taken_local": "2024-03-05T14:22:11",
+     "taken_utc": "2024-03-05T13:22:11",
+     "offset_minutes": 60,
+     "time_source": "container",
+     "offset_source": "container_offset",
+     "time_precision": "second",
+     "camera_make": "Apple",
+     "camera_model": "Test Phone",
+     "lens_model": null,
+     "focal_length_mm": null,
+     "focal_length_35mm": null,
+     "orientation": null,
+     "location": null,
+     "has_location": true,
+     "camera_serial": null,
+     "software": null,
+     "title": null,
+     "caption": null,
+     "keywords_read": []
+    },
+    "store_coarse": {
+     "exif_status": "ok",
+     "parser": "capture@2",
+     "taken_local": "2024-03-05T14:22:11",
+     "taken_utc": "2024-03-05T13:22:11",
+     "offset_minutes": 60,
+     "time_source": "container",
+     "offset_source": "container_offset",
+     "time_precision": "second",
+     "camera_make": "Apple",
+     "camera_model": "Test Phone",
+     "lens_model": null,
+     "focal_length_mm": null,
+     "focal_length_35mm": null,
+     "orientation": null,
+     "location": {
+      "latitude": 47.5,
+      "longitude": 8.25,
+      "altitude_m": null,
+      "accuracy_m": null,
+      "heading_deg": null,
+      "precision": "coarse",
+      "speed_mps": null,
+      "direction_ref": null,
+      "datum": null
+     },
+     "has_location": true,
+     "camera_serial": null,
+     "software": null,
+     "title": null,
+     "caption": null,
+     "keywords_read": []
+    },
+    "store": {
+     "exif_status": "ok",
+     "parser": "capture@2",
+     "taken_local": "2024-03-05T14:22:11",
+     "taken_utc": "2024-03-05T13:22:11",
+     "offset_minutes": 60,
+     "time_source": "container",
+     "offset_source": "container_offset",
+     "time_precision": "second",
+     "camera_make": "Apple",
+     "camera_model": "Test Phone",
+     "lens_model": null,
+     "focal_length_mm": null,
+     "focal_length_35mm": null,
+     "orientation": null,
+     "location": {
+      "latitude": 47.5,
+      "longitude": 8.25,
+      "altitude_m": 410.0,
+      "accuracy_m": null,
+      "heading_deg": null,
+      "precision": "exact",
+      "speed_mps": null,
+      "direction_ref": null,
+      "datum": null
      },
      "has_location": true,
      "camera_serial": null,

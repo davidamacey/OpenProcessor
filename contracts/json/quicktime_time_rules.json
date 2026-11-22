@@ -1,0 +1,21 @@
+{
+ "source": "src/domain/quicktime_time_rules.py",
+ "rules": [
+  {
+   "make": "apple",
+   "writes_utc": true
+  },
+  {
+   "make": "samsung",
+   "writes_utc": true
+  },
+  {
+   "make": "google",
+   "writes_utc": true
+  },
+  {
+   "make": "gopro",
+   "writes_utc": false
+  }
+ ]
+}

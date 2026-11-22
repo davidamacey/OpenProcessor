@@ -55,9 +55,11 @@ const CAPTION_TAGS: [&str; 3] = [
 ];
 const FLAT_KEYWORD_TAGS: [&str; 2] = ["XMP-dc:Subject", "IPTC:Keywords"];
 const HIERARCHY_TAG: &str = "XMP-lr:HierarchicalSubject";
+const MAKE_TAGS: [&str; 2] = ["IFD0:Make", "Keys:Make"];
+const MODEL_TAGS: [&str; 2] = ["IFD0:Model", "Keys:Model"];
 
 /// The tags a read asks ExifTool for, in the keys `-G1` prints them under.
-pub const EXIFTOOL_TAGS: [&str; 50] = [
+pub const EXIFTOOL_TAGS: [&str; 55] = [
     "ExifIFD:DateTimeOriginal",
     "ExifIFD:OffsetTimeOriginal",
     "ExifIFD:SubSecTimeOriginal",
@@ -108,14 +110,19 @@ pub const EXIFTOOL_TAGS: [&str; 50] = [
     "XMP-dc:Subject",
     "IPTC:Keywords",
     "XMP-lr:HierarchicalSubject",
+    "Keys:CreationDate",
+    "UserData:DateTimeOriginal",
+    "QuickTime:CreateDate",
+    "Keys:Make",
+    "Keys:Model",
 ];
 
 /// Set by ExifTool when it reports an error for the file itself (unreadable or corrupt).
 pub const FILE_ERROR_KEY: &str = "ExifTool:Error";
 
 /// Every tag a read asks ExifTool for: [`EXIFTOOL_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const READ_TAGS: [&str; 51] = {
-    let mut tags = [FILE_ERROR_KEY; 51];
+pub const READ_TAGS: [&str; 56] = {
+    let mut tags = [FILE_ERROR_KEY; 56];
     let mut i = 0;
     while i < EXIFTOOL_TAGS.len() {
         tags[i] = EXIFTOOL_TAGS[i];
@@ -407,7 +414,8 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
             ExifStatus::Absent
         });
     }
-    let when = clock::parse_time(tags);
+    let make = first_text(tags, &MAKE_TAGS, TEXT_MAX, false);
+    let when = clock::parse_time(tags, make.as_deref());
     let location = location::parse_location(tags);
     CaptureMetadata {
         exif_status: if when.malformed || unreadable {
@@ -421,8 +429,8 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
         time_source: when.source,
         offset_source: when.offset_source,
         time_precision: when.precision,
-        camera_make: text(tags.get("IFD0:Make")),
-        camera_model: text(tags.get("IFD0:Model")),
+        camera_model: first_text(tags, &MODEL_TAGS, TEXT_MAX, false),
+        camera_make: make,
         lens_model: text(tags.get("ExifIFD:LensModel")),
         focal_length_mm: positive(tags.get("ExifIFD:FocalLength")),
         focal_length_35mm: positive(tags.get("ExifIFD:FocalLengthIn35mmFormat")),
@@ -462,13 +470,15 @@ mod tests {
 
     #[test]
     fn every_group_of_tags_is_asked_for_in_the_read() {
-        let groups: [&[&str]; 6] = [
+        let groups: [&[&str]; 8] = [
             &SERIAL_TAGS,
             &SOFTWARE_TAGS,
             &TITLE_TAGS,
             &CAPTION_TAGS,
             &FLAT_KEYWORD_TAGS,
             &[HIERARCHY_TAG],
+            &MAKE_TAGS,
+            &MODEL_TAGS,
         ];
         for tag in groups.concat() {
             assert!(

@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
 
+from src.domain.quicktime_time_rules import rule_for
+
 
 PARSER_VERSION: Final = 'capture@2'
 
@@ -55,6 +57,13 @@ _CAPTION_TAGS: Final = ('XMP-dc:Description', 'IPTC:Caption-Abstract', 'IFD0:Ima
 _SOFTWARE_TAGS: Final = ('IFD0:Software', 'Keys:Software')
 _FLAT_KEYWORD_TAGS: Final = ('XMP-dc:Subject', 'IPTC:Keywords')
 _HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
+#: Video containers: dates (``Keys:CreationDate`` and ``UserData:DateTimeOriginal`` can carry an
+#: offset, the integer ``QuickTime:CreateDate`` never does) and the make and model atoms.
+_CONTAINER_OFFSET_DATES: Final = ('Keys:CreationDate', 'UserData:DateTimeOriginal')
+_CONTAINER_DATES: Final = (*_CONTAINER_OFFSET_DATES, 'QuickTime:CreateDate')
+_CONTAINER_TAGS: Final = (*_CONTAINER_DATES, 'Keys:Make', 'Keys:Model')
+_MAKE_TAGS: Final = ('IFD0:Make', 'Keys:Make')
+_MODEL_TAGS: Final = ('IFD0:Model', 'Keys:Model')
 
 #: The tags requested from ExifTool, in the keys ``-G1`` prints them under.
 EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
@@ -89,6 +98,7 @@ EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
     *_CAPTION_TAGS,
     *_FLAT_KEYWORD_TAGS,
     _HIERARCHY_TAG,
+    *_CONTAINER_TAGS,
 )
 
 #: Set by the reader when ExifTool reports an error for the file itself (unreadable or corrupt).
@@ -140,6 +150,9 @@ _OFFSET: Final = re.compile(r'^([+-])(\d{2}):(\d{2})$')
 _GPS_DATE: Final = re.compile(r'^(\d{4}):(\d{2}):(\d{2})$')
 _GPS_TIME: Final = re.compile(r'^(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?$')
 _SUBSEC: Final = re.compile(r'^\d{1,9}$')
+_CONTAINER_DATETIME: Final = re.compile(
+    r'^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([+-]\d{2}:\d{2})?$'
+)
 _GPS_DATETIME: Final = re.compile(r'^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)?Z?$')
 
 
@@ -345,7 +358,81 @@ _CLOCKS: Final[tuple[tuple[TimeSource, str, str, str], ...]] = (
 )
 
 
-def _parse_time(tags: dict[str, Any]) -> _Time:
+def _shifted(moment: datetime, offset_min: int) -> datetime | None:
+    """``moment`` minus the offset, or ``None`` when that falls outside years 1 to 9999."""
+    try:
+        return moment - timedelta(minutes=offset_min)
+    except OverflowError:
+        return None
+
+
+def _gps_offset(moment: datetime, gps: datetime | None) -> int | None:
+    """The offset the camera clock and the GPS clock imply, when it is a possible zone."""
+    if gps is None:
+        return None
+    delta = _round_to_quarter_hour(moment - gps)
+    return delta if _MIN_OFFSET_MIN <= delta <= _MAX_OFFSET_MIN else None
+
+
+def _clock(
+    source: TimeSource,
+    moment: datetime,
+    subsec: str | None,
+    offset: int | None,
+    offset_source: OffsetSource,
+) -> _Time:
+    shifted = None if offset is None else _shifted(moment, offset)
+    return _Time(
+        local=_iso(moment, subsec),
+        utc=None if shifted is None else _iso(shifted, subsec),
+        offset=offset,
+        source=source,
+        offset_source=offset_source,
+        precision='subsecond' if subsec else 'second',
+    )
+
+
+def _container_date(value: Any) -> tuple[datetime, str | None, int | None] | None:
+    """A video container date as (wall clock, fraction digits, explicit offset); ``None`` for an
+    unset (``0000:00:00 00:00:00``) or garbled one. An offset out of range is no offset."""
+    m = _CONTAINER_DATETIME.match(value.strip()) if isinstance(value, str) else None
+    if m is None:
+        return None
+    moment = _utc_datetime(*(int(m.group(i)) for i in range(1, 7)))
+    if moment is None:
+        return None
+    return moment, m.group(7), _offset_minutes(m.group(8))
+
+
+def _parse_container_time(
+    tags: dict[str, Any], gps: datetime | None, make: str | None
+) -> _Time | None:
+    """The date of a video container: an explicit offset tag, else the GPS clock of the same
+    read, else the per-make table (the integer ``QuickTime:CreateDate`` only), else floating
+    local time. A tag that is unset or garbled is skipped, never malformed."""
+    found = {k: v for k in _CONTAINER_DATES if (v := _container_date(tags.get(k))) is not None}
+    for key in _CONTAINER_OFFSET_DATES:
+        if key in found and found[key][2] is not None:
+            moment, subsec, offset = found[key]
+            return _clock('container', moment, subsec, offset, 'container_offset')
+    if not found:
+        return None
+    key, (moment, subsec, _) = next(iter(found.items()))
+    delta = _gps_offset(moment, gps)
+    if delta is not None:
+        return _clock('container', moment, subsec, delta, 'gps_utc_delta')
+    rule = rule_for(make) if key == 'QuickTime:CreateDate' else None
+    if rule is not None and rule.writes_utc:
+        return _Time(
+            utc=_iso(moment, subsec),
+            source='container',
+            offset_source='make_table',
+            precision='subsecond' if subsec else 'second',
+        )
+    return _clock('container', moment, subsec, None, 'none')
+
+
+def _parse_time(tags: dict[str, Any], make: str | None) -> _Time:
     gps = _gps_utc(tags)
     for source, date_key, offset_key, subsec_key in _CLOCKS:
         if date_key not in tags:
@@ -355,20 +442,15 @@ def _parse_time(tags: dict[str, Any]) -> _Time:
             return _Time(malformed=True)
         subsec = _subsecond(tags.get(subsec_key))
         offset = _offset_minutes(tags.get(offset_key))
-        offset_source: OffsetSource = 'exif_offset' if offset is not None else 'none'
-        if offset is None and gps is not None:
-            delta = _round_to_quarter_hour(moment - gps)
-            if _MIN_OFFSET_MIN <= delta <= _MAX_OFFSET_MIN:
-                offset, offset_source = delta, 'gps_utc_delta'
-        utc = _iso(moment - timedelta(minutes=offset), subsec) if offset is not None else None
-        return _Time(
-            local=_iso(moment, subsec),
-            utc=utc,
-            offset=offset,
-            source=source,
-            offset_source=offset_source,
-            precision='subsecond' if subsec else 'second',
-        )
+        if offset is not None:
+            return _clock(source, moment, subsec, offset, 'exif_offset')
+        delta = _gps_offset(moment, gps)
+        if delta is not None:
+            return _clock(source, moment, subsec, delta, 'gps_utc_delta')
+        return _clock(source, moment, subsec, None, 'none')
+    container = _parse_container_time(tags, gps, make)
+    if container is not None:
+        return container
     if gps is not None:
         # No camera clock: GPS UTC time is the capture instant; the local wall clock is unknown.
         return _Time(utc=_iso(gps, None), source='gps_utc', precision='second')
@@ -430,7 +512,8 @@ def parse_capture(tags: dict[str, Any]) -> CaptureMetadata:
     unreadable = FILE_ERROR_KEY in tags
     if not wanted:
         return CaptureMetadata(exif_status='malformed' if unreadable else 'absent')
-    when = _parse_time(wanted)
+    make = _first_text(wanted, _MAKE_TAGS, _TEXT_MAX)
+    when = _parse_time(wanted, make)
     location = _parse_location(wanted)
     return CaptureMetadata(
         exif_status='malformed' if when.malformed or unreadable else 'ok',
@@ -440,8 +523,8 @@ def parse_capture(tags: dict[str, Any]) -> CaptureMetadata:
         time_source=when.source,
         offset_source=when.offset_source,
         time_precision=when.precision,
-        camera_make=_text(wanted.get('IFD0:Make')),
-        camera_model=_text(wanted.get('IFD0:Model')),
+        camera_make=make,
+        camera_model=_first_text(wanted, _MODEL_TAGS, _TEXT_MAX),
         lens_model=_text(wanted.get('ExifIFD:LensModel')),
         focal_length_mm=_positive(wanted.get('ExifIFD:FocalLength')),
         focal_length_35mm=_positive(wanted.get('ExifIFD:FocalLengthIn35mmFormat')),

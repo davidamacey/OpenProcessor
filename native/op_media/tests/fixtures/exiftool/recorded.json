@@ -55,6 +55,11 @@
   "-XMP-dc:Subject",
   "-IPTC:Keywords",
   "-XMP-lr:HierarchicalSubject",
+  "-Keys:CreationDate",
+  "-UserData:DateTimeOriginal",
+  "-QuickTime:CreateDate",
+  "-Keys:Make",
+  "-Keys:Model",
   "-ExifTool:Error"
  ],
  "rows": [
@@ -657,6 +662,33 @@
     ],
     "IPTC:Keywords": "bird",
     "XMP-lr:HierarchicalSubject": "Animals|Cat"
+   }
+  },
+  {
+   "name": "scenario/video_phone_keys",
+   "row": {
+    "SourceFile": "scenario/video_phone_keys.mp4",
+    "Composite:GPSLatitude": 47.5,
+    "Composite:GPSLongitude": 8.25,
+    "Composite:GPSAltitude": 410,
+    "Keys:CreationDate": "2024:03:05 14:22:11+01:00",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11",
+    "Keys:Make": "Apple",
+    "Keys:Model": "Test Phone"
+   }
+  },
+  {
+   "name": "scenario/video_integer_date_only",
+   "row": {
+    "SourceFile": "scenario/video_integer_date_only.mp4",
+    "QuickTime:CreateDate": "2024:03:05 13:22:11"
+   }
+  },
+  {
+   "name": "scenario/video_no_date",
+   "row": {
+    "SourceFile": "scenario/video_no_date.mp4",
+    "QuickTime:CreateDate": "0000:00:00 00:00:00"
    }
   }
  ]

@@ -1,6 +1,8 @@
 //! Capture time: which clock of the file is the capture time, its UTC offset and its sub-seconds
 //! (`_parse_time` and its helpers in `src/domain/capture_metadata.py`).
 
+use std::sync::OnceLock;
+
 use serde_json::{Map, Value};
 
 use super::{OffsetSource, TimePrecision, TimeSource};
@@ -12,6 +14,15 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// Days from 0000-03-01, the origin of the civil-date algorithm, to 1970-01-01.
 const DAYS_TO_UNIX_EPOCH: i64 = 719_468;
 const QUARTER_HOUR_S: f64 = 15.0 * 60.0;
+
+/// Container date tags that can carry an offset of their own.
+const CONTAINER_OFFSET_DATES: [&str; 2] = ["Keys:CreationDate", "UserData:DateTimeOriginal"];
+/// Every container date tag, in the order a bare date is taken from.
+const CONTAINER_DATES: [&str; 3] = [
+    "Keys:CreationDate",
+    "UserData:DateTimeOriginal",
+    "QuickTime:CreateDate",
+];
 
 /// The clocks, in the order the capture time is taken from: the original time, else the digitised
 /// time (`ExifIFD:CreateDate`), each with the tags of its own offset and sub-seconds.
@@ -164,6 +175,17 @@ impl Scan {
         self.at == self.chars.len()
     }
 
+    /// One to `max` digits, as the characters written.
+    fn take_digits(&mut self, max: usize) -> Option<String> {
+        let digits: String = self.chars[self.at..]
+            .iter()
+            .take(max)
+            .take_while(|c| digit_value(**c).is_some())
+            .collect();
+        self.at += digits.chars().count();
+        (!digits.is_empty()).then_some(digits)
+    }
+
     /// One or more digits.
     fn skip_digits(&mut self) -> Option<()> {
         let start = self.at;
@@ -183,27 +205,37 @@ impl Scan {
     }
 }
 
-/// `YYYY:MM:DD` then `HH:MM:SS` after a space or a `T`.
-fn local_moment(value: &Value) -> Option<Moment> {
-    let mut scan = Scan::new(value.as_str()?);
+/// `YYYY:MM:DD`, one of `separators`, then `HH:MM:SS`, as a moment.
+fn datetime_fields(scan: &mut Scan, separators: &[char]) -> Option<Moment> {
     let year = scan.digits(4)?;
     scan.take(&[':'])?;
     let month = scan.digits(2)?;
     scan.take(&[':'])?;
     let day = scan.digits(2)?;
-    scan.take(&[' ', 'T'])?;
+    scan.take(separators)?;
     let hour = scan.digits(2)?;
     scan.take(&[':'])?;
     let minute = scan.digits(2)?;
     scan.take(&[':'])?;
     let second = scan.digits(2)?;
-    scan.at_end().then_some(())?;
     Moment::new(year, month, day, hour, minute, second)
+}
+
+/// `YYYY:MM:DD` then `HH:MM:SS` after a space or a `T`.
+fn local_moment(value: &Value) -> Option<Moment> {
+    let mut scan = Scan::new(value.as_str()?);
+    let moment = datetime_fields(&mut scan, &[' ', 'T']);
+    scan.at_end().then_some(())?;
+    moment
 }
 
 /// `+HH:MM` or `-HH:MM` within -12:00 to +14:00, as minutes.
 fn offset_minutes(value: &Value) -> Option<i64> {
-    let mut scan = Scan::new(value.as_str()?);
+    offset_of(value.as_str()?)
+}
+
+fn offset_of(text: &str) -> Option<i64> {
+    let mut scan = Scan::new(text);
     let sign = scan.take(&['+', '-'])?;
     let hours = scan.digits(2)?;
     scan.take(&[':'])?;
@@ -269,23 +301,13 @@ fn gps_stamps(tags: &Map<String, Value>) -> Option<[i64; 6]> {
 
 fn gps_composite(tags: &Map<String, Value>) -> Option<Moment> {
     let mut scan = Scan::new(tags.get("Composite:GPSDateTime")?.as_str()?);
-    let year = scan.digits(4)?;
-    scan.take(&[':'])?;
-    let month = scan.digits(2)?;
-    scan.take(&[':'])?;
-    let day = scan.digits(2)?;
-    scan.take(&[' '])?;
-    let hour = scan.digits(2)?;
-    scan.take(&[':'])?;
-    let minute = scan.digits(2)?;
-    scan.take(&[':'])?;
-    let second = scan.digits(2)?;
+    let moment = datetime_fields(&mut scan, &[' ']);
     if scan.take(&['.']).is_some() {
         scan.skip_digits()?;
     }
     scan.take(&['Z']);
     scan.at_end().then_some(())?;
-    Moment::new(year, month, day, hour, minute, second)
+    moment
 }
 
 /// The offset implied by the camera clock and the GPS clock, rounded to a quarter hour (ties to
@@ -298,8 +320,143 @@ fn gps_offset(local: Moment, gps: Moment) -> Option<i64> {
         .then_some(minutes)
 }
 
-/// The capture time of the requested tags `tags`.
-pub(super) fn parse_time(tags: &Map<String, Value>) -> Clock {
+/// The time of a clock with the offset known or not: the wall clock, and the UTC time when an
+/// offset is known and the shift stays inside years 1 to 9999.
+fn clock(
+    source: TimeSource,
+    moment: Moment,
+    subsec: Option<&SubSec>,
+    offset: Option<i64>,
+    offset_source: OffsetSource,
+) -> Clock {
+    Clock {
+        local: Some(moment.iso(subsec)),
+        utc: offset
+            .and_then(|m| moment.minus_minutes(m))
+            .map(|m| m.iso(subsec)),
+        offset_minutes: offset,
+        source,
+        offset_source,
+        precision: Some(precision(subsec)),
+        malformed: false,
+    }
+}
+
+fn precision(subsec: Option<&SubSec>) -> TimePrecision {
+    if subsec.is_some() {
+        TimePrecision::Subsecond
+    } else {
+        TimePrecision::Second
+    }
+}
+
+/// The makers that write QuickTime integer dates as UTC, from
+/// `contracts/json/quicktime_time_rules.json` (rendered from `src/domain/quicktime_time_rules.py`
+/// by `scripts/codegen/capture_cases.py`; a drift hook keeps the two equal).
+const RULES_JSON: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../contracts/json/quicktime_time_rules.json"
+));
+
+/// Whether `make` is a table row that writes UTC; `false` for a row that writes local time and
+/// for a make that is not in the table.
+fn writes_utc(make: Option<&str>) -> bool {
+    static RULES: OnceLock<Vec<(String, bool)>> = OnceLock::new();
+    let rules = RULES.get_or_init(|| {
+        let parsed: Value = serde_json::from_str(RULES_JSON).unwrap_or(Value::Null);
+        parsed["rules"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|r| Some((r["make"].as_str()?.to_owned(), r["writes_utc"].as_bool()?)))
+            .collect()
+    });
+    let Some(make) = make else { return false };
+    let wanted = strip(make).to_lowercase();
+    rules.iter().any(|(m, utc)| *m == wanted && *utc)
+}
+
+/// What a video container date says: the wall clock, the fraction digits and an explicit offset.
+type ContainerDate = (Moment, Option<SubSec>, Option<i64>);
+
+/// A container date `YYYY:MM:DD HH:MM:SS`, optionally with a fraction and a `+HH:MM` offset; `None`
+/// for an unset (`0000:00:00 00:00:00`) or garbled one. An offset out of range is no offset.
+fn container_date(value: Option<&Value>) -> Option<ContainerDate> {
+    let mut scan = Scan::new(value?.as_str()?);
+    let moment = datetime_fields(&mut scan, &[' ', 'T']);
+    let subsec = if scan.take(&['.']).is_some() {
+        Some(SubSec(scan.take_digits(9)?))
+    } else {
+        None
+    };
+    let offset = scan.take(&['+', '-']).map(|sign| {
+        let hours = scan.digits(2)?;
+        scan.take(&[':'])?;
+        let minutes = scan.digits(2)?;
+        Some(format!("{sign}{hours:02}:{minutes:02}"))
+    });
+    let offset = match offset {
+        Some(text) => Some(text?),
+        None => None,
+    };
+    scan.at_end().then_some(())?;
+    Some((moment?, subsec, offset.as_deref().and_then(offset_of)))
+}
+
+/// The date of a video container: an explicit offset tag, else the GPS clock of the same read,
+/// else the per-make table (the integer `QuickTime:CreateDate` only), else floating local time.
+/// A tag that is unset or garbled is skipped, never malformed.
+fn container_clock(
+    tags: &Map<String, Value>,
+    gps: Option<Moment>,
+    make: Option<&str>,
+) -> Option<Clock> {
+    let found: Vec<(&str, ContainerDate)> = CONTAINER_DATES
+        .iter()
+        .filter_map(|key| Some((*key, container_date(tags.get(*key))?)))
+        .collect();
+    for key in CONTAINER_OFFSET_DATES {
+        if let Some((_, (moment, subsec, Some(offset)))) = found.iter().find(|(k, _)| *k == key) {
+            return Some(clock(
+                TimeSource::Container,
+                *moment,
+                subsec.as_ref(),
+                Some(*offset),
+                OffsetSource::ContainerOffset,
+            ));
+        }
+    }
+    let (key, (moment, subsec, _)) = found.first()?;
+    let subsec = subsec.as_ref();
+    if let Some(delta) = gps.and_then(|g| gps_offset(*moment, g)) {
+        return Some(clock(
+            TimeSource::Container,
+            *moment,
+            subsec,
+            Some(delta),
+            OffsetSource::GpsUtcDelta,
+        ));
+    }
+    if *key == "QuickTime:CreateDate" && writes_utc(make) {
+        return Some(Clock {
+            utc: Some(moment.iso(subsec)),
+            source: TimeSource::Container,
+            offset_source: OffsetSource::MakeTable,
+            precision: Some(precision(subsec)),
+            ..Clock::default()
+        });
+    }
+    Some(clock(
+        TimeSource::Container,
+        *moment,
+        subsec,
+        None,
+        OffsetSource::None,
+    ))
+}
+
+/// The capture time of the requested tags `tags`; `make` is the camera make they gave.
+pub(super) fn parse_time(tags: &Map<String, Value>, make: Option<&str>) -> Clock {
     let gps = gps_utc(tags);
     for (source, date_key, offset_key, subsec_key) in CLOCKS {
         let Some(raw) = tags.get(date_key) else {
@@ -312,34 +469,28 @@ pub(super) fn parse_time(tags: &Map<String, Value>) -> Clock {
             };
         };
         let subsec = tags.get(subsec_key).and_then(subsecond);
-        let mut offset = tags.get(offset_key).and_then(offset_minutes);
-        let mut offset_source = if offset.is_some() {
-            OffsetSource::ExifOffset
-        } else {
-            OffsetSource::None
-        };
-        if offset.is_none()
-            && let Some(delta) = gps.and_then(|g| gps_offset(moment, g))
-        {
-            offset = Some(delta);
-            offset_source = OffsetSource::GpsUtcDelta;
+        if let Some(offset) = tags.get(offset_key).and_then(offset_minutes) {
+            return clock(
+                source,
+                moment,
+                subsec.as_ref(),
+                Some(offset),
+                OffsetSource::ExifOffset,
+            );
         }
-        let utc = offset
-            .and_then(|m| moment.minus_minutes(m))
-            .map(|m| m.iso(subsec.as_ref()));
-        return Clock {
-            local: Some(moment.iso(subsec.as_ref())),
-            utc,
-            offset_minutes: offset,
-            source,
-            offset_source,
-            precision: Some(if subsec.is_some() {
-                TimePrecision::Subsecond
-            } else {
-                TimePrecision::Second
-            }),
-            malformed: false,
+        return match gps.and_then(|g| gps_offset(moment, g)) {
+            Some(delta) => clock(
+                source,
+                moment,
+                subsec.as_ref(),
+                Some(delta),
+                OffsetSource::GpsUtcDelta,
+            ),
+            None => clock(source, moment, subsec.as_ref(), None, OffsetSource::None),
         };
+    }
+    if let Some(found) = container_clock(tags, gps, make) {
+        return found;
     }
     gps.map_or_else(Clock::default, |g| Clock {
         utc: Some(g.iso(None)),

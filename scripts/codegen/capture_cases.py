@@ -48,6 +48,7 @@ def _domain() -> tuple[Any, Any]:
 
 
 OUT = ROOT / 'contracts' / 'json' / 'capture_cases.json'
+RULES_OUT = ROOT / 'contracts' / 'json' / 'quicktime_time_rules.json'
 RECORDED = ROOT / 'native' / 'op_media' / 'tests' / 'fixtures' / 'exiftool' / 'recorded.json'
 
 OT = 'ExifIFD:DateTimeOriginal'
@@ -471,6 +472,65 @@ def _keyword_cases() -> list[tuple[str, dict[str, Any]]]:
     ]  # fmt: skip
 
 
+def _container_cases() -> list[tuple[str, dict[str, Any]]]:
+    _domain()
+    from src.domain import quicktime_time_rules
+
+    kd, ud, cr = 'Keys:CreationDate', 'UserData:DateTimeOriginal', 'QuickTime:CreateDate'
+    stamps = {GPSD: '2024:03:05', GPST: '13:22:11'}
+    cases: list[tuple[str, dict[str, Any]]] = [
+        (f'quicktime_rule_{rule.make}', dict(rule.fixture)) for rule in quicktime_time_rules.RULES
+    ]
+    cases += [
+        ('container_keys_offset', {kd: '2024:03:05 14:22:11+01:00'}),
+        ('container_keys_offset_negative_half_hour', {kd: '2024:03:05 14:22:11-05:30'}),
+        ('container_keys_offset_fraction', {kd: '2024:03:05 14:22:11.25+01:00'}),
+        ('container_keys_offset_nine_digit_fraction', {kd: '2024:03:05 14:22:11.123456789+01:00'}),
+        ('container_keys_offset_t_separator', {kd: '2024:03:05T14:22:11+01:00'}),
+        ('container_keys_offset_padded', {kd: '  2024:03:05 14:22:11+01:00  '}),
+        ('container_user_offset', {ud: '2024:03:05 14:22:11+09:00'}),
+        ('container_keys_offset_beats_user_offset', {kd: '2024:03:05 14:22:11+01:00', ud: '2024:03:05 14:22:11+09:00'}),
+        ('container_user_offset_beats_bare_keys', {kd: '2024:03:05 14:22:11', ud: '2024:03:05 14:22:11+09:00'}),
+        ('container_offset_beats_gps_and_table', {kd: '2024:03:05 14:22:11+01:00', cr: '2024:03:05 13:22:11', 'Keys:Make': 'Apple', **stamps}),
+        ('container_offset_out_of_range_is_bare', {kd: '2024:03:05 14:22:11+15:00'}),
+        ('container_offset_minutes_60_is_bare', {kd: '2024:03:05 14:22:11+01:75'}),
+        ('container_zulu_is_not_a_container_date', {kd: '2024:03:05 14:22:11Z'}),
+        ('container_offset_without_colon_is_not_a_container_date', {kd: '2024:03:05 14:22:11+0100'}),
+        ('container_bare_keys', {kd: '2024:03:05 14:22:11'}),
+        ('container_bare_user', {ud: '2024:03:05 14:22:11'}),
+        ('container_bare_integer_date', {cr: '2024:03:05 13:22:11'}),
+        ('container_bare_order_keys_first', {kd: '2024:03:05 14:22:11', ud: '2020:01:01 00:00:00', cr: '2019:01:01 00:00:00'}),
+        ('container_unset_integer_date', {cr: '0000:00:00 00:00:00'}),
+        ('container_unset_then_user', {cr: '0000:00:00 00:00:00', ud: '2024:03:05 14:22:11'}),
+        ('container_garbled_keys_then_integer', {kd: 'soon', cr: '2024:03:05 13:22:11'}),
+        ('container_number', {cr: 20240305}),
+        ('container_null', {cr: None}),
+        ('container_feb_30', {cr: '2024:02:30 13:22:11'}),
+        ('container_gps_stamps_give_the_offset', {cr: '2024:03:05 14:22:11', **stamps}),
+        ('container_gps_composite_gives_the_offset', {kd: '2024:03:05 14:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+        ('container_gps_out_of_range', {cr: '2024:03:06 14:22:11', **stamps}),
+        ('container_gps_beats_table', {cr: '2024:03:05 14:22:11', 'Keys:Make': 'Apple', **stamps}),
+        ('container_table_utc_writer', {cr: '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}),
+        ('container_table_utc_writer_ifd0_make', {cr: '2024:03:05 13:22:11', 'IFD0:Make': ' SAMSUNG '}),
+        ('container_table_local_writer', {cr: '2024:03:05 13:22:11', 'Keys:Make': 'GoPro'}),
+        ('container_table_unknown_make', {cr: '2024:03:05 13:22:11', 'Keys:Make': 'Unheard Of Cameras'}),
+        ('container_table_applies_to_the_integer_date_only', {kd: '2024:03:05 14:22:11', 'Keys:Make': 'Apple'}),
+        ('container_table_make_with_fraction_in_keys_is_not_utc', {ud: '2024:03:05 14:22:11.5', 'Keys:Make': 'Apple'}),
+        ('container_year_0001_offset_overflow', {kd: '0001:01:01 00:30:00+01:00'}),
+        ('container_year_9999_offset_overflow', {kd: '9999:12:31 23:30:00-01:00'}),
+        ('container_year_0999_unpadded', {kd: '0999:06:15 10:00:00+01:00'}),
+        ('container_arabic_digits', {kd: f'{ARABIC_2024}:03:05 14:22:11+01:00'}),
+        ('container_photo_clock_wins', {OT: '2024:03:05 14:22:11', cr: '2020:01:01 00:00:00'}),
+        ('container_wins_over_gps_clock_alone', {cr: '2024:03:05 14:22:11', GPSD: '2024:03:04', GPST: '01:00:00'}),
+        ('video_make_model_from_keys', {'Keys:Make': ' Apple ', 'Keys:Model': 'iPhone 15'}),
+        ('video_make_ifd0_wins', {'IFD0:Make': 'Photo Maker', 'Keys:Make': 'Apple', 'IFD0:Model': 'P1', 'Keys:Model': 'K1'}),
+        ('video_make_falls_through_when_ifd0_empty', {'IFD0:Make': '  ', 'Keys:Make': 'Apple'}),
+        ('photo_utc_overflow_year_0001', {OT: '0001:01:01 00:30:00', OFF: '+01:00'}),
+        ('photo_utc_overflow_year_9999', {OT: '9999:12:31 23:30:00', OFF: '-01:00'}),
+    ]  # fmt: skip
+    return cases
+
+
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
     cases: list[tuple[str, dict[str, Any]]] = [
         *_status_cases(),
@@ -484,6 +544,7 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_serial_cases(),
         *_text_cases(),
         *_keyword_cases(),
+        *_container_cases(),
     ]
     names = [name for name, _ in cases]
     if len(names) != len(set(names)):
@@ -535,12 +596,29 @@ SCENARIOS: dict[str, list[str]] = {
     ],
 }  # fmt: skip
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp'}
+QUICKTIME_SUFFIXES = {'.mov', '.mp4', '.m4v', '.3gp'}
+
+#: ``name -> ffmpeg metadata`` for the tiny generated videos (ffmpeg's lavfi colour source, 64x48,
+#: one second; every value is made up). ``com.apple.quicktime.*`` keys become ``Keys:`` atoms.
+VIDEOS: dict[str, list[str]] = {
+    'video_phone_keys': [
+        'creation_time=2024-03-05T13:22:11Z',
+        'com.apple.quicktime.creationdate=2024-03-05T14:22:11+0100',
+        'com.apple.quicktime.location.ISO6709=+47.5000+008.2500+410.000/',
+        'com.apple.quicktime.make=Apple',
+        'com.apple.quicktime.model=Test Phone',
+    ],
+    'video_integer_date_only': ['creation_time=2024-03-05T13:22:11Z'],
+    'video_no_date': [],
+}
 
 
-def _tag_args() -> list[str]:
+def _tag_args(path: str = '') -> list[str]:
+    """The arguments of the pool's request; a QuickTime container is read without ``-fast``."""
     capture_metadata, _ = _domain()
     wanted = (*capture_metadata.EXIFTOOL_TAGS, ERROR_KEY)
-    return ['-j', '-G1', '-fast', '-n', *(f'-{tag}' for tag in wanted)]
+    fast = [] if Path(path).suffix.lower() in QUICKTIME_SUFFIXES else ['-fast']
+    return ['-j', '-G1', *fast, '-n', *(f'-{tag}' for tag in wanted)]
 
 
 def _exiftool(*args: str, cwd: Path | None = None) -> str:
@@ -554,9 +632,29 @@ def _exiftool(*args: str, cwd: Path | None = None) -> str:
 
 
 def _read(path: str, cwd: Path) -> dict[str, Any]:
-    out = _exiftool(*_tag_args(), path, cwd=cwd)
+    out = _exiftool(*_tag_args(path), path, cwd=cwd)
     rows = json.loads(out) if out.strip() else [{}]
     return dict(rows[0])
+
+
+def _record_videos(tmp: Path) -> list[dict[str, Any]]:
+    """The recorded rows of the generated videos (needs ``ffmpeg`` as well as ``exiftool``)."""
+    program = shutil.which('ffmpeg')
+    if program is None:
+        raise SystemExit('--record needs ffmpeg on the PATH for the video rows')
+    rows = []
+    for name, metadata in VIDEOS.items():
+        flags = [arg for item in metadata for arg in ('-metadata', item)]
+        path = tmp / f'{name}.mp4'
+        subprocess.run(  # nosec B603  fixed argv, no shell; the program is looked up above
+            [program, '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=64x48:d=1:r=5',
+             '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'use_metadata_tags', *flags, str(path)],
+            check=True, timeout=60,
+        )  # fmt: skip
+        row = _read(path.name, tmp)
+        row['SourceFile'] = f'scenario/{name}.mp4'
+        rows.append({'name': f'scenario/{name}', 'row': row})
+    return rows
 
 
 def record() -> dict[str, Any]:
@@ -581,6 +679,7 @@ def record() -> dict[str, Any]:
             row = _read(path.name, Path(tmp))
             row['SourceFile'] = f'scenario/{name}.jpg'
             rows.append({'name': f'scenario/{name}', 'row': row})
+        rows += _record_videos(Path(tmp))
     return {'exiftool_version': version, 'args': _tag_args(), 'rows': rows}
 
 
@@ -641,6 +740,14 @@ def render() -> str:
     return json.dumps(build(), indent=1, ensure_ascii=True) + '\n'
 
 
+def render_rules() -> str:
+    """``contracts/json/quicktime_time_rules.json``: the per-make table the Rust reader embeds."""
+    _domain()
+    from src.domain import quicktime_time_rules
+
+    return json.dumps(quicktime_time_rules.rules_document(), indent=1, ensure_ascii=True) + '\n'
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='compare with the committed file')
@@ -653,14 +760,19 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(record(), indent=1, ensure_ascii=True) + '\n', encoding='utf-8'
         )
         sys.stdout.write(f'wrote {RECORDED}\n')
-    text = render()
+    files = {args.out: render(), RULES_OUT: render_rules()}
     if args.check:
-        if not args.out.is_file() or args.out.read_text(encoding='utf-8') != text:
-            sys.stderr.write(f'{args.out} is stale: run scripts/codegen/capture_cases.py\n')
-            return 1
-        return 0
-    args.out.write_text(text, encoding='utf-8')
-    sys.stdout.write(f'wrote {args.out} ({len(text)} bytes)\n')
+        stale = [
+            path
+            for path, text in files.items()
+            if not path.is_file() or path.read_text(encoding='utf-8') != text
+        ]
+        for path in stale:
+            sys.stderr.write(f'{path} is stale: run scripts/codegen/capture_cases.py\n')
+        return 1 if stale else 0
+    for path, text in files.items():
+        path.write_text(text, encoding='utf-8')
+        sys.stdout.write(f'wrote {path} ({len(text)} bytes)\n')
     return 0
 
 
