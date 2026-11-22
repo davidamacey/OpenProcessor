@@ -121,10 +121,8 @@ def is_project_export_path(resolved: Path) -> bool:
     try:
         parts = resolved.relative_to(projects_data_root().resolve()).parts
     except ValueError:
-        return False
-    if len(parts) >= 2 and parts[1] == EXPORTS_DIR:
-        return True
-    return _is_store_export_path(resolved)
+        return _is_store_export_path(resolved)
+    return (len(parts) >= 2 and parts[1] == EXPORTS_DIR) or _is_store_export_path(resolved)
 
 
 def _is_store_export_path(resolved: Path) -> bool:

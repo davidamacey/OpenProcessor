@@ -52,3 +52,26 @@ def test_a_symlink_from_an_export_root_to_outside_is_refused(
     (exports / 'link').symlink_to(outside)
     assert not dataset_path_guard()(exports / 'link')
     assert not dataset_path_guard()(exports / 'link' / 'x.jpg')
+
+
+@pytest.fixture
+def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    root = tmp_path / 'store'
+    root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{root}')
+    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects-data-root'))
+    return root
+
+
+def test_a_path_under_a_projects_store_exports_folder_passes(store: Path) -> None:
+    export = store / 'projects' / '8' / 'derived' / 'exports' / '20261122T064100Z'
+    export.mkdir(parents=True)
+    assert dataset_path_guard()(export)
+    assert dataset_path_guard()(store / 'projects' / '8' / 'derived' / 'exports')
+
+
+def test_a_store_path_outside_a_projects_exports_folder_is_refused(store: Path) -> None:
+    for sub in ('derived/bakeoff', 'derived/exports_old', 'originals'):
+        (store / 'projects' / '8' / sub).mkdir(parents=True)
+        assert not dataset_path_guard()(store / 'projects' / '8' / sub)
+    assert not dataset_path_guard()(store / 'projects' / '8')
