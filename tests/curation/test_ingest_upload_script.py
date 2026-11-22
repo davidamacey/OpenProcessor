@@ -157,3 +157,12 @@ def test_path_map_rewrites_prefix_only() -> None:
     assert map_identifier(Path('/media/usb0/archive2/x.jpg'), pm) == '/media/usb0/archive2/x.jpg'
     pm2 = parse_path_map('/data=/mnt/shared')
     assert map_identifier(Path('/data/x.jpg'), pm2) == '/mnt/shared/x.jpg'
+
+
+def test_the_upload_client_takes_every_extension_the_folder_ingest_takes() -> None:
+    """One list: a HEIC library uploads by default, as the folder ingest reads it."""
+    from scripts.curation import ingest_upload
+    from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
+
+    assert set(ingest_upload.DEFAULT_EXTENSIONS) == set(DEFAULT_EXTENSIONS)
+    assert {'.heic', '.heif'} <= set(ingest_upload.DEFAULT_EXTENSIONS)
