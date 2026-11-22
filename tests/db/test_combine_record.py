@@ -222,7 +222,12 @@ def big(pg: Any) -> Iterator[Any]:
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         det = analyser(conn)
-        projects = [new_project(conn) for _ in range(2)]
+        # The first project's id sorts above the second's. pg_stats takes ``project_id``'s correlation
+        # from that order (+1.0 when the first block is the smaller id, -0.5 when it is the larger),
+        # and the planner costs the project-led ``ix_detections_class_name`` (a skip scan: one
+        # analyser, a few class names) by it: random ids made ``detections`` flip between that
+        # index and ``uq_detections_item_analyser`` from one run to the next.
+        projects = sorted((new_project(conn) for _ in range(2)), reverse=True)
         seed_photos(conn, projects, ROWS)  # keys alternate between the projects
         frozen = {}
         for project in projects:
@@ -309,7 +314,10 @@ def _seed_results(conn: Any, project: uuid.UUID, det: int) -> None:
     where = 'FROM items WHERE project_id = %s AND item_key %% 10 = 0'
     conn.execute(
         'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
-        f"confidence) SELECT project_id, photo_key, item_key, %s, '{{0.1,0.1,0.5,0.5}}'::real[], 'car', 0.9 {where}",
+        f"confidence) SELECT project_id, photo_key, item_key, %s, '{{0.1,0.1,0.5,0.5}}'::real[], 'car', 0.9 {where} "
+        # in key order, as the pipeline writes them: the heap's item_key correlation is then 1.0 in
+        # every run, not what the photo rewrite above left of the items' physical order
+        'ORDER BY item_key',
         (det, project),
     )
     for statement in (
