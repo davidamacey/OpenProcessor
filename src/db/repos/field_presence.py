@@ -66,7 +66,7 @@ PROBE_RESULTS_PROBE = _first_row(
     'pp.entropy',
 )
 # ix_item_scores_score (project_id, kind, score DESC, item_key DESC); the kind is a bound value
-_SCORE_PROBE = _first_row(
+SCORE_PROBE = _first_row(
     'item_scores sc', 'sc.project_id = :project AND sc.kind = :{kind_name}', 'sc.score DESC'
 )
 # read through ix_item_projections_project_id
@@ -105,7 +105,7 @@ def _statement_probes(
         elif field == PROBE_ENTROPY:
             probes[field] = PROBE_RESULTS_PROBE
         elif field in SCORE_KINDS:
-            probes[field] = _SCORE_PROBE.format(kind_name=_kind_name(field))
+            probes[field] = SCORE_PROBE.format(kind_name=_kind_name(field))
         elif field == PROJECTION:
             probes[field] = _PROJECTION_PROBE
         elif field == vector_field and vector_table is not None:
