@@ -1,8 +1,10 @@
 """The word-search copy of a photo: ``photo_search.doc`` from its title, caption, keywords and text.
 
-``photo_search`` is derived: it is rebuilt from the record, and this is its one writer. A caller
-runs :func:`refresh` in the transaction that changes a title, a caption or a keyword, and ingest runs
-it after a photo's text lines are stored. Text search configuration ``simple`` (no stemming, so a
+``photo_search`` is derived: it is rebuilt from the record, and this is its one writer. The
+``photo_state`` writer (:func:`src.db.repos.photo_state.store_photo_states`) runs :func:`refresh` in
+its own transaction for every photo it inserts or whose title or caption changes, so acts, undo, the
+metadata re-read and ingest all keep it current; a keyword rename runs it for the keyword's photos,
+and ingest after a photo's text lines are stored. Text search configuration ``simple`` (no stemming, so a
 name or a plate matches as written): PostgreSQL 18, "Controlling Text Search".
 """
 

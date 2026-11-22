@@ -242,3 +242,32 @@ def test_a_capture_write_racing_an_act_loses_neither(pg, monkeypatch, capture_fi
             'SELECT hidden, lat FROM photo_state WHERE photo_key = %s', (key,)
         ).fetchone()
     assert row == (True, 20.0)
+
+
+def test_a_title_read_from_the_file_reaches_word_search_in_the_same_write(pg) -> None:
+    """The photo_state writer refreshes ``photo_search`` for a new photo and a changed title, so the
+    metadata re-read keeps word search current with no call of its own."""
+    project = library_project(pg, 'search-copy')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        parser = analyser(conn, kind='capture_parser', name='capture', version='3')
+
+    async def scenario() -> int:
+        (key,) = await library_photos(project, 1)
+        async with async_session_factory()() as session, project_tx(session, project):
+            await store_states(
+                session,
+                project,
+                capture=[
+                    {'photo_key': key, 'analyser_id': parser, 'exif_status': 'ok',
+                     'title': 'Lisbon tram'}
+                ],
+            )  # fmt: skip
+        return key
+
+    key = asyncio.run(scenario())
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            "SELECT doc @@ to_tsquery('simple', 'tram') FROM photo_search WHERE photo_key = %s",
+            (key,),
+        ).fetchone()
+    assert row == (True,)

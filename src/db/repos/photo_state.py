@@ -25,6 +25,7 @@ from src.db.models.photos import PhotoCapture
 from src.db.models.projects import Project
 from src.db.repos.claims import load_photo_claims
 from src.db.repos.photo_locks import lock_photos
+from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
 from src.domain import tallies
 from src.domain.fold_gallery_state import PhotoCaptureView
@@ -53,6 +54,10 @@ _KEY_COLUMNS = ('taken_local', 'trashed_at', 'hidden', 'archived')
 _RETURNING = {
     'k': 'new.photo_key',
     'inserted': 'old.photo_key IS NULL',
+    'text': (
+        'old.photo_key IS NULL OR old.title IS DISTINCT FROM new.title '
+        'OR old.caption IS DISTINCT FROM new.caption'
+    ),
     **{f'o_{c}': f'old.{c}' for c in _KEY_COLUMNS},
     **{f'n_{c}': f'new.{c}' for c in _KEY_COLUMNS},
 }
@@ -113,7 +118,9 @@ async def store_photo_states(
     READ COMMITTED the second upsert would write the values it folded from stale reads. A caller that
     holds them already (an act, attach, an insert of its own rows) re-locks them for free; a caller
     must hold no lock of a higher rank. Three reads (capture rows, claims, then the upsert's own
-    ``RETURNING`` of the old and new month and visibility) and at most one delta insert."""
+    ``RETURNING`` of the old and new month and visibility) and at most one delta insert; then the
+    word-search copy of the photos inserted or whose title or caption changed
+    (:mod:`src.db.repos.search_copy`)."""
     keys = sorted(set(photo_keys))
     if not keys:
         return 0
@@ -147,6 +154,9 @@ async def store_photo_states(
             for d in tallies.timeline_deltas(None if r.inserted else _key(r, 'o_'), _key(r, 'n_'))
         ),
     )
+    texts = [r.k for r in written if r.text]
+    if texts:
+        await refresh_search_copy(session, texts)
     return len(written)
 
 

@@ -37,9 +37,8 @@ from src.db.repos.items import item_keys_of_photos, lock_items, photo_keys_of_it
 from src.db.repos.photo_state import store_photo_states
 from src.db.repos.results import RANK_CHANGING_TABLES, ResultWrite, upsert_results
 from src.db.repos.state import load_ranks, store_states
-from src.domain.claim_kinds import MEMBER_KINDS, RANK_CHANGING_KINDS, ClaimKind, SubjectKind
+from src.domain.claim_kinds import MEMBER_KINDS, RANK_CHANGING_KINDS, SubjectKind
 from src.domain.fold import fold_item, rank_items
-from src.services.library import search_copy
 
 
 if TYPE_CHECKING:
@@ -187,9 +186,6 @@ class GalleryScope:
     """(entity_key, photo_key) pairs: refold ``membership_state``."""
     faces: tuple[int, ...] = ()
     """Refold ``face_state``."""
-    texts: tuple[int, ...] = ()
-    """Photos whose title or caption may change (a text claim, or a withdrawn media claim): their
-    word-search copy is refreshed after the refold."""
 
 
 @dataclass(frozen=True)
@@ -209,7 +205,6 @@ class _Scope:
         self.entities: set[int] = set()
         self.members: set[tuple[int, int]] = set()
         self.faces: set[int] = set()
-        self.texts: set[int] = set()
 
     def face(self, face_id: str | None) -> None:
         if face_id is None or face_id not in self.face_keys:
@@ -228,8 +223,6 @@ class _Scope:
         if s.kind in (SubjectKind.PHOTO, SubjectKind.MEDIA):
             if s.photo_key is not None:
                 self.photos.add(s.photo_key)
-                if draft.kind is ClaimKind.TEXT_SET:
-                    self.texts.add(s.photo_key)
         elif s.kind is SubjectKind.ENTITY:
             if draft.kind in MEMBER_KINDS:
                 self.member(s.entity_key, s.photo_key)
@@ -245,8 +238,6 @@ class _Scope:
         if kind in (SubjectKind.PHOTO, SubjectKind.MEDIA):
             if claim.photo_key is not None:
                 self.photos.add(claim.photo_key)
-                if kind == SubjectKind.MEDIA:
-                    self.texts.add(claim.photo_key)
         elif kind == SubjectKind.ENTITY and claim.entity_key is not None:
             self.entities.add(claim.entity_key)
             if claim.photo_key is not None:
@@ -262,7 +253,6 @@ class _Scope:
             tuple(sorted(self.entities)),
             tuple(sorted(self.members)),
             tuple(sorted(self.faces)),
-            tuple(sorted(self.texts)),
         )
 
 
@@ -301,12 +291,11 @@ async def apply_gallery(
 ) -> GalleryOutcome:
     """Append the claims of a gallery write, then refold what ``scope`` names: the photos, the
     entities, the memberships, the faces (the faces after the entities: a face folds to the end of
-    its person's merge chain); then the word-search copy of the photos whose text may have changed. The caller holds the locks in the plan's order, entities (rank 4),
-    photos (5), faces (7), and its own transaction: this never commits and takes no lock."""
+    its person's merge chain). The photo writer refreshes the word-search copy itself. The caller holds
+    the locks in the plan's order, entities (rank 4), photos (5), faces (7), and its own transaction:
+    this never commits and takes no lock."""
     appended = await append_claims(session, project, claims) if claims else []
     photos = await store_photo_states(session, project, scope.photos) if scope.photos else 0
-    if scope.texts:
-        await search_copy.refresh(session, scope.texts)
     entities = await store_entity_states(session, project, scope.entities) if scope.entities else 0
     members = await store_memberships(session, project, scope.members) if scope.members else 0
     faces = await store_face_states(session, project, scope.faces) if scope.faces else 0

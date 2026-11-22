@@ -316,7 +316,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'chapter 4',
     ),
     'photo_search': (
-        'search_copy.refresh (lane GF, ingest)',
+        'search_copy.refresh from the photo_state writer (lane GF), ingest text lines',
         'word search (lane L-A6)',
         'chapter 4',
     ),

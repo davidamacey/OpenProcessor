@@ -622,7 +622,7 @@ def test_the_scope_of_a_write_is_the_photos_entities_pairs_and_faces_it_names() 
         OperationClaim(3, 5, None, None, subject_kind='media'),
     ]
     assert gallery_scope((), withdrawn) == GalleryScope(
-        photos=(5,), entities=(3, 4), members=((3, 6),), texts=(5,)
+        photos=(5,), entities=(3, 4), members=((3, 6),)
     )
 
 

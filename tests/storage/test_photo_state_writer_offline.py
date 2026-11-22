@@ -32,13 +32,17 @@ def run(coro: Any) -> Any:
     return asyncio.run(coro)
 
 
-def _written(key: int, old: tuple[Any, ...] | None, new: tuple[Any, ...]) -> Row:
-    """An upsert ``RETURNING`` row: (taken_local, trashed_at, hidden, archived) before and after."""
+def _written(
+    key: int, old: tuple[Any, ...] | None, new: tuple[Any, ...], *, text: bool | None = None
+) -> Row:
+    """An upsert ``RETURNING`` row: (taken_local, trashed_at, hidden, archived) before and after;
+    ``text``: a new row or a changed title or caption (a new row by default)."""
     columns = ('taken_local', 'trashed_at', 'hidden', 'archived')
     before = old or (None, None, False, False)
     return Row(
         k=key,
         inserted=old is None,
+        text=old is None if text is None else text,
         **{f'o_{c}': v for c, v in zip(columns, before, strict=True)},
         **{f'n_{c}': v for c, v in zip(columns, new, strict=True)},
     )
@@ -105,6 +109,21 @@ def test_the_upsert_compares_with_is_distinct_from_and_returns_old_and_new_under
     assert 'old.trashed_at AS o_trashed_at' in upsert
     assert 'new.taken_local AS n_taken_local' in upsert
     assert 'updated_at' not in upsert.split('WHERE')[-1].split('RETURNING')[0]
+
+
+def test_a_new_photo_or_a_changed_title_or_caption_refreshes_the_search_copy_at_once() -> None:
+    session = _store(
+        _written(1, None, (MAY, None, False, False)),
+        _written(2, (MAY, None, False, False), (MAY, None, True, False)),
+        _written(3, (MAY, None, False, False), (MAY, None, False, False), text=True),
+    )
+    upsert = next(str(s) for s, _p in session.calls if 'INSERT INTO photo_state' in str(s))
+    assert 'old.title IS DISTINCT FROM new.title' in upsert
+    assert 'old.caption IS DISTINCT FROM new.caption' in upsert
+    refreshes = [p for s, p in session.calls if 'INSERT INTO photo_search' in str(s)]
+    assert refreshes == [{'keys': [1, 3]}]
+    hidden_only = _store(_written(2, (MAY, None, False, False), (MAY, None, True, False)))
+    assert not [s for s, _p in hidden_only.calls if 'photo_search' in str(s)]
 
 
 def test_delete_reverses_the_counts_of_the_rows_it_removes() -> None:
