@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0018b_adoptable_index'
+HEAD = '0018c_region_rejected_index'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -224,6 +224,30 @@ def test_0018b_builds_the_adopt_index_and_its_downgrade_drops_it(pg) -> None:
         cfg = migrate.alembic_config()
         cfg.attributes['connection'] = conn
         command.downgrade(cfg, '0018a_embedding_space_columns')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, probe) == []
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(pg, probe) == [(True,)]
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0018c_builds_the_rejected_region_index_and_its_downgrade_drops_it(pg) -> None:
+    """The index is valid at head, gone one revision down, and back after the next upgrade."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    probe = (
+        'SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '
+        "WHERE c.relname = 'ix_item_state_region_rejected'"
+    )
+    assert sql(pg, probe) == [(True,)]
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0018b_adoptable_index')
         conn.commit()
     engine.dispose()
     assert sql(pg, probe) == []
