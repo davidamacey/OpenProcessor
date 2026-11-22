@@ -157,14 +157,22 @@ async def count_unembedded(
     params: Mapping[str, object],
     cap: int,
 ) -> int:
-    """The in-scope subjects the space cannot search (no vector in ``table``), counting at most ``cap``."""
-    source, subject = _from(target)
+    """The in-scope items the space cannot search, counting at most ``cap``: an item space's items
+    with no vector in ``table``, a box space's items with no box that has one (an item with no box at
+    all is among them: the page says why it is empty, whatever the reason)."""
+    _source, subject = _from(target)  # refuses a target with no search
     vec = checked_table(table)
+    if target is Target.BOX:
+        absent = (
+            'NOT EXISTS (SELECT 1 FROM box_state bs JOIN '  # nosec B608  validated name
+            f'{vec} v ON v.subject_key = bs.box_key WHERE bs.item_key = s.item_key)'
+        )
+    else:
+        absent = f'NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject})'  # nosec B608  validated name
     row = await session.execute(
         text(
             'SELECT count(*) FROM (SELECT 1 '  # nosec B608  validated name, bound values
-            f'FROM {source} WHERE {_where(where, None)} '
-            f'AND NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
+            f'FROM {_ITEM_FROM} WHERE {_where(where, None)} AND {absent} '
             'LIMIT :search_cap) c'
         ),
         {**params, 'search_project': project_id, 'flt_project': project_id, 'search_cap': cap},

@@ -357,3 +357,49 @@ def test_the_reindex_guards_and_totals_read_by_key_and_summary(
     for plan in plans:
         assert 'Seq Scan on item_state' not in plan, plan
         assert 'Seq Scan on box_state' not in plan, plan
+
+
+def test_a_box_space_counts_the_items_with_no_searchable_box(
+    pg: PgDatabase, scratch_world: World
+) -> None:
+    """The ``unembedded_in_scope`` of a box search is a count of items: those with no box that has a
+    vector, among them an item with no box at all. The statement reads the box and vector tables by
+    key."""
+    table = scratch_world.box_space.vector_table
+    unsearchable = (
+        'SELECT count(*) FROM item_state s WHERE s.project_id = %s AND NOT EXISTS ('
+        f'SELECT 1 FROM box_state b JOIN {table} v ON v.subject_key = b.box_key '
+        'WHERE b.item_key = s.item_key)'
+    )
+
+    def expected(conn: psycopg.Connection[Any]) -> int:
+        row = conn.execute(unsearchable, (scratch_world.project,)).fetchone()
+        assert row is not None
+        return int(row[0])
+
+    async def count(session: _Session) -> int:
+        return await vector_search.count_unembedded(
+            session,
+            scratch_world.project,
+            target=Target.BOX,
+            table=table,
+            where='',
+            params={},
+            cap=10_000,
+        )
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        before = expected(conn)
+        assert before > 0  # every fifth box has no vector
+        # an item whose box has a vector, and then no box at all
+        conn.execute(
+            f'DELETE FROM box_state WHERE box_key = (SELECT min(b.box_key) FROM box_state b '
+            f'JOIN {table} v ON v.subject_key = b.box_key WHERE b.project_id = %s)',
+            (scratch_world.project,),
+        )
+        after = expected(conn)
+        assert after == before + 1
+
+    counted, plans = _plan_run(pg, count)
+    assert counted == after
+    assert 'Seq Scan on box_state' not in plans[-1], plans[-1]
