@@ -262,7 +262,7 @@ class FakeOpenSearch:
     ) -> dict[str, Any]:
         # Two shapes land here: the {'ids': [...]} shape used directly by
         # this module's own callers, and mget_crops' {'docs': [{'_id':...,
-        # '_index':...}, ...]} shape (used by occ_update_bulk). An ``index`` other than
+        # '_index':...}, ...]} shape (a bulk-OCC page read). An ``index`` other than
         # the items index reads the images docs, by id and so without a refresh.
         ids = body['ids'] if 'ids' in body else [d['_id'] for d in body['docs']]
         if index is not None and index != self._items_index():

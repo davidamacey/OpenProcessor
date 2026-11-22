@@ -103,7 +103,7 @@ def _item_outcome(doc_id: str, item: dict[str, Any]) -> Literal['written', 'conf
     error = action.get('error') or {}
     if status == 409 or 'version_conflict' in error.get('type', ''):
         return 'conflict'
-    logger.warning('curation_occ_update_bulk_item_error', doc_id=doc_id, error=str(error or action))
+    logger.warning('curation_occ_bulk_item_error', doc_id=doc_id, error=str(error or action))
     return 'error'
 
 
@@ -229,7 +229,7 @@ async def occ_bulk_rounds(
             try:
                 resp = await client.bulk(body=bulk_body, refresh=call_refresh)
             except OpenSearchException as exc:
-                logger.warning('curation_occ_update_bulk_transport_error', error=str(exc))
+                logger.warning('curation_occ_bulk_transport_error', error=str(exc))
                 for doc_id, _update_doc in pending:
                     if retry_transport and not final and _is_transient(exc):
                         next_round.append(doc_id)

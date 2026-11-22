@@ -1,6 +1,6 @@
-"""Shared fake-OpenSearch helpers for occ_skip_on_conflict_bulk callers.
+"""Shared fake-OpenSearch helpers for bulk-OCC callers.
 
-``occ_skip_on_conflict_bulk`` uses batched ``_mget`` + ``_bulk`` instead
+A bulk-OCC write uses batched ``_mget`` + ``_bulk`` instead
 of per-doc ``get``/``update``, so every test double that stands in for
 an ``AsyncOpenSearch`` client in a code path that calls it needs
 ``mget`` + ``bulk`` methods (not ``get``/``update``). This module
@@ -97,7 +97,7 @@ def make_bulk_response(items: list[dict[str, Any]]) -> dict[str, Any]:
 
 class FakeOccOpenSearch:
     """Minimal AsyncOpenSearch double covering the mget+bulk surface used
-    by occ_skip_on_conflict_bulk.
+    by a bulk-OCC write.
 
     ``sources``: ``{doc_id: source_dict}`` for docs mget should find
     (any id not present is a "not found" fetch error).
@@ -160,7 +160,7 @@ class FakeIndicesApi:
 
 class FakeIngestOpenSearch:
     """AsyncOpenSearch double covering the surface
-    :func:`src.clients.occ.occ_upsert_bulk` and
+    a bulk-OCC create and
     :class:`src.services.curation.ingest.CurationIngestService` need:
     ``search``/``msearch`` (dedup), ``mget``/``bulk``/``update``/``get``
     (the create-then-OCC-update upsert path), and a blind ``bulk`` index
@@ -184,7 +184,7 @@ class FakeIngestOpenSearch:
         self._image_seq: dict[str, int] = dict.fromkeys(self.images, 1)
         self.mget_calls: list[list[str]] = []
         # Ids that should 409 on their FIRST bulk `create` attempt, to
-        # exercise occ_upsert_bulk's create-conflict -> refetch -> OCC
+        # exercise a bulk create's create-conflict -> refetch -> OCC
         # update fallback path.
         self._create_conflict_pending: set[str] = set(create_conflict_ids or set())
         self.indices = FakeIndicesApi(self)
