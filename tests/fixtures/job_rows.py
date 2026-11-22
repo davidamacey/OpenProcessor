@@ -106,6 +106,21 @@ def seed_default_spaces(pg: PgDatabase, project: uuid.UUID) -> None:
             )
 
 
+def create_default_vector_tables(pg: PgDatabase, project: uuid.UUID) -> None:
+    """The vector tables of the project's seeded spaces (``seed_default_spaces`` writes the rows
+    only): code that reads or writes an embedding fails closed, or on a missing relation, without."""
+    from src.db import vector_ddl
+
+    [(lock_key,)] = sql(pg, 'SELECT lock_key FROM projects WHERE id = %s', project)
+    for target, space_key, dim in sql(
+        pg, 'SELECT target, space_key, dim FROM embedding_spaces WHERE project_id = %s', project
+    ):
+        for statement in vector_ddl.create_statements(
+            lock_key, target, space_key, dim, app_role=pg.settings.user('app')
+        ):
+            sql(pg, statement)
+
+
 def sql(pg: PgDatabase, statement: str, *params: Any) -> list[tuple[Any, ...]]:
     """Run ``statement`` as the superuser (past row-level security); rows, or [] for no result."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:

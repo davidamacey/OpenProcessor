@@ -17,7 +17,7 @@ from _content_fake import serve_photos_from
 from curation.dataset_import.harness import WidePEEncoder, write_yolo
 from curation.query_fakes import QueryFakeOpenSearch
 from families_b.support import bind_worker_to, project
-from fixtures.job_rows import seed_default_spaces, sql
+from fixtures.job_rows import create_default_vector_tables, seed_default_spaces, sql
 from integration.ingest_fakes import FakeTritonPool, file_engine
 
 from src.config import DetectionProfile, get_curation_config
@@ -102,25 +102,10 @@ async def _run(worker_app, name: str, job_id: str) -> Any:
     )
 
 
-def _create_vector_tables(pg, pid) -> None:
-    """The tables of the project's default spaces: ingest on the record refuses a project without
-    them (``project_predates_record``)."""
-    from src.db import vector_ddl
-
-    [(lock_key,)] = sql(pg, 'SELECT lock_key FROM projects WHERE id = %s', pid)
-    for target, space_key, dim in sql(
-        pg, 'SELECT target, space_key, dim FROM embedding_spaces WHERE project_id = %s', pid
-    ):
-        for statement in vector_ddl.create_statements(
-            lock_key, target, space_key, dim, app_role=pg.settings.user('app')
-        ):
-            sql(pg, statement)
-
-
 def _setup(app, pg, tmp_path):
     slug, pid = project(app, pg)
     seed_default_spaces(pg, pid)
-    _create_vector_tables(pg, pid)
+    create_default_vector_tables(pg, pid)
     root = tmp_path / 'ds'
     _dataset(root)
     return slug, pid, root
