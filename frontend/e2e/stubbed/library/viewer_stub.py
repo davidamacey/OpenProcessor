@@ -62,6 +62,20 @@ def split_id(image_id: str) -> tuple[str, int]:
     return f'{m[1]}-{m[2]}', int(m[3])
 
 
+def in_timeline(image_id: str) -> bool:
+    """False for a photo reached from outside the timeline, such as one along a GPS track."""
+    return _ID.match(image_id) is not None
+
+
+def _slot(lib: Library, image_id: str) -> tuple[str, int]:
+    """The month and number a photo's served detail is drawn from; a photo outside the timeline
+    is read as the newest month's photo of the number in its id."""
+    if in_timeline(image_id):
+        return split_id(image_id)
+    digits = re.search(r'\d+$', image_id)
+    return lib.months[0].key, int(digits[0]) if digits else 0
+
+
 def _offsets(lib: Library) -> dict[str, int]:
     out, at = {}, 0
     for m in lib.months:
@@ -102,7 +116,7 @@ class Viewer:
     ops: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = field(default_factory=dict)
 
     def _base(self, image_id: str) -> dict[str, Any]:
-        key, i = split_id(image_id)
+        key, i = _slot(self.lib, image_id)
         label = self.lib.month(key).label
         t = tile(key, i, label)
         place = PLACES[i % len(PLACES)]
@@ -150,7 +164,7 @@ class Viewer:
             'title': None,
             'caption': None,
             'keywords': ['Travel/Portugal'],
-            'albums': [{'album_id': 'alb-1', 'title': 'Summer in Portugal'}],
+            'albums': [{'album_id': 'a-portugal', 'title': 'Summer in Portugal'}],
             'annotations': {
                 'favourite': image_id in self.favourite,
                 'pick': self.pick.get(image_id, 'none'),
@@ -163,7 +177,7 @@ class Viewer:
             'near_dup_group_id': None,
             'preview_url': f'{LIBRARY_PREFIX}/library/photos/{image_id}/preview',
             'file_url': f'{LIBRARY_PREFIX}/images/{image_id}/file',
-            'people': [{'person_id': 'per-1', 'name': 'Ana'}] if faces else [],
+            'people': [{'person_id': 'person-000', 'name': 'Ana'}] if faces else [],
             'files': [],
             'faces': faces,
         }
@@ -258,6 +272,15 @@ class Viewer:
             self.edits[image_id] = before[image_id]
 
     def neighbours(self, image_id: str) -> dict[str, Any]:
+        if not in_timeline(image_id):
+            return {
+                'previous_image_id': None,
+                'next_image_id': None,
+                'position': None,
+                'total': 1,
+                'total_capped': False,
+                'total_unknown': False,
+            }
         at = position_of(self.lib, image_id)
         return {
             'previous_image_id': photo_at(self.lib, at - 1) if at > 0 else None,
@@ -389,7 +412,11 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
             'job_id': None,
         }
 
+    def by_content(request: Any, match: Any) -> Any:
+        return {'image_id': match.group(1), 'present': True}
+
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
+    stub.on('GET', r'/library/photos/by_content/([^/]+)$', by_content)
     stub.on('GET', r'/library/photos/([^/]+)/neighbours$', neighbours)
     stub.on('GET', r'/library/media/([^/]+)/metadata$', metadata)
     stub.on('GET', r'/library/photos/([^/]+)/preview$', preview)

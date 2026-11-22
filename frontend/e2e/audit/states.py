@@ -13,6 +13,7 @@ page added there is audited here without a second entry.
 from __future__ import annotations
 
 import importlib
+import json
 import re
 import sys
 from collections.abc import Callable
@@ -22,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import baseline
+import confirm_views
 import project_views
 
 
@@ -81,24 +83,40 @@ class View:
         return next((s for s in self.states if s.name == name), None)
 
 
-def _hold_api(stub: Any, *, fail: bool) -> None:
-    """Every data request but the bootstrap ones waits forever (`loading`) or answers 500."""
+# What a failed list read says when a state names no sentence of its own: a cause and a next step,
+# as the backend's served errors do.
+LIST_FAILED = 'The list could not be read. Try again in a moment.'
+
+
+def _hold_api(stub: Any, *, fail: bool, only: str | None = None, detail: str = LIST_FAILED) -> None:
+    """Every data request but the bootstrap ones waits forever (`loading`) or answers 500 with
+    `detail`. With `only`, just the reads whose path matches it do, the bootstrap ones too: the
+    screen whose own bootstrap read is the data (the project list) is held on it."""
+    body = json.dumps({'detail': detail})
+    pattern = re.compile(only) if only else None
 
     def handle(route: Any) -> None:
-        if _BOOTSTRAP.search(urlparse(route.request.url).path):
+        path = urlparse(route.request.url).path
+        if (pattern.search(path) is None) if pattern else _BOOTSTRAP.search(path):
             route.fallback()
         elif fail:
-            route.fulfill(status=500, content_type='application/json', body='{"detail": "failed"}')
+            route.fulfill(status=500, content_type='application/json', body=body)
 
     stub.page.route(f'**{stub.api_prefix}/**', handle)
 
 
-def degraded(serve: Serve, *, fail: bool) -> Serve:
+def degraded(
+    serve: Serve, *, fail: bool, only: str | None = None, detail: str = LIST_FAILED
+) -> Serve:
     def run(stub: Any) -> None:
         serve(stub)
-        _hold_api(stub, fail=fail)
+        _hold_api(stub, fail=fail, only=only, detail=detail)
 
     return run
+
+
+# Screens whose own data is a bootstrap read: `loading` and `failed` hold that read (view id: path).
+_HELD_READS = {'projects': r'/projects$'}
 
 
 def _from_axe_pages() -> list[View]:
@@ -110,9 +128,10 @@ def _from_axe_pages() -> list[View]:
         reveal = entry[4] if len(entry) > 4 else None
         states = [State('full', serve, ready, reveal, view_id in _SHOWS_FAILURE)]
         if reveal is None:
+            only = _HELD_READS.get(view_id)
             states += [
-                State('loading', degraded(serve, fail=False)),
-                State('failed', degraded(serve, fail=True)),
+                State('loading', degraded(serve, fail=False, only=only)),
+                State('failed', degraded(serve, fail=True, only=only)),
             ]
         views.append(View(view_id, path, tuple(states)))
     return views
@@ -355,6 +374,11 @@ def _viewer_views() -> list[View]:
         page.get_by_test_id('bulk-send').click()
         page.get_by_test_id('send-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def send_refused_open(page: Any) -> None:
+        # The refusal is the picture: wait for the served sentence, not for the count skeleton.
+        send_open(page)
+        page.get_by_test_id('send-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
     def send_ready(page: Any) -> None:
         send_open(page)
         page.get_by_test_id('send-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
@@ -503,7 +527,7 @@ def _viewer_views() -> list[View]:
                     '[data-testid=photo-tile]',
                     send_open,
                 ),
-                State('failed', sends_refused, '[data-testid=photo-tile]', send_open),
+                State('failed', sends_refused, '[data-testid=photo-tile]', send_refused_open),
             ),
         ),
         View(
@@ -617,7 +641,7 @@ def _people_views() -> list[View]:
     def serve(**kw: Any) -> Serve:
         return lambda stub: served(stub, **kw)
 
-    def degraded(pattern: str, *, fail: bool, **kw: Any) -> Serve:
+    def degraded(pattern: str, *, fail: bool, subject: str, **kw: Any) -> Serve:
         """Only the reads matching `pattern` wait forever or answer 500, so the shell mounts and
         the screen's own skeleton or failure shows."""
 
@@ -631,7 +655,9 @@ def _people_views() -> list[View]:
                     route.fulfill(
                         status=500,
                         content_type='application/json',
-                        body='{"detail": "The people could not be read. Try again in a moment."}',
+                        body=json.dumps(
+                            {'detail': f'{subject} could not be read. Try again in a moment.'}
+                        ),
                     )
 
             stub.page.route(f'**{stub.api_prefix}/**', handle)
@@ -690,10 +716,12 @@ def _people_views() -> list[View]:
                 State('many', serve(n_people=400), ready(tile)),
                 State(
                     'loading',
-                    degraded(r'/library/people$', fail=False),
+                    degraded(r'/library/people$', fail=False, subject='The people'),
                     ready('people-loading'),
                 ),
-                State('failed', degraded(r'/library/people$', fail=True), failed),
+                State(
+                    'failed', degraded(r'/library/people$', fail=True, subject='The people'), failed
+                ),
             ),
         ),
         View(
@@ -712,8 +740,14 @@ def _people_views() -> list[View]:
             (
                 State('full', serve(), ready(photo)),
                 State('empty', _no_photos(data), empty),
-                State('loading', degraded(r'/people/person-000$', fail=False)),
-                State('failed', degraded(r'/people/person-000$', fail=True), failed),
+                State(
+                    'loading', degraded(r'/people/person-000$', fail=False, subject='This person')
+                ),
+                State(
+                    'failed',
+                    degraded(r'/people/person-000$', fail=True, subject='This person'),
+                    failed,
+                ),
             ),
         ),
         View('library-person-menu', ana, (State('full', serve(), ready(photo), open_menu),)),
@@ -732,10 +766,14 @@ def _people_views() -> list[View]:
                 State('many', serve(faces_per=200), ready(face)),
                 State(
                     'loading',
-                    degraded(r'/people/person-000/faces$', fail=False),
+                    degraded(r'/people/person-000/faces$', fail=False, subject='The faces'),
                     ready('faces-loading'),
                 ),
-                State('failed', degraded(r'/people/person-000/faces$', fail=True), failed),
+                State(
+                    'failed',
+                    degraded(r'/people/person-000/faces$', fail=True, subject='The faces'),
+                    failed,
+                ),
             ),
         ),
         View(
@@ -751,12 +789,16 @@ def _people_views() -> list[View]:
                 State('empty', serve(suggested=0), empty),
                 State(
                     'loading',
-                    degraded(r'/people/person-000/suggestions$', fail=False),
+                    degraded(
+                        r'/people/person-000/suggestions$', fail=False, subject='The suggestions'
+                    ),
                     ready('review-loading'),
                 ),
                 State(
                     'failed',
-                    degraded(r'/people/person-000/suggestions$', fail=True),
+                    degraded(
+                        r'/people/person-000/suggestions$', fail=True, subject='The suggestions'
+                    ),
                     failed,
                 ),
             ),
@@ -786,12 +828,11 @@ def _collection_views() -> list[View]:
     stub_mod = load('collections_stub')
     url = load('library.stub_data').LIBRARY_URL
     tile = '[data-testid=photo-tile]'
-    served = 'The list could not be read. Try again in a moment.'
 
     def serve(**kw: Any) -> Serve:
         return lambda stub: stub_mod.serve_collections(stub, **kw)
 
-    def held(reads: str, *, fail: bool, serve_with: Serve | None = None) -> Serve:
+    def held(reads: str, *, fail: bool, subject: str, serve_with: Serve | None = None) -> Serve:
         # Only the reads matching `reads` wait or fail, so the shell mounts and the screen's
         # own skeleton or failure shows.
         def run(stub: Any) -> None:
@@ -802,7 +843,9 @@ def _collection_views() -> list[View]:
                     route.fulfill(
                         status=500,
                         content_type='application/json',
-                        body=f'{{"detail": "{served}"}}',
+                        body=json.dumps(
+                            {'detail': f'{subject} could not be read. Try again in a moment.'}
+                        ),
                     )
 
             stub.page.route(re.compile(reads), handle)
@@ -830,6 +873,7 @@ def _collection_views() -> list[View]:
         loading_ready: str,
         reads: str,
         *,
+        subject: str,
         empty: Serve,
         full: Serve | None = None,
         many_state: State | None = None,
@@ -838,8 +882,14 @@ def _collection_views() -> list[View]:
         return (
             State('full', base, ready),
             State('empty', empty, empty_ready),
-            State('loading', held(reads, fail=False, serve_with=base), loading_ready),
-            State('failed', held(reads, fail=True, serve_with=base), '[data-testid=error-state]'),
+            State(
+                'loading', held(reads, fail=False, subject=subject, serve_with=base), loading_ready
+            ),
+            State(
+                'failed',
+                held(reads, fail=True, subject=subject, serve_with=base),
+                '[data-testid=error-state]',
+            ),
             *([many_state] if many_state else []),
         )
 
@@ -853,8 +903,9 @@ def _collection_views() -> list[View]:
         return states(
             tile,
             empty_state,
+            subject='The photos',
             empty=emptied(total=0),
-            many_state=State('many', serve(total=20_000, n_months=40), tile),
+            many_state=State('many', serve(total=20_000, n_months=40, capped=True), tile),
             **photo_list,
             **kw,
         )
@@ -879,9 +930,14 @@ def _collection_views() -> list[View]:
 
     grid = '[data-testid=collections-grid]'
     grid_loading = '[data-testid=collections-loading]'
+
+    def trash_capped(stub: Any) -> None:
+        c = stub_mod.serve_collections(stub, capped=True)
+        c.trash[:] = [stub_mod.trash_tile(i, 30 - i % 30) for i in range(300)]
+
     trash_many = State(
         'many',
-        many('trash', lambda i: stub_mod.trash_tile(i, 30 - i % 30), 300),
+        trash_capped,
         '[data-testid=trash-grid]',
     )
     dup = stub_mod.serve_duplicates
@@ -895,6 +951,7 @@ def _collection_views() -> list[View]:
                 empty_state,
                 grid_loading,
                 API_READS + r'/library/albums(\?|$)',
+                subject='The albums',
                 empty=emptied('albums'),
                 many_state=State('many', many('albums', album, 80), grid),
             ),
@@ -913,6 +970,7 @@ def _collection_views() -> list[View]:
                 empty_state,
                 grid_loading,
                 API_READS + r'/library/smart_albums(\?|$)',
+                subject='The smart albums',
                 empty=emptied('smart_albums'),
             ),
         ),
@@ -924,7 +982,7 @@ def _collection_views() -> list[View]:
                 State('full', serve(), '[data-testid=rule-condition]'),
                 State(
                     'loading',
-                    held(API_READS + r'/library/rules/schema', fail=False),
+                    held(API_READS + r'/library/rules/schema', fail=False, subject='The rules'),
                     '[data-testid=rule-loading]',
                 ),
                 State('failed', smart_new_failed, '[data-testid=error-state]'),
@@ -948,6 +1006,7 @@ def _collection_views() -> list[View]:
                 empty_state,
                 '[data-testid=keywords-loading]',
                 API_READS + r'/library/keywords(\?|$)',
+                subject='The keywords',
                 empty=emptied('keywords'),
                 many_state=State('many', many('keywords', key, 120), '[data-testid=keyword-tree]'),
             ),
@@ -968,6 +1027,7 @@ def _collection_views() -> list[View]:
                 empty_state,
                 '[data-testid=trash-loading]',
                 API_READS + r'/library/trash(\?|$)',
+                subject='The trash',
                 empty=emptied('trash'),
                 many_state=trash_many,
             ),
@@ -988,7 +1048,15 @@ def _collection_views() -> list[View]:
                     degraded(dup, fail=False),
                     '[data-testid=duplicates-loading]',
                 ),
-                State('failed', degraded(dup, fail=True), '[data-testid=error-state]'),
+                State(
+                    'failed',
+                    degraded(
+                        dup,
+                        fail=True,
+                        detail='The duplicate groups could not be read. Try again in a moment.',
+                    ),
+                    '[data-testid=error-state]',
+                ),
             ),
         ),
     ]
@@ -1211,6 +1279,11 @@ def _bundle_views() -> list[View]:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('member-files').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def files_section(page: Any) -> None:
+        # The File section is the last of a long panel, below the first screen.
+        info(page)
+        page.get_by_test_id('member-files').scroll_into_view_if_needed(timeout=STEP_TIMEOUT_MS)
+
     return [
         View(
             'library-bundles-timeline',
@@ -1235,16 +1308,20 @@ def _bundle_views() -> list[View]:
             at(bundles.EDITED),
             (State('full', served, image), State('original', served, image, original)),
         ),
-        View('library-photo-raw', at(bundles.RAW), (State('full', served, image),)),
+        View(
+            'library-photo-raw',
+            at(bundles.RAW),
+            (State('full', served, image), State('files', served, image, files_section)),
+        ),
         View(
             'library-photo-bundle-files',
             at(bundles.ALL),
-            (State('full', served, image, info),),
+            (State('full', served, image, info), State('files', served, image, files_section)),
         ),
         View(
             'library-photo-orphan-file',
             at(bundles.ORPHAN),
-            (State('full', served, image, info),),
+            (State('full', served, image, info), State('files', served, image, files_section)),
         ),
     ]
 
@@ -1270,7 +1347,7 @@ def all_views() -> list[View]:
         'workspace-clusters': _cluster_states(),
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
-    return merged + EXTRA_VIEWS + project_views.build()
+    return merged + EXTRA_VIEWS + confirm_views.build() + project_views.build()
 
 
 def select(views: list[View], route_filter: str | None) -> list[View]:

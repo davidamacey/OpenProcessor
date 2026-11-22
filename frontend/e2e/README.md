@@ -41,13 +41,26 @@ What the scripts do not count, so that every reported failure is a finding about
   requests it makes belong to that screen's own view. A control behind an open dialog is skipped
   (`skipped: covered`), not timed out.
 
+What the pictures show (`collect_controls.py`):
+
+- `<state>-<width>.png` shows each scroll container in full (the window is grown to the longest
+  scroller, up to 8000 px) after every image has loaded, so the end of a long list and the lower
+  sections of a panel are pictured.
+- `<state>-1440-light.png` is the same state under a light colour scheme. The app is dark only, so
+  it should match the dark picture; a difference is a finding.
+- `<first state>-1440-focus.png` per view: the first control that takes keyboard focus, named in
+  `controls.json` under `focus`.
+- Extra failures: a primary or submit button under 44 px at 430, a control visible only on hover.
+  A link that is most of a list row is measured as the row.
+
 ## The registry of views
 
 `audit/states.py` lists every view and its states (`full`, `empty`, `loading`, `failed`,
 `many`), each with the stub that shows it. `full` states come from `PAGES` in
 `stubbed/test_a11y_axe.py`; `loading` and `failed` are derived from them. A frontend lane that
 adds a screen appends a `View(...)` to `EXTRA_VIEWS` (`audit/project_views.py` holds the project and
-deployment screens). `uncovered_routes()` lists the routes under
+deployment screens, `audit/confirm_views.py` the confirmations, results and busy or failed
+states that follow a press on the library screens). `uncovered_routes()` lists the routes under
 `src/routes/` that no view opens; each one fails the audit.
 
 The tooling's own tests are `audit/test_audit_tooling.py`, on fixture pages.

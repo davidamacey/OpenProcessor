@@ -531,9 +531,14 @@ def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
         lambda: collect_controls.main([str(out), '--app-url', fixture_site], [view])
     )
     report = json.loads((out / 'controls.json').read_text())
-    assert [r['failures'] for r in report['results']] == [[], []]
+    assert [r['failures'] for r in report['results']] == [[], [], []]
+    assert [r['scheme'] for r in report['results']] == ['dark', 'dark', 'light']
     assert (out / 'fixture' / 'full-1440.png').stat().st_size > 0
     assert (out / 'fixture' / 'full-430.png').stat().st_size > 0
+    assert (out / 'fixture' / 'full-1440-light.png').stat().st_size > 0
+    focus = report['results'][0]['focus']
+    assert (out / focus['picture']).stat().st_size > 0
+    assert 'button' in focus['control']
     assert code == 0
 
 
@@ -572,3 +577,304 @@ def test_the_scripts_take_an_output_folder_and_an_optional_route(argv):
     args = collect_controls.parse_args('t', argv)
     assert args.out == Path('out')
     assert args.route == (argv[2] if len(argv) > 2 else None)
+
+
+# ---- the states a person really sees: held and failed reads (UX-T3 A1, A4, A5)
+
+
+def answer_of(page, path: str) -> tuple[int, str]:
+    """What the page's fetch of `path` gets, on a page whose own address is served."""
+    return page.evaluate(
+        'async (p) => { const r = await fetch(p); return [r.status, await r.text()]; }', path
+    )
+
+
+def open_served_state(page, view_id: str, state_name: str):
+    """The real stub of `view_id`'s `state_name` on a fixture origin; the page answers its own `/`."""
+    serve_site(page, {'/': '<main>fixture</main>'})
+    page.goto(f'{SITE}/')
+    stub = states.load('harness.stub').Stub(page)
+    view = {v.id: v for v in states.all_views()}[view_id]
+    view.state(state_name).serve(stub)
+    return stub
+
+
+def test_a_failed_read_says_what_failed_and_what_to_do_not_the_word_failed(page):
+    stub = open_served_state(page, 'library-duplicates', 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects/p/near_duplicates/groups')
+    assert status == 500
+    detail = json.loads(body)['detail']
+    assert detail != 'failed'
+    assert 'could not be read' in detail
+    assert 'Try again' in detail
+
+
+def test_the_projects_list_itself_fails_in_the_projects_failed_state(page):
+    stub = open_served_state(page, 'projects', 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects')
+    assert status == 500
+    assert 'could not be read' in json.loads(body)['detail']
+
+
+def test_the_projects_list_is_served_in_the_full_state_and_held_in_loading(page):
+    stub = open_served_state(page, 'projects', 'full')
+    assert answer_of(page, f'{stub.api_prefix}/projects')[0] == 200
+    page.unroute_all()
+    stub = open_served_state(page, 'projects', 'loading')
+    held = page.evaluate(
+        """async (p) => {
+          const ctl = new AbortController();
+          setTimeout(() => ctl.abort(), 700);
+          try { await fetch(p, { signal: ctl.signal }); return 'answered'; } catch { return 'held'; }
+        }""",
+        f'{stub.api_prefix}/projects',
+    )
+    assert held == 'held'
+
+
+@pytest.mark.parametrize(
+    ('view_id', 'path', 'subject'),
+    [
+        ('library-person', 'library/people/person-000', 'person'),
+        ('library-person-faces', 'library/people/person-000/faces', 'faces'),
+        ('library-person-review', 'library/people/person-000/suggestions', 'suggestions'),
+    ],
+)
+def test_each_people_failure_names_its_own_subject(page, view_id, path, subject):
+    stub = open_served_state(page, view_id, 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects/holiday/{path}')
+    assert status == 500
+    detail = json.loads(body)['detail']
+    assert subject in detail
+    assert 'people' not in detail
+
+
+# ---- more states: the missing original, the File section, confirmations, capped totals (A2, A3, A6, A7, A13)
+
+
+def view_of(view_id: str):
+    return {v.id: v for v in states.all_views()}[view_id]
+
+
+def test_the_orphan_photo_is_served_as_a_missing_original_and_the_others_as_present(page):
+    bundles = states.load('library.bundles_stub')
+    stub = open_served_state(page, 'library-photo-orphan-file', 'full')
+    data = states.load('library.stub_data')
+    first = data.photo_id('2024-12', bundles.ORPHAN)
+    other = data.photo_id('2024-12', bundles.RAW)
+    served = f'{data.LIBRARY_PREFIX}/library/photos'
+    assert json.loads(answer_of(page, f'{served}/{first}')[1])['source_state'] == 'missing'
+    assert json.loads(answer_of(page, f'{served}/{other}')[1])['source_state'] == 'present'
+    assert stub.handler_errors == []
+
+
+@pytest.mark.parametrize(
+    'view_id', ['library-photo-raw', 'library-photo-bundle-files', 'library-photo-orphan-file']
+)
+def test_the_file_section_of_a_bundle_photo_has_a_state_scrolled_to_it(view_id):
+    state = view_of(view_id).state('files')
+    assert state is not None
+    assert state.reveal is not None
+
+
+def test_the_refused_send_waits_for_the_served_sentence_not_the_check_skeleton():
+    from unittest.mock import MagicMock
+
+    fake = MagicMock()
+    view_of('library-send-to-project').state('failed').reveal(fake)
+    assert fake.get_by_test_id.call_args_list[-1].args == ('send-error',)
+
+
+def test_the_confirmation_views_are_registered_once_each():
+    ids = [v.id for v in states.all_views()]
+    assert len(ids) == len(set(ids))
+    for wanted in (
+        'library-trash-empty-confirm',
+        'library-trash-emptied',
+        'library-trash-restored',
+        'library-person-forget-busy',
+        'library-person-forget-failed',
+        'library-album-delete',
+        'library-album-edit',
+        'library-keyword-menu',
+        'library-keyword-new',
+        'library-smart-album-delete',
+        'library-search-selecting',
+    ):
+        assert wanted in ids
+
+
+class RecordedRoute:
+    def __init__(self, body: dict):
+        self.request = type('Req', (), {'post_data_json': body})()
+        self.done: list[str] = []
+
+    def fallback(self):
+        self.done.append('fallback')
+
+    def fulfill(self, **kw):
+        self.done.append(f'{kw["status"]}:{kw["body"]}')
+
+
+def test_forgetting_counts_are_the_stubs_own_and_the_erasure_is_held_or_refused():
+    confirm_views = importlib.import_module('confirm_views')
+    dry = RecordedRoute({'dry_run': True})
+    confirm_views.forget_answer(hold=False)(dry)
+    assert dry.done == ['fallback']
+    held = RecordedRoute({'dry_run': False})
+    confirm_views.forget_answer(hold=True)(held)
+    assert held.done == []
+    refused = RecordedRoute({'dry_run': False})
+    confirm_views.forget_answer(hold=False)(refused)
+    assert refused.done[0].startswith('500:') and 'Try again' in refused.done[0]
+    assert view_of('library-person-forget-busy').state('loading')
+    assert view_of('library-person-forget-failed').state('failed').quiet
+
+
+@pytest.mark.parametrize('view_id', ['library-hidden', 'library-archived', 'library-smart-album'])
+def test_the_many_state_of_a_photo_list_serves_a_capped_total_and_full_does_not(page, view_id):
+    data = states.load('library.stub_data')
+    query = '?bucket=2024-12&limit=5'
+    path = f'{data.LIBRARY_PREFIX}/library/timeline/photos{query}'
+    open_served_state(page, view_id, 'many')
+    many = json.loads(answer_of(page, path)[1])
+    assert many['total_capped'] is True
+    page.unroute_all()
+    open_served_state(page, view_id, 'full')
+    assert json.loads(answer_of(page, path)[1])['total_capped'] is False
+
+
+# ---- the library stubs answer every address a press can reach (A11)
+
+
+def post_status(page, path: str) -> int:
+    return page.evaluate(
+        "async (p) => (await fetch(p, {method: 'POST', headers: {'content-type': "
+        "'application/json'}, body: JSON.stringify({selection: null, destination: 'x'})})).status",
+        path,
+    )
+
+
+def test_the_library_stubs_serve_what_a_press_on_a_photo_album_person_or_track_opens(page):
+    serve_site(page, {'/': '<main>fixture</main>'})
+    page.goto(f'{SITE}/')
+    stub = states.load('harness.stub').Stub(page)
+    states.baseline.serve_library_family(stub)
+    data = states.load('library.stub_data')
+    base = data.LIBRARY_PREFIX
+    photo = data.photo_id('2024-12', 3)
+    detail = json.loads(answer_of(page, f'{base}/library/photos/{photo}')[1])
+    # The links of a served photo lead to a served album and person.
+    faces_photo = detail['albums'][0]['album_id']
+    assert answer_of(page, f'{base}/library/albums/{faces_photo}')[0] == 200
+    for path in (
+        f'{base}/library/photos/along-3',
+        f'{base}/library/photos/along-3/neighbours',
+        f'{base}/library/photos/by_content/{photo}',
+        f'{base}/library/tracks/trk-2',
+        f'{base}/library/people/person-000',
+    ):
+        assert answer_of(page, path)[0] == 200, path
+    assert json.loads(answer_of(page, f'{base}/library/tracks/trk-2')[1])['track_id'] == 'trk-2'
+    assert post_status(page, f'{base}/library/sidecars/export') == 202
+    assert answer_of(page, f'{base}/jobs/job-sidecars')[0] == 200
+    assert stub.handler_errors == []
+    assert stub.unhandled == []
+
+
+# ---- what the pictures and checks show (A8, A9, A10, A12)
+
+
+def png_height(path: Path) -> int:
+    import struct
+
+    return struct.unpack('>I', path.read_bytes()[20:24])[0]
+
+
+def test_a_picture_shows_the_whole_of_a_scroll_container_not_only_the_window(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<div style="height:600px;overflow-y:auto"><div style="height:3000px">tall</div></div>'
+    )
+    out = tmp_path / 'tall.png'
+    collect_controls.capture_whole(page, out)
+    assert png_height(out) >= 3000
+    assert page.viewport_size == {'width': 800, 'height': 600}
+
+
+def test_a_page_with_no_scroll_container_is_pictured_at_the_window(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content('<p>short</p>')
+    out = tmp_path / 'short.png'
+    collect_controls.capture_whole(page, out)
+    assert png_height(out) == 600
+
+
+def test_the_picture_waits_for_slow_images(page):
+    held = []
+    serve_site(page, {'/': '<img src="/img.svg" width="4" height="4">'})
+
+    def hold(route):
+        held.append(route)
+
+    page.route(f'{SITE}/img.svg', hold)  # later routes win
+    page.goto(f'{SITE}/', wait_until='commit')
+    page.wait_for_function('() => document.images.length === 1')
+    assert page.evaluate('() => document.images[0].complete') is False
+    held[0].fulfill(
+        status=200,
+        content_type='image/svg+xml',
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>',
+    )
+    collect_controls.settle_images(page)
+    assert page.evaluate('() => document.images[0].complete') is True
+
+
+def test_a_light_pass_asks_the_browser_for_a_light_scheme(page):
+    context = collect_controls.audit_context(page.context.browser, 800, 'light')
+    light = context.new_page()
+    assert light.evaluate('() => matchMedia("(prefers-color-scheme: light)").matches') is True
+    context.close()
+
+
+def test_a_keyboard_focus_picture_names_the_control_that_took_focus(page, tmp_path):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content('<main><button style="width:80px;height:32px">First</button></main>')
+    out = tmp_path / 'focus.png'
+    described = collect_controls.capture_focus(page, out)
+    assert described is not None and 'First' in described
+    assert out.stat().st_size > 0
+
+
+def test_a_page_with_nothing_to_focus_has_no_focus_picture(page, tmp_path):
+    page.set_content('<p>text</p>')
+    assert collect_controls.capture_focus(page, tmp_path / 'none.png') is None
+
+
+def test_a_primary_button_under_44_px_is_reported_at_430_only(page):
+    small = '<button class="btn-primary" style="width:90px;height:32px">Save</button>'
+    assert any('main act' in f for f in failures_of(page, small, 430))
+    assert not any('main act' in f for f in failures_of(page, small, 1440))
+    big = '<button class="btn-primary" style="width:90px;height:44px">Save</button>'
+    assert not any('main act' in f for f in failures_of(page, big, 430))
+    plain = '<button style="width:90px;height:32px">Cancel</button>'
+    assert not any('main act' in f for f in failures_of(page, plain, 430))
+
+
+def test_a_link_that_is_most_of_a_row_is_judged_as_the_row(page):
+    row = '<ul><li style="box-sizing:border-box;height:48px;padding:12px"><a href="/x" style="display:inline">Holiday 2019</a></li></ul>'
+    page.set_viewport_size({'width': 430, 'height': 800})
+    page.set_content(row)
+    (link,) = collect_controls.inspect_page(page)['controls']
+    assert link['inline_link'] is False
+    assert link['height'] == 48
+    prose = '<p>A long sentence that mentions <a href="/x">one thing</a> among many other words in it.</p>'
+    page.set_content(prose)
+    (link,) = collect_controls.inspect_page(page)['controls']
+    assert link['inline_link'] is True
+
+
+def test_a_control_that_shows_only_on_hover_is_reported(page):
+    html = '<button style="width:80px;height:32px;opacity:0">Delete</button>'
+    assert any('visible only on hover' in f for f in failures_of(page, html))
+    assert not any('visible only on hover' in f for f in failures_of(page, CLEAN))
