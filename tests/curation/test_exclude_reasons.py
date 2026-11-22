@@ -11,14 +11,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 from src.domain.exclude_reasons import ExcludeReason
 from src.domain.item_geometry import NOT_AN_OBJECT
 from src.routers.curation import crops_exclude
 from src.services.curation.exclusion import ExclusionResult
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 BASE = '/curation/projects/default'
 
 

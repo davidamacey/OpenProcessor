@@ -83,7 +83,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 from _research_seed import make_identity, make_loop_run, make_partition, make_project
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 CLASSES = ('car', 'truck', 'bus', 'van', 'tractor')
 CREATED_AT = '2026-10-28T00:00:00+00:00'
 BOXES = [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.5, 0.5], 'state': 'proposed'}]

@@ -46,7 +46,6 @@ def world(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(runner, 'opensearch_client', lambda _timeout=None: client())
     monkeypatch.setattr(open_vocab_sweep, 'current_active_set', active)
-    monkeypatch.setattr(open_vocab_sweep, 'images_index', lambda: 'images')
     return state
 
 

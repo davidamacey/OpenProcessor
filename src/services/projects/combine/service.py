@@ -133,7 +133,6 @@ async def start(client: Any, request: CombineStartRequest) -> dict[str, str]:
     params, document = plan_documents(analysis, result.preview_sha)
     slugs = [r.slug for r in analysis.records]
     target, _warnings = await lifecycle.create_project(
-        client,
         slug=request.target.slug,
         display_name=request.target.display_name,
         description=request.target.description,
@@ -159,7 +158,7 @@ async def start(client: Any, request: CombineStartRequest) -> dict[str, str]:
                 session, 'combine', target.id, params=params, with_rows=with_rows
             )
     except BaseException:
-        await lifecycle.finish_building(client, target, ok=False)
+        await lifecycle.finish_building(target, ok=False)
         raise
     return {'job_id': str(started.job.id), 'target': target.slug}
 

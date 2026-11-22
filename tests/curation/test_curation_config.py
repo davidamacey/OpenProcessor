@@ -1,4 +1,4 @@
-"""Pins for ``CurationConfig`` / ``IndexRole`` / ``index_name``.
+"""Pins for ``CurationConfig``.
 
 See ``docs/design/curation_design_rationale.md`` §2.1.
 """
@@ -10,20 +10,19 @@ from pathlib import Path
 
 import pytest
 
-from src.config import CurationConfig, IndexRole, index_name
+from src.config import CurationConfig
 from src.config.nested_limit import MAX_BOXES_PER_ITEM_DEFAULT_SPACE
 
 
-def test_defaults_are_the_default_projects_names() -> None:
-    """A bare ``CurationConfig`` carries the same names ``default`` is
+def test_defaults_are_the_default_projects_paths() -> None:
+    """A bare ``CurationConfig`` carries the same paths ``default`` is
     bootstrapped with (``resources_for_new('default', ...)``)."""
     from src.config.projects import resources_for_new
 
     cfg = CurationConfig()
     expected = resources_for_new('default', cfg)
-    for role in IndexRole:
-        assert index_name(cfg, role) == expected.indexes[role]
-    assert cfg.items_index == 'op_prj_default__items'
+    assert cfg.class_registry_path == expected.class_registry_path
+    assert cfg.export_root == expected.export_root
     assert cfg.api_prefix == '/curation'
     assert cfg.api_tag == 'Curation'
 
@@ -51,16 +50,7 @@ def test_bakeoff_eval_root_default_is_relative_not_a_private_path(
 def test_is_frozen() -> None:
     cfg = CurationConfig()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.images_index = 'mutated'  # type: ignore[misc]
-
-
-def test_index_name_resolves_each_role() -> None:
-    cfg = CurationConfig(
-        images_index='custom_images',
-        items_index='custom_items',
-    )
-    assert index_name(cfg, IndexRole.IMAGES) == 'custom_images'
-    assert index_name(cfg, IndexRole.ITEMS) == 'custom_items'
+        cfg.api_tag = 'mutated'  # type: ignore[misc]
 
 
 def test_from_env_overrides_only_set_vars(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,7 +70,6 @@ def test_from_env_respects_custom_prefix(monkeypatch: pytest.MonkeyPatch) -> Non
 @pytest.mark.parametrize(
     ('var', 'field'),
     [
-        ('OP_ITEMS_INDEX', 'items_index'),
         ('OP_REGISTRY_PATH', 'class_registry_path'),
         ('OP_EXPORT_ROOT', 'export_root'),
         ('OP_UPLOAD_ROOT', 'upload_root'),
@@ -90,7 +79,7 @@ def test_from_env_respects_custom_prefix(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_no_env_var_configures_a_project_resource(
     monkeypatch: pytest.MonkeyPatch, var: str, field: str
 ) -> None:
-    """Index names and per-project paths come only from the project
+    """Per-project paths come only from the project
     record; the retired env vars are ignored."""
     monkeypatch.setenv(var, '/tmp/retired-value')
     assert str(getattr(CurationConfig.from_env(), field)) != '/tmp/retired-value'

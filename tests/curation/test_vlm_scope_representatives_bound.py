@@ -15,14 +15,13 @@ from typing import Any
 import pytest
 
 from curation.settings_fakes import SettingsFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 from src.services.curation import vlm_scope
 from src.services.curation.vlm_policy import VlmPolicy, VlmPolicyBody
 from src.services.curation.vlm_policy_store import put_vlm_policy
 from src.services.curation.vlm_scope import ScopeCache, _claimed_representatives, scope_filter
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 PART = uuid.UUID(int=7)
 
 

@@ -122,8 +122,8 @@ def test_the_task_builds_the_project_and_ends_it_active(
     [(status, result)] = sql(pg, 'SELECT status, result FROM jobs WHERE id = %s', body.job_id)
     assert status == 'completed'
     assert result['project'] == 'cars'
-    assert {'project_create_indexes', 'project_create_finish'} <= set(result['stages'])
-    assert fake_os.indexes, 'the task created the indexes'
+    assert {'project_create_vector_tables', 'project_create_finish'} <= set(result['stages'])
+    assert fake_os.indexes == {}, 'the task created an index'
     assert sql(pg, "SELECT payload->>'target' FROM events WHERE type = 'project.created'") == [
         ('cars',)
     ]

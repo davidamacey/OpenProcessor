@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 from sqlalchemy.orm import Session
 
-from src.config.projects import new_project_names
 from src.db.repos import jobs as repo
 from src.db.session import sync_deployment_tx, sync_project_tx
 from src.db.vector_ddl import TARGET_CODES
@@ -31,26 +30,22 @@ if TYPE_CHECKING:
 
 
 def make_project(pg: PgDatabase, slug: str | None = None, status: str = 'active') -> uuid.UUID:
-    """A project row and the index rows a real create writes (``new_project_names``).
+    """A project row and the class registry row a real create writes.
 
-    A row-level policy runs per existing row, so a project without child rows hides a read that
-    opens no scope.
+    A row-level policy runs per existing row, so a project without a row in a secured table hides a
+    read that opens no scope.
     """
     slug = slug or f'p{uuid.uuid4().hex[:8]}'
     project = uuid.uuid4()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
         conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
             'model_prefix, mlflow_experiment, created_by) '
-            "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, 'test')",
-            (project, slug, slug, status, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+            "VALUES (%s, %s, %s, %s, %s, %s, %s, 'test')",
+            (project, slug, slug, status, f'projects/{slug}', f'{slug}__', slug),
         )
-        for role, index_name in new_project_names(slug).indexes.items():
-            conn.execute(
-                'INSERT INTO project_indexes (project_id, role, index_name) VALUES (%s, %s, %s)',
-                (project, role, index_name),
-            )
+        conn.execute('INSERT INTO class_registries (project_id) VALUES (%s)', (project,))
     return project
 
 

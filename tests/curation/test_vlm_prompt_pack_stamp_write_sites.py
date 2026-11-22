@@ -12,14 +12,13 @@ from typing import Any
 import pytest
 
 from src.config import get_region_fields
-from src.config.curation_accessors import base_curation_config
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, prompt_pack_stamp
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 F = get_region_fields()
 
 

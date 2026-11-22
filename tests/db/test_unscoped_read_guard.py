@@ -17,8 +17,7 @@ from fixtures.postgres import UnscopedReadError, install_scope_guard, remove_sco
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
-from src.config.projects import new_project_names
-from src.db.repos import projects as repo
+from src.db.repos import classes as repo
 from src.db.session import (
     async_session_factory,
     core_tx,
@@ -35,7 +34,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-_PROTECTED_READ = text('SELECT count(*) FROM project_indexes')
+_PROTECTED_READ = text('SELECT count(*) FROM class_registries')
 
 
 @pytest.fixture
@@ -50,31 +49,25 @@ def without_guard() -> Iterator[None]:
 @pytest.mark.asyncio
 async def test_an_unscoped_read_of_an_empty_protected_table_is_refused(bound_async_engine) -> None:
     async with async_session_factory()() as session:
-        with pytest.raises(UnscopedReadError, match=r"'project_indexes'"):
+        with pytest.raises(UnscopedReadError, match=r"'class_registries'"):
             await session.execute(_PROTECTED_READ)
 
 
 @pytest.mark.asyncio
 async def test_the_error_names_the_application_module_that_read(pg_env, bound_async_engine) -> None:
     project = make_project(pg_env)
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        row = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
-    assert row is not None
     async with async_session_factory()() as session:
-        with pytest.raises(UnscopedReadError, match=r'src\.db\.repos\.projects:\d+'):
-            await repo.get_by_lock_key(session, int(row[0]))
+        with pytest.raises(UnscopedReadError, match=r'src\.db\.repos\.classes:\d+'):
+            await repo.current_revision(session, project)
 
 
-def test_make_project_writes_the_index_rows_a_real_project_has(pg) -> None:
+def test_make_project_writes_the_registry_row_a_real_project_has(pg) -> None:
     project = make_project(pg, 'gfproj')
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         rows = conn.execute(
-            'SELECT role, index_name FROM project_indexes WHERE project_id = %s ORDER BY role',
-            (project,),
-        ).fetchall()
-    assert rows == [
-        (role, name) for role, name in sorted(new_project_names('gfproj').indexes.items())
-    ]
+            'SELECT count(*) FROM class_registries WHERE project_id = %s', (project,)
+        ).fetchone()
+    assert rows == (1,)
 
 
 @pytest.mark.asyncio
@@ -82,7 +75,7 @@ async def test_without_the_listener_the_same_read_passes_on_the_empty_table(
     pg_env, bound_async_engine, without_guard
 ) -> None:
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        conn.execute('DELETE FROM project_indexes')
+        conn.execute('DELETE FROM class_registries')
     async with async_session_factory()() as session:
         assert (await session.execute(_PROTECTED_READ)).scalar_one() == 0
 
@@ -129,7 +122,7 @@ async def test_a_statement_on_an_unprotected_table_needs_no_scope(bound_async_en
 
 def test_the_sync_engine_of_a_job_child_is_guarded_too(pg_env) -> None:
     factory = sync_session_factory()
-    with factory() as session, pytest.raises(UnscopedReadError, match=r"'project_indexes'"):
+    with factory() as session, pytest.raises(UnscopedReadError, match=r"'class_registries'"):
         session.execute(_PROTECTED_READ)
     with factory() as session, sync_project_tx(session, uuid.uuid4()):
         session.execute(_PROTECTED_READ)

@@ -17,7 +17,6 @@ import pytest
 from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import _drive_worker, _item
 from src.config import get_region_fields
-from src.config.curation_accessors import base_curation_config
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -30,7 +29,7 @@ if TYPE_CHECKING:
 
 
 F = get_region_fields()
-INDEX = base_curation_config().items_index
+INDEX = 'items'
 
 
 class TestWorkerWrites:

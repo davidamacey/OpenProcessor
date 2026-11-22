@@ -90,7 +90,6 @@ const CASES: [string, string[]][] = [
   [
     'DeleteDryRunResponse',
     keys({
-      indexes: true,
       dirs: true,
       promoted_models: true,
       mlflow_experiment: true,

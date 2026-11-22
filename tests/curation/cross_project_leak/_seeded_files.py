@@ -33,6 +33,11 @@ def own_image_path(slug: str) -> str:
     return f'{_source_root()}/{slug}/{slug}-lab-0001.jpg'
 
 
+def fake_index(slug: str, role: str) -> str:
+    """The name of ``slug``'s ``role`` store in the fake transport (no project owns a real index)."""
+    return f'{slug}__{role}'
+
+
 def _vec(i: int) -> list[float]:
     """A distinct unit embedding per seeded item (the same across projects,
     so both passes see the same data shapes)."""
@@ -41,7 +46,7 @@ def _vec(i: int) -> list[float]:
 
 
 def _docs(slug: str) -> dict[str, dict[str, dict[str, Any]]]:
-    """One project's seed data, keyed by IndexRole value -> doc id -> doc.
+    """One project's seed data, keyed by role (``images`` or ``items``) -> doc id -> doc.
 
     Beyond a validated item and an unlabeled proposal, it seeds the state
     each write route acts on (so every one of them really writes): a

@@ -41,7 +41,6 @@ async def project_create(ctx: JobContext) -> dict[str, Any]:
     stages = CreateStages()
     await ctx.progress(0, 1, 'building')
     warnings = await build_project(
-        await ctx.client('opensearch'),
         record,
         clone_settings_from=ctx.params.get('clone_settings_from'),
         clone_axes=ctx.params.get('clone_axes'),
@@ -55,4 +54,4 @@ async def project_create(ctx: JobContext) -> dict[str, Any]:
     return {'project': slug, 'warnings': warnings, 'stages': stages.seconds}
 
 
-register_job('project_create', project_create, client_factories={'opensearch': _opensearch})
+register_job('project_create', project_create)

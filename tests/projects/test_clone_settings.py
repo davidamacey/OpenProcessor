@@ -27,8 +27,8 @@ def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
 def test_clone_settings_copies_defaults() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -63,8 +63,8 @@ def test_clone_settings_copies_defaults() -> None:
 def test_clone_classes_refused_on_non_empty_target(monkeypatch: pytest.MonkeyPatch) -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     target = registry.get('target')
     assert target is not None
@@ -86,8 +86,8 @@ def test_clone_source_stays_byte_identical() -> None:
     raise, proving clone_settings never mutates the source."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -105,12 +105,7 @@ def test_clone_source_stays_byte_identical() -> None:
     from src.services.projects.guard_policy import check_request
 
     with bind_project(source, read_only=True), pytest.raises(ProjectReadOnly):
-        check_request(
-            'PUT',
-            f'/{source.resources.indexes[next(iter(source.resources.indexes))]}/_doc/x',
-            None,
-            registry.snapshot(),
-        )
+        check_request('PUT', '/visual_search_global/_doc/x', None)
 
 
 def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
@@ -137,8 +132,8 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
     """
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -205,8 +200,8 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
     class conflict, the source's overrides copy to the target verbatim."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -265,8 +260,8 @@ def _clone_keymap(
 
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     target = registry.get('target')
     assert target is not None
@@ -338,8 +333,8 @@ def test_clone_settings_copies_the_ingest_policy_and_leaves_the_source_alone() -
 
     lifecycle_client = FakeLifecycleOpenSearch()
     registry = _registry_for(lifecycle_client)
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')
@@ -370,8 +365,8 @@ def test_clone_settings_copies_the_vlm_policy_and_leaves_the_source_alone() -> N
 
     lifecycle_client = FakeLifecycleOpenSearch()
     registry = _registry_for(lifecycle_client)
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='source', display_name='Source'))
-    asyncio.run(lifecycle.create_project(lifecycle_client, slug='target', display_name='Target'))
+    asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
+    asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
     source = registry.get('source')
     target = registry.get('target')

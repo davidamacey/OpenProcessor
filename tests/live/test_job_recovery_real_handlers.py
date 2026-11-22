@@ -71,21 +71,16 @@ def worker_stack() -> Iterator[None]:
 
     def heal() -> None:
         heal_stack(unpause=('opensearch', 'fake-vlm', 'jobs-worker'))
-        # A finished merge leaves an outbox row; the reaper turns it into a projection-sync job on
-        # a later tick, in the same exclusive group. Wait for the row to be done as well as for the
-        # jobs table to be idle, or a job can appear after the idle check and block the next merge.
         assert wait_until(
             lambda: (
                 _compose.psql(
-                    'SELECT (SELECT count(*) FROM jobs '
-                    "WHERE status IN ('queued', 'running', 'cancelling')) "
-                    '+ (SELECT count(*) FROM search_projection_tasks WHERE done_at IS NULL)'
+                    "SELECT count(*) FROM jobs WHERE status IN ('queued', 'running', 'cancelling')"
                 )
                 == '0'
             ),
             timeout=120,
             interval=3.0,
-        ), 'jobs or projection tasks from an earlier check are still active'
+        ), 'jobs from an earlier check are still active'
 
     heal()
     yield

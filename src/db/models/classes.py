@@ -1,19 +1,16 @@
-"""Class registry and the outbox for the search-index class-name projection."""
+"""The class registry of a project and its classes."""
 
 import datetime as dt
 import uuid
-from typing import Any
 
 from sqlalchemy import BigInteger, ForeignKey, ForeignKeyConstraint, Index, Integer, text
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.base import Base
-from src.db.types import NOW, UUIDV7, check, in_list
+from src.db.types import NOW, check, in_list
 
 
 REGISTRY_MIGRATED_FROM = ('class_registry_file', 'opensearch_registry_doc')
-PROJECTION_TASK_KINDS = ('class_rename', 'class_merge', 'cluster_partition')
 
 
 class ClassRegistry(Base):
@@ -83,23 +80,3 @@ class ProjectClass(Base):
     name_key: Mapped[str]
 
     class_registry: Mapped['ClassRegistry'] = relationship(lazy='raise', back_populates='classes')
-
-
-class SearchProjectionTask(Base):
-    __tablename__ = 'search_projection_tasks'
-    __table_args__ = (
-        check('kind', in_list('kind', PROJECTION_TASK_KINDS)),
-        Index(
-            'ix_search_projection_tasks_pending',
-            'created_at',
-            postgresql_where=text('done_at IS NULL'),
-        ),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
-    kind: Mapped[str]
-    payload: Mapped[Any] = mapped_column(JSONB)
-    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('jobs.id', ondelete='SET NULL'))
-    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-    done_at: Mapped[dt.datetime | None]

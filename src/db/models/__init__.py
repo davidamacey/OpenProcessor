@@ -18,7 +18,7 @@ from src.db.models.assist_loop import (
 )
 from src.db.models.boxes import BoxText, RegionBox, TextLine
 from src.db.models.claims import Claim, ClaimKindRow, ErasureJob
-from src.db.models.classes import ClassRegistry, ProjectClass, SearchProjectionTask
+from src.db.models.classes import ClassRegistry, ProjectClass
 from src.db.models.clustering import (
     ClusterActivation,
     ClusterActivationEvent,
@@ -102,13 +102,7 @@ from src.db.models.near_dup import (
 )
 from src.db.models.ops import PrivacyPurge, UpgradeRun
 from src.db.models.photos import Photo, PhotoCapture, PhotoProvenance
-from src.db.models.projects import (
-    DeploymentCounter,
-    DeploymentSetting,
-    Project,
-    ProjectIndex,
-    ProjectSlug,
-)
+from src.db.models.projects import DeploymentCounter, DeploymentSetting, Project, ProjectSlug
 from src.db.models.region_text import (
     RegionTextConsensusGroup,
     RegionTextConsensusMember,
@@ -234,7 +228,6 @@ __all__ = [
     'ProbePrediction',
     'Project',
     'ProjectClass',
-    'ProjectIndex',
     'ProjectKeymap',
     'ProjectSettings',
     'ProjectSlug',
@@ -246,7 +239,6 @@ __all__ = [
     'RegionTextConsensusGroup',
     'RegionTextConsensusMember',
     'RegionTextRun',
-    'SearchProjectionTask',
     'ServingReport',
     'StreamWorkerClaim',
     'SumBox',

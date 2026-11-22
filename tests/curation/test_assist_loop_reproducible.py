@@ -13,7 +13,6 @@ import numpy as np
 import pytest
 
 from curation.assist_loop_fakes import FakeVlm, World, drive, make_world
-from src.config.curation_accessors import base_curation_config
 from src.services.curation.assist_loop import splitter
 from src.services.curation.assist_loop.splitter import SplitResult, fetch_embeddings, split_node
 
@@ -31,7 +30,7 @@ def world_env(loop_world: World, loop_env: LoopEnv) -> tuple[World, LoopEnv]:
     return loop_world, loop_env
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 
 
 def _blobs(per_blob: int = 12, centres: int = 4, dim: int = 8) -> dict[str, list[float]]:

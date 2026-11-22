@@ -61,9 +61,9 @@ def planner(pg):
             "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 200) g"
         )
         conn.execute(
-            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+            'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
             "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
-            "'bulk-' || g, 'active', 'bulk-' || g || '__', 'projects/bulk-' || g, "
+            "'bulk-' || g, 'active', 'projects/bulk-' || g, "
             "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 200) g"
         )
         conn.execute(

@@ -12,8 +12,7 @@ from typing import Any
 
 # table -> column holding its project, or None for a child table that reaches it through a parent
 PROJECT_COLUMN: dict[str, str | None] = {
-    'project_indexes': 'project_id', 'class_registries': 'project_id',
-    'project_classes': 'project_id', 'search_projection_tasks': 'project_id',
+    'class_registries': 'project_id', 'project_classes': 'project_id',
     'config_documents': 'project_id', 'config_activations': 'project_id',
     'config_activation_events': 'project_id', 'config_runtime_reports': 'project_id',
     'project_settings': 'project_id', 'project_keymaps': 'project_id',
@@ -53,11 +52,9 @@ def statements() -> list[tuple[str, str]]:
         return _JOB.replace('{name}', name)
 
     return [
-        ('project_indexes', "INSERT INTO project_indexes (project_id, role, index_name) VALUES (%(p)s, 'images', %(index_name)s)"),
         ('class_registries', 'INSERT INTO class_registries (project_id) VALUES (%(p)s)'),
         ('project_classes', "INSERT INTO project_classes (project_id, class_id, name, name_key) VALUES (%(p)s, 0, 'car', 'car')"),
         ('jobs', job('job')),
-        ('search_projection_tasks', "INSERT INTO search_projection_tasks (project_id, kind, payload) VALUES (%(p)s, 'class_rename', '{}')"),
         ('config_documents', "INSERT INTO config_documents (id, project_id, kind, name, current_revision, updated_by) VALUES (%(doc)s, %(p)s, 'prompt_pack', 'pack', 1, 'test')"),
         ('config_revisions', "INSERT INTO config_revisions (config_id, revision, body, body_sha256, created_by) VALUES (%(doc)s, 1, '{}', 'x', 'test')"),
         ('config_activations', "INSERT INTO config_activations (project_id, axis, kind, config_id, revision, activated_by) VALUES (%(p)s, 'prompt_pack', 'prompt_pack', %(doc)s, 1, 'test')"),
@@ -98,13 +95,12 @@ def seed_project(conn: Any, slug: str, tag: str = 'a') -> uuid.UUID:
     project = uuid.uuid4()
     conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
     conn.execute(
-        'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
-        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, %s, 'test')",
-        (project, slug, slug, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, 'test')",
+        (project, slug, slug, f'projects/{slug}', f'{slug}__', slug),
     )
     params = ids(project, tag)
     params.update(
-        index_name=f'idx-{params["k"]}',
         upload_key=f'up/{params["k"]}',
         triton_name=f'm-{params["k"]}',
     )

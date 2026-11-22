@@ -38,23 +38,6 @@ class OcrLine(Protocol):
 ITEM_TEXT_LINES_FIELD = 'item_text_lines'
 ITEM_TEXT_TOKENS_FIELD = 'item_text_tokens'
 
-# Explicit mapping. ``item_text_lines`` is a plain object array (not
-# ``nested``): nothing queries inside a line -- search goes through the
-# flat token field -- so there is no reason to pay for one hidden nested
-# document per line.
-ITEM_TEXT_MAPPING: dict[str, Any] = {
-    ITEM_TEXT_LINES_FIELD: {
-        'type': 'object',
-        'properties': {
-            'text': {'type': 'keyword'},
-            'box_norm': {'type': 'float'},
-            'confidence': {'type': 'float'},
-            'rel_height': {'type': 'float'},
-        },
-    },
-    ITEM_TEXT_TOKENS_FIELD: {'type': 'keyword'},
-}
-
 # Words: runs of letters/digits in any script (``_`` excluded).
 _WORD = re.compile(r'[^\W_]+')
 
@@ -133,20 +116,6 @@ def item_text_update(lines: Iterable[OcrLine], *, min_confidence: float) -> dict
     return {ITEM_TEXT_LINES_FIELD: stored, ITEM_TEXT_TOKENS_FIELD: item_text_tokens(stored)}
 
 
-def item_text_query(q: str) -> dict[str, Any] | None:
-    """Filter clause for ``?item_text=<q>``: every word of ``q`` must be a
-    case-insensitive prefix of some stored token. ``None`` when ``q`` has
-    no letter or digit."""
-    words = normalize_tokens(q)
-    if not words:
-        return None
-    return {
-        'bool': {
-            'filter': [{'prefix': {ITEM_TEXT_TOKENS_FIELD: {'value': w}}} for w in words],
-        }
-    }
-
-
 def item_text_lines_to_wire(value: Any) -> list[dict[str, Any]]:
     """Stored ``item_text_lines`` -> wire list (``[]`` when absent/malformed)."""
     if not isinstance(value, list):
@@ -168,13 +137,11 @@ def item_text_lines_to_wire(value: Any) -> list[dict[str, Any]]:
 
 __all__ = [
     'ITEM_TEXT_LINES_FIELD',
-    'ITEM_TEXT_MAPPING',
     'ITEM_TEXT_TOKENS_FIELD',
     'ITEM_TEXT_WORDS_MAX',
     'ITEM_TEXT_WORD_LENGTH_MAX',
     'item_text_lines',
     'item_text_lines_to_wire',
-    'item_text_query',
     'item_text_tokens',
     'item_text_update',
     'item_text_words',

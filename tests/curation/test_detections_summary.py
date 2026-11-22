@@ -12,7 +12,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_curation_config
 from src.db.queries.item_filter import FilterScope
 from src.db.repos.vector_state_counts import LabelStateCounts, StateCounts
 from src.domain.item_filter import ItemFilter
@@ -48,7 +47,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
         _doc('f', 'dog', None),
         _doc('g', None, 'deferred'),
     ]
-    fake = QueryFakeOpenSearch({get_curation_config().items_index: {d['crop_id']: d for d in docs}})
+    fake = QueryFakeOpenSearch({'items': {d['crop_id']: d for d in docs}})
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db

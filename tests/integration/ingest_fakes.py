@@ -180,9 +180,8 @@ class FakeOpenSearch:
         return {k: d for k, d in docs.items() if k in self._searchable[store]}
 
     def _items_index(self) -> str:
-        from src.config import get_curation_config
 
-        return get_curation_config().items_index
+        return 'items'
 
     async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
         query = body.get('query') or {}

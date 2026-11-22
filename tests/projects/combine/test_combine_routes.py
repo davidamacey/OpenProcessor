@@ -47,11 +47,11 @@ async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, 
     async def make_client() -> None:
         return None
 
-    async def create_project(client: Any, **kwargs: Any):
+    async def create_project(**kwargs: Any):
         calls['create'].append(kwargs)
         return await world.project(kwargs['slug'], [], status='building'), []
 
-    async def finish_building(client: Any, record: Any, *, ok: bool = True):
+    async def finish_building(record: Any, *, ok: bool = True):
         calls['finish'].append((record.slug, ok))
         return record
 

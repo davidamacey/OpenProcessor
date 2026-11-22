@@ -292,23 +292,6 @@ def fake_lifecycle_client() -> FakeLifecycleOpenSearch:
     return FakeLifecycleOpenSearch()
 
 
-async def fake_ensure_indexes(opensearch: Any) -> None:
-    """A lightweight stand-in for the real (heavy, already covered
-    elsewhere) index bootstrap: creates just the bound project's own
-    index names in the fake client, so ``create_project``'s post-create
-    index-existence check (P3F item 3, the B2(a) residual) finds real
-    entries to verify -- without pulling in every ``ensure_items_*``
-    mapping migration the tests that stub this out intentionally skip.
-    Use as ``AsyncMock(side_effect=fake_ensure_indexes)`` in place of a
-    bare ``AsyncMock()``."""
-    from src.config.curation_accessors import get_curation_config
-    from src.config.curation_roles import IndexRole, index_name
-
-    cfg = get_curation_config()
-    for role in IndexRole:
-        await opensearch.indices.create(index=index_name(cfg, role))
-
-
 async def seed_default_project(_client: Any = None) -> Any:
     """``default`` is now an ordinary project record (no env-synthesis
     fallback in ``lifecycle._get_mutable_record``); tests that need to

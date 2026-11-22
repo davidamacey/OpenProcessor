@@ -127,12 +127,10 @@ class OpenSearchClient(IndexesMixin, IngestMixin, BulkMixin, SearchMixin, Cluste
 
         self.client = AsyncOpenSearch(serializer=OrjsonSerializer(), **client_kwargs)
         # Every OpenSearch client carries the project guard from birth
-        # (projects_plan.md §2.4); unbound visual-search calls reach only
-        # indexes no project owns.
+        # (projects_plan.md §2.4); only unbound visual-search calls reach an index.
         from src.services.projects.guard import install_project_guard
-        from src.services.projects.registry import get_project_registry
 
-        install_project_guard(self.client, get_project_registry())
+        install_project_guard(self.client)
         self.core = core
 
     async def close(self) -> None:

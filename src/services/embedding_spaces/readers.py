@@ -18,22 +18,6 @@ async def item_vector_field() -> str:
     return (await embedding_space(Target.ITEM)).vector_field
 
 
-async def vector_source_excludes(index_role: str = 'items') -> list[str]:
-    """Every vector of one of the bound project's indexes, for a ``_source`` exclude list.
-
-    A space's nested path stands for its whole box list, so one entry drops the nested vectors;
-    the result is built from every live space, so a flipped or optional space is excluded too.
-    ``index_role`` is ``items`` or ``images``.
-    """
-    return sorted(
-        {
-            (s.nested_path or s.vector_field)
-            for s in await live_spaces()
-            if s.index_role == index_role
-        }
-    )
-
-
 async def box_vector_list_count() -> int:
     """How many box-vector lists one item of the bound project can carry: its live box spaces
     (each is a nested list with up to one entry per box), and at least the default one."""

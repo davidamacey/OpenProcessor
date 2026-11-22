@@ -2,8 +2,8 @@
 
 Split out of ``guard.py``: the index-inventory and global-configs-read
 bindings, the allowlisted request shapes, and :func:`check_request`, which
-raises unless a request is an allowlisted shape whose every index belongs
-to the bound project.
+raises unless a request is an allowlisted shape that names only concrete
+indexes and comes from unbound code: no project owns a search index.
 """
 
 from __future__ import annotations
@@ -12,8 +12,7 @@ import contextvars
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import current_project, try_current_project
-from src.config.projects import project_index_prefix
+from src.config.project_context import try_current_project
 from src.services.projects.guard_errors import ProjectReadOnly, _refuse
 from src.services.projects.guard_parse import (
     _body_targets,
@@ -26,8 +25,6 @@ from src.services.projects.guard_parse import (
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
-
-    from src.config.projects import ProjectRecord
 
 
 _INDEX_INVENTORY: contextvars.ContextVar[bool] = contextvars.ContextVar(
@@ -114,40 +111,22 @@ def _check_name(name: str) -> None:
         raise _refuse(f'{name!r} is not a concrete index name', target=name)
 
 
-def owner_slug(index: str, snapshot: Mapping[str, ProjectRecord]) -> str | None:
-    """The project slug that owns ``index``, or ``None`` for an index
-    owned by no project (``visual_search_*``, ...)."""
-    for slug, record in snapshot.items():
-        if index in record.resources.indexes.values():
-            return slug
-    return None
-
-
-def _check_targets(
-    targets: list[str], *, write: bool, snapshot: Mapping[str, ProjectRecord]
-) -> None:
-    """Every target must be a concrete name this bind may touch."""
+def _check_targets(targets: list[str], *, write: bool) -> None:
+    """Every target must be a concrete name, and the caller must be unbound: no project owns a
+    search index, so a project-bound request that names any index is refused (a write from a
+    read-only binding says so)."""
     if not targets:
         raise _refuse('the request names no index (it would reach every index)')
     bound = try_current_project()
     for name in dict.fromkeys(targets):  # a bulk names the same index once per document
         _check_name(name)
-        owner = owner_slug(name, snapshot)
-        if owner is None:
-            if name.startswith(project_index_prefix()):
-                raise _refuse(f'{name!r} belongs to no known project', target=name)
-            if bound is not None:
-                raise _refuse(f'{name!r} is not an index of the bound project', target=name)
-            continue
         if bound is None:
-            current_project()  # raises ProjectNotBound
-        assert bound is not None
-        if owner != bound.record.slug:
-            raise _refuse(f'{name!r} belongs to project {owner!r}', target=name)
+            continue
         if bound.read_only and write:
             raise ProjectReadOnly(
                 f"project '{bound.record.slug}' is bound read-only; refusing a write to '{name}'"
             )
+        raise _refuse(f'{name!r}: no project owns a search index', target=name)
 
 
 def _check_handles(ids: list[str], handles: Mapping[str, str | None] | None) -> None:
@@ -166,14 +145,12 @@ def _check_handles(ids: list[str], handles: Mapping[str, str | None] | None) -> 
             raise _refuse('the scroll/task handle belongs to another project', target=handle[:32])
 
 
-def _check_index_request(
-    method: str, segs: list[str], body: Any, snapshot: Mapping[str, ProjectRecord]
-) -> None:
+def _check_index_request(method: str, segs: list[str], body: Any) -> None:
     """``/{index}[,{index}]/<action>``: the allowlisted index-scoped shapes."""
     head = segs[0]
     if segs[1:] == ['_search', 'point_in_time'] and method == 'POST':
         # Opens a point-in-time; its id is remembered as this bind's handle.
-        _check_targets(head.split(','), write=False, snapshot=snapshot)
+        _check_targets(head.split(','), write=False)
         return
     rest = tuple(segs[1:2]) + (('*',) if len(segs) > 2 else ())
     if len(segs) > 3 or method not in _INDEX_SHAPES.get(rest, frozenset()):
@@ -187,7 +164,7 @@ def _check_index_request(
         payload = _json_value(body)
         if isinstance(payload, dict) and payload.get('aliases'):
             raise _refuse('creating an index with aliases is never allowed', target=head)
-    _check_targets(targets, write=write, snapshot=snapshot)
+    _check_targets(targets, write=write)
 
 
 def _check_pit_search(body: Any, handles: Mapping[str, str | None] | None) -> None:
@@ -221,21 +198,19 @@ def check_request(  # noqa: PLR0911 - one branch per allowlisted shape family
     method: str,
     url: str,
     body: Any,
-    snapshot: Mapping[str, ProjectRecord],
     *,
     params: Any = None,
     handles: Mapping[str, str | None] | None = None,
 ) -> None:
-    """Raise unless ``method``/``url``/``body`` is an allowlisted shape
-    whose every index belongs to the bound project (or, unbound, to no
-    project). ``handles`` maps scroll/task ids this client handed out to
-    the slug that opened them."""
+    """Raise unless ``method``/``url``/``body`` is an allowlisted shape naming only concrete
+    indexes, from unbound code. ``handles`` maps scroll/task ids this client handed out to the
+    slug that opened them."""
     method = method.upper()
     segs = _segments(url)
     head = segs[0] if segs else ''
 
     if not head.startswith('_') and segs:
-        _check_index_request(method, segs, body, snapshot)
+        _check_index_request(method, segs, body)
         return
 
     key = (method, tuple(segs))
@@ -244,11 +219,7 @@ def check_request(  # noqa: PLR0911 - one branch per allowlisted shape family
     if head in _MULTI_DOC_SHAPES and len(segs) == 1:
         if method not in _MULTI_DOC_SHAPES[head]:
             raise _refuse(f'{method} /{head} is not an allowed request shape')
-        _check_targets(
-            _body_targets(head, body, require_each=True),
-            write=_is_write(method, head),
-            snapshot=snapshot,
-        )
+        _check_targets(_body_targets(head, body, require_each=True), write=_is_write(method, head))
         return
     if segs == ['_search'] and method in _READ_POST:
         _check_pit_search(body, handles)
@@ -263,7 +234,7 @@ def check_request(  # noqa: PLR0911 - one branch per allowlisted shape family
         _check_handles([segs[1]], handles)
         return
     if segs[:3] == ['_plugins', '_knn', 'warmup'] and len(segs) == 4 and method == 'GET':
-        _check_targets(segs[3].split(','), write=False, snapshot=snapshot)
+        _check_targets(segs[3].split(','), write=False)
         return
     if segs[:2] == ['_cat', 'indices'] and len(segs) == 3 and method == 'GET':
         _check_cat_indices(segs)

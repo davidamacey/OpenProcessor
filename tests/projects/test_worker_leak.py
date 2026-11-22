@@ -35,7 +35,6 @@ from scripts.curation.worker.state import _ItemTask, bind_task_project, bound_cl
 from scripts.curation.worker.verify import TaskBoxInput, _combined_class_update, verdicts_to_boxes
 from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
-from src.config.curation_roles import IndexRole
 from src.config.project_context import bind_project, try_current_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.domain.region_boxes import boxes_write_fields
@@ -83,7 +82,8 @@ def _record(tmp_path: Any, slug: str) -> ProjectRecord:
 
 
 def _items_index(record: ProjectRecord) -> str:
-    return record.resources.indexes[IndexRole.ITEMS]
+    """The name of ``record``'s item store in the fake transport (no project owns a real index)."""
+    return f'{record.slug}__items'
 
 
 class _Snapshot:
@@ -235,12 +235,16 @@ def world(projects: dict[str, ProjectRecord]) -> tuple[AsyncOpenSearch, _Recordi
     transport = _RecordingTransport(docs, lambda src: src.get(status) == 'pending_detection')
     client = AsyncOpenSearch(hosts=['http://fake:9200'])
     client.transport = transport  # type: ignore[assignment]
-    install_project_guard(client, _Snapshot(list(projects.values())))
+    install_project_guard(client)
     return client, transport
 
 
 def _index_owner(projects: dict[str, ProjectRecord]) -> dict[str, str]:
-    return {name: slug for slug, rec in projects.items() for name in rec.resources.indexes.values()}
+    return {
+        name: slug
+        for slug, rec in projects.items()
+        for name in (_items_index(rec), f'{slug}__images')
+    }
 
 
 def _assert_no_cross_project_calls(
@@ -396,14 +400,17 @@ async def test_guard_rejects_a_cross_project_write(
     projects: dict[str, ProjectRecord],
     world: tuple[AsyncOpenSearch, _RecordingTransport],
 ) -> None:
-    """Control: the harness really is guarded -- beta's binding cannot
-    write alpha's index."""
+    """Control: the harness really is guarded -- no project owns a search index, so a bound
+    project cannot name one, its own or another's; unbound code can."""
     from src.services.projects.guard_errors import CrossProjectAccess
 
     client, transport = world
-    with bind_project(projects['beta']), pytest.raises(CrossProjectAccess):
-        await client.search(index=_items_index(projects['alpha']), body={'size': 1})
+    for slug in ('alpha', 'beta'):
+        with bind_project(projects[slug]), pytest.raises(CrossProjectAccess):
+            await client.search(index=_items_index(projects['alpha']), body={'size': 1})
     assert transport.calls == []
+    await client.search(index=_items_index(projects['alpha']), body={'size': 1})
+    assert len(transport.calls) == 1
 
 
 # --- VLM worker and cluster-refresh daemon (HTTP to the API) ----------------
@@ -448,14 +455,14 @@ def _http_world(
         for slug, rec in projects.items()
     }
     # The cluster-refresh daemon counts recently ingested images per project.
-    docs |= {rec.resources.indexes[IndexRole.IMAGES]: {} for rec in projects.values()}
+    docs |= {f'{slug}__images': {} for slug in projects}
     transport = _RecordingTransport(docs, lambda src: not src.get('vlm_done'))
     registry = _Registry(list(projects.values()))
 
     def _client(*_a: Any, **_kw: Any) -> AsyncOpenSearch:
         client = AsyncOpenSearch(hosts=['http://fake:9200'])
         client.transport = transport  # type: ignore[assignment]
-        install_project_guard(client, registry)
+        install_project_guard(client)
         return client
 
     api = _Api(projects, transport)

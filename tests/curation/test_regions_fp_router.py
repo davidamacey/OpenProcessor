@@ -18,8 +18,7 @@ from fastapi.testclient import TestClient
 
 from curation.config_test_stack import record_of
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import IndexRole, get_region_fields, index_name
-from src.config.curation_accessors import base_curation_config
+from src.config import get_region_fields
 from src.db.repos import region_cluster_reads as reads
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.domain.wire_ids import to_wire
@@ -37,7 +36,7 @@ pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 
 F = get_region_fields()
-ITEMS = index_name(base_curation_config(), IndexRole.ITEMS)
+ITEMS = 'items'
 PREFIX = '/curation/projects/default'
 PART = uuid.UUID(int=500)
 

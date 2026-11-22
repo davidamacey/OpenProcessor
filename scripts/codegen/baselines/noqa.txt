@@ -21,7 +21,6 @@ src/clients/task_queue.py	1	suppressions recorded when the ratchet landed; fix o
 src/clients/triton_pool_core.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/cluster_index.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/curation_accessors.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/config/curation_roles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/gpu_arbiter.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/project_context.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/region_fields.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

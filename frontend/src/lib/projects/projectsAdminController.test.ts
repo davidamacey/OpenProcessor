@@ -311,7 +311,6 @@ describe('edit / archive / unarchive / clone', () => {
 describe('delete', () => {
   it('dry run returns the served report', async () => {
     const report = {
-      indexes: [{ name: 'op_alpha_items', docs: 20 }],
       dirs: [],
       promoted_models: [],
       mlflow_experiment: 'alpha',

@@ -43,8 +43,8 @@ def worker_app(queue_env):
 
 
 async def _two_projects(client):
-    await lifecycle.create_project(client, slug='alpha', display_name='Alpha')
-    await lifecycle.create_project(client, slug='beta', display_name='Beta')
+    await lifecycle.create_project(slug='alpha', display_name='Alpha')
+    await lifecycle.create_project(slug='beta', display_name='Beta')
     deleting = await delete_mod.delete_project(slug='alpha', confirm='alpha')
     async with async_session_factory()() as session:
         started = await delete_mod.start_project_delete(session, 'alpha')
@@ -85,7 +85,7 @@ def test_the_registered_task_runs_the_finish_once_and_the_slug_is_retired(
         (True,)
     ]
     assert sql(pg, "SELECT 1 FROM projects WHERE slug = 'beta'") == [(1,)]
-    assert sorted(client.deleted_indexes), 'the finish removed the project indexes once'
+    assert client.deleted_indexes == [], 'no project owns an index to remove'
     deleted = sql(pg, "SELECT payload->>'target' FROM events WHERE type = 'project.deleted'")
     assert deleted == [('alpha',)]
 

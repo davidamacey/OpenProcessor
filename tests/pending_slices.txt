@@ -8,11 +8,6 @@ tests/live/test_live_ingest.py::test_bulk_folder_reports_an_unreadable_entry_and
 tests/live/test_live_ingest.py::test_bulk_refuses_a_folder_outside_the_source_roots S1a-ii
 tests/live/test_live_ingest.py::test_a_project_with_no_detector_refuses_ingest_and_stores_nothing S1a-ii
 tests/live/test_live_bulk_restart.py::test_an_api_restart_in_the_middle_of_a_bulk_run_leaves_no_file_dead_and_every_file_is_stored_after_the_run_or_a_resume S1a-ii
-tests/live/test_live_whole_photo.py::test_a_failed_items_step_is_found_repaired_and_a_delete_keeps_the_list_true S1a-ii
-tests/live/test_live_whole_photo.py::test_live_repair_keeps_a_human_moved_box_and_vector S1a-ii
-tests/live/test_live_whole_photo.py::test_live_repair_keeps_a_holdout_item_without_a_class S1a-ii
-tests/live/test_live_whole_photo.py::test_live_two_repairs_of_one_image_leave_one_item_per_object S1a-ii
-tests/live/test_live_whole_photo.py::test_live_a_delete_racing_a_repair_does_not_relist S1a-ii
 tests/live/test_live_seed_from_detector.py::test_seed_matches_the_detector_block S1a-ii
 tests/live/test_class_registry_live.py::test_eight_processes_add_eight_distinct_classes_and_one_shared S1a-ii
 tests/live/test_class_registry_live.py::test_the_routes_read_and_write_the_same_registry S1a-ii
@@ -57,8 +52,6 @@ tests/live/test_live_detector_class.py::test_adopt_gives_stored_items_their_dete
 tests/live/test_job_recovery_real_handlers.py::test_sigkill_mid_class_merge_marks_it_interrupted_and_a_retry_finishes S2a-i
 tests/live/test_job_recovery_real_handlers.py::test_cancelling_a_queued_job_means_it_never_runs S2a-i
 tests/live/test_job_recovery_real_handlers.py::test_an_api_restart_mid_job_leaves_the_job_running_and_readable S2a-i
-tests/live/test_live_image_counts.py::test_the_sort_is_served_after_the_backfill S2a-i
-tests/live/test_live_image_counts.py::test_labelling_items_swaps_two_images_in_the_unlabeled_sort_after_the_drain S2a-i
 tests/live/test_live_classes.py::test_labeling_against_a_deprecated_class_is_refused S2a-i
 tests/live/test_live_classes.py::test_merge_success_relabels_items S2a-ii
 tests/live/test_live_classes.py::test_registry_lists_the_seeded_classes_with_live_counts S2b
@@ -131,7 +124,6 @@ tests/live/test_live_clusters.py::test_scores_cancel_on_an_idle_job_is_a_no_op S
 tests/live/test_live_clusters.py::test_unknown_scorer_is_rejected S6a
 tests/live/test_live_clusters.py::test_diverse_select_returns_an_ordering_and_mutates_nothing S6a
 tests/live/test_live_clusters.py::test_viz_projection_rebuild_then_serve S6a
-tests/live/test_live_clusters.py::test_viz_state_index_honours_the_configured_index_prefix S6a
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/workspace?view=clusters] S6c
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/workspace?view=clusters&class_name={region_class}] S6c
 tests/live/test_live_combine.py::test_combine_merges_two_projects_and_dedups_by_content S7a

@@ -22,7 +22,7 @@ default `/curation`) from configuration rather than hardcode it. There is no
 ## Projects and scoping
 
 A [project](../guides/projects.mdx) is an isolated dataset workspace with
-its own indexes, class registry, exports, settings and job state. Every
+its own class registry, exports, settings and job state. Every
 route that reads or writes data lives under
 `/curation/projects/{project}/`. There is no unscoped alias: an unscoped
 data path is a `404`. Paths on this page omit that prefix unless they are

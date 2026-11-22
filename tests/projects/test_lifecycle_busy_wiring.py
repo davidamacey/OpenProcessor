@@ -33,7 +33,7 @@ def test_running_jobs_delegates_to_busy_module() -> None:
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         calls = []
 
@@ -63,7 +63,7 @@ def test_archive_busy_409_carries_typed_job_refs(monkeypatch) -> None:
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
             busy,
@@ -100,7 +100,7 @@ def test_running_jobs_uses_the_real_label_when_the_source_provides_one(monkeypat
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
             busy,
@@ -122,8 +122,8 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        _record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
-        await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+        _record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
+        await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
         monkeypatch.setattr(
             busy,
@@ -158,7 +158,7 @@ def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch)
         client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
         await seed_default_project(client)
-        record, _ = await lifecycle.create_project(client, slug='cars', display_name='Cars')
+        record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
         monkeypatch.setattr(
             busy,
             'running_jobs',

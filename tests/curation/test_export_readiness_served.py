@@ -162,7 +162,7 @@ async def test_export_service_refuses_with_the_same_reason(count: AsyncMock) -> 
     source = FakeExportSource()
     service = GenericYoloExportService.__new__(GenericYoloExportService)
     service.source = source
-    service.config = type('C', (), {'items_index': 'idx'})()
+    service.config = type('C', (), {})()
     with pytest.raises(NothingToExportError) as exc:
         await service.export_dataset(copy_images=False)
     assert str(exc.value) == NO_VALIDATED_ITEMS_REASON

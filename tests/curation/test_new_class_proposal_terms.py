@@ -21,11 +21,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch, in_proposal_queue, proposal_ids_stand_in
-from src.config.curation_accessors import base_curation_config
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 
 
 @pytest.fixture

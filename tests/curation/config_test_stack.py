@@ -26,7 +26,6 @@ from PIL import Image
 from curation.conftest import SCOPED, VlmApi, good_probe
 from curation.derived_fakes import FakeDerivedEngine, derived_folder
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 from src.db.repos.item_records import BoxRecord, ItemRecord, ItemStateRecord
 from src.services.curation.config_test_crops import StoredCrop
 from src.services.curation.derived_files import DerivedPhoto
@@ -39,7 +38,7 @@ if TYPE_CHECKING:
 
     from src.domain import frame_engine_wire as wire
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 VLM_HOST = 'a.vlm.test'
 SEGMENTER_URL = 'http://seg.test:8000'
 ITEM_BOX = [0.1, 0.1, 0.9, 0.9]

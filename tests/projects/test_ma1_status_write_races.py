@@ -64,7 +64,7 @@ def test_slow_create_cannot_resurrect_a_stale_building_delete(monkeypatch) -> No
 
     async def _run() -> None:
         create_task = asyncio.create_task(
-            lifecycle.create_project(client, slug='gamma', display_name='Gamma')
+            lifecycle.create_project(slug='gamma', display_name='Gamma')
         )
         await entered_create_vector_tables.wait()
 
@@ -86,7 +86,7 @@ def test_slow_create_cannot_resurrect_a_stale_building_delete(monkeypatch) -> No
 
         deleting = await delete_mod.delete_project(slug='gamma', confirm='gamma')
         assert deleting.status == 'deleting'
-        tombstoned = (await delete_mod.delete_project_finish(client, slug='gamma')).record
+        tombstoned = (await delete_mod.delete_project_finish(slug='gamma')).record
         assert tombstoned.status == 'deleted'
 
         release_create.set()
@@ -123,8 +123,8 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
     before touching a single index."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     deleting = asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
@@ -171,14 +171,14 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
 
     async def _finish_a() -> None:
         with pytest.raises(RequestRejectedError) as exc_info:
-            await delete_mod.delete_project_finish(client, slug='alpha')
+            await delete_mod.delete_project_finish(slug='alpha')
         assert exc_info.value.detail['error'] == 'project_busy'
 
     async def _finish_b_cross_worker() -> None:
         while not drains:  # A is draining
             await asyncio.sleep(0.005)
         with pytest.raises(RequestRejectedError) as exc_info:
-            await delete_mod.delete_project_finish(client, slug='alpha')
+            await delete_mod.delete_project_finish(slug='alpha')
         assert exc_info.value.detail['error'] == 'invalid_transition', (
             'F1: the claim write must be what stops B, once A has already rolled the '
             'record back -- not a swallowed exception further down the finish'
@@ -200,71 +200,3 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
         'F1: B must be stopped by its own claim write BEFORE deleting a single index -- '
         'a finish that only refuses at the final tombstone write is too late'
     )
-
-
-def test_create_best_effort_cleans_up_indexes_orphaned_by_a_stale_building_delete(
-    monkeypatch,
-) -> None:
-    """P3F pass-4 F2 (documented known gap, best-effort cleanup): same
-    race as ``test_slow_create_cannot_resurrect_a_stale_building_delete``
-    (probe 1) -- a stale-``building`` delete tombstones ``gamma`` while
-    its own (still genuinely running, just slow) create is blocked inside
-    ``create_vector_tables``. When the create resumes, it creates gamma's
-    indexes, then loses the MA1 ``expect_status='building'`` race on its
-    final ``active`` write (the fresh status is now ``'deleted'``) and
-    correctly refuses to resurrect the slug -- but by then the indexes it
-    just made are unreachable forever under a retired slug. This asserts
-    the F2 best-effort cleanup actually runs: every one of gamma's
-    indexes ends up in ``client.deleted_indexes``, and none remain in
-    ``client.indexes``."""
-    from src.config.curation_accessors import base_curation_config
-
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(seed_default_project(client))
-
-    entered_create_vector_tables = asyncio.Event()
-    release_create = asyncio.Event()
-
-    real_create_vector_tables = lifecycle.create_vector_tables
-
-    async def _blocking_create_vector_tables(record):
-        entered_create_vector_tables.set()
-        await release_create.wait()
-        return await real_create_vector_tables(record)
-
-    monkeypatch.setattr(lifecycle, 'create_vector_tables', _blocking_create_vector_tables)
-
-    async def _run() -> None:
-        create_task = asyncio.create_task(
-            lifecycle.create_project(client, slug='gamma', display_name='Gamma')
-        )
-        await entered_create_vector_tables.wait()
-
-        stale_updated_at = datetime.now(UTC) - timedelta(
-            seconds=delete_mod._BUILDING_STALE_SECONDS + 1
-        )
-        await amutate_project('gamma', updated_at=stale_updated_at)
-        await registry.refresh_strict()
-
-        deleting = await delete_mod.delete_project(slug='gamma', confirm='gamma')
-        assert deleting.status == 'deleting'
-        tombstoned = (await delete_mod.delete_project_finish(client, slug='gamma')).record
-        assert tombstoned.status == 'deleted'
-
-        release_create.set()
-        with pytest.raises(RequestRejectedError) as exc_info:
-            await create_task
-        assert exc_info.value.detail['error'] == 'project_not_found'
-
-    asyncio.run(_run())
-
-    from src.config.projects import resources_for_new
-
-    gamma_indexes = sorted(set(resources_for_new('gamma', base_curation_config()).indexes.values()))
-    assert gamma_indexes, 'sanity: gamma must own at least one index'
-    for name in gamma_indexes:
-        assert name in client.deleted_indexes, (
-            f'F2: {name} was orphaned by the resurrection race and must be best-effort cleaned up'
-        )
-        assert name not in client.indexes, f'F2: {name} must not still exist after cleanup'

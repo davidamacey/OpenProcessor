@@ -194,5 +194,5 @@ def test_a_project_build_makes_its_vector_tables_after_the_registry_sees_the_pro
         ),
     )
     with pytest.raises(_StopError):
-        asyncio.run(lifecycle.build_project(object(), record, activate=False))
+        asyncio.run(lifecycle.build_project(record, activate=False))
     assert order == ['registry', 'vector_tables:9']

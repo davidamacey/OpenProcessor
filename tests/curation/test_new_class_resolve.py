@@ -18,7 +18,6 @@ from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
 from curation.seen_fakes import seen
-from src.config.curation_accessors import base_curation_config
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ClassSet, NeedsNewClass
 from src.routers.curation import crops_write, review_resolve
@@ -31,7 +30,7 @@ from src.services.curation.new_class_resolve import (
 )
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 URL = '/curation/projects/default/review/new_class_proposals/resolve'
 
 

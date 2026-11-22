@@ -98,10 +98,6 @@ async def project_stats(session: AsyncSession) -> dict[str, Any]:
 
     classes_count = len((await project_registry(bound.record)).classes)
 
-    indexes = []
-    for role, name in bound.record.resources.indexes.items():
-        indexes.append({'role': role.value, 'name': name})
-
     from src.services.projects.lifecycle_checks import running_jobs as _running_jobs
 
     jobs = await _running_jobs(bound.record)
@@ -117,7 +113,6 @@ async def project_stats(session: AsyncSession) -> dict[str, Any]:
             'classes': classes_count,
             'promoted_models': len(await owned_model_names(bound.record.slug)),
         },
-        'indexes': indexes,
         'disk': _disk_usage(bound.record),
         'jobs': {'running': [j.to_wire() for j in jobs]},
         'last_ingest_at': None,

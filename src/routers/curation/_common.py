@@ -44,10 +44,6 @@ router = APIRouter(
 )
 
 
-# Index names are resolved per bound project at call time -- see
-# src.config.curation_accessors.items_index() and friends (re-exported here).
-
-
 async def _registry_dep() -> ClassRegistry:
     """The bound project's class registry."""
     return get_class_registry()

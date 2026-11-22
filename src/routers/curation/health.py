@@ -5,7 +5,6 @@ curation ``router``) and the probes it shares with the global, project-less
 Which keys of the scoped response are the bound project's (review delta 1):
 
 - ``project`` -- the bound project's slug;
-- ``opensearch.indexes`` -- existence of the bound project's index set;
 - ``registry`` -- the bound project's class registry file;
 - ``region_profile`` -- the active region profile the project's
   region-scoped UI keys on.
@@ -22,7 +21,6 @@ from typing import Any, Literal
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
-from src.config.curation_accessors import images_index, items_index
 from src.core.dependencies import AsyncTritonDep
 from src.routers.curation._common import OpenSearchDep, get_class_registry, router
 from src.routers.curation._health_models import HealthResponse
@@ -114,8 +112,8 @@ async def curation_health(
     opensearch: OpenSearchDep,
     triton_pool: AsyncTritonDep,
 ) -> HealthResponse:
-    """Aggregated health for the bound project: Triton + OpenSearch (the
-    project's indexes) + VLM + the project's registry file. See the
+    """Aggregated health for the bound project: Triton + OpenSearch (reachable) + VLM + the
+    project's registry. See the
     module docstring for which keys are project-bound."""
     triton = await triton_status(triton_pool)
 
@@ -124,11 +122,9 @@ async def curation_health(
     # an AsyncOpenSearch.
     raw_os = getattr(opensearch, 'client', None) or opensearch
 
-    os_status: dict[str, Any] = {'reachable': False, 'indexes': {}}
+    os_status: dict[str, Any] = {'reachable': False}
     try:
-        for idx_name in (images_index(), items_index()):
-            os_status['indexes'][idx_name] = bool(await raw_os.indices.exists(index=idx_name))
-        os_status['reachable'] = True
+        os_status['reachable'] = bool(await raw_os.ping())
     except Exception as exc:
         os_status['detail'] = str(exc)
 

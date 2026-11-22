@@ -132,12 +132,6 @@ def test_default_is_an_ordinary_bootstrapped_project() -> None:
 
     record = asyncio.run(_run()).get('default')
     assert record is not None
-    # `default` is an ordinary project (D-A): the same index names as any other slug.
-    from src.config.curation_roles import IndexRole
-
-    assert set(record.resources.indexes.values()) == {
-        f'op_prj_default__{role.value}' for role in IndexRole
-    }
     assert record.resources.class_registry_path.parts[-2:] == ('default', 'class_registry.json')
     # projects_plan.md sec5.3/sec5.5 (owner D1): model_prefix is the one
     # deliberate exception to "no default special case" -- default stays

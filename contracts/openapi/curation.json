@@ -11104,13 +11104,6 @@
             "title": "Dirs",
             "type": "array"
           },
-          "indexes": {
-            "items": {
-              "$ref": "#/components/schemas/DryRunIndexReport"
-            },
-            "title": "Indexes",
-            "type": "array"
-          },
           "mlflow_experiment": {
             "title": "Mlflow Experiment",
             "type": "string"
@@ -11139,7 +11132,6 @@
           }
         },
         "required": [
-          "indexes",
           "dirs",
           "mlflow_experiment",
           "blocking",
@@ -11469,41 +11461,6 @@
           "bytes"
         ],
         "title": "DryRunDirReport",
-        "type": "object"
-      },
-      "DryRunIndexReport": {
-        "properties": {
-          "docs": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Docs"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "store_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Store Bytes"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "DryRunIndexReport",
         "type": "object"
       },
       "EmbedOptions": {
@@ -14294,7 +14251,7 @@
         "type": "object"
       },
       "HealthResponse": {
-        "description": "Scoped ``{prefix}/health``. Project-bound keys: ``project``,\n``opensearch.indexes``, ``registry``, ``region_profile``; the rest are\ndeployment facts (also on the global ``/health``). See\n``src/routers/curation/health.py``.",
+        "description": "Scoped ``{prefix}/health``. Project-bound keys: ``project``,\n``registry``, ``region_profile``; the rest are\ndeployment facts (also on the global ``/health``). See\n``src/routers/curation/health.py``.",
         "properties": {
           "mlflow_public_url": {
             "anyOf": [
@@ -27303,14 +27260,6 @@
             "title": "Disk",
             "type": "object"
           },
-          "indexes": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Indexes",
-            "type": "array"
-          },
           "jobs": {
             "additionalProperties": true,
             "title": "Jobs",
@@ -27330,7 +27279,6 @@
         },
         "required": [
           "counts",
-          "indexes",
           "disk",
           "jobs"
         ],
@@ -45233,7 +45181,7 @@
         ]
       },
       "post": {
-        "description": "Claim the slug and queue the create: **202** with the ``building`` record and the\n``project_create`` job in ``job_id``. The directories, indexes and clone run in the job; the\nproject is ``active`` when it completes (``project.created`` on the global stream, or poll\n``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,\nan unknown clone source and a taken slug are refused here, before any\nwrite. A repeat with the same ``Idempotency-Key`` answers 200 with the first job.",
+        "description": "Claim the slug and queue the create: **202** with the ``building`` record and the\n``project_create`` job in ``job_id``. The directories, vector tables and clone run in the job; the\nproject is ``active`` when it completes (``project.created`` on the global stream, or poll\n``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,\nan unknown clone source and a taken slug are refused here, before any\nwrite. A repeat with the same ``Idempotency-Key`` answers 200 with the first job.",
         "operationId": "create_project_curation_projects_post",
         "parameters": [
           {
@@ -45634,7 +45582,7 @@
     },
     "/curation/projects/{project}": {
       "delete": {
-        "description": "Dry run (200, writes nothing) or a guarded delete. A real delete\nanswers **202** with the ``deleting`` record (delta 10): the drain\nwait, index/dir removal and tombstone run in the background so this\nalways returns well under a proxy read timeout, regardless of how\nlong the drain takes. ``job_id`` names the ``project_delete`` job; follow\n``project.deleted`` on the global stream, or poll ``GET /projects/{project}``\n-> 404, to know when it finished.",
+        "description": "Dry run (200, writes nothing) or a guarded delete. A real delete\nanswers **202** with the ``deleting`` record (delta 10): the drain\nwait, file/dir removal and tombstone run in the background so this\nalways returns well under a proxy read timeout, regardless of how\nlong the drain takes. ``job_id`` names the ``project_delete`` job; follow\n``project.deleted`` on the global stream, or poll ``GET /projects/{project}``\n-> 404, to know when it finished.",
         "operationId": "delete_project_curation_projects__project__delete",
         "parameters": [
           {
@@ -57070,7 +57018,7 @@
     },
     "/curation/projects/{project}/health": {
       "get": {
-        "description": "Aggregated health for the bound project: Triton + OpenSearch (the\nproject's indexes) + VLM + the project's registry file. See the\nmodule docstring for which keys are project-bound.",
+        "description": "Aggregated health for the bound project: Triton + OpenSearch (reachable) + VLM + the\nproject's registry. See the\nmodule docstring for which keys are project-bound.",
         "operationId": "curation_health_curation_projects__project__health_get",
         "parameters": [
           {

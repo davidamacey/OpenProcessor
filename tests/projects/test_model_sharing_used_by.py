@@ -11,6 +11,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak._seeders import _activate_detection_profile, _promoted_model
 from fastapi.testclient import TestClient
 
@@ -95,7 +96,7 @@ def test_reading_other_projects_reaches_none_of_their_opensearch_indexes(
     this used to read is gone: 2F-1)."""
     _promoted_model(leak_env, 'alpha')
     _activate_profile(leak_env, 'beta', detector=MODEL)
-    beta = set(leak_env.records['beta'].resources.indexes.values())
+    beta = {fake_index('beta', 'images'), fake_index('beta', 'items')}
     before = len(leak_env.accesses)
     writes_before = len(leak_env.transport.writes)
     r = _put(_client(leak_env), shared=True, revision=1)

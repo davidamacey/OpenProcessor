@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import API, SCOPED
+from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak.test_every_scoped_route_sweep import _dir_digest
 
 
@@ -62,7 +63,6 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     """M6: create and a real (non-dry-run) delete, neither of which the
     sweep reaches (they're not under {SCOPED}), must not leak into
     alpha's or beta's indexes, dirs or events."""
-    from src.config.curation_roles import IndexRole
     from src.services.projects import delete as delete_mod
 
     photo_path = MagicMock()
@@ -74,11 +74,7 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     before_alpha_dirs = _dir_digest(leak_env.own_dirs['alpha'])
     before_beta_dirs = _dir_digest(leak_env.own_dirs['beta'])
     before_events = len(leak_env.events)
-    before_alpha_docs = dict(
-        leak_env.transport.store.get(
-            leak_env.records['alpha'].resources.indexes[IndexRole.ITEMS], {}
-        )
-    )
+    before_alpha_docs = dict(leak_env.transport.store.get(fake_index('alpha', 'items'), {}))
 
     resp = client.post(f'{API}/projects', json={'slug': 'gamma', 'display_name': 'Gamma'})
     assert resp.status_code == 202, resp.text
@@ -108,11 +104,9 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     assert resp.status_code == 202, resp.text
     asyncio.run(registry.refresh_strict())
 
-    assert app_state._opensearch_client is not None
-    raw_client = app_state._opensearch_client.client
     gamma = registry.get('gamma')
     assert gamma is not None
-    asyncio.run(delete_mod.delete_project_finish(raw_client, slug='gamma'))
+    asyncio.run(delete_mod.delete_project_finish(slug='gamma'))
     photo_path.forget_originals.assert_awaited_once_with(gamma.lock_key)
     photo_path.forget_derived.assert_awaited_once_with(gamma.lock_key)
 
@@ -120,14 +114,7 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     assert _dir_digest(leak_env.own_dirs['beta']) == before_beta_dirs
     assert len(leak_env.events) >= before_events
     assert all(e.get('project') != 'gamma' or True for e in leak_env.events[before_events:])
-    assert (
-        dict(
-            leak_env.transport.store.get(
-                leak_env.records['alpha'].resources.indexes[IndexRole.ITEMS], {}
-            )
-        )
-        == before_alpha_docs
-    )
+    assert dict(leak_env.transport.store.get(fake_index('alpha', 'items'), {})) == before_alpha_docs
     # M5: the project_create job's handler publishes project.created (run above); the completion
     # event (project.deleted) is published by the project_delete job's handler, not by
     # delete_mod.delete_project_finish (called above) -- so it is not expected here.

@@ -58,7 +58,6 @@ def summarize(
 
 def resources_wire(resources: Any) -> dict[str, Any]:
     return {
-        'indexes': {role.value: name for role, name in resources.indexes.items()},
         'class_registry_path': str(resources.class_registry_path),
         'export_root': str(resources.export_root),
         'upload_root': str(resources.upload_root),

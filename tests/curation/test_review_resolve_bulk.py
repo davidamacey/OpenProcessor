@@ -21,7 +21,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
-from src.config.curation_accessors import base_curation_config
 from src.routers.curation import review_resolve
 from src.services.curation import new_class_resolve
 from src.services.curation.new_class_resolve import ResolveOutcome, run_resolve_job
@@ -34,7 +33,7 @@ if TYPE_CHECKING:
     import pytest
 
 
-ITEMS = base_curation_config().items_index
+ITEMS = 'items'
 URL = '/curation/projects/default/review/new_class_proposals/resolve'
 OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000aa'))
 

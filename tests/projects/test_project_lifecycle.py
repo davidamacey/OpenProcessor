@@ -40,16 +40,14 @@ def test_create_project_slug_invalid() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(lifecycle.create_project(client, slug='Bad_Slug', display_name='x'))
+        asyncio.run(lifecycle.create_project(slug='Bad_Slug', display_name='x'))
     assert exc_info.value.detail['error'] == 'slug_invalid'
 
 
 def test_create_project_success() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
-    record, warnings = asyncio.run(
-        lifecycle.create_project(client, slug='cars', display_name='Cars')
-    )
+    record, warnings = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     assert record.status == 'active'
     assert record.slug == 'cars'
     assert warnings == []
@@ -58,9 +56,9 @@ def test_create_project_success() -> None:
 def test_create_project_slug_taken() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
+    asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars 2'))
+        asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars 2'))
     assert exc_info.value.detail['error'] == 'slug_taken'
 
 
@@ -73,8 +71,8 @@ def test_create_project_concurrent_same_slug_exactly_one_wins() -> None:
 
     async def _race() -> tuple[Any, ...]:
         return await asyncio.gather(
-            lifecycle.create_project(client, slug='zeta', display_name='First'),
-            lifecycle.create_project(client, slug='zeta', display_name='Second'),
+            lifecycle.create_project(slug='zeta', display_name='First'),
+            lifecycle.create_project(slug='zeta', display_name='Second'),
             return_exceptions=True,
         )
 
@@ -90,13 +88,13 @@ def test_create_project_concurrent_same_slug_exactly_one_wins() -> None:
 def test_create_project_slug_retired_after_delete() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
-    asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+    asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha again'))
+        asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha again'))
     assert exc_info.value.detail['error'] == 'slug_retired'
 
 
@@ -105,9 +103,7 @@ def test_create_project_never_asks_the_search_cluster_for_capacity() -> None:
     _registry_for(client)
     assert not hasattr(client, 'transport')  # a capacity probe would have to read the cluster
 
-    record, warnings = asyncio.run(
-        lifecycle.create_project(client, slug='anywhere', display_name='x')
-    )
+    record, warnings = asyncio.run(lifecycle.create_project(slug='anywhere', display_name='x'))
 
     assert record.status == 'active'
     assert warnings == []
@@ -119,7 +115,7 @@ def test_create_20_projects_on_roomy_cluster() -> None:
     _registry_for(client)
     for i in range(20):
         record, _ = asyncio.run(
-            lifecycle.create_project(client, slug=f'proj-{i}', display_name=f'Project {i}')
+            lifecycle.create_project(slug=f'proj-{i}', display_name=f'Project {i}')
         )
         assert record.status == 'active'
 
@@ -127,7 +123,7 @@ def test_create_20_projects_on_roomy_cluster() -> None:
 def test_patch_project_occ() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
-    record, _ = asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
+    record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     updated = asyncio.run(
         lifecycle.patch_project(
             client,
@@ -156,10 +152,8 @@ def test_patch_project_occ() -> None:
 def test_archive_then_write_is_read_only_and_unarchive_restores() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    record, _ = asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(
-        lifecycle.create_project(client, slug='beta', display_name='Beta')
-    )  # keep >1 active
+    record, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))  # keep >1 active
     archived = asyncio.run(
         lifecycle.archive_project(client, slug='alpha', expected_revision=record.revision)
     )
@@ -179,7 +173,7 @@ def test_archive_last_active_project_refused() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     asyncio.run(seed_default_project(client))
-    record, _ = asyncio.run(lifecycle.create_project(client, slug='only', display_name='Only'))
+    record, _ = asyncio.run(lifecycle.create_project(slug='only', display_name='Only'))
     asyncio.run(lifecycle.archive_project(client, slug='only', expected_revision=record.revision))
     asyncio.run(registry.ensure_fresh())
     default_record = registry.get('default')
@@ -204,7 +198,7 @@ def test_create_with_bad_clone_source_burns_no_slug_and_leaves_no_indexes() -> N
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
             lifecycle.create_project(
-                client, slug='gamma', display_name='Gamma', clone_settings_from='alpah'
+                slug='gamma', display_name='Gamma', clone_settings_from='alpah'
             )
         )
     assert exc_info.value.detail['error'] == 'project_not_found'
@@ -214,11 +208,9 @@ def test_create_with_bad_clone_source_burns_no_slug_and_leaves_no_indexes() -> N
     assert client.indexes == {}
 
     # The slug is free to try again, cleanly, with the typo fixed.
-    asyncio.run(lifecycle.create_project(client, slug='alpah', display_name='Alpah'))
+    asyncio.run(lifecycle.create_project(slug='alpah', display_name='Alpah'))
     record, _ = asyncio.run(
-        lifecycle.create_project(
-            client, slug='gamma', display_name='Gamma', clone_settings_from='alpah'
-        )
+        lifecycle.create_project(slug='gamma', display_name='Gamma', clone_settings_from='alpah')
     )
     assert record.status == 'active'
 
@@ -230,7 +222,6 @@ def test_create_with_bad_clone_axis_burns_no_slug() -> None:
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
             lifecycle.create_project(
-                client,
                 slug='gamma',
                 display_name='Gamma',
                 clone_settings_from='default',
@@ -250,7 +241,7 @@ def test_create_cloning_into_itself_is_a_clean_4xx_not_500() -> None:
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
             lifecycle.create_project(
-                client, slug='gamma', display_name='Gamma', clone_settings_from='gamma'
+                slug='gamma', display_name='Gamma', clone_settings_from='gamma'
             )
         )
     assert exc_info.value.detail['error'] == 'combine_invalid'
@@ -266,7 +257,7 @@ def test_create_cloning_from_a_building_source_is_refused() -> None:
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
             lifecycle.create_project(
-                client, slug='gamma', display_name='Gamma', clone_settings_from='building-src'
+                slug='gamma', display_name='Gamma', clone_settings_from='building-src'
             )
         )
     assert exc_info.value.detail['error'] == 'clone_source_not_ready'

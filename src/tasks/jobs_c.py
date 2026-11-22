@@ -57,9 +57,7 @@ async def project_delete(ctx: JobContext) -> dict[str, Any]:
         await ctx.checkpoint({'table': table, 'deleted': deleted})
         await ctx.progress(0, None, 'rows', {'table': table, 'deleted': deleted})
 
-    finished = await delete_project_finish(
-        await ctx.client('opensearch'), slug=slug, on_rows_deleted=rows_deleted
-    )
+    finished = await delete_project_finish(slug=slug, on_rows_deleted=rows_deleted)
     cleanup = finished.mlflow_cleanup.to_wire()
     await apublish_global_event(
         'project.deleted',
@@ -225,7 +223,7 @@ async def _ingest() -> Any:
     return await jobs_a_support.worker_ingest()
 
 
-register_job('project_delete', project_delete, client_factories={'opensearch': _opensearch})
+register_job('project_delete', project_delete)
 register_job(
     'open_vocab_drain',
     open_vocab_drain,

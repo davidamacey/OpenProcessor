@@ -14,8 +14,6 @@ from fastapi.testclient import TestClient
 from curation.crops_route_fakes import Scripted, script_services, scripted_client
 from curation.photo_world import ScriptedImages, images_client, script_images
 from curation.query_fakes import QueryFakeOpenSearch
-from src.config import IndexRole, index_name
-from src.config.curation_accessors import base_curation_config
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
@@ -30,9 +28,8 @@ from src.routers.curation import (
 
 # --- the filter, the join and the routes -------------------------------------------------------
 
-CFG = base_curation_config()
-ITEMS = CFG.items_index
-IMAGES = index_name(CFG, IndexRole.IMAGES)
+ITEMS = 'items'
+IMAGES = 'images'
 BASE = '/curation/projects/default'
 GROUP = uuid.UUID('11111111-1111-1111-1111-111111111111')
 CLUSTER_A = uuid.UUID('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')

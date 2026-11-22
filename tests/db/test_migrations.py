@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0017f_held_back_index'
+HEAD = '0018_reads_cutover'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -25,6 +25,15 @@ def test_upgrade_head_creates_every_modelled_table(pg) -> None:
         tables = set(inspect(conn).get_table_names())
     assert set(Base.metadata.tables) <= tables
     assert migrate.current(pg.settings) == HEAD
+
+
+def test_no_project_owns_a_search_index_after_the_upgrade(pg) -> None:
+    """``0018``: the index registry, the projection outbox and the prefix column are gone."""
+    with pg.engine('owner').connect() as conn:
+        tables = set(inspect(conn).get_table_names())
+        columns = {c['name'] for c in inspect(conn).get_columns('projects')}
+    assert not {'project_indexes', 'search_projection_tasks'} & tables
+    assert 'index_prefix' not in columns
 
 
 def test_alembic_check_finds_no_difference_between_models_and_database(pg) -> None:

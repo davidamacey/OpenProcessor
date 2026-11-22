@@ -54,7 +54,6 @@ async def test_a_create_in_one_session_is_visible_to_a_second_registry_in_one_po
     assert record is not None
     assert record.id == row.id
     assert record.status == 'active'
-    assert set(record.resources.indexes.values()) >= {'op_prj_seen__images', 'op_prj_seen__items'}
     assert second.refreshed
     assert not second.stale
 

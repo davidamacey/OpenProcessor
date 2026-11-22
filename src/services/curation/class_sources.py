@@ -28,7 +28,6 @@ from src.domain.ingest_class_sources import (
     OPEN_VOCAB_TARGET_CLASS_SOURCE,
     PROPAGATED_CLASS_SOURCE,
     VLM_CLASS_SOURCE,
-    is_classifier_class_source,
 )
 from src.domain.text_consensus import VLM_TEXT_CONFIDENCE
 from src.services.curation.ingest_detector import project_ingest_profiles
@@ -217,32 +216,6 @@ def vlm_suggestion_dismissed(src: dict[str, Any]) -> bool:
     return name is not None and src.get('vlm_dismissed_class_name') == name
 
 
-def class_confidence(src: dict[str, Any]) -> tuple[float | None, str | None]:
-    """``(class_confidence, class_confidence_source)`` for a stored item:
-    the confidence of the writer that set the current label.
-
-    * a VLM source: the stored ``vlm_confidence`` category mapped through
-      :data:`VLM_CATEGORY_SCORE`, source ``'vlm'`` (``None`` for a missing
-      or unknown category, never a guess);
-    * a configured classifier source: the stored ``confidence`` score,
-      source ``'model'``;
-    * anything else (human, merge, import, cluster vote, an unclassified
-      proposal): ``(None, None)`` — no machine confidence applies.
-
-    ``confidence`` itself is always the detector/classifier score, whatever
-    wrote the label.
-    """
-    source = src.get('class_source')
-    if source in VLM_CLASS_SOURCES:
-        score = VLM_CATEGORY_SCORE.get(str(src.get('vlm_confidence') or ''))
-        return (score, 'vlm') if score is not None else (None, None)
-    if is_classifier_class_source(source):
-        raw = src.get('confidence')
-        if isinstance(raw, int | float) and not isinstance(raw, bool):
-            return float(raw), 'model'
-    return None, None
-
-
 def class_write_locked(source: dict[str, Any]) -> bool:
     """True when no automated class write may touch the item: a person owns its class, a validated
     import set it, it is held out (:func:`src.domain.fold_locks.is_locked_class`), or any writer
@@ -308,7 +281,6 @@ __all__ = [
     'VLM_SUGGESTION_FIELDS',
     'VLM_UNMATCHED_CLASS_SOURCE',
     'HumanLabelSource',
-    'class_confidence',
     'class_source_catalog',
     'class_write_locked',
     'unmatched_class_clear',

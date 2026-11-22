@@ -55,19 +55,13 @@ def _plant_write_probe() -> None:
     isn't."""
     bound = try_current_project()
     assert bound is not None, 'probe called with no project bound'
-    index = next(iter(bound.record.resources.indexes.values()))
-    check_request(
-        'PUT',
-        f'/{index}/_doc/m1b_probe',
-        {'planted': True},
-        {bound.record.slug: bound.record},
-    )
+    check_request('PUT', '/visual_search_global/_doc/m1b_probe', {'planted': True})
 
 
 async def _seed(client: FakeLifecycleOpenSearch) -> tuple[Any, Any]:
     registry = _registry_for(client)
-    await lifecycle.create_project(client, slug='source', display_name='Source')
-    await lifecycle.create_project(client, slug='target', display_name='Target')
+    await lifecycle.create_project(slug='source', display_name='Source')
+    await lifecycle.create_project(slug='target', display_name='Target')
     await registry.ensure_fresh()
     source = registry.get('source')
     target = registry.get('target')

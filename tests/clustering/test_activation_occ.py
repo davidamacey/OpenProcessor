@@ -95,17 +95,14 @@ async def test_two_racing_activations_have_one_winner(pg_env, project) -> None:
     assert sorted(type(r).__name__ for r in results) == ['Activation', 'PartitionConflictError']
 
 
-async def test_one_activation_writes_one_event_and_no_projection_task(pg_env, project) -> None:
+async def test_one_activation_writes_one_event(pg_env, project) -> None:
     partition = await _partition(project)
     await _activate(project, partition, None, None)
     async with async_session_factory()() as session, project_tx(session, project):
-        tasks = (
-            await session.execute(text('SELECT count(*) FROM search_projection_tasks'))
-        ).scalar_one()
         events = (
             await session.execute(text('SELECT count(*) FROM cluster_activation_events'))
         ).scalar_one()
-    assert (tasks, events) == (0, 1)
+    assert events == 1
 
 
 async def test_a_not_ready_or_foreign_partition_is_refused(pg_env, pg, project) -> None:

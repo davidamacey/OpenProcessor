@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 TABLES = {
-    'project_slugs', 'projects', 'project_indexes', 'deployment_counters', 'deployment_settings',
-    'class_registries', 'project_classes', 'search_projection_tasks',
+    'project_slugs', 'projects', 'deployment_counters', 'deployment_settings',
+    'class_registries', 'project_classes',
     'config_documents', 'config_revisions', 'config_activations', 'config_activation_events',
     'vlm_endpoint_probes', 'config_runtime_reports', 'project_settings', 'project_keymaps',
     'project_state', 'projection_states',
@@ -38,7 +38,7 @@ TABLES = {
 }  # fmt: skip
 
 UNIQUE_CONSTRAINTS = {
-    'uq_projects_lock_key', 'uq_projects_slug', 'uq_project_indexes_index_name',
+    'uq_projects_lock_key', 'uq_projects_slug',
     'uq_config_documents_project_id_kind_name', 'uq_config_documents_id_kind',
     'uq_job_items_job_id_item_id', 'uq_dataset_uploads_storage_key', 'uq_dataset_imports_job_id',
     'uq_ingest_sources_project_id_name', 'uq_training_runs_job_id',
@@ -47,7 +47,7 @@ UNIQUE_CONSTRAINTS = {
 
 PARTIAL_INDEXES = {
     'uq_project_classes_hotkey', 'uq_project_classes_active_name',
-    'ix_search_projection_tasks_pending', 'uq_jobs_one_active', 'uq_jobs_idempotency',
+    'uq_jobs_one_active', 'uq_jobs_idempotency',
     'ix_jobs_live', 'ix_jobs_queued', 'ix_jobs_interrupted', 'ix_events_cursor_global',
     'ix_dataset_import_images_pending', 'ix_ingest_source_files_pending', 'uq_holdout_current',
     'uq_promotions_live', 'uq_upgrade_step_done',
@@ -66,7 +66,7 @@ NULLS_NOT_DISTINCT = {
 # CHECKs a later revision alters: explicit, stable names.
 NAMED_CHECKS = {
     'ck_config_documents_kind', 'ck_config_documents_scope', 'ck_config_activations_axis',
-    'ck_config_activations_axis_kind', 'ck_search_projection_tasks_kind', 'ck_project_state_key',
+    'ck_config_activations_axis_kind', 'ck_project_state_key',
 }  # fmt: skip
 
 FUNCTIONS = {
@@ -89,7 +89,7 @@ POLICIES = {
     ('model_engines', 'p_model_engines_shared'),
 }
 _SCOPED = {
-    'project_indexes', 'class_registries', 'project_classes', 'search_projection_tasks',
+    'class_registries', 'project_classes',
     'config_documents', 'config_activations', 'config_activation_events',
     'config_runtime_reports', 'project_settings', 'project_keymaps', 'project_state',
     'projection_states', 'jobs', 'events', 'stream_worker_claims', 'dataset_uploads',
@@ -148,15 +148,12 @@ FOREIGN_KEYS = {
     ('model_shares', 'model_id', 'models', 'c'),
     ('project_classes', 'project_id', 'class_registries', 'c'),
     ('project_classes', 'project_id', 'project_classes', 'a'),
-    ('project_indexes', 'project_id', 'projects', 'c'),
     ('projection_states', 'job_id', 'jobs', 'n'), ('projection_states', 'project_id', 'projects', 'c'),
     ('project_keymaps', 'project_id', 'projects', 'c'), ('projects', 'slug', 'project_slugs', 'a'),
     ('project_settings', 'project_id', 'projects', 'c'),
     ('project_state', 'project_id', 'projects', 'c'),
     ('promotions', 'job_id', 'jobs', 'n'), ('promotions', 'model_id', 'models', 'a'),
     ('promotions', 'project_id', 'projects', 'c'),
-    ('search_projection_tasks', 'job_id', 'jobs', 'n'),
-    ('search_projection_tasks', 'project_id', 'projects', 'c'),
     ('stream_worker_claims', 'project_id', 'projects', 'c'),
     ('training_runs', 'dataset_export_id', 'dataset_exports', 'n'),
     ('training_runs', 'job_id', 'jobs', 'a'), ('training_runs', 'project_id', 'projects', 'c'),

@@ -9,14 +9,13 @@ from typing import Any
 
 import pytest
 
-from src.config import IndexRole, get_region_fields, index_name
-from src.config.curation_accessors import base_curation_config
+from src.config import get_region_fields
 from src.domain.region_text import match_fields
 from src.services.curation.region_text_search import same_text_key
 
 
 F = get_region_fields()
-ITEMS = index_name(base_curation_config(), IndexRole.ITEMS)
+ITEMS = 'items'
 CONFUSABLES = {'O': '0', 'I': '1'}
 READING = 'abo-1i2 xyz 987'  # synthetic, 12 characters once compacted
 STORED_FOLD = str(match_fields(READING, CONFUSABLES)['text_fold'])

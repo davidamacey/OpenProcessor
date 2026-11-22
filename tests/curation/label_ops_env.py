@@ -12,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.clients.occ import OCCFinalConflictError
-from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.error_handlers import occ_final_conflict_response
 
@@ -24,7 +23,7 @@ if TYPE_CHECKING:
 
 
 def items_index() -> str:
-    return get_curation_config().items_index
+    return 'items'
 
 
 def proposal(crop_id: str, **extra: Any) -> dict[str, Any]:

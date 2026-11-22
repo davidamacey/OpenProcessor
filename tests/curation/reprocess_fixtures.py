@@ -34,11 +34,11 @@ NOW = '2026-11-19T00:00:00+00:00'
 
 
 def items_index() -> str:
-    return get_curation_config().items_index
+    return 'items'
 
 
 def images_index() -> str:
-    return get_curation_config().images_index
+    return 'images'
 
 
 def box(

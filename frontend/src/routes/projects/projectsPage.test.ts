@@ -350,7 +350,6 @@ describe('delete', () => {
     handler = (url) =>
       url.includes('dry_run=true')
         ? json({
-            indexes: [{ name: 'op_alpha_items', docs: 20 }],
             dirs: [],
             promoted_models: [],
             mlflow_experiment: 'alpha',
@@ -371,14 +370,13 @@ describe('delete', () => {
     );
     expect(q('delete-project-confirm')).toBeNull();
     expect(q<HTMLButtonElement>('delete-project-submit')!.disabled).toBe(true);
-    expect(q('delete-project-report')!.textContent).toContain('op_alpha_items');
+    expect(q('delete-project-report')!.textContent).toContain('experiment');
   });
 
   it('sends the typed slug as confirm and renders a served refusal verbatim', async () => {
     handler = (url) => {
       if (url.includes('dry_run=true')) {
         return json({
-          indexes: [],
           dirs: [],
           promoted_models: [],
           mlflow_experiment: 'alpha',
@@ -515,7 +513,6 @@ describe('combine entry points (P4)', () => {
     handler = (url) =>
       url.includes('dry_run=true')
         ? json({
-            indexes: [],
             dirs: [],
             promoted_models: [],
             mlflow_experiment: null,

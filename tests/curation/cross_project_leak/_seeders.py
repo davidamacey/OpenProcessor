@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from curation.cross_project_leak._constants import CLASS_NAMES
+from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak._transport import _FAKE_VLM_HOST, LeakEnv
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
@@ -267,10 +268,9 @@ def _region_failed_item(env: LeakEnv, slug: str) -> None:
     and a reprocess skips a validated set, so it must be reset right before
     each reprocess route that acts on it."""
     from src.config import get_region_fields
-    from src.config.curation_roles import IndexRole
 
     F = get_region_fields()
-    index = env.records[slug].resources.indexes[IndexRole.ITEMS]
+    index = fake_index(slug, 'items')
     doc = env.transport.store.setdefault(index, {}).setdefault(f'{slug}-item-0002', {})
     doc[F.status] = 'detection_failed'
     doc[F.validated] = False

@@ -120,19 +120,6 @@ def test_no_import_time_read_of_a_project_scoped_field() -> None:
     assert offenders == []
 
 
-def test_no_module_level_index_name_call() -> None:
-    offenders = [
-        f'{_rel(path)}:{sub.lineno}'
-        for path in _iter_py_files('src', 'scripts')
-        for node in _import_time_nodes(_parse(path))
-        for sub in ast.walk(node)
-        if isinstance(sub, ast.Call)
-        and isinstance(sub.func, ast.Name)
-        and sub.func.id in ('index_name', 'idx')
-    ]
-    assert offenders == []
-
-
 def test_no_frozen_index_name_constants() -> None:
     offenders: list[str] = []
     for path in _iter_py_files('src', 'scripts'):
@@ -213,21 +200,14 @@ def test_every_curation_script_takes_and_binds_a_project() -> None:
 
 
 def test_no_index_name_literals() -> None:
-    """A literal index name (``'op_items'``, ``'op_prj_default__items'``
-    and friends) pins code to one project's index; every index name comes
-    from the bound project (``index_name(cfg, role)``). Only
-    ``src/config/curation.py`` spells the ``default`` names, as the shape of
-    an explicitly constructed ``CurationConfig``."""
+    """No project owns a search index: a literal per-project index name (``'op_items'``,
+    ``'op_prj_default__items'`` and friends) names an index nothing creates."""
     import re
 
-    from src.config.curation_roles import IndexRole
-
-    roles = '|'.join(role.value for role in IndexRole)
-    pattern = re.compile(rf'^op_(prj_[a-z0-9-]+__)?({roles}|curation_settings|clusters)$')
+    pattern = re.compile(r'^op_(prj_[a-z0-9-]+__)?(images|items|curation_settings|clusters)$')
     offenders = [
         f'{_rel(path)}:{node.lineno} {node.value!r}'
         for path in _iter_py_files('src', 'scripts', 'docker')
-        if _rel(path) != 'src/config/curation.py'
         for node in ast.walk(_parse(path))
         if isinstance(node, ast.Constant)
         and isinstance(node.value, str)

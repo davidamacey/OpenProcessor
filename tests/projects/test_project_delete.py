@@ -8,7 +8,6 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.clients.photo_path import PhotoPathUnavailableError
 from src.config.project_context import ProjectHasNoKeyError
@@ -38,12 +37,12 @@ def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
 def test_dry_run_lists_report_and_writes_nothing() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     docs_before = dict(client.docs)
 
-    report = asyncio.run(delete_mod.dry_run_delete(client, slug='alpha'))
-    assert report['indexes']
+    report = asyncio.run(delete_mod.dry_run_delete(slug='alpha'))
+    assert 'indexes' not in report
     assert report['dirs']
     assert report['blocking'] == []
     assert client.docs == docs_before  # dry run writes nothing
@@ -53,21 +52,21 @@ def test_delete_default_is_protected() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
     asyncio.run(seed_default_project(client))
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(delete_mod.delete_project(slug='default', confirm='default'))
     assert exc_info.value.detail['error'] == 'project_protected'
 
-    dry_run = asyncio.run(delete_mod.dry_run_delete(client, slug='default'))
+    dry_run = asyncio.run(delete_mod.dry_run_delete(slug='default'))
     assert 'project_protected' in dry_run['blocking']
 
 
 def test_delete_confirm_mismatch() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(delete_mod.delete_project(slug='alpha', confirm='not-alpha'))
     assert exc_info.value.detail['error'] == 'confirm_mismatch'
@@ -77,7 +76,7 @@ def test_delete_last_active_project_refused() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     default_record = asyncio.run(seed_default_project(client))
-    asyncio.run(lifecycle.create_project(client, slug='only', display_name='Only'))
+    asyncio.run(lifecycle.create_project(slug='only', display_name='Only'))
     asyncio.run(
         lifecycle.archive_project(client, slug='default', expected_revision=default_record.revision)
     )
@@ -87,41 +86,40 @@ def test_delete_last_active_project_refused() -> None:
     assert exc_info.value.detail['error'] == 'last_active_project'
 
 
-def test_delete_removes_exact_indexes_and_tombstones_slug() -> None:
+def test_delete_tombstones_the_slug() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     alpha_record = registry.get('alpha')
     assert alpha_record is not None
-    expected_indexes = set(alpha_record.resources.indexes.values())
 
     deleting = asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
     assert deleting.status == 'deleting'
 
-    tombstoned = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    tombstoned = asyncio.run(delete_mod.delete_project_finish(slug='alpha')).record
     assert tombstoned.status == 'deleted'
-    assert set(client.deleted_indexes) == expected_indexes  # exact names, never a pattern
+    assert client.deleted_indexes == []  # no project owns an index
 
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha again'))
+        asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha again'))
     assert exc_info.value.detail['error'] == 'slug_retired'
 
 
 def test_delete_finish_is_idempotent_after_crash_between_steps() -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
-    first = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    first = asyncio.run(delete_mod.delete_project_finish(slug='alpha')).record
     assert first.status == 'deleted'
     # A crash could leave delete_project_finish re-run against an
     # already-deleted record; it must be a no-op, not an error.
-    second = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    second = asyncio.run(delete_mod.delete_project_finish(slug='alpha')).record
     assert second.status == 'deleted'
 
 
@@ -131,8 +129,8 @@ def test_delete_refuses_from_building_or_deleting(monkeypatch) -> None:
     (already 'deleting') must be refused, not resurrect/re-flip it."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     asyncio.run(amutate_project('alpha', status='building'))
@@ -150,8 +148,8 @@ def test_delete_finish_rolls_back_to_pre_delete_status_on_drain_timeout(monkeypa
     still a perfectly usable active project."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     from src.services.projects import busy
@@ -174,71 +172,13 @@ def test_delete_finish_rolls_back_to_pre_delete_status_on_drain_timeout(monkeypa
     )
 
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'project_busy'
 
     asyncio.run(registry.ensure_fresh())
     rolled_back = registry.get('alpha')
     assert rolled_back is not None
     assert rolled_back.status == 'active'
-
-
-def test_delete_finish_index_failure_leaves_record_retryable_not_tombstoned() -> None:
-    """M4: a failed indices.delete must not be swallowed into a
-    tombstone -- the record stays 'deleting' (retryable) and the
-    failing index is never actually removed, so a re-issued DELETE can
-    retry instead of orphaning it under a slug nothing can reach again."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
-    asyncio.run(registry.ensure_fresh())
-    alpha_record = registry.get('alpha')
-    assert alpha_record is not None
-    failing_index = sorted(alpha_record.resources.indexes.values())[0]
-
-    real_delete = client.indices.delete
-
-    async def _delete_but_fail_one(*, index: str, ignore=None):
-        if index == failing_index:
-            raise RuntimeError('simulated cluster hiccup')
-        return await real_delete(index=index, ignore=ignore)
-
-    client.indices.delete = _delete_but_fail_one
-
-    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
-    with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
-    assert exc_info.value.detail['error'] == 'project_busy'
-
-    asyncio.run(registry.ensure_fresh())
-    stuck = registry.get('alpha')
-    assert stuck is not None
-    assert stuck.status == 'deleting'  # not 'deleted': retryable
-
-    # A retried delete_project_finish, once the transient failure clears,
-    # succeeds and tombstones -- idempotent resumability, not a dead end.
-    client.indices.delete = real_delete
-    tombstoned = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
-    assert tombstoned.status == 'deleted'
-
-
-def test_dry_run_index_count_failure_reports_docs_null_not_zero() -> None:
-    """m10: an uncountable index reports docs: null, the same rule
-    ProjectCounts.validated already follows -- never a made-up 0 that
-    looks like "confirmed empty"."""
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-
-    async def _boom(*, index, body=None):
-        raise OpenSearchConnectionError('N/A', 'simulated count failure', RuntimeError('x'))
-
-    client.count = _boom  # type: ignore[method-assign]
-
-    report = asyncio.run(delete_mod.dry_run_delete(client, slug='alpha'))
-    assert report['indexes']
-    assert all(entry['docs'] is None for entry in report['indexes'])
 
 
 def test_drain_timeout_rollback_preserves_a_concurrent_patch(monkeypatch) -> None:
@@ -251,8 +191,8 @@ def test_drain_timeout_rollback_preserves_a_concurrent_patch(monkeypatch) -> Non
     read but before its timeout fires."""
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
 
     deleting = asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
@@ -270,7 +210,7 @@ def test_drain_timeout_rollback_preserves_a_concurrent_patch(monkeypatch) -> Non
 
     async def _finish_expect_busy():
         try:
-            await delete_mod.delete_project_finish(client, slug='alpha')
+            await delete_mod.delete_project_finish(slug='alpha')
         except RequestRejectedError as exc:
             return exc
         raise AssertionError('expected delete_project_finish to raise project_busy')
@@ -307,11 +247,11 @@ def test_delete_finish_reports_mlflow_cleanup_outcome(monkeypatch) -> None:
     monkeypatch.delenv('MLFLOW_TRACKING_URI', raising=False)
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
-    finished = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+    finished = asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert finished.mlflow_cleanup.outcome == 'skipped_not_configured'
 
 
@@ -320,8 +260,8 @@ def test_delete_removes_every_original_through_the_front_before_the_dirs(
 ) -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     alpha = registry.get('alpha')
     assert alpha is not None
@@ -335,7 +275,7 @@ def test_delete_removes_every_original_through_the_front_before_the_dirs(
     fake_photo_path.forget_originals.side_effect = _forget
 
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
-    asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+    asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
 
     fake_photo_path.forget_originals.assert_awaited_once_with(alpha.lock_key)  # no keys: all
     assert dir_present_at_call == [True]
@@ -347,8 +287,8 @@ def test_the_derived_files_are_erased_once_with_the_project_key_before_the_folde
 ) -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     alpha = registry.get('alpha')
     assert alpha is not None
@@ -362,7 +302,7 @@ def test_the_derived_files_are_erased_once_with_the_project_key_before_the_folde
     fake_photo_path.forget_derived.side_effect = _forget
 
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
-    asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+    asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
 
     fake_photo_path.forget_derived.assert_awaited_once_with(alpha.lock_key)  # no ids: all
     assert dir_present_at_call == [True]
@@ -373,14 +313,14 @@ def test_a_failed_derived_erase_leaves_the_row_deleting_and_the_retry_finishes(
 ) -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     fake_photo_path.forget_derived.side_effect = PhotoPathUnavailableError('front is down')
 
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.status_code == 409
     assert exc_info.value.detail['error'] == 'project_busy'
     asyncio.run(registry.ensure_fresh())
@@ -389,7 +329,7 @@ def test_a_failed_derived_erase_leaves_the_row_deleting_and_the_retry_finishes(
     assert stuck.status == 'deleting'
 
     fake_photo_path.forget_derived.side_effect = None
-    finished = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    finished = asyncio.run(delete_mod.delete_project_finish(slug='alpha')).record
     assert finished.status == 'deleted'
     assert fake_photo_path.forget_derived.await_count == 2
 
@@ -399,14 +339,14 @@ def test_a_failed_originals_removal_leaves_the_row_deleting_and_the_retry_finish
 ) -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
-    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
-    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
     fake_photo_path.forget_originals.side_effect = PhotoPathUnavailableError('front is down')
 
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
     with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+        asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'project_busy'
     asyncio.run(registry.ensure_fresh())
     stuck = registry.get('alpha')
@@ -415,7 +355,7 @@ def test_a_failed_originals_removal_leaves_the_row_deleting_and_the_retry_finish
 
     fake_photo_path.forget_originals.side_effect = None
     fake_photo_path.forget_originals.return_value = 0
-    finished = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    finished = asyncio.run(delete_mod.delete_project_finish(slug='alpha')).record
     assert finished.status == 'deleted'
 
 

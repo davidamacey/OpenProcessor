@@ -58,7 +58,7 @@ export interface VlmHealth {
 export interface GlobalHealth {
   status: 'ok' | 'degraded' | 'down';
   triton?: { reachable: boolean; detail?: string };
-  opensearch?: { reachable: boolean; indexes?: Record<string, boolean> };
+  opensearch?: { reachable: boolean };
   vlm?: VlmHealth;
   version?: string;
   api_version?: string;
@@ -71,7 +71,7 @@ export interface GlobalHealth {
 export interface ApiHealth {
   status: 'ok' | 'degraded' | 'down';
   triton?: { reachable: boolean; detail?: string };
-  opensearch?: { reachable: boolean; indexes?: Record<string, boolean> };
+  opensearch?: { reachable: boolean };
   vlm?: VlmHealth;
   registry?: { path?: string; exists?: boolean; mtime?: string | null };
   /** The backend's active region profile, or `null` when none is

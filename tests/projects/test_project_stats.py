@@ -13,7 +13,6 @@ from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.projects.stats import project_stats
 
 from . import _promoted_seed as promoted_seed
-from .conftest import FakeLifecycleOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
@@ -51,11 +50,10 @@ async def _stats(record) -> dict:
 
 
 def test_project_stats_counts_and_disk(pg) -> None:
-    client = FakeLifecycleOpenSearch()
     registry = ProjectRegistry()
     set_project_registry(registry)
-    asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
-    asyncio.run(lifecycle.create_project(client, slug='dogs', display_name='Dogs'))
+    asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
+    asyncio.run(lifecycle.create_project(slug='dogs', display_name='Dogs'))
     asyncio.run(registry.ensure_fresh())
     asyncio.run(promoted_seed.seed())
     record = registry.get('cars')
@@ -70,7 +68,7 @@ def test_project_stats_counts_and_disk(pg) -> None:
     assert stats['counts']['items_embedded'] == 0  # a primary item space, no vectors yet
     assert 'disk' in stats
     assert stats['jobs']['running'] == []
-    assert any(entry['name'] for entry in stats['indexes'])
+    assert 'indexes' not in stats
 
 
 def test_project_stats_reads_real_holdout_models_and_class_registry(
@@ -88,11 +86,10 @@ def test_project_stats_reads_real_holdout_models_and_class_registry(
         'src.services.training.triton_repo.resolve_triton_models_dir', lambda: models
     )
 
-    client = FakeLifecycleOpenSearch()
     registry = ProjectRegistry()
     set_project_registry(registry)
-    asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
-    asyncio.run(lifecycle.create_project(client, slug='dogs', display_name='Dogs'))
+    asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
+    asyncio.run(lifecycle.create_project(slug='dogs', display_name='Dogs'))
     asyncio.run(promoted_seed.seed())
     asyncio.run(registry.ensure_fresh())
     record = registry.get('cars')

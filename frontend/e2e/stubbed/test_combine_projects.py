@@ -497,7 +497,6 @@ def test_failed_job_undo_opens_the_delete_dry_run(stub, page, app_url):
             return (
                 200,
                 {
-                    'indexes': [{'name': 'op_merged_items', 'docs': 3, 'store_bytes': None}],
                     'dirs': [],
                     'promoted_models': [],
                     'mlflow_experiment': None,

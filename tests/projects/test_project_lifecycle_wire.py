@@ -65,7 +65,7 @@ def http(client: _CountingOpenSearch) -> TestClient:
 
 
 def _create(slug: str, client: _CountingOpenSearch) -> Any:
-    record, _ = asyncio.run(lifecycle.create_project(client, slug=slug, display_name=slug))
+    record, _ = asyncio.run(lifecycle.create_project(slug=slug, display_name=slug))
     return record
 
 

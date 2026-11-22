@@ -10,6 +10,7 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
+from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak._seeders import _clear_activations, _promoted_model
 from fastapi.testclient import TestClient
 
@@ -30,10 +31,10 @@ SEEDED_VLM = 'shared-vlm'
 
 
 def _remove(env: LeakEnv, slug: str, status: str) -> None:
-    """What delete-finish leaves behind: the project's indexes are gone and
+    """What delete-finish leaves behind: the project's data is gone and
     its registry record carries the new status."""
-    for index in set(env.records[slug].resources.indexes.values()):
-        env.transport.store.pop(index, None)
+    for role in ('images', 'items'):
+        env.transport.store.pop(fake_index(slug, role), None)
 
     async def _flip() -> None:
         await run_repo('test', repo.mark_deleting, slug, from_states=('active',))

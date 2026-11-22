@@ -13,16 +13,14 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from src.config.env import env_path, env_str
+from src.config.env import env_path
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Mapping
     from pathlib import Path
 
     from src.config.curation import CurationConfig
-    from src.config.curation_roles import IndexRole
 
 
 # 2..32 chars, lowercase letters/digits, single hyphens between segments.
@@ -71,7 +69,6 @@ class ProjectResources:
     (bootstrap, for ``default``) and then treated as immutable — a later env change must never remap a live
     project's data."""
 
-    indexes: Mapping[IndexRole, str]
     class_registry_path: Path
     export_root: Path
     upload_root: Path
@@ -111,10 +108,6 @@ class ProjectRecord:
     paused_by: str | None = None
     # Relative key prefix of the project's files behind the storage seam ('projects/<slug>').
     storage_prefix: str = ''
-
-
-def project_index_prefix() -> str:
-    return env_str('OP_PROJECT_INDEX_PREFIX', 'op_prj_')
 
 
 def projects_data_root() -> Path:
@@ -167,20 +160,15 @@ def resources_from_stored(
     *,
     model_prefix: str,
     mlflow_experiment: str,
-    indexes: Mapping[str, str],
     lock_key: int | None = None,
 ) -> ProjectResources:
-    """A project's resources from what its row stores (index names, prefixes, experiment);
+    """A project's resources from what its row stores (prefixes, experiment);
     the directories derive from the slug and the deployment's roots. With ``lock_key`` the export
     root is in the store (``projects/<key>/derived/exports``); without, the unbound default config,
     a record not yet stored and the capacity probe, it stays under the projects data root and
     nothing writes an export there."""
-    from src.config.curation_roles import IndexRole
-
-    by_role: dict[IndexRole, str] = {IndexRole(role): name for role, name in indexes.items()}
     data_root = projects_data_root() / slug
     return ProjectResources(
-        indexes=by_role,
         class_registry_path=data_root / 'class_registry.json',
         export_root=_export_root(slug, lock_key),
         upload_root=base.state_dir / 'projects' / slug / 'uploads',
@@ -197,11 +185,9 @@ def resources_from_stored(
 class ProjectNames:
     """The names a project is created with; stored on its row, never recomputed."""
 
-    index_prefix: str
     storage_prefix: str
     model_prefix: str
     mlflow_experiment: str
-    indexes: Mapping[str, str]
 
 
 def new_project_names(slug: str) -> ProjectNames:
@@ -210,13 +196,10 @@ def new_project_names(slug: str) -> ProjectNames:
     ``default``'s model prefix stays empty (not ``default__``) so every model promoted before
     projects existed, and every core pipeline model, keeps resolving as ``default``'s own.
     """
-    prefix = project_index_prefix()
     return ProjectNames(
-        index_prefix=prefix,
         storage_prefix=f'projects/{slug}',
         model_prefix='' if slug == DEFAULT_SLUG else f'{slug}__',
         mlflow_experiment=f'openprocessor-{slug}',
-        indexes={role: f'{prefix}{slug}__{role}' for role in ('images', 'items')},
     )
 
 
@@ -230,7 +213,6 @@ def resources_for_new(
         base,
         model_prefix=names.model_prefix,
         mlflow_experiment=names.mlflow_experiment,
-        indexes=names.indexes,
         lock_key=lock_key,
     )
 

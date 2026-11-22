@@ -204,9 +204,8 @@ class FakeIngestOpenSearch:
         }
 
     async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        from src.config import get_curation_config
 
-        is_items = index == get_curation_config().items_index
+        is_items = index == 'items'
         role = 'items' if is_items else 'images'
         store = self._searchable[role] if self.near_real_time_search else getattr(self, role)
         hits = [
@@ -227,9 +226,8 @@ class FakeIngestOpenSearch:
         # Two shapes land here: {'ids': [...]} (with an ``index``) and mget_crops'
         # {'docs': [{'_id':..., '_index':...}, ...]}, whose docs name their index. A doc of
         # any index other than the items index is an images doc.
-        from src.config import get_curation_config
 
-        items_index = get_curation_config().items_index
+        items_index = 'items'
         entries = (
             [(i, index) for i in body['ids']]
             if 'ids' in body
@@ -263,9 +261,8 @@ class FakeIngestOpenSearch:
         body: list[dict[str, Any]],
         refresh: bool | str = False,
     ) -> dict[str, Any]:
-        from src.config import get_curation_config
 
-        items_index = get_curation_config().items_index
+        items_index = 'items'
         self.bulk_calls.append(body)
         items: list[dict[str, Any]] = []
         actions = list(body)
@@ -366,7 +363,3 @@ class FakeIngestOpenSearch:
             '_seq_no': self._seq.get(id, 1),
             '_primary_term': 1,
         }
-
-
-VECTOR_EXCLUDES = ['pe_embedding', 'region_box_embeddings']
-"""What ``vector_source_excludes()`` answers for a project on the 0.6.0 default spaces."""

@@ -6,7 +6,6 @@ Provides centralized configuration using Pydantic Settings with environment vari
 
 from src.config.curation import CurationConfig
 from src.config.curation_accessors import get_curation_config
-from src.config.curation_roles import IndexRole, index_name
 from src.config.detection_profile import DetectionProfile
 from src.config.gpu_arbiter import GpuArbiterConfig, get_gpu_arbiter_config
 from src.config.region_fields import RegionFields, get_region_fields
@@ -20,7 +19,6 @@ __all__ = [
     'CurationConfig',
     'DetectionProfile',
     'GpuArbiterConfig',
-    'IndexRole',
     'RegionFields',
     'RegionStatus',
     'Settings',
@@ -28,5 +26,4 @@ __all__ = [
     'get_gpu_arbiter_config',
     'get_region_fields',
     'get_settings',
-    'index_name',
 ]

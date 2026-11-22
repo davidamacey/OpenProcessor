@@ -125,9 +125,7 @@ Everything else on the curation write surface is exercised by `tests/live/`.
 The `uniqueness` and `near_dup` embedding scorers need a trained IVF centroid
 store, which only the item-clustering pipeline produces;
 `test_embedding_scorers_report_their_missing_prerequisite` asserts that they
-say so. `test_viz_state_index_honours_the_configured_index_prefix` checks that
-the UMAP state indexes follow the bound project's prefix
-(`OP_PROJECT_INDEX_PREFIX=verify_prj_` in this harness).
+say so.
 
 ## The docs-screenshot overlay
 

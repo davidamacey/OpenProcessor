@@ -69,8 +69,7 @@ src/services/face_identity/person_management.py	4	service boundary: a failed Ope
 src/services/labeling/vlm_factory.py	1	cleanup: a failing close of a retired labeler client is logged and must not mask the caller
 src/services/projects/bootstrap.py	3	startup boundary: a failed region-class seed or registry bootstrap is logged and retried with backoff
 src/services/projects/combine/execute.py	1	cleanup that must not mask the original error: a failed settle after a failed combine is logged
-src/services/projects/delete.py	2	fail closed: an unreadable model-user list blocks the delete as config_store_unavailable; a failed index delete is logged and the index listed in failed
+src/services/projects/delete.py	1	fail closed: an unreadable model-user list blocks the delete as config_store_unavailable; a failed index delete is logged and the index listed in failed
 src/services/projects/delete_models.py	1	per-model boundary: a failed unload is logged and the model is listed in failed
-src/services/projects/lifecycle.py	1	cleanup that must not mask the original error: a failed orphan-index delete is logged
 src/services/projects/registry.py	2	refresh boundary: a failed registry refresh is logged and retried on the next call; a failed confirmation read keeps the cached transitional status (which blocks), logged
 src/services/visual_search/ingest_single.py	1	single-image ingest boundary: the failure is returned as status=error with the message; a failed near-duplicate check never fails the ingest, logged

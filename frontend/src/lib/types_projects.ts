@@ -203,7 +203,6 @@ export interface DeleteReference {
 /** `DELETE {globalApi()}/projects/{slug}?dry_run=true` — report only,
  *  writes nothing. */
 export interface DeleteDryRunResponse {
-  indexes: { name: string; docs: number; store_bytes?: number | null }[];
   dirs: { path: string; bytes: number }[];
   promoted_models: string[];
   mlflow_experiment: string;
