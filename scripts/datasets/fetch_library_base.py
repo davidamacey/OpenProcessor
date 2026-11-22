@@ -71,7 +71,7 @@ _ID_RE = re.compile(r'(\d+)')
 _CAPTURE_RE = re.compile(
     r'(?<!\d)((?:19|20)\d{2})[:\-/](\d{2})[:\-/](\d{2})[ T](\d{2}):(\d{2}):(\d{2})'
 )
-_CAPTURE_KEY_RE = re.compile(r'date\W*time\W*original|datetimeoriginal', re.IGNORECASE)
+_CAPTURE_KEY_RE = re.compile(r'date\W*(?:and\W*)?time\W*original|datetimeoriginal', re.IGNORECASE)
 _LICENSE_RE = re.compile(r'creativecommons\.org/licenses/([a-z\-]+)/(\d+(?:\.\d+)?)', re.IGNORECASE)
 _DMS_RE = re.compile(
     r'(-?\d+(?:\.\d+)?)\s*(?:deg|°|\s)\s*(?:(\d+(?:\.\d+)?)\s*[\'\u2019\u2032m]?\s*)?(?:(\d+(?:\.\d+)?)\s*(?:"|”|″|s)?)?'
@@ -122,6 +122,10 @@ def parse_exif_text(text: str) -> dict[str, Any]:
     keys ``capture_time``, ``lat``, ``lon``.
     """
     fields: dict[str, str] = {}
+    lines = text.splitlines()
+    if lines and lines[0].startswith('-'):
+        # real MIRFLICKR format: "-Tag" on one line, its value on the next
+        text = '\n'.join(f'{lines[i][1:]}\t{lines[i + 1]}' for i in range(0, len(lines) - 1, 2))
     for line in text.splitlines():
         pair = _split_line(line)
         if pair is None:
@@ -209,7 +213,7 @@ def load_metadata(exif_zip: Path, license_zip: Path) -> dict[int, dict[str, Any]
     return {
         pid: {**e, 'license': licences[pid]}
         for pid, e in exif.items()
-        if 'capture_time' in e and pid in licences
+        if pid > 0 and 'capture_time' in e and pid in licences
     }
 
 

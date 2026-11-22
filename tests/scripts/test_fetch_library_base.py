@@ -157,3 +157,26 @@ def test_fetch_archives_uses_injected_fetcher(tmp_path: Path) -> None:
 def test_disk_check_fails_closed(tmp_path: Path) -> None:
     with pytest.raises(FetchError, match='free'):
         flb.check_disk(tmp_path, 10**9)
+
+
+REAL_EXIF = '-Make\nCanon\n-Date and Time (Original)\n2008:05:01 10:11:12\n-GPS Latitude\n47 deg 36\' 12.0" N\n-GPS Longitude\n122 deg 19\' 48.0" W\n'
+
+
+def test_parse_exif_text_two_line_real_format() -> None:
+    got = flb.parse_exif_text(REAL_EXIF)
+    assert got['capture_time'] == '2008-05-01T10:11:12'
+    assert got['lat'] == pytest.approx(47.60333, abs=1e-4)
+    assert got['lon'] == pytest.approx(-122.33, abs=1e-3)
+
+
+def test_load_metadata_skips_photo_id_zero(tmp_path: Path) -> None:
+    with zipfile.ZipFile(tmp_path / 'exif.zip', 'w') as z:
+        for pid in (0, 1):
+            z.writestr(f'exif/0/exif{pid}.txt', REAL_EXIF)
+    with zipfile.ZipFile(tmp_path / 'license.zip', 'w') as z:
+        for pid in (0, 1):
+            z.writestr(
+                f'license/license{pid}.txt', 'http://creativecommons.org/licenses/by-nc/2.0/'
+            )
+    meta = flb.load_metadata(tmp_path / 'exif.zip', tmp_path / 'license.zip')
+    assert sorted(meta) == [1]
