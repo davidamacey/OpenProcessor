@@ -37,6 +37,7 @@ CASES: tuple[tuple[str, str, str | None, str, str], ...] = (
     ('photo edges', 'ix_entity_edges_subject', None, 'entity_edges', _psycopg(gallery_state._PHOTO_EDGES)),
     ('face edges', 'ix_entity_edges_subject', None, 'entity_edges', _psycopg(gallery_state._FACE_EDGES)),
     ('memberships', 'pk_membership_state', None, 'membership_state', _psycopg(gallery_state._MEMBERS)),
+    ('erased photo memberships', 'ix_membership_state_subject', None, 'membership_state', _psycopg(gallery_state._DELETE_PHOTO_MEMBERS)),
     ('keyword children', 'ix_entity_state_parent_key', None, 'entity_state', _psycopg(gallery_state._CHILDREN)),
     ('keyword subtree', 'ix_entity_state_parent_key', None, 'entity_state', _psycopg(entities._SUBTREE)),
     ('merge chain', 'pk_entity_state', None, 'entity_state', _psycopg(gallery_state._MERGED_INTO)),

@@ -67,6 +67,12 @@ _DELETE_MEMBERS = text(
 WHERE m.entity_key = u.e AND m.subject_kind = 'photo' AND m.subject_key = u.s
 RETURNING m.entity_key"""
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
+# Every membership of the erased photos (ix_membership_state_subject).
+_DELETE_PHOTO_MEMBERS = text(
+    """DELETE FROM membership_state
+WHERE project_id = :p AND subject_kind = 'photo' AND subject_key = ANY(:photos)
+RETURNING entity_key"""
+).bindparams(bindparam('photos', type_=_KEYS))
 _MOVE_COUNTS = text(
     """UPDATE entity_state s SET member_count = s.member_count + u.d
 FROM unnest(:entities, :moves) AS u(e, d) WHERE s.entity_key = u.e"""
@@ -324,6 +330,27 @@ async def store_memberships(
             {'entities': [e for e, _n in counted], 'moves': [n for _e, n in counted]},
         )
     return len(written) + len(drop)
+
+
+async def delete_photo_memberships(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> int:
+    """Drop every membership of photos an erasure removes and move each entity's ``member_count``
+    down by the rows it lost; the rows deleted. The caller holds the photos (rank 5); the entity
+    rows are updated last, after every lock, so no cycle forms with an act."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return 0
+    lost = Counter(
+        r.entity_key
+        for r in await session.execute(_DELETE_PHOTO_MEMBERS, {'p': project, 'photos': wanted})
+    )
+    if lost:
+        entities = sorted(lost)
+        await session.execute(
+            _MOVE_COUNTS, {'entities': entities, 'moves': [-lost[e] for e in entities]}
+        )
+    return sum(lost.values())
 
 
 async def refresh_membership(

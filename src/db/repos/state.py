@@ -43,6 +43,7 @@ from src.db.models.near_dup import NearDupMember, NearDupRun
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.summaries import PhotoCounts
 from src.db.repos import text_search
+from src.db.repos.gallery_state import delete_photo_memberships
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import delete_photo_states, is_library, store_photo_states
 from src.db.repos.upserts import any_of, fill_template, upsert_returning
@@ -563,8 +564,9 @@ async def store_states(
     ``sum_photos`` and a zero ``photo_counts`` row), then one read of what the keys lack
     (:func:`tally_context`) and one insert of the deltas. On a library project the photos'
     ``photo_state`` rows follow (:mod:`src.db.repos.photo_state`): deleted with their reversing
-    month counts before the photos' captures go, and refolded after the capture and the new photos
-    are stored, so no capture writer, insert or erasure can forget them.
+    month counts before the photos' captures go (with their memberships and the albums' member
+    counts), and refolded after the capture and the new photos are stored, so no capture writer,
+    insert or erasure can forget them.
     """
     items: list[tallies.ItemChange] = []
     boxes: list[tallies.BoxChange] = []
@@ -595,6 +597,7 @@ async def store_states(
     if delete_photos:
         if library:
             await delete_photo_states(session, project_id, delete_photos)
+            await delete_photo_memberships(session, project_id, delete_photos)
         more_items, more_boxes = await _delete_items(session, photo_keys=delete_photos)
         items += more_items
         boxes += more_boxes

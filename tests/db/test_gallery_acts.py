@@ -271,3 +271,43 @@ def test_a_title_read_from_the_file_reaches_word_search_in_the_same_write(pg) ->
             (key,),
         ).fetchone()
     assert row == (True,)
+
+
+def test_erasing_a_photo_takes_it_out_of_its_albums_and_their_member_count(pg) -> None:
+    """The erasure path drops the photo's ``membership_state`` rows through the one membership writer,
+    which moves ``member_count`` with them; the album is made once by a creating builder."""
+    from src.db.repos.entities import create_entity
+    from src.domain import claim_builders_entity as entity
+
+    project = library_project(pg, 'erase-member')
+
+    async def new_album_for(session: Any, op_id: str) -> Any:
+        album = await create_entity(session, project, 'album', op_id=op_id)
+        return lambda seen: [
+            entity.entity_created(album.entity_key, kind='album', name='Trip', op_id=op_id),
+            *(
+                entity.member_added(album.entity_key, photo_key=k, photo_id='ab' * 16, op_id=op_id)
+                for k in sorted(seen.photos)
+            ),
+        ]
+
+    async def scenario() -> list[int]:
+        keys = await library_photos(project, 2)
+        await human.run_gallery_act(
+            project, kind='album_add', params={}, photo_keys=keys, build_for=new_album_for
+        )
+        await _erase_chunk(project, keys[0])
+        return keys
+
+    keys = asyncio.run(scenario())
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        counts = conn.execute(
+            "SELECT member_count FROM entity_state WHERE project_id = %s AND kind = 'album'",
+            (project,),
+        ).fetchall()
+        members = conn.execute(
+            'SELECT subject_key FROM membership_state WHERE project_id = %s ORDER BY subject_key',
+            (project,),
+        ).fetchall()
+    assert counts == [(1,)]
+    assert members == [(keys[1],)]
