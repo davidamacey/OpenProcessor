@@ -2807,3 +2807,10 @@ the browser cannot play is played from a version the server prepares. The wire m
   `transcode`, `none`), its `state`, the media element to mount, `url`, `ready_s` while preparing,
   `can_retry` and a served `note`.
 - `TrackCard.video_id` is the video a track was read from; null for a GPX track.
+
+The rules behind `probe_types` are in `src/domain/video_codec.py` (one copy; the route lane maps them
+to the models). `original` is always tested, with the stored `codec_string`; `remux` is offered for
+a file with an `hev1` sample entry, audio a browser cannot decode (`lpcm`, `sowt`, `ac-3`) or a `mov`
+container, never for ProRes, and its strings read `hvc1` and AAC; `transcode` is offered only when
+`OP_MEDIA_TRANSCODE=nvenc` (read in `src/config/media.py`, with `OP_MEDIA_CACHE_MAX_GB`, which must
+be above 0; a bad value refuses the start).
