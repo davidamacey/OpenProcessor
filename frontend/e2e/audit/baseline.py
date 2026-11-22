@@ -18,6 +18,14 @@ def _states() -> Any:
     return importlib.import_module('states')
 
 
+def _tile(route: Any, _request: Any) -> None:
+    route.fulfill(
+        status=200,
+        content_type='image/gif',
+        body=_states().load('harness.constants').TRANSPARENT_GIF,
+    )
+
+
 def serve_baseline(stub: Any) -> None:
     """Serve the dashboard, settings, quality, keymap, map and preset reads with valid bodies."""
     load = _states().load
@@ -40,6 +48,13 @@ def serve_baseline(stub: Any) -> None:
     # The project shell: keymap and the map link.
     stub.on('GET', r'/keymap(\?|$)', load('test_keymap').served_keymap_doc())
     stub.on('GET', r'/map$', load('test_map_view')._meta(''))
+
+    # The workspace's other views (a view tab opens Gallery, Table or Clusters), and the map's tiles,
+    # which are plain files, not API calls.
+    load('test_gallery_view').serve(stub, [])
+    load('test_table_view').serve(stub)
+    load('test_a11y_axe').serve_clusters(stub)
+    stub.page.route('**/__tiles/**', _tile)
 
     # The dashboard and the quality pages (their stub also serves the class registry).
     stub.on('GET', r'/detections/summary(\?|$)', load('test_dashboard_pages').SUMMARY)

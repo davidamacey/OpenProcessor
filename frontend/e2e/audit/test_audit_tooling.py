@@ -213,6 +213,40 @@ def test_a_console_error_after_a_press_is_reported(page):
     assert any('boom' in f for f in press_controls.press_failures(record))
 
 
+def test_a_request_the_stub_does_not_serve_is_a_stub_gap_not_a_failure(page):
+    # The harness stub answers a request nobody registered with 501. That is a hole in the audit's
+    # stubs, listed on its own so it is fixed there, and not a finding about the product.
+    pages = {'/a': '<main><p>x</p></main>'}
+    serve_site(page, pages)
+    page.route(
+        f'{SITE}/curation/**',
+        lambda route: route.fulfill(
+            status=501 if 'unserved' in route.request.url else 404, body='{}'
+        ),
+    )
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+    page.evaluate("Promise.all([fetch('/curation/unserved'), fetch('/curation/missing')])")
+    page.wait_for_timeout(200)
+    assert [f for f in log.failures() if '/curation/unserved' in f] == []
+    assert any('/curation/missing 404' in f for f in log.failures())
+    assert any('/curation/unserved' in g for g in log.stub_gaps)
+
+
+def test_a_request_the_page_cancels_itself_is_not_a_failure(page):
+    # A map drops the tiles of the zoom level it just left; that is the page working.
+    serve_site(page, {'/a': '<main><p>x</p></main>'})
+    page.route(f'{SITE}/slow', lambda route: page.wait_for_timeout(500) or route.abort())
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+    page.evaluate(
+        "() => { const c = new AbortController(); fetch('/slow', {signal: c.signal}).catch(() => 0);"
+        ' setTimeout(() => c.abort(), 100); }'
+    )
+    page.wait_for_timeout(900)
+    assert log.failures() == []
+
+
 SITE = 'http://fixture.test'
 NAV_BUTTON = 'style="display:inline-block;width:90px;height:32px"'
 

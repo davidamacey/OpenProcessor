@@ -41,6 +41,7 @@ states = importlib.import_module(
 WIDTHS = (1440, 430)
 NARROW = 430
 MIN_TARGET_PX = 24
+STUB_GAP_STATUS = 501  # the harness stub's answer to a request nobody registered
 VIEWPORT_HEIGHT = 1000
 NAV_TIMEOUT_MS = 20_000
 
@@ -172,26 +173,33 @@ def control_failures(data: dict[str, Any], width: int) -> list[str]:
 
 
 class PageLog:
-    """Console errors and failed requests of one page."""
+    """Console errors and failed requests of one page; `stub_gaps` are the requests the audit's
+    stub did not serve (501), kept apart because they are not findings about the product."""
 
     def __init__(self, page: Any) -> None:
         self.console_errors: list[str] = []
         self.failed_requests: list[str] = []
-        page.on(
-            'console', lambda m: self.console_errors.append(m.text) if m.type == 'error' else None
-        )
+        self.stub_gaps: list[str] = []
+        page.on('console', self._console)
         page.on('pageerror', lambda e: self.console_errors.append(f'pageerror: {e}'))
-        page.on(
-            'requestfailed', lambda r: self.failed_requests.append(f'{r.method} {r.url} failed')
-        )
-        page.on(
-            'response',
-            lambda r: (
-                self.failed_requests.append(f'{r.request.method} {r.url} {r.status}')
-                if r.status >= 400
-                else None
-            ),
-        )
+        page.on('requestfailed', self._request_failed)
+        page.on('response', self._response)
+
+    def _request_failed(self, request: Any) -> None:
+        if request.failure != 'net::ERR_ABORTED':  # the page cancelled it itself
+            self.failed_requests.append(f'{request.method} {request.url} failed')
+
+    def _console(self, message: Any) -> None:
+        # The browser's own line for a 501 names no address; the response handler has it.
+        if message.type == 'error' and f'status of {STUB_GAP_STATUS}' not in message.text:
+            self.console_errors.append(message.text)
+
+    def _response(self, response: Any) -> None:
+        line = f'{response.request.method} {response.url} {response.status}'
+        if response.status == STUB_GAP_STATUS:
+            self.stub_gaps.append(line)
+        elif response.status >= 400:
+            self.failed_requests.append(line)
 
     def failures(self) -> list[str]:
         return [f'console: {m}' for m in self.console_errors] + [
@@ -271,10 +279,13 @@ def run_audit(
         )
         browser.close()
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
+    gaps = len({g for r in results for g in r.get('stub_gaps', [])})
     args.out.mkdir(parents=True, exist_ok=True)
     report = {'results': results, 'uncovered_routes': uncovered}
     (args.out / f'{name}.json').write_text(json.dumps(report, indent=2))
-    sys.stdout.write(f'{name}: {len(results)} view states, {failures} failures -> {args.out}\n')
+    sys.stdout.write(
+        f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps -> {args.out}\n'
+    )
     return 1 if failures else 0
 
 
@@ -293,8 +304,11 @@ class Session:
         self.page: Any = None
         self.stub: Any = None
         self.log: Any = None
+        self.stub_gaps: list[str] = []  # of the pages this session has already closed
 
     def reopen(self) -> None:
+        if self.log is not None:
+            self.stub_gaps += self.log.stub_gaps
         self.close()
         self.context = self.browser.new_context(
             viewport={'width': self.width, 'height': VIEWPORT_HEIGHT}
@@ -337,6 +351,7 @@ def _audit_one(
             entry['failures'] += session.log.failures()
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests
+        entry['stub_gaps'] = sorted(set(session.stub_gaps + session.log.stub_gaps))
     except (PlaywrightError, AssertionError) as exc:
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:
