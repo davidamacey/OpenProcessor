@@ -26,6 +26,8 @@ EXPECTED = {
     TaskQueues.ASSIST_LOOP: 'curation-assist-loop-worker',
     TaskQueues.CLUSTER: 'cluster-worker',
     TaskQueues.LIBRARY: 'library-worker',
+    TaskQueues.MEDIA_REMUX: 'media-remux-worker',
+    TaskQueues.MEDIA_TRANSCODE: 'media-transcode-worker',
     TaskQueues.GPU_TRAIN: 'curation-trainer',
     TaskQueues.GPU_EXPORT: 'model-export-worker',
     TaskQueues.GPU_EVAL: 'curation-evaluator',

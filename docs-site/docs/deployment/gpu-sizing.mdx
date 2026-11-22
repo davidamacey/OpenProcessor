@@ -225,8 +225,14 @@ spread the load:
 | `API_GPU_ID` | `api` |
 | `EVALUATOR_GPU_ID` | `curation-evaluator` |
 | `SEGMENTER_GPU_ID` | `segmenter` |
+| `MEDIA_GPU_ID` | `media-transcode-worker` |
 | `VLM_GPU_ID` | `vlm` |
 | `OP_TRAIN_GPU_ORDER` | `curation-trainer` |
+
+The transcode worker prepares library videos a browser cannot play. Its decoder (NVDEC), the CUDA tone map
+and the encoder (NVENC) use the card's memory beside the TensorRT engines when it is Triton's card, and a
+4K tone-mapped session takes gigabytes. Give the media worker its own card where there is one; on a host
+with one card it shares that card's memory with everything else.
 
 All default to `0` except `FRAME_ENGINE_GPU_ID`, which follows `TRITON_GPU_ID`. Set each explicitly: `.env` values are not
 shell-expanded, so one can't reference another. The trainer accepts a

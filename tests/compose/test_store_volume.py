@@ -1,5 +1,7 @@
-"""The upload store: one volume, read-write in the front and the engine, read-only in Python's
-twelve services, with the landing folder inside it (INTERFACE.md sections 2 and 10, lane C1).
+"""The upload store: one volume, read-write in the front, the engine and the Python services that write
+into it (the API, the trainer and the two media workers), read-only in every other Python service,
+with the landing folder inside it (INTERFACE.md sections 2 and 10, lane C1; section 15.4 for the
+media workers).
 
 These tests parse the compose files and the two Dockerfiles; no Docker runs.
 """
@@ -25,6 +27,8 @@ PYTHON_SERVICES = (
     'open-vocab-worker',
     'cluster-worker',
     'library-worker',
+    'media-remux-worker',
+    'media-transcode-worker',
     'curation-detection-worker',
     'curation-vlm-worker',
     'curation-auto-label-worker',
@@ -32,8 +36,9 @@ PYTHON_SERVICES = (
     'curation-evaluator',
     'curation-trainer',
 )
-# The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer).
-STORE_WRITERS = ('api-py', 'curation-trainer')
+# The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer)
+# and the prepared video versions (kind `video`) of the two media workers.
+STORE_WRITERS = ('api-py', 'curation-trainer', 'media-remux-worker', 'media-transcode-worker')
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
 
@@ -65,7 +70,7 @@ def test_the_store_is_a_named_volume() -> None:
     assert STORE_VOLUME in _load_compose()['volumes']
 
 
-def test_the_state_volume_mounters_are_exactly_the_twelve() -> None:
+def test_the_state_volume_mounters_are_exactly_the_python_services() -> None:
     # volumes-init, the one-shot that populates the volume, is tested in test_first_mount_race.py
     mounting = {
         name
@@ -90,7 +95,7 @@ def test_python_reads_the_store_and_never_writes_it(name: str) -> None:
 
 
 @pytest.mark.parametrize('name', STORE_WRITERS)
-def test_the_services_that_write_exports_and_run_files_mount_the_store_read_write(
+def test_the_services_that_write_into_the_store_mount_it_read_write(
     name: str,
 ) -> None:
     mount = mounts(_services()[name])['/data/store']

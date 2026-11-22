@@ -86,6 +86,8 @@ services:
   open-vocab-worker: *pooled
   cluster-worker: *pooled
   library-worker: *pooled
+  media-remux-worker: *pooled
+  media-transcode-worker: *pooled
   curation-auto-label-worker: *pooled
   curation-assist-loop-worker: *pooled
   curation-trainer: *pooled

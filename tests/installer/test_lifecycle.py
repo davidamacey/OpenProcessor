@@ -182,6 +182,7 @@ def test_image_tag_mode_runs_local_images_without_pulling(shimmed: Shimmed) -> N
         'openprocessor-export',
         'openprocessor-triton',
         'openprocessor-frame-engine',
+        'openprocessor-media',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
     result = install(shimmed, '--image-tag', 'localtest', OP_IMAGE_REPO='opinst')
@@ -475,6 +476,7 @@ def test_local_release_dir_and_local_image_tags_install_end_to_end(shimmed: Shim
         'openprocessor-export',
         'openprocessor-triton',
         'openprocessor-frame-engine',
+        'openprocessor-media',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
     pinned = f'opensearchproject/opensearch:3.9.0@{fake_digest("opensearch")}'
@@ -597,6 +599,7 @@ def test_third_party_images_are_pinned_and_verified(shimmed: Shimmed) -> None:
         ('export', 'openprocessor-export'),
         ('triton', 'openprocessor-triton'),
         ('frame_engine', 'openprocessor-frame-engine'),
+        ('media', 'openprocessor-media'),
     ):
         ref = f'davidamacey/{name}@{fake_digest(key)}'
         (images / ref.replace('/', '_').replace(':', '_').replace('@', '_')).write_text(

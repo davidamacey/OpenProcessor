@@ -940,7 +940,9 @@
     "gpu_export",
     "gpu_eval",
     "cluster",
-    "library"
+    "library",
+    "media_remux",
+    "media_transcode"
   ],
   "retry_outcomes": [
     "interrupted",
