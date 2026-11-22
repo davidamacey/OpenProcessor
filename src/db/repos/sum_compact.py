@@ -30,6 +30,7 @@ from src.db.repos import sum_cluster_sql as cluster_sql
 from src.db.repos.upserts import fill_template
 from src.db.session import project_tx
 from src.domain import review_tabs, tallies
+from src.domain.library_visibility import VISIBILITY_SQL
 
 
 if TYPE_CHECKING:
@@ -134,6 +135,16 @@ SPECS: tuple[SumKind, ...] = (
         # that ran before the erasure; no reader asks for them and the compactor drops them, so they
         # are not drift
         'AND EXISTS (SELECT 1 FROM photos ph WHERE ph.photo_key = photo_counts_now.photo_key)',
+    ),
+    SumKind(
+        tallies.KIND_TIMELINE, 'sum_timeline', 'sum_timeline_now', ('bucket', 'vis'), ('n',),
+        fill_template(
+            'SELECT @BUCKET@ AS bucket, @VISIBILITY@ AS vis, 1 AS v0 '
+            'FROM photo_state WHERE project_id = :p',
+            BUCKET=tallies.BUCKET_SQL,
+            VISIBILITY=VISIBILITY_SQL,
+        ),
+        ('project_id', 'bucket', 'vis'),
     ),
 )  # fmt: skip
 _BY_KIND = {spec.kind: spec for spec in SPECS}

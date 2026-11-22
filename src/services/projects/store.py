@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients import pe_encoder
 from src.config.crop_encoder import CROP_ENCODERS
+from src.config.faces import FACE_SPACE_ENCODER
 from src.db.repos import embedding_spaces as spaces_repo, projects as repo
 from src.db.session import async_session_factory, deployment_tx
 from src.services.embedding_spaces import spaces as embedding_spaces
@@ -115,8 +116,8 @@ async def create_with_default_spaces(
     session: AsyncSession, new: repo.NewProject
 ) -> repo.ProjectRow:
     """The create transaction: every project row, its three primary, ready default spaces (item and
-    box from the crop encoder, frame from the frame encoder) and the default near-duplicate
-    profile, active.
+    box from the crop encoder, frame from the frame encoder, and for a library a fourth, the face
+    space from the face encoder) and the default near-duplicate profile, active.
 
     One transaction, so a failure in either leaves nothing behind.
     """
@@ -131,10 +132,11 @@ async def create_with_default_spaces(
 
     frame = await version_of(FRAME_ENCODER)
     crop = await version_of(crop_encoder())
+    face = await version_of(FACE_SPACE_ENCODER) if new.kind == 'library' else None
     await spaces_repo.add_spaces(
         session,
         embedding_spaces.default_space_rows(
-            row.id, frame=frame, crop=crop, created_by=new.created_by
+            row.id, frame=frame, crop=crop, created_by=new.created_by, face=face
         ),
     )
     await seed_default_profile(session, row.id)

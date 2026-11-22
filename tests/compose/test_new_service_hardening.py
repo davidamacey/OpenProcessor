@@ -23,6 +23,7 @@ PYTHON_SERVICES = (
     'jobs-beat',
     'flower',
     'cluster-worker',
+    'library-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
 )

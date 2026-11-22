@@ -27,6 +27,9 @@ class _EnvDefaultProjectRecord:
     paused_by = None
     pre_delete_status = None
     lock_key = None
+    storage_prefix = ''
+    kind = 'workspace'
+    reserved = False
 
     @property
     def resources(self) -> object:

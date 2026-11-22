@@ -32,7 +32,13 @@ MAX_TABLE_NAME = (
     63  # PostgreSQL NAMEDATALEN - 1; a longer name is cut silently, so it is refused here
 )
 # One letter per target: an item space and a box space may share a space_key, so the target is in the name.
-TARGET_CODES = {Target.ITEM: 'i', Target.BOX: 'b', Target.FRAME: 'f', Target.ITEM_TEXT: 't'}
+TARGET_CODES = {
+    Target.ITEM: 'i',
+    Target.BOX: 'b',
+    Target.FRAME: 'f',
+    Target.ITEM_TEXT: 't',
+    Target.FACE: 'x',
+}
 _SPACE_KEY = re.compile(r'^[a-z][a-z0-9_]{2,47}$')  # the check on embedding_spaces.space_key
 _IDENTIFIER = re.compile(r'^[a-z_][a-z0-9_]{0,62}$')
 _POLICY = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'

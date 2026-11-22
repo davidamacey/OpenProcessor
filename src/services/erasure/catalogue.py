@@ -55,6 +55,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'photo_derivatives',
         'photo_signals',
         'photo_places',
+        'photo_search',
         'photo_counts',
         'dataset_export_photos',
     ),

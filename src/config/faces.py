@@ -36,6 +36,12 @@ FRAME_ENGINE_FACE_RECOGNISER = 'arcface_w600k_r50_uint8'
 FRAME_ENGINE_FACE_MODELS = frozenset({FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER})
 
 
+# The side of the square the face recogniser takes (the aligned 112 px face crop).
+FACE_INPUT_SIZE = 112
+# The catalogue version of the face space a library project is created with: (model key, version).
+FACE_SPACE_ENCODER = ('arcface_w600k_r50', 1)
+
+
 def face_model_names() -> frozenset[str]:
     return (
         frozenset({TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL})

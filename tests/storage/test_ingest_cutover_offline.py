@@ -22,7 +22,6 @@ from alembic.operations import Operations
 from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
 from src.db.base import Base
 from src.db.migrations.schema_0010.record import ANALYSER_KINDS as KINDS_0010
-from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.near_dup import ImageContent
 from src.db.repos import analysers, image_contents, photos, vectors
 from src.db.types import in_list
@@ -55,11 +54,11 @@ def test_the_revision_follows_the_storage_indexes() -> None:
 
 
 def test_the_analyser_kinds_are_the_planned_set_with_renditions() -> None:
-    assert plan.ANALYSER_KINDS_0012 == ANALYSER_KINDS
+    assert (*KINDS_0010, 'renditions') == plan.ANALYSER_KINDS_0012
     upgrade = _render('upgrade')
     assert 'ALTER TABLE analysers DROP CONSTRAINT ck_analysers_kind' in upgrade
     assert (
-        f'ALTER TABLE analysers ADD CONSTRAINT ck_analysers_kind CHECK ({in_list("kind", ANALYSER_KINDS)})'
+        f'ALTER TABLE analysers ADD CONSTRAINT ck_analysers_kind CHECK ({in_list("kind", plan.ANALYSER_KINDS_0012)})'
         in upgrade
     )
 

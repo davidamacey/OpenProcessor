@@ -7,6 +7,8 @@ with these sets; the database tests compare the migrated database.
 
 from __future__ import annotations
 
+import _library_plan as library
+
 
 def _columns(text: str) -> dict[str, tuple[str, ...]]:
     out: dict[str, tuple[str, ...]] = {}
@@ -121,7 +123,10 @@ FOREIGN_KEY_INDEXES = (
     }
 )  # fmt: skip
 
-FOREIGN_KEY_INDEX_NAMES = {f'ix_{t}_{c}' for t, c, _ in FOREIGN_KEY_INDEXES}
+# 0019 drops four of them (a project-leading index replaces each); 0010 still made them
+FOREIGN_KEY_INDEX_NAMES = {
+    f'ix_{t}_{c}' for t, c, _ in FOREIGN_KEY_INDEXES
+} - library.DROPPED_INDEXES
 
 # (table, column, referenced table, ON DELETE) as PostgreSQL stores it: c cascade, n set null,
 # a no action.
@@ -273,7 +278,7 @@ sum_cluster_card: partition_id project_id cluster_uid n_all n_live labelled_live
 VIEWS_0016B = {
     'sum_cluster_now', 'sum_cluster_class_now', 'sum_cluster_review_now', 'sum_cluster_dup_now',
 }  # fmt: skip
-VIEWS_NOW = VIEWS_0011 | VIEWS_0016B
+VIEWS_NOW = VIEWS_0011 | VIEWS_0016B | library.VIEWS
 # X22 keeps the name of the 02d index it replaces (``ix_cluster_memberships_cluster``); X23 and the
 # detector form of P7 are plain; the two sum_deltas indexes are partial (a cluster kind's rows only)
 PLAIN_INDEXES_0016B = {'ix_cluster_memberships_score', 'ix_sum_cluster_det'}
@@ -308,17 +313,25 @@ FOREIGN_KEYS_0017A = {
 # revision 0017c (S7a-3): who decided a claim a combine carried in from its source project (15a 3.5)
 ADDED_COLUMNS_0017C = {'claims': ('carried_actor_kind',)}
 NAMED_CHECKS_0017C = {'ck_claims_carried_actor_kind'}
+# revision 0019 (chapter 4, G0a): the columns it appends; written out in _library_plan.py
+ADDED_COLUMNS_0019 = library.ADDED_COLUMNS
 
 COLUMNS_NOW = {
     **{
-        t: (*c, *ADDED_COLUMNS_0011.get(t, ()), *ADDED_COLUMNS_0017C.get(t, ()))
+        t: (
+            *c,
+            *ADDED_COLUMNS_0011.get(t, ()),
+            *ADDED_COLUMNS_0017C.get(t, ()),
+            *ADDED_COLUMNS_0019.get(t, ()),
+        )
         for t, c in COLUMNS.items()
     },
-    **COLUMNS_0011,
+    **{t: (*c, *ADDED_COLUMNS_0019.get(t, ())) for t, c in COLUMNS_0011.items()},
     **COLUMNS_0016B,
     **COLUMNS_0017A,
+    **library.COLUMNS,
 }
-TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A
+TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A | library.TABLES
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
 PARTIAL_INDEXES_0011 = {
@@ -393,14 +406,18 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0018C
 )
 ALL_PLAIN_INDEXES = (
-    PLAIN_INDEXES
-    | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
-    | PLAIN_INDEXES_0011
-    | PLAIN_INDEXES_0014
-    | PLAIN_INDEXES_0016B
-    | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
-    | PLAIN_INDEXES_0017A
-) - DROPPED_INDEXES_0011
+    (
+        PLAIN_INDEXES
+        | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
+        | PLAIN_INDEXES_0011
+        | PLAIN_INDEXES_0014
+        | PLAIN_INDEXES_0016B
+        | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
+        | PLAIN_INDEXES_0017A
+    )
+    - DROPPED_INDEXES_0011
+    - library.DROPPED_INDEXES
+)
 ALL_FOREIGN_KEYS = (
     FOREIGN_KEYS
     | ADDED_FOREIGN_KEYS

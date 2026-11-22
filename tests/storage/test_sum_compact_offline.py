@@ -31,10 +31,10 @@ def test_one_statement_moves_a_batch_by_delete_returning_into_every_base_table()
     assert 'OFFSET' not in sql
     for table in (
         'sum_items', 'sum_review', 'sum_region', 'sum_box', 'sum_photos', 'photo_counts',
-        'sum_cluster', 'sum_cluster_class', 'sum_cluster_review', 'sum_cluster_dup',
+        'sum_cluster', 'sum_cluster_class', 'sum_cluster_review', 'sum_cluster_dup', 'sum_timeline',
     ):  # fmt: skip
         assert f'INSERT INTO {table} AS s' in sql
-    assert sql.count('ON CONFLICT') == 10
+    assert sql.count('ON CONFLICT') == 11
     assert 'SELECT (SELECT count(*) FROM moved) AS n_moved' in sql
 
 
@@ -46,7 +46,7 @@ def test_each_upsert_conflicts_on_its_primary_key_and_orders_its_rows_by_the_gro
     )
     assert 'ON CONFLICT (photo_key) DO UPDATE' in sql  # no project_id in its key (round 3 item 1)
     upserts = re.split(r'\bk\d+ AS \(', sql)[1:]
-    assert len(upserts) == 10
+    assert len(upserts) == 11
     assert 'ON CONFLICT (partition_id, cluster_uid, detector_class_name) DO UPDATE' in sql
     for chunk in upserts:
         assert 'ORDER BY' in chunk  # one lock order for two compactors
@@ -74,7 +74,7 @@ def test_the_rebuild_inserts_the_difference_between_the_truth_and_the_view() -> 
 
 
 def test_the_photo_counts_rebuild_corrects_the_four_measures_in_m() -> None:
-    sql = repo.rebuild_sql(repo.SPECS[-1])
+    sql = repo.rebuild_sql(next(s for s in repo.SPECS if s.kind == tallies.KIND_PHOTO_COUNTS))
     assert 'ARRAY[k.d1, k.d2, k.d3, k.d4]' in sql
     assert 'INSERT INTO sum_deltas (project_id, kind, photo_key, n, m)' in sql
 
@@ -254,3 +254,32 @@ def test_the_job_needs_a_project(clock: Clock) -> None:
     ctx.project_id = None
     with pytest.raises(ValueError, match='one project'):
         asyncio.run(service.run(ctx))  # type: ignore[arg-type]
+
+
+def test_the_timeline_is_kind_11_with_its_own_table_and_view() -> None:
+    spec = next(s for s in repo.SPECS if s.kind == tallies.KIND_TIMELINE)
+    assert tallies.KIND_TIMELINE == 11
+    assert (spec.table, spec.view) == ('sum_timeline', 'sum_timeline_now')
+    assert spec.conflict == ('project_id', 'bucket', 'vis')
+    assert 'k11 AS (' in repo.compact_sql()
+    assert 'INSERT INTO sum_timeline AS s (project_id, bucket, vis, n)' in repo.compact_sql()
+
+
+def test_the_timeline_truth_reads_photo_state_through_the_shared_bucket_and_visibility_rules() -> (
+    None
+):
+    from src.domain.library_visibility import VISIBILITY_SQL
+
+    spec = next(s for s in repo.SPECS if s.kind == tallies.KIND_TIMELINE)
+    assert 'FROM photo_state WHERE project_id = :p' in spec.truth
+    assert tallies.BUCKET_SQL in spec.truth
+    assert VISIBILITY_SQL in spec.truth
+    sql = repo.rebuild_sql(spec)
+    assert sql.startswith('INSERT INTO sum_deltas (project_id, kind, bucket, vis, n)')
+
+
+def test_the_drift_check_recounts_the_timeline_with_the_other_kinds() -> None:
+    import inspect
+
+    default = inspect.signature(repo.rebuild_tallies).parameters['kinds'].default
+    assert tallies.KIND_TIMELINE in default

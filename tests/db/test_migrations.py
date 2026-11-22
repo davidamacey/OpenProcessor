@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0018c_region_rejected_index'
+HEAD = '0019_library'
 
 
 def test_there_is_exactly_one_head() -> None:

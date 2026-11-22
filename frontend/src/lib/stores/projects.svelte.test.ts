@@ -217,7 +217,7 @@ describe('load', () => {
 
 describe('kind', () => {
   it('is library only when the served summary says so', () => {
-    const library = { ...testProject({ slug: 'photos' }), kind: 'library' };
+    const library = testProject({ slug: 'photos', kind: 'library' });
     projectsStore.select(library);
     expect(projectsStore.kind).toBe('library');
     projectsStore.select(testProject({ slug: 'alpha' }));

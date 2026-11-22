@@ -91,6 +91,7 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'periodic-worker',
         'open-vocab-worker',
         'cluster-worker',
+        'library-worker',
         'flower',
     }
 )

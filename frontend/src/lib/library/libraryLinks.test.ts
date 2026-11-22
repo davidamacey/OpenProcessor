@@ -14,7 +14,7 @@ vi.mock('$lib/api_library', () => ({
 import { libraryOfImage, showInLibraryHref, showObjectsHref } from './libraryLinks';
 import { testProject } from '$lib/test/fixtures/projects';
 
-const lib = (slug: string) => ({ ...testProject({ slug }), kind: 'library' });
+const lib = (slug: string) => testProject({ slug, kind: 'library' });
 
 beforeEach(() => {
   asked.length = 0;

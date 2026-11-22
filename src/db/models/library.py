@@ -1,0 +1,298 @@
+"""The tables only a library project fills (chapter 4): smart albums, videos, tracks, places, the month counts and the word-search copy.
+
+Created by ``0019_library``. Inside, rows join by their integer key; a ``uuid`` column is the wire id of
+a row addressed from outside and is unique with the project. ``geo_places`` is shared reference data
+(no project, no row-level security), written only by the place loader.
+"""
+
+import datetime as dt
+import uuid
+from typing import Any
+
+from sqlalchemy import (
+    CHAR,
+    BigInteger,
+    Date,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    SmallInteger,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB, TSVECTOR
+from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.types import REAL
+
+from src.db.base import Base
+from src.db.models.gallery import FILE_ROLES
+from src.db.models.photos import SOURCE_STATES
+from src.db.models.storage_common import fk_index, project_column
+from src.db.types import NOW, UUIDV7, check, in_list
+
+
+SMART_ALBUM_KINDS = ('smart_album', 'saved_search')
+TRACK_SOURCE_KINDS = ('video_embedded', 'gpx_file', 'gpx_upload')
+TRACK_POLICIES = ('store', 'store_coarse')
+VIDEO_TRANSFERS = ('sdr', 'hlg', 'pq')
+VIDEO_ROTATIONS = (0, 90, 180, 270)
+PLAYABLE_MODES = ('remux', 'transcode')
+PLAYABLE_STATES = ('preparing', 'ready', 'failed')
+PLAYABLE_FAILURES = (
+    'source_unreadable', 'unsupported_input', 'out_of_space', 'timeout', 'encoder_unavailable',
+    'cancelled', 'job_lost',
+)  # fmt: skip
+
+
+class SumTimeline(Base):
+    """Photos per month and visibility (``sum_deltas`` kind 11): a base row written only by the compactor."""
+
+    __tablename__ = 'sum_timeline'
+    __table_args__ = {
+        'postgresql_with': {
+            'fillfactor': 50,
+            'autovacuum_vacuum_scale_factor': 0,
+            'autovacuum_vacuum_threshold': 2000,
+        }
+    }
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
+    )
+    bucket: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    vis: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    n: Mapped[int] = mapped_column(BigInteger)
+
+
+class PhotoSearch(Base):
+    """The word-search copy of one photo: title, caption, keyword names and whole-photo text."""
+
+    __tablename__ = 'photo_search'
+    __table_args__ = (fk_index('photo_search', 'project_id'),)
+
+    photo_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE'), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    doc: Mapped[Any] = mapped_column(TSVECTOR)
+
+
+Index('ix_photo_search_doc', PhotoSearch.doc, postgresql_using='gin')
+
+
+class SmartAlbum(Base):
+    __tablename__ = 'smart_albums'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'smart_album_id', name='uq_smart_albums_smart_album_id'),
+        check('kind', in_list('kind', SMART_ALBUM_KINDS)),
+    )
+
+    smart_album_key: Mapped[int] = mapped_column(
+        BigInteger, Identity(always=True), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    smart_album_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
+    title: Mapped[str]
+    kind: Mapped[str]
+    rule: Mapped[Any] = mapped_column(JSONB)
+    rule_version: Mapped[int] = mapped_column(Integer)
+    pinned: Mapped[bool] = mapped_column(server_default=text('false'))
+    revision: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+class LibraryVideo(Base):
+    """A video the source scan found; ``claims.subject_video_key`` holds ``video_key`` (no foreign key)."""
+
+    __tablename__ = 'library_videos'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'video_id', name='uq_library_videos_video_id'),
+        UniqueConstraint('project_id', 'content_key', name='uq_library_videos_content_key'),
+        check('source_state', in_list('source_state', SOURCE_STATES)),
+        check('transfer', 'transfer IS NULL OR ' + in_list('transfer', VIDEO_TRANSFERS)),
+        check(
+            'rotation_deg',
+            'rotation_deg IS NULL OR rotation_deg IN ('
+            + ', '.join(map(str, VIDEO_ROTATIONS))
+            + ')',
+        ),
+    )
+
+    video_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    video_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
+    content_key: Mapped[str]
+    path: Mapped[str]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    duration_s: Mapped[float | None] = mapped_column(REAL)
+    codec: Mapped[str | None]
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    capture: Mapped[Any | None] = mapped_column(JSONB)
+    has_track: Mapped[bool] = mapped_column(server_default=text('false'))
+    source_state: Mapped[str] = mapped_column(server_default='present')
+    scanned_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    start_utc: Mapped[dt.datetime | None]
+    end_utc: Mapped[dt.datetime | None]
+    container: Mapped[str | None]
+    codec_string: Mapped[str | None]
+    audio_codec: Mapped[str | None]
+    bit_depth: Mapped[int | None] = mapped_column(SmallInteger)
+    transfer: Mapped[str | None]
+    frame_rate: Mapped[float | None] = mapped_column(REAL)
+    rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
+
+
+Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())
+# L-V1: GET {L}/tracks/{track_id}/videos, the videos inside a track's time range
+Index(
+    'ix_library_videos_time',
+    LibraryVideo.project_id,
+    LibraryVideo.start_utc,
+    LibraryVideo.video_key,
+    postgresql_where=text('start_utc IS NOT NULL'),
+)
+
+
+class MediaTrack(Base):
+    __tablename__ = 'media_tracks'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'track_id', name='uq_media_tracks_track_id'),
+        check('source_kind', in_list('source_kind', TRACK_SOURCE_KINDS)),
+        check('policy_applied', in_list('policy_applied', TRACK_POLICIES)),
+    )
+
+    track_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    track_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
+    source_kind: Mapped[str]
+    video_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('library_videos.video_key', ondelete='CASCADE')
+    )
+    file_name: Mapped[str]
+    device: Mapped[str | None]
+    start_utc: Mapped[dt.datetime]
+    end_utc: Mapped[dt.datetime]
+    n_points: Mapped[int] = mapped_column(Integer)
+    min_lat: Mapped[float] = mapped_column(REAL)
+    min_lon: Mapped[float] = mapped_column(REAL)
+    max_lat: Mapped[float] = mapped_column(REAL)
+    max_lon: Mapped[float] = mapped_column(REAL)
+    simplified: Mapped[Any] = mapped_column(JSONB)
+    policy_applied: Mapped[str]
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+# L-V1, L-M1b: a video's embedded tracks; also the foreign-key index of the cascade from library_videos
+Index('ix_media_tracks_video', MediaTrack.video_key)
+Index(
+    'ix_media_tracks_start',
+    MediaTrack.project_id,
+    MediaTrack.start_utc.desc(),
+    MediaTrack.track_key.desc(),
+)
+
+
+class MediaTrackPoint(Base):
+    __tablename__ = 'media_track_points'
+    __table_args__ = (fk_index('media_track_points', 'project_id'),)
+
+    track_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('media_tracks.track_key', ondelete='CASCADE'), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    t_utc: Mapped[dt.datetime]
+    lat: Mapped[float] = mapped_column(DOUBLE_PRECISION)
+    lon: Mapped[float] = mapped_column(DOUBLE_PRECISION)
+    alt_m: Mapped[float | None] = mapped_column(REAL)
+    speed_mps: Mapped[float | None] = mapped_column(REAL)
+    heading_deg: Mapped[float | None] = mapped_column(REAL)
+    t_media_s: Mapped[float | None] = mapped_column(REAL)
+
+
+Index('ix_media_track_points_time', MediaTrackPoint.track_key, MediaTrackPoint.t_utc)
+
+
+class VideoPlayable(Base):
+    """A prepared copy of a video the browser can play (a remux or a transcode); written by lanes L-V3a-2 and L-V3b."""
+
+    __tablename__ = 'video_playables'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'video_key', 'mode', name='uq_video_playables_video_mode'),
+        fk_index('video_playables', 'video_key'),
+        check('mode', in_list('mode', PLAYABLE_MODES)),
+        check('state', in_list('state', PLAYABLE_STATES)),
+        check('failure', 'failure IS NULL OR ' + in_list('failure', PLAYABLE_FAILURES)),
+    )
+
+    playable_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    video_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('library_videos.video_key', ondelete='CASCADE')
+    )
+    mode: Mapped[str]
+    state: Mapped[str]
+    job_id: Mapped[uuid.UUID | None]
+    ready_s: Mapped[float | None] = mapped_column(REAL)
+    bytes: Mapped[int] = mapped_column(BigInteger, server_default='0')
+    failure: Mapped[str | None]
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    last_played_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+# L-V3a-2: the cache eviction, least recently played first, across projects (a deployment-wide read)
+Index(
+    'ix_video_playables_lru',
+    VideoPlayable.last_played_at,
+    VideoPlayable.playable_key,
+    postgresql_where=text("state = 'ready'"),
+)
+
+
+class OrphanFile(Base):
+    """A file of a photo's set (an edit or sidecar) found with no original beside it."""
+
+    __tablename__ = 'orphan_files'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'storage_key', name='uq_orphan_files_storage_key'),
+        check('role', in_list('role', FILE_ROLES)),
+        check('source_state', in_list('source_state', SOURCE_STATES)),
+    )
+
+    orphan_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    role: Mapped[str]
+    storage_key: Mapped[str]
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    source_state: Mapped[str] = mapped_column(server_default='present')
+    found_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+class GeoPlace(Base):
+    """Shared reference data (no project): the place names a position is matched against."""
+
+    __tablename__ = 'geo_places'
+
+    geonames_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str]
+    ascii_name: Mapped[str]
+    country_code: Mapped[str] = mapped_column(CHAR(2))
+    admin1_code: Mapped[str | None]
+    admin1_name: Mapped[str | None]
+    admin2_name: Mapped[str | None]
+    lat: Mapped[float] = mapped_column(DOUBLE_PRECISION)
+    lon: Mapped[float] = mapped_column(DOUBLE_PRECISION)
+    population: Mapped[int | None] = mapped_column(Integer)
+    dataset_version: Mapped[str]
+
+
+Index(
+    'ix_geo_places_point',
+    func.point(GeoPlace.lon, GeoPlace.lat),
+    postgresql_using='gist',
+)

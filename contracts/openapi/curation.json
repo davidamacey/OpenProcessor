@@ -7775,6 +7775,7 @@
               "project_building",
               "project_deleting",
               "project_failed",
+              "project_not_library",
               "project_busy",
               "slug_taken",
               "slug_retired",
@@ -8399,6 +8400,15 @@
           },
           "display_name": {
             "title": "Display Name",
+            "type": "string"
+          },
+          "kind": {
+            "default": "workspace",
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
             "type": "string"
           },
           "slug": {
@@ -26029,7 +26039,8 @@
         "type": "object"
       },
       "PatchProjectRequest": {
-        "description": "``PATCH {prefix}`` (P3). The slug is immutable.",
+        "additionalProperties": false,
+        "description": "``PATCH {prefix}`` (P3). The slug and the kind are immutable: a body that names either is a 422.",
         "properties": {
           "description": {
             "anyOf": [
@@ -27060,6 +27071,14 @@
             "title": "Is Default",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "origin": {
             "anyOf": [
               {
@@ -27129,6 +27148,7 @@
           "description",
           "prefix",
           "status",
+          "kind",
           "writable",
           "selectable",
           "is_default",
@@ -27308,6 +27328,14 @@
             "title": "Is Default",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "origin": {
             "anyOf": [
               {
@@ -27372,6 +27400,7 @@
           "description",
           "prefix",
           "status",
+          "kind",
           "writable",
           "selectable",
           "is_default",
@@ -40446,7 +40475,8 @@
           "item",
           "box",
           "frame",
-          "item_text"
+          "item_text",
+          "face"
         ],
         "title": "Target",
         "type": "string"
@@ -56098,13 +56128,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           },
           {
@@ -56189,13 +56219,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           }
         ],
@@ -56252,13 +56282,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           }
         ],
@@ -56325,13 +56355,13 @@
             }
           },
           {
-            "description": "The target of the space (item, box, frame).",
+            "description": "The target of the space (item, box, frame, face).",
             "in": "query",
             "name": "target",
             "required": true,
             "schema": {
               "$ref": "#/components/schemas/Target",
-              "description": "The target of the space (item, box, frame)."
+              "description": "The target of the space (item, box, frame, face)."
             }
           }
         ],

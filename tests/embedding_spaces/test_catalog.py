@@ -51,6 +51,7 @@ def test_the_shipped_catalog_lists_every_model() -> None:
         ('pe_core_l14_crop336', 1, 1024),
         ('mobileclip2_s2', 1, 512),
         ('mobileclip2_s2', 2, 512),
+        ('arcface_w600k_r50', 1, 512),
     }
 
 
@@ -152,6 +153,7 @@ def test_sync_inserts_once_and_refuses_a_drifted_row(pg, tmp_path: Path) -> None
         'pe_core_l14_crop336_v1',
         'mobileclip2_s2_v1',
         'mobileclip2_s2_v2',
+        'arcface_w600k_r50_v1',
     }
     with Session(pg.engine('app')) as session:
         assert sync_catalog(session).inserted == ()
@@ -187,3 +189,30 @@ def test_a_changed_status_in_the_file_moves_the_stored_status(pg, tmp_path: Path
         session.rollback()
     assert row is not None
     assert row.status == 'deprecated'
+
+
+def test_the_face_row_parses_and_its_image_spec_is_the_uint8_contract_of_the_face_engine() -> None:
+    from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_RECOGNISER
+    from src.services.training import builtin_engines as builtin
+
+    by_key = {(e.model_key, e.version): e for e in load_catalog()}
+    face = by_key[FACE_SPACE_ENCODER]
+    assert (face.modalities, face.native_dim, face.matryoshka_dims) == (('image',), 512, ())
+    assert (face.distance, face.precision, face.status) == ('cosine', 'fp16', 'available')
+    assert face.triton_image_model == FRAME_ENGINE_FACE_RECOGNISER
+    assert face.triton_text_model is None
+    assert set(face.input_spec) == {'image'}
+    contract = {e.name: e.input_contract for e in builtin.SHIPPED}[FRAME_ENGINE_FACE_RECOGNISER]
+    assert contract.model_dump(mode='json', exclude_none=True) == face.input_spec['image']
+    assert availability(_version(*FACE_SPACE_ENCODER), shipped_engines()).available
+
+
+def test_the_face_weights_are_the_pinned_download() -> None:
+    import re
+
+    from src.config.faces import FACE_SPACE_ENCODER
+
+    face = {(e.model_key, e.version): e for e in load_catalog()}[FACE_SPACE_ENCODER]
+    script = Path('scripts/lib/download.sh').read_text()
+    assert f'["arcface_w600k_r50.onnx"]="{face.weights_ref}"' in script
+    assert re.search(rf'\["arcface_w600k_r50.onnx"\]="{face.weights_sha256}"', script)

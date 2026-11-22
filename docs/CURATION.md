@@ -79,6 +79,10 @@ shows the status. A create that fails leaves the project `failed` with the reaso
 job; delete it to free the slug. A slug that is taken or retired is refused with 409
 before anything is written.
 
+A project is a `workspace` (labelling and training, the default) or a `library` (a photo library).
+The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
+`PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM

@@ -290,4 +290,49 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the embedding-state reader',
         'storage steps 2-4',
     ),
+    'geo_places': (
+        'the place loader (lane L-A6)',
+        'the nearest-place query of the place job (lane L-A6)',
+        'chapter 4',
+    ),
+    'library_videos': (
+        'the source scan (lane L-M1b)',
+        'GET {L}/videos and the track reader (lane L-M1b)',
+        'chapter 4',
+    ),
+    'media_track_points': (
+        'the track importer (lane L-M1b)',
+        'the geotag (lane L-M2) and the track routes (lane L-M1b)',
+        'chapter 4',
+    ),
+    'media_tracks': (
+        'the track importer (lane L-M1b)',
+        'the track list and the geotag (lanes L-M1b, L-M2)',
+        'chapter 4',
+    ),
+    'orphan_files': (
+        'the source scan (lane L-N10)',
+        'the metadata report (lane L-M1a)',
+        'chapter 4',
+    ),
+    'photo_search': (
+        'search_copy.refresh (lane GF, ingest)',
+        'word search (lane L-A6)',
+        'chapter 4',
+    ),
+    'smart_albums': (
+        'the smart-album routes (lane L-A2)',
+        'the smart-album routes and counts (lane L-A2)',
+        'chapter 4',
+    ),
+    'sum_timeline': (
+        'the summary compactor, folding sum_deltas kind 11',
+        'the timeline scrubber through sum_timeline_now (lane L-A3)',
+        'chapter 4',
+    ),
+    'video_playables': (
+        'the remux and transcode jobs (lanes L-V3a-2, L-V3b)',
+        'the playback plan routes and the cache eviction (lanes L-V3b, L-V3a-2)',
+        'chapter 4',
+    ),
 }

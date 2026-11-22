@@ -19,6 +19,10 @@ NEAR_DUP_RESCORE = 17
 UPLOAD_SWEEP = 18
 DB_BACKUP = 19
 NEAR_DUP_CORE = 20
+# 30 to 39 are chapter 4's (the library), 60 to 69 chapter 5's.
+LIBRARY_TRASH_EXPIRE = 30
+LIBRARY_PERSON_ASSIGN = 31
+LIBRARY_SOURCE_SCAN = 32
 # pg_advisory_xact_lock(33, hashtext(<project lock_key>:<sha256 hex>)): every writer that records a
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33

@@ -24,6 +24,7 @@ PYTHON_SERVICES = (
     'periodic-worker',
     'open-vocab-worker',
     'cluster-worker',
+    'library-worker',
     'curation-detection-worker',
     'curation-vlm-worker',
     'curation-auto-label-worker',

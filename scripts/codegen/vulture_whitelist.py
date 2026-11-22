@@ -280,3 +280,11 @@ _.probe_specs  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter
 _.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.display_size  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.MediaSettings  # src/config/media.py settings class: first caller lane L-V1 (chapter 4); entry removed by that lane
+_.require_library  # src/services/library/scope.py FastAPI dependency of every library route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.visibility  # src/domain/library_visibility.py the visibility of one photo: first caller lane GF (chapter 4); entry removed by that lane
+_.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
+_.LIBRARY_SOURCE_SCAN  # src/config/advisory_locks.py advisory lock class of the source scan: first caller lane L-N10 (chapter 4); entry removed by that lane
+_.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state write: first caller lane GF (chapter 4); entry removed by that lane
+_.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane

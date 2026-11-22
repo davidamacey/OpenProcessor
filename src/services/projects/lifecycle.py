@@ -92,12 +92,19 @@ async def validate_create(
 
 
 def building_row_for(
-    slug: str, *, display_name: str, description: str = '', origin: dict | None = None
+    slug: str,
+    *,
+    display_name: str,
+    description: str = '',
+    origin: dict | None = None,
+    kind: str = 'workspace',
 ) -> Callable[[AsyncSession], Awaitable[repo.ProjectRow]]:
     """The ``building`` project row and its default spaces, as a ``start_job(with_rows=...)``-ready
     write. The slug claim inside the transaction is the one duplicate check: a second creator of
     the same slug waits for the first and loses with 409 ``slug_taken`` (or ``slug_retired``)."""
-    new = new_project_for(slug, display_name=display_name, description=description, origin=origin)
+    new = new_project_for(
+        slug, display_name=display_name, description=description, origin=origin, kind=kind
+    )
 
     async def write(session: AsyncSession) -> repo.ProjectRow:
         return await create_with_default_spaces(session, new)
@@ -280,6 +287,7 @@ async def start_project_create(
     clone_settings_from: str | None = None,
     clone_axes: list[str] | None = None,
     idempotency_key: str | None = None,
+    kind: str = 'workspace',
 ) -> tuple[StartResult, repo.ProjectRow]:
     """Claim the slug (the ``building`` row) and queue the ``project_create`` job in one
     transaction (deployment-level, exclusive per slug).
@@ -287,7 +295,7 @@ async def start_project_create(
     A taken or retired slug is a 409 and writes nothing, the job included. A repeat with the same
     ``idempotency_key`` and parameters answers the first job (``created`` false) and the stored
     row. The handler is :func:`build_project`."""
-    write = building_row_for(slug, display_name=display_name, description=description)
+    write = building_row_for(slug, display_name=display_name, description=description, kind=kind)
     claimed: list[repo.ProjectRow] = []
 
     async def with_rows(tx: AsyncSession, _job: Any) -> None:
@@ -297,6 +305,7 @@ async def start_project_create(
         'slug': slug,
         'clone_settings_from': clone_settings_from,
         'clone_axes': clone_axes,
+        'kind': kind,
     }
     try:
         started = await start_job(

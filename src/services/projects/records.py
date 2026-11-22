@@ -33,6 +33,8 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
         paused_at=row.paused_at.isoformat() if row.paused_at is not None else None,
         paused_by=row.paused_by,
         storage_prefix=row.storage_prefix,
+        kind=row.kind,  # type: ignore[arg-type]  # the table CHECK is the closed set
+        reserved=row.reserved,
     )
 
 
@@ -44,6 +46,7 @@ def new_project_for(
     origin: Any | None = None,
     status: str = 'building',
     created_by: str = 'api',
+    kind: str = 'workspace',
 ) -> NewProject:
     """What a create writes for ``slug``: the names are computed here once and stored."""
     names = new_project_names(slug)
@@ -57,4 +60,5 @@ def new_project_for(
         model_prefix=names.model_prefix,
         mlflow_experiment=names.mlflow_experiment,
         created_by=created_by,
+        kind=kind,
     )

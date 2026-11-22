@@ -16,6 +16,7 @@ from sqlalchemy import (
     Identity,
     Index,
     SmallInteger,
+    Text,
     UniqueConstraint,
     text,
 )
@@ -24,14 +25,14 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.models.storage_common import RealArray, bbox_check, fk_index, project_column
-from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
+from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 from src.domain.claim_kinds import ActorKind, SubjectKind
 
 
 ACTOR_KINDS = tuple(a.value for a in ActorKind)
 SUBJECT_KINDS = tuple(s.value for s in SubjectKind)
 CARRIED_ACTOR_KIND_CHECK = "carried_actor_kind IS NULL OR (actor_kind = 'combine' AND carried_actor_kind IN ('human', 'import'))"
-ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project')
+ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project', 'identity_text')
 ERASURE_STATES = ('running', 'done', 'failed')
 
 
@@ -75,6 +76,15 @@ class Claim(Base):
             'project_id',
             text('claim_id DESC'),
             postgresql_where=text("kind = 'duplicate_verdict'"),
+        ),
+        # lane GF's entity loader: the field claims of an entity without its member claims
+        Index(
+            'ix_claims_entity_fields',
+            'subject_entity_key',
+            'claim_id',
+            postgresql_where=text(
+                "subject_kind = 'entity' AND kind NOT IN ('member_added', 'member_removed')"
+            ),
         ),
         Index(
             'uq_claims_withdraws',
@@ -168,3 +178,4 @@ class ErasureJob(Base):
     job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('jobs.id', ondelete='SET NULL'))
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     finished_at: Mapped[dt.datetime | None]
+    pending_files: Mapped[list[str]] = mapped_column(ARRAY(Text()), server_default=EMPTY_ARRAY)

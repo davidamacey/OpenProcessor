@@ -43,6 +43,9 @@ JOB_QUEUES: dict[str, tuple[str, str, dict[str, Any]]] = {
 # each is claimed and finished by its consumer in test_live_clusters.py, test_live_train.py and
 # test_live_assist_loop.py.
 PROVED_ELSEWHERE = (TaskQueues.ASSIST_LOOP, TaskQueues.CLUSTER, TaskQueues.GPU_TRAIN)
+# The library queue has no job kind of its own yet: each library lane that routes a task module to
+# TaskQueues.LIBRARY proves its job is claimed by library-worker in its own live test.
+PROVED_LATER = (TaskQueues.LIBRARY,)
 # The interactive queue carries label_op and label_undo, which need items and a class, so the case
 # is a real labeling write (test_a_label_write_and_its_undo_run_on_the_interactive_worker below).
 PROVED_HERE_WITH_DATA = (TaskQueues.INTERACTIVE,)
@@ -54,7 +57,11 @@ TICK_QUEUES: dict[str, tuple[str, str]] = {
 
 def test_every_queue_is_covered_by_this_file_or_a_named_one() -> None:
     assert (
-        set(JOB_QUEUES) | set(TICK_QUEUES) | set(PROVED_ELSEWHERE) | set(PROVED_HERE_WITH_DATA)
+        set(JOB_QUEUES)
+        | set(TICK_QUEUES)
+        | set(PROVED_ELSEWHERE)
+        | set(PROVED_HERE_WITH_DATA)
+        | set(PROVED_LATER)
     ) == set(TaskQueues.ALL)
     assert set(TICK_QUEUES) == NON_JOB_QUEUES
 

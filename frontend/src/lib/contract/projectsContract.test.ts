@@ -23,6 +23,7 @@ const SUMMARY = {
   description: true,
   prefix: true,
   status: true,
+  kind: true,
   writable: true,
   selectable: true,
   is_default: true,
@@ -144,6 +145,7 @@ const CASES: [string, string[]][] = [
       description: true,
       clone_settings_from: true,
       clone_axes: true,
+      kind: true,
     } satisfies Record<keyof T.CreateProjectRequest, true>),
   ],
   [

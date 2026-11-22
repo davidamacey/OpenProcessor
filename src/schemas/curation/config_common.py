@@ -28,6 +28,8 @@ ErrorCode = Literal[
     'project_building',
     'project_deleting',
     'project_failed',
+    # a library route called on a workspace project
+    'project_not_library',
     'project_busy',
     'slug_taken',
     'slug_retired',

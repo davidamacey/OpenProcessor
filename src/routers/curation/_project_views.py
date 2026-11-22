@@ -38,6 +38,7 @@ def summarize(
         description=record.description,
         prefix=prefix,
         status=record.status,
+        kind=record.kind,
         writable=record.status == 'active',
         selectable=record.status in SELECTABLE,
         is_default=is_default,

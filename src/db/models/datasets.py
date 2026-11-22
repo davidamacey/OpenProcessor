@@ -190,6 +190,15 @@ class LabelOperation(Base):
     )
 
 
+# L-A1: GET {L}/operations, newest first
+Index(
+    'ix_label_operations_recent',
+    LabelOperation.project_id,
+    LabelOperation.created_at.desc(),
+    LabelOperation.id.desc(),
+)
+
+
 class HoldoutFreeze(Base):
     __tablename__ = 'holdout_freezes'
     __table_args__ = (

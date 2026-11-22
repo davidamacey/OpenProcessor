@@ -10,7 +10,7 @@ family is revision 0016's.
 import datetime as dt
 import uuid
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Index, Integer, SmallInteger
+from sqlalchemy import BigInteger, Date, ForeignKey, Identity, Index, Integer, SmallInteger
 from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -158,6 +158,8 @@ class SumDelta(Base):
     m: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
     conf_sum: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
     max_updated: Mapped[dt.datetime | None]
+    bucket: Mapped[dt.date | None] = mapped_column(Date)
+    vis: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 Index(

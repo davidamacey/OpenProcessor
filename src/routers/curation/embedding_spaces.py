@@ -50,7 +50,9 @@ IdempotencyKey = Annotated[
         alias='Idempotency-Key', description='8-200 characters; a repeat answers the first job.'
     ),
 ]
-TargetQuery = Annotated[Target, Query(description='The target of the space (item, box, frame).')]
+TargetQuery = Annotated[
+    Target, Query(description='The target of the space (item, box, frame, face).')
+]
 REQUESTER = 'api'
 
 

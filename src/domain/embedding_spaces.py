@@ -34,6 +34,7 @@ class Target(StrEnum):
     BOX = 'box'
     FRAME = 'frame'
     ITEM_TEXT = 'item_text'
+    FACE = 'face'
 
 
 class Role(StrEnum):

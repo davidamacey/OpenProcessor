@@ -80,6 +80,7 @@ class ProjectResources:
 
 
 ProjectStatus = Literal['building', 'active', 'archived', 'deleting', 'deleted', 'failed']
+ProjectKind = Literal['workspace', 'library']
 
 
 @dataclass(frozen=True)
@@ -108,6 +109,10 @@ class ProjectRecord:
     paused_by: str | None = None
     # Relative key prefix of the project's files behind the storage seam ('projects/<slug>').
     storage_prefix: str = ''
+    # 'library' projects serve the library routes; 'workspace' ones are labelling and training
+    kind: ProjectKind = 'workspace'
+    # the built-in library: not listed, not deletable, not settable by a person
+    reserved: bool = False
 
 
 def projects_data_root() -> Path:

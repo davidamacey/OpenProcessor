@@ -14,6 +14,7 @@ from src.db.types import NOW, UUIDV7, check, in_list
 
 PROJECT_STATUSES = ('building', 'active', 'archived', 'deleting', 'failed')
 PRE_DELETE_STATUSES = ('active', 'archived', 'failed')
+PROJECT_KINDS = ('workspace', 'library')
 RESERVED_SLUGS = (
     'combine',
     'new',
@@ -52,6 +53,7 @@ class Project(Base):
     __table_args__ = (
         check('status', in_list('status', PROJECT_STATUSES)),
         check('pre_delete_status', in_list('pre_delete_status', PRE_DELETE_STATUSES)),
+        check('kind', in_list('kind', PROJECT_KINDS)),
         check('slug_reserved', f'NOT ({in_list("slug", RESERVED_SLUGS)})'),
         check(
             'deleting_has_prior_status', "(status = 'deleting') = (pre_delete_status IS NOT NULL)"
@@ -78,6 +80,8 @@ class Project(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     created_by: Mapped[str]
     created_by_user_id: Mapped[uuid.UUID | None]
+    kind: Mapped[str] = mapped_column(server_default='workspace')
+    reserved: Mapped[bool] = mapped_column(server_default=text('false'))
 
 
 class DeploymentCounter(Base):

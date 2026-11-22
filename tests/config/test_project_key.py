@@ -41,6 +41,8 @@ def _row(lock_key: int) -> ProjectRow:
         updated_at=now,
         created_by='test',
         created_by_user_id=None,
+        kind='workspace',
+        reserved=False,
     )
 
 
