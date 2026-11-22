@@ -5,7 +5,6 @@ tests/db/test_photo_reads.py
 tests/db/test_review_queue.py
 tests/db/test_class_merge_record.py
 tests/db/test_label_writes.py
-tests/db/test_ingest_record.py
 tests/db/test_vector_search.py
 tests/db/test_vector_stream.py
 tests/db/test_region_writes.py
@@ -36,3 +35,4 @@ tests/db/test_refresh_reads_plans.py
 tests/db/test_rerun_plans.py
 tests/db/test_item_text_words.py
 tests/db/test_region_row_pages.py
+tests/db/test_ingest_record_plans.py
