@@ -1180,3 +1180,16 @@ def test_the_work_is_split_over_jobs_by_state_count_and_kept_in_order():
     sizes = [sum(len(views[i].states) for i in part) for part in parts]
     assert max(sizes) - min(sizes) <= 3
     assert collect_controls.split_work(views, 1) == [list(range(10))]
+
+
+def test_a_main_act_with_no_visible_focus_ring_is_a_failure_and_one_with_a_ring_is_not(
+    page, tmp_path
+):
+    page.set_viewport_size({'width': 800, 'height': 600})
+    page.set_content(
+        '<style>button{outline:none}.kit:focus-visible{outline:2px solid #f0f}</style><main>'
+        '<button class="btn-primary kit" style="width:90px;height:44px">Save</button>'
+        '<button class="btn-danger" style="width:90px;height:44px">Delete</button></main>'
+    )
+    acts = collect_controls.capture_focus_acts(page, tmp_path, 'full-1440')
+    assert collect_controls.focus_act_failures(acts) == ['button: Delete: focus ring not visible']

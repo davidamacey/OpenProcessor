@@ -66,7 +66,7 @@ What the pictures show (`collect_controls.py`):
 - `<first state>-1440-focus.png` per view: the first control that takes keyboard focus, named in
   `controls.json` under `focus`; and `<first state>-1440-focus-<n>.png`, a close picture of the focus
   ring on each of the view's main acts (primary, danger, submit; else its first content controls),
-  with `ring` saying whether an outline or shadow is drawn (`focus_acts`).
+  with `ring` saying whether an outline or shadow is drawn (`focus_acts`). A main act with `ring: false` fails.
 - A target's size counts a `::before`/`::after` laid over it (what a finger hits), measured by hit
   testing around the control.
 - Presses: a control the page drew again (a toolbar after "Select all") is found again by role and

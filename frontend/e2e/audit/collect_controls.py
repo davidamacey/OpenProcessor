@@ -423,6 +423,11 @@ def capture_focus_acts(page: Any, folder: Path, stem: str) -> list[dict[str, Any
     return found
 
 
+def focus_act_failures(acts: list[dict[str, Any]]) -> list[str]:
+    """A main act that shows no focus ring when the keyboard reaches it fails (UX rule 7.1)."""
+    return [f'{a["control"]}: focus ring not visible' for a in acts if not a['ring']]
+
+
 def control_failures(data: dict[str, Any], width: int) -> list[str]:
     """The failing conditions of the audit's step A that `data` (from `inspect_page`) meets."""
     found = []
@@ -787,10 +792,11 @@ def _audit_one(
                 if focused
                 else None
             )
+            acts = capture_focus_acts(session.page, folder, f'{state.name}-{width}')
             entry['focus_acts'] = [
-                {**act, 'picture': str(Path(act['picture']).relative_to(out))}
-                for act in capture_focus_acts(session.page, folder, f'{state.name}-{width}')
+                {**act, 'picture': str(Path(act['picture']).relative_to(out))} for act in acts
             ]
+            entry['failures'] += focus_act_failures(acts)
         entry['console_errors'] = session.log.console_errors
         entry['failed_requests'] = session.log.failed_requests
         entry['stub_gaps'] = sorted(set(session.stub_gaps + session.log.stub_gaps))
