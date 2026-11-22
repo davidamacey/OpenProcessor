@@ -85,6 +85,7 @@ DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
         'valkey',
         'valkey-exporter',
         'db-migrate',
+        'volumes-init',
         'jobs-worker',
         'jobs-beat',
         'periodic-worker',
