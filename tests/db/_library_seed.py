@@ -21,6 +21,8 @@ KEYWORDS = 300
 ALBUMS = 50
 LABEL_OPERATIONS = 5_000
 VIDEOS = 2_000
+PLAYABLES = 300
+PLAYABLE_READY = 200
 TRACKS = 500
 TRACK_POINTS = 200_000
 GEO_PLACES = 200_000
@@ -35,7 +37,7 @@ _NUMBERED = (
 _TABLES = (
     'photo_state', 'photo_capture', 'photo_places', 'entities', 'entity_state', 'membership_state',
     'entity_edges', 'photo_files', 'photo_provenance', 'label_operations', 'library_videos',
-    'media_tracks', 'media_track_points', 'photo_search',
+    'media_tracks', 'media_track_points', 'video_playables', 'photo_search',
 )  # fmt: skip
 
 
@@ -124,10 +126,24 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
         (project, LABEL_OPERATIONS, LABEL_OPERATIONS),
     )
     conn.execute(
-        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, source_state) '
-        "SELECT %s, 'ck-' || g, 'videos/' || g || '.mov', 1000, 'present' "
+        'INSERT INTO library_videos (project_id, content_key, path, size_bytes, source_state, '
+        'start_utc, end_utc, container, frame_rate, rotation_deg) '
+        "SELECT %s, 'ck-' || g, 'videos/' || g || '.mov', 1000, 'present', "
+        "CASE WHEN g %% 5 < 4 THEN TIMESTAMPTZ '2019-01-01' + g * %s::float / %s * interval '1 minute' END, "
+        "CASE WHEN g %% 5 < 4 THEN TIMESTAMPTZ '2019-01-01' + g * %s::float / %s * interval '1 minute' "
+        "+ interval '1 minute' END, 'mov', CASE WHEN g %% 2 = 0 THEN 30 ELSE 60 END, "
+        'CASE WHEN g %% 5 = 4 THEN 90 ELSE 0 END '
         'FROM generate_series(1, %s) AS g ORDER BY g',
-        (project, VIDEOS),
+        (project, MINUTES_IN_SEVEN_YEARS, VIDEOS, MINUTES_IN_SEVEN_YEARS, VIDEOS, VIDEOS),
+    )
+    conn.execute(
+        'INSERT INTO video_playables (project_id, video_key, mode, state, bytes, last_played_at) '
+        "SELECT project_id, video_key, CASE WHEN rn %% 2 = 0 THEN 'remux' ELSE 'transcode' END, "
+        "CASE WHEN rn <= %s THEN 'ready' ELSE 'preparing' END, 1000000, "
+        "now() - (rn %% 30) * interval '1 day' - (rn %% 1440) * interval '1 minute' "
+        'FROM (SELECT project_id, video_key, row_number() OVER (ORDER BY video_key) AS rn '
+        'FROM library_videos WHERE project_id = %s) v WHERE rn <= %s ORDER BY video_key',
+        (PLAYABLE_READY, project, PLAYABLES),
     )
     conn.execute(
         'INSERT INTO media_tracks (project_id, source_kind, video_key, file_name, start_utc, end_utc, '
@@ -140,9 +156,9 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
         (project, project, TRACK_POINTS // TRACKS, TRACKS),
     )
     conn.execute(
-        'INSERT INTO media_track_points (track_key, project_id, seq, t_utc, lat, lon) '
+        'INSERT INTO media_track_points (track_key, project_id, seq, t_utc, lat, lon, t_media_s) '
         "SELECT t.track_key, t.project_id, s, t.start_utc + s * interval '9 seconds', "
-        '40 + s / 1000.0, 10 + s / 1000.0 '
+        '40 + s / 1000.0, 10 + s / 1000.0, CASE WHEN t.video_key IS NOT NULL THEN s * 9.0 END '
         'FROM media_tracks t CROSS JOIN LATERAL generate_series(1, t.n_points) AS s '
         'WHERE t.project_id = %s ORDER BY t.track_key, s',
         (project,),

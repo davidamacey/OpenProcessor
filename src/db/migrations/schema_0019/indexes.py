@@ -80,8 +80,20 @@ INDEXES: tuple[str, ...] = (
     'CREATE INDEX ix_library_videos_recent ON library_videos (project_id, video_key DESC)',
     # L-A6: word search
     'CREATE INDEX ix_photo_search_doc ON photo_search USING gin (doc)',
+    # L-V1: GET {L}/tracks/{track_id}/videos, the videos inside a track's time range
+    (
+        'CREATE INDEX ix_library_videos_time ON library_videos (project_id, start_utc, video_key) '
+        'WHERE start_utc IS NOT NULL'
+    ),
+    # L-V1, L-M1b: a video's embedded tracks; also the foreign-key index of the cascade from library_videos
+    'CREATE INDEX ix_media_tracks_video ON media_tracks (video_key)',
+    # L-V3a-2: the cache eviction, least recently played first, across projects (a deployment-wide read)
+    (
+        'CREATE INDEX ix_video_playables_lru ON video_playables (last_played_at, playable_key) '
+        "WHERE state = 'ready'"
+    ),
     # the foreign keys of the new tables that no key leads with (15a section 1, "Indexes")
-    'CREATE INDEX ix_media_tracks_video_key ON media_tracks (video_key) WHERE video_key IS NOT NULL',
+    'CREATE INDEX ix_video_playables_video_key ON video_playables (video_key)',
     'CREATE INDEX ix_media_track_points_project_id ON media_track_points (project_id)',
     'CREATE INDEX ix_photo_search_project_id ON photo_search (project_id)',
 )

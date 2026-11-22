@@ -100,6 +100,7 @@ from src.db.models.library import (
     PhotoSearch,
     SmartAlbum,
     SumTimeline,
+    VideoPlayable,
 )
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
@@ -274,6 +275,7 @@ __all__ = [
     'TrainingRun',
     'UpgradeRun',
     'VectorGap',
+    'VideoPlayable',
     'VlmEndpointProbe',
     'VlmUsageHourly',
     'WorkerCapability',

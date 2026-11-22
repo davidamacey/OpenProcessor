@@ -330,4 +330,9 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the timeline scrubber through sum_timeline_now (lane L-A3)',
         'chapter 4',
     ),
+    'video_playables': (
+        'the remux and transcode jobs (lanes L-V3a-2, L-V3b)',
+        'the playback plan routes and the cache eviction (lanes L-V3b, L-V3a-2)',
+        'chapter 4',
+    ),
 }

@@ -36,6 +36,14 @@ from src.db.types import NOW, UUIDV7, check, in_list
 SMART_ALBUM_KINDS = ('smart_album', 'saved_search')
 TRACK_SOURCE_KINDS = ('video_embedded', 'gpx_file', 'gpx_upload')
 TRACK_POLICIES = ('store', 'store_coarse')
+VIDEO_TRANSFERS = ('sdr', 'hlg', 'pq')
+VIDEO_ROTATIONS = (0, 90, 180, 270)
+PLAYABLE_MODES = ('remux', 'transcode')
+PLAYABLE_STATES = ('preparing', 'ready', 'failed')
+PLAYABLE_FAILURES = (
+    'source_unreadable', 'unsupported_input', 'out_of_space', 'timeout', 'encoder_unavailable',
+    'cancelled', 'job_lost',
+)  # fmt: skip
 
 
 class SumTimeline(Base):
@@ -104,6 +112,13 @@ class LibraryVideo(Base):
         UniqueConstraint('project_id', 'video_id', name='uq_library_videos_video_id'),
         UniqueConstraint('project_id', 'content_key', name='uq_library_videos_content_key'),
         check('source_state', in_list('source_state', SOURCE_STATES)),
+        check('transfer', 'transfer IS NULL OR ' + in_list('transfer', VIDEO_TRANSFERS)),
+        check(
+            'rotation_deg',
+            'rotation_deg IS NULL OR rotation_deg IN ('
+            + ', '.join(map(str, VIDEO_ROTATIONS))
+            + ')',
+        ),
     )
 
     video_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
@@ -120,16 +135,32 @@ class LibraryVideo(Base):
     has_track: Mapped[bool] = mapped_column(server_default=text('false'))
     source_state: Mapped[str] = mapped_column(server_default='present')
     scanned_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    start_utc: Mapped[dt.datetime | None]
+    end_utc: Mapped[dt.datetime | None]
+    container: Mapped[str | None]
+    codec_string: Mapped[str | None]
+    audio_codec: Mapped[str | None]
+    bit_depth: Mapped[int | None] = mapped_column(SmallInteger)
+    transfer: Mapped[str | None]
+    frame_rate: Mapped[float | None] = mapped_column(REAL)
+    rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())
+# L-V1: GET {L}/tracks/{track_id}/videos, the videos inside a track's time range
+Index(
+    'ix_library_videos_time',
+    LibraryVideo.project_id,
+    LibraryVideo.start_utc,
+    LibraryVideo.video_key,
+    postgresql_where=text('start_utc IS NOT NULL'),
+)
 
 
 class MediaTrack(Base):
     __tablename__ = 'media_tracks'
     __table_args__ = (
         UniqueConstraint('project_id', 'track_id', name='uq_media_tracks_track_id'),
-        fk_index('media_tracks', 'video_key', partial=True),
         check('source_kind', in_list('source_kind', TRACK_SOURCE_KINDS)),
         check('policy_applied', in_list('policy_applied', TRACK_POLICIES)),
     )
@@ -155,6 +186,8 @@ class MediaTrack(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
+# L-V1, L-M1b: a video's embedded tracks; also the foreign-key index of the cascade from library_videos
+Index('ix_media_tracks_video', MediaTrack.video_key)
 Index(
     'ix_media_tracks_start',
     MediaTrack.project_id,
@@ -178,9 +211,47 @@ class MediaTrackPoint(Base):
     alt_m: Mapped[float | None] = mapped_column(REAL)
     speed_mps: Mapped[float | None] = mapped_column(REAL)
     heading_deg: Mapped[float | None] = mapped_column(REAL)
+    t_media_s: Mapped[float | None] = mapped_column(REAL)
 
 
 Index('ix_media_track_points_time', MediaTrackPoint.track_key, MediaTrackPoint.t_utc)
+
+
+class VideoPlayable(Base):
+    """A prepared copy of a video the browser can play (a remux or a transcode); written by lanes L-V3a-2 and L-V3b."""
+
+    __tablename__ = 'video_playables'
+    __table_args__ = (
+        UniqueConstraint('project_id', 'video_key', 'mode', name='uq_video_playables_video_mode'),
+        fk_index('video_playables', 'video_key'),
+        check('mode', in_list('mode', PLAYABLE_MODES)),
+        check('state', in_list('state', PLAYABLE_STATES)),
+        check('failure', 'failure IS NULL OR ' + in_list('failure', PLAYABLE_FAILURES)),
+    )
+
+    playable_key: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
+    project_id: Mapped[uuid.UUID] = project_column()
+    video_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('library_videos.video_key', ondelete='CASCADE')
+    )
+    mode: Mapped[str]
+    state: Mapped[str]
+    job_id: Mapped[uuid.UUID | None]
+    ready_s: Mapped[float | None] = mapped_column(REAL)
+    bytes: Mapped[int] = mapped_column(BigInteger, server_default='0')
+    failure: Mapped[str | None]
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    last_played_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+# L-V3a-2: the cache eviction, least recently played first, across projects (a deployment-wide read)
+Index(
+    'ix_video_playables_lru',
+    VideoPlayable.last_played_at,
+    VideoPlayable.playable_key,
+    postgresql_where=text("state = 'ready'"),
+)
 
 
 class OrphanFile(Base):

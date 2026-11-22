@@ -134,6 +134,24 @@ CASES: tuple[tuple[str, str, str], ...] = (
         'SELECT video_key FROM library_videos WHERE project_id = %(p)s ORDER BY video_key DESC LIMIT 100',
     ),
     (
+        'ix_library_videos_time',
+        'library_videos',
+        ('SELECT video_key FROM library_videos WHERE project_id = %(p)s '
+        "AND start_utc >= TIMESTAMPTZ '2019-03-01' AND start_utc <= TIMESTAMPTZ '2019-03-02' "
+        'ORDER BY start_utc, video_key LIMIT 100'),
+    ),
+    (
+        'ix_media_tracks_video',
+        'media_tracks',
+        'SELECT track_key FROM media_tracks WHERE video_key = %(video)s',
+    ),
+    (
+        'ix_video_playables_lru',
+        'video_playables',
+        ("SELECT playable_key FROM video_playables WHERE state = 'ready' "
+        'ORDER BY last_played_at, playable_key LIMIT 100'),
+    ),
+    (
         'ix_photo_search_doc',
         'photo_search',
         "SELECT photo_key FROM photo_search WHERE project_id = %(p)s AND doc @@ plainto_tsquery('simple', 'word42')",
@@ -170,9 +188,15 @@ def planner(pg):
                 (project,),
             )
         ]
+        video = conn.execute(
+            'SELECT video_key FROM media_tracks WHERE project_id = %s AND video_key IS NOT NULL '
+            'ORDER BY track_key LIMIT 1',
+            (project,),
+        ).fetchone()
         yield (
             conn,
             {
+                'video': video[0] if video else 0,
                 'p': project,
                 'photo': 'photo',
                 'keys': keys,
@@ -204,7 +228,7 @@ def test_every_index_the_migration_made_for_a_library_query_has_a_case() -> None
 
     # the foreign-key indexes of the new tables serve cascades, not a library query
     foreign_keys = {
-        'ix_media_tracks_video_key',
+        'ix_video_playables_video_key',
         'ix_media_track_points_project_id',
         'ix_photo_search_project_id',
     }

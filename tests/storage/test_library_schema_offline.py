@@ -23,6 +23,13 @@ from src.db.base import Base
 from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.claims import ERASURE_SUBJECT_KINDS
 from src.db.models.embeddings import SPACE_TARGETS
+from src.db.models.library import (
+    PLAYABLE_FAILURES,
+    PLAYABLE_MODES,
+    PLAYABLE_STATES,
+    VIDEO_ROTATIONS,
+    VIDEO_TRANSFERS,
+)
 from src.db.models.ops import PURGE_KINDS
 from src.db.models.projects import PROJECT_KINDS
 from src.domain.claim_kinds import KINDS
@@ -136,6 +143,41 @@ def test_each_closed_list_is_the_plans_and_the_models(table: str, name: str) -> 
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
     assert MODEL_LISTS[table, name] == expected
+
+
+TABLE_CHECK_MODEL_VALUES = {
+    ('library_videos', 'ck_library_videos_transfer'): VIDEO_TRANSFERS,
+    ('library_videos', 'ck_library_videos_rotation_deg'): VIDEO_ROTATIONS,
+    ('video_playables', 'ck_video_playables_mode'): PLAYABLE_MODES,
+    ('video_playables', 'ck_video_playables_state'): PLAYABLE_STATES,
+    ('video_playables', 'ck_video_playables_failure'): PLAYABLE_FAILURES,
+}
+
+
+@pytest.mark.parametrize(('table', 'name'), sorted(plan.TABLE_CHECKS))
+def test_each_check_inside_a_table_is_the_plans_and_the_models(table: str, name: str) -> None:
+    expected = plan.TABLE_CHECKS[table, name]
+    statement = create_tables(upgrade_sql())[table]
+    found = re.search(rf'CONSTRAINT {name} CHECK \(([^\n]*?)\),?\n', statement)
+    assert found, (table, name)
+    values = re.findall(r"'([^']*)'", found.group(1)) or re.findall(r'\b\d+\b', found.group(1))
+    assert tuple(type(expected[0])(v) for v in values) == expected
+    assert TABLE_CHECK_MODEL_VALUES[table, name] == expected
+    assert name in plan.NAMED_CHECKS
+    # a column that may be empty says so: its check lets a null through
+    nullable = not name.endswith(('_mode', '_state'))
+    assert ('IS NULL OR' in found.group(1)) == nullable
+
+
+def test_the_video_columns_and_table_are_in_the_revision_and_the_closed_failure_list_is_a_set() -> (
+    None
+):
+    columns = plan.COLUMNS
+    for column in ('start_utc', 'end_utc', 'container', 'codec_string', 'audio_codec', 'bit_depth'):
+        assert column in columns['library_videos']
+    assert columns['library_videos'][-2:] == ('frame_rate', 'rotation_deg')
+    assert columns['media_track_points'][-1] == 't_media_s'
+    assert columns['video_playables'][0] == 'playable_key'
 
 
 def test_the_analyser_kinds_keep_renditions_and_add_the_two_new_ones() -> None:

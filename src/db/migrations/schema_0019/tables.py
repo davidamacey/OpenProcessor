@@ -9,7 +9,16 @@ from __future__ import annotations
 from src.db.migrations.schema_0010.ddl import IDENTITY, PROJECT, Table, ck, closed_set, pk, uq
 from src.db.migrations.schema_0011.summaries import BASE_STORAGE
 from src.db.models.gallery import FILE_ROLES
-from src.db.models.library import SMART_ALBUM_KINDS, TRACK_POLICIES, TRACK_SOURCE_KINDS
+from src.db.models.library import (
+    PLAYABLE_FAILURES,
+    PLAYABLE_MODES,
+    PLAYABLE_STATES,
+    SMART_ALBUM_KINDS,
+    TRACK_POLICIES,
+    TRACK_SOURCE_KINDS,
+    VIDEO_ROTATIONS,
+    VIDEO_TRANSFERS,
+)
 from src.db.models.photos import SOURCE_STATES
 
 
@@ -52,12 +61,28 @@ LIBRARY_VIDEOS = Table(
         'has_track boolean NOT NULL DEFAULT false',
         "source_state text NOT NULL DEFAULT 'present'",
         'scanned_at timestamptz NOT NULL DEFAULT now()',
+        'start_utc timestamptz NULL',
+        'end_utc timestamptz NULL',
+        'container text NULL',
+        'codec_string text NULL',
+        'audio_codec text NULL',
+        'bit_depth smallint NULL',
+        'transfer text NULL',
+        'frame_rate real NULL',
+        'rotation_deg smallint NULL',
     ),
     (
         pk('video_key'),
         uq('uq_library_videos_video_id', 'project_id', 'video_id'),
         uq('uq_library_videos_content_key', 'project_id', 'content_key'),
         ck('source_state', closed_set('source_state', SOURCE_STATES)),
+        ck('transfer', 'transfer IS NULL OR ' + closed_set('transfer', VIDEO_TRANSFERS)),
+        ck(
+            'rotation_deg',
+            'rotation_deg IS NULL OR rotation_deg IN ('
+            + ', '.join(map(str, VIDEO_ROTATIONS))
+            + ')',
+        ),
     ),
 )
 
@@ -102,8 +127,34 @@ MEDIA_TRACK_POINTS = Table(
         'alt_m real NULL',
         'speed_mps real NULL',
         'heading_deg real NULL',
+        't_media_s real NULL',
     ),
     (pk('track_key', 'seq'),),
+)
+
+VIDEO_PLAYABLES = Table(
+    'video_playables',
+    (
+        f'playable_key bigint {IDENTITY}',
+        PROJECT,
+        'video_key bigint NOT NULL -> library_videos(video_key) CASCADE',
+        'mode text NOT NULL',
+        'state text NOT NULL',
+        'job_id uuid NULL',
+        'ready_s real NULL',
+        'bytes bigint NOT NULL DEFAULT 0',
+        'failure text NULL',
+        'created_at timestamptz NOT NULL DEFAULT now()',
+        'updated_at timestamptz NOT NULL DEFAULT now()',
+        'last_played_at timestamptz NOT NULL DEFAULT now()',
+    ),
+    (
+        pk('playable_key'),
+        uq('uq_video_playables_video_mode', 'project_id', 'video_key', 'mode'),
+        ck('mode', closed_set('mode', PLAYABLE_MODES)),
+        ck('state', closed_set('state', PLAYABLE_STATES)),
+        ck('failure', 'failure IS NULL OR ' + closed_set('failure', PLAYABLE_FAILURES)),
+    ),
 )
 
 ORPHAN_FILES = Table(
@@ -171,6 +222,7 @@ TABLES: tuple[tuple[Table, str], ...] = (
     (LIBRARY_VIDEOS, ''),
     (MEDIA_TRACKS, ''),
     (MEDIA_TRACK_POINTS, ''),
+    (VIDEO_PLAYABLES, ''),
     (ORPHAN_FILES, ''),
     (GEO_PLACES, ''),
     (SUM_TIMELINE, BASE_STORAGE),
