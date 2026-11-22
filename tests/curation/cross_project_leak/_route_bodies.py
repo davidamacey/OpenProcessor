@@ -8,7 +8,13 @@ from typing import Any
 
 from integration.ingest_fakes import jpeg_bytes
 
-from curation.cross_project_leak._constants import CLASS_NAMES, cluster_uid, crop_wire_id, image_id
+from curation.cross_project_leak._constants import (
+    CLASS_NAMES,
+    PROPOSAL_ITEM,
+    cluster_uid,
+    crop_wire_id,
+    image_id,
+)
 from curation.cross_project_leak._seeded_files import _source_root
 from curation.cross_project_leak._seeders import (
     _VLM_ACTIVE,
@@ -195,7 +201,11 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         # unified reprocess. The batch form names one item; the
         # single forms take their target from the path.
         ('POST', '/reprocess'): {
-            'json': {'targets': {'crop_ids': [proposal]}, 'scopes': ['region'], 'dry_run': False}
+            'json': {
+                'targets': {'crop_ids': [wire(PROPOSAL_ITEM)]},
+                'scopes': ['region'],
+                'dry_run': False,
+            }
         },
         ('PATCH', '/crops/{crop_id}/geometry'): {
             'json': {'bbox_norm': [0.1, 0.1, 0.5, 0.5], 'expected_geometry_revision': 0}
@@ -212,6 +222,10 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('POST', '/images/{image_id}/reprocess'): {'json': {'scopes': ['region']}},
         ('POST', '/crops/{crop_id}/reprocess'): {'json': {'scopes': ['region']}},
         ('POST', '/reprocess/jobs/{job_id}/cancel'): {'json': {}},
+        # runs after PUT /ingest/policy and PUT /vlm/policy, which moved the settings revision to 2
+        ('PUT', '/training_set/detectors'): {
+            'json': {'excluded_detectors': [], 'expected_revision': 2}
+        },
         # assist runs: a dry run on the seeded item (the sweep binds
         # no VLM, so the plan stops at the VLM gate); cancel names no live run.
         ('POST', '/assist/runs'): {

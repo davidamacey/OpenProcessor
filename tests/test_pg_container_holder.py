@@ -13,14 +13,7 @@ import types
 from typing import Any
 
 import pytest
-from fixtures.postgres import (
-    URL_ENV,
-    DatabaseUnavailable,
-    _ContainerHolder,
-    _holder,
-    _selects_db,
-    pg_server,
-)
+from fixtures.postgres import URL_ENV, DatabaseUnavailable, _ContainerHolder, pg_server
 
 
 class _FailingContainer:
@@ -33,6 +26,9 @@ class _FailingContainer:
     def with_command(self, _command: list[str]) -> _FailingContainer:
         return self
 
+    def with_tmpfs_mount(self, *_paths: str) -> _FailingContainer:
+        return self
+
     def start(self) -> None:
         raise RuntimeError('readiness wait timed out')
 
@@ -41,10 +37,7 @@ class _FailingContainer:
 
 
 def test_a_container_that_fails_to_start_is_stopped(monkeypatch: pytest.MonkeyPatch) -> None:
-    _FailingContainer.instances = []
-    module = types.ModuleType('testcontainers.community.postgres')
-    module.PostgresContainer = _FailingContainer  # type: ignore[attr-defined]  # a stand-in module
-    monkeypatch.setitem(sys.modules, 'testcontainers.community.postgres', module)
+    _stand_in_postgres(monkeypatch, _FailingContainer)
 
     holder = _ContainerHolder()
     holder.start()
@@ -55,46 +48,68 @@ def test_a_container_that_fails_to_start_is_stopped(monkeypatch: pytest.MonkeyPa
     assert [c.stopped for c in _FailingContainer.instances] == [1]
 
 
-@pytest.mark.parametrize(
-    ('markexpr', 'selected'),
-    [
-        ('', True),
-        ('db', True),
-        ('not live and not families', True),  # a db test carries neither mark: it runs
-        ('db or live', True),
-        ('not db', False),
-        ('live', False),
-        ('not live and not db', False),
-    ],
-)
-def test_the_db_tier_is_selected_by_evaluating_the_mark_expression(
-    markexpr: str, selected: bool
-) -> None:
-    assert _selects_db(markexpr) is selected
+class _StartedContainer(_FailingContainer):
+    def start(self) -> None:
+        pass
+
+    def get_container_host_ip(self) -> str:
+        return '127.0.0.1'
+
+    def get_exposed_port(self, _port: int) -> int:
+        return 5432
 
 
-def test_a_worker_without_the_controllers_server_does_not_start_its_own(
+def _stand_in_postgres(monkeypatch: pytest.MonkeyPatch, container: type[_FailingContainer]) -> None:
+    container.instances = []
+    module = types.ModuleType('testcontainers.community.postgres')
+    module.PostgresContainer = container  # type: ignore[attr-defined]  # a stand-in module
+    monkeypatch.setitem(sys.modules, 'testcontainers.community.postgres', module)
+
+
+def test_a_process_starts_its_own_container_and_removes_it_at_the_end(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv(URL_ENV, raising=False)
-    started: list[int] = []
-    monkeypatch.setattr(_holder, 'start', lambda: started.append(1))
-    request = types.SimpleNamespace(config=types.SimpleNamespace(workerinput={}))
+    _stand_in_postgres(monkeypatch, _StartedContainer)
+    monkeypatch.setattr('fixtures.postgres.psycopg.connect', lambda *_a, **_k: _Connection())
 
-    with pytest.raises(DatabaseUnavailable, match='controller'):
-        pg_server.__wrapped__(request)
+    fixture = pg_server.__wrapped__()
+    server = next(fixture)
 
-    assert started == []
+    assert (server.host, server.port) == ('127.0.0.1', 5432)
+    assert [c.stopped for c in _StartedContainer.instances] == [0]
+    fixture.close()
+    assert [c.stopped for c in _StartedContainer.instances] == [1]
 
 
-def test_the_expressions_the_repo_uses_still_evaluate_through_pytests_matcher() -> None:
-    # `_selects_db` relies on `_pytest.mark.expression.Expression`, which pytest does not
-    # document as public (read from pytest 9.2.0). If an upgrade moves it, this test fails first.
-    used = {
-        'db': True,
-        'not live and not families': True,
-        'not db': False,
-        '': True,
-        'db and not live': True,
-    }
-    assert {expr: _selects_db(expr) for expr in used} == used
+def test_a_server_named_by_the_url_is_used_and_no_container_is_started(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(URL_ENV, 'postgresql://op_super:secret@db.example:5433/postgres')
+    _stand_in_postgres(monkeypatch, _StartedContainer)
+    monkeypatch.setattr('fixtures.postgres.psycopg.connect', lambda *_a, **_k: _Connection())
+
+    fixture = pg_server.__wrapped__()
+    server = next(fixture)
+    fixture.close()
+
+    assert (server.host, server.port) == ('db.example', 5433)
+    assert _StartedContainer.instances == []
+
+
+def test_a_container_that_cannot_start_is_reported_as_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(URL_ENV, raising=False)
+    _stand_in_postgres(monkeypatch, _FailingContainer)
+
+    with pytest.raises(DatabaseUnavailable, match='readiness wait timed out'):
+        next(pg_server.__wrapped__())
+
+
+class _Connection:
+    def __enter__(self) -> _Connection:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None

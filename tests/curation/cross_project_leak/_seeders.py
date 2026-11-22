@@ -6,8 +6,9 @@ import contextlib
 import json
 from typing import Any
 
-from curation.cross_project_leak._constants import CLASS_NAMES
-from curation.cross_project_leak._seeded_files import fake_index
+import psycopg
+
+from curation.cross_project_leak._constants import CLASS_NAMES, PROPOSAL_ITEM, crop_wire_id
 from curation.cross_project_leak._transport import _FAKE_VLM_HOST, LeakEnv
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
@@ -262,30 +263,18 @@ def _stored_region_profile(env: Any, slug: str) -> None:
     _reseed_config(env, slug, 'region_profile', 'detection_profile', _region_profile_body())
 
 
-def _region_failed_item(env: LeakEnv, slug: str) -> None:
-    """``item-0002`` as an unlocked, machine-failed region (a rejected
-    machine box, not validated): earlier sweep calls may have validated it,
-    and a reprocess skips a validated set, so it must be reset right before
-    each reprocess route that acts on it."""
-    from src.config import get_region_fields
-
-    F = get_region_fields()
-    index = fake_index(slug, 'items')
-    doc = env.transport.store.setdefault(index, {}).setdefault(f'{slug}-item-0002', {})
-    doc[F.status] = 'detection_failed'
-    doc[F.validated] = False
-    doc[F.boxes] = [
-        {
-            'box_id': 'b1',
-            'bbox_norm': [0.1, 0.1, 0.4, 0.4],
-            'state': 'rejected',
-            'score': 0.3,
-            'detector': 'leak_detector',
-            'source': 'detector',
-        }
-    ]
-    doc[F.count] = 0
-    doc[F.rejected_count] = 1
+def _region_detected(env: LeakEnv, slug: str) -> None:
+    """The item the reprocess routes act on, as detected and unlocked, right before each of them: an
+    earlier call has queued it, and a reprocess of a queued item changes nothing."""
+    key = crop_wire_id(slug, PROPOSAL_ITEM)
+    with psycopg.connect(env.pg_conninfo, autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+            'SELECT i.item_key, i.project_id, (SELECT min(analyser_id) FROM analysers '
+            "WHERE kind = 'detector'), 'detected' FROM items i WHERE i.crop_id = %s::uuid "
+            "ON CONFLICT (item_key) DO UPDATE SET status = 'detected'",
+            (key,),
+        )
 
 
 # The VLM endpoint registry is deployment-wide (one endpoint both projects can
@@ -486,8 +475,14 @@ PREPARE: dict[tuple[str, str], Any] = {
     ('POST', '/crops/{crop_id}/probe_dismiss/undo'): _stage('POST', '/probe_dismiss', 5),
     ('POST', '/crops/{crop_id}/region/undo'): _region_claim,
     ('POST', '/crops/region/undo_batch'): _region_claim,
-    ('POST', '/reprocess'): _region_failed_item,
-    ('POST', '/crops/{crop_id}/reprocess'): _region_failed_item,
+    **dict.fromkeys(
+        [
+            ('POST', '/reprocess'),
+            ('POST', '/images/{image_id}/reprocess'),
+            ('POST', '/crops/{crop_id}/reprocess'),
+        ],
+        _region_detected,
+    ),
     ('PUT', '/models/{model_name}/sharing'): _promoted_model,
     ('DELETE', '/models/{model_name}'): _promoted_model,
     ('POST', '/probe/cancel'): _running_job('probe'),

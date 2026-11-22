@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from curation.cross_project_leak._constants import (
     GEOMETRY_ITEM,
     OPINION_ITEM,
+    PROPOSAL_ITEM,
     SCOPED,
     crop_wire_id,
     image_id,
@@ -61,6 +62,8 @@ RECORD_CROP_FOR: dict[tuple[str, str], int] = {
     ('POST', '/crops/{crop_id}/probe_dismiss'): OPINION_ITEM,
     ('POST', '/crops/{crop_id}/probe_dismiss/undo'): OPINION_ITEM,
     ('POST', '/crops/{crop_id}/region/undo'): 3,
+    # an unlocked item: the others a person labelled are validated and a reprocess skips them
+    ('POST', '/crops/{crop_id}/reprocess'): PROPOSAL_ITEM,
     # The region writes: item 4 holds the box ``b1``; the whole-item writes act on item 2.
     ('PATCH', '/crops/{crop_id}/region_meta'): 2,
     ('PUT', '/crops/{crop_id}/regions'): 2,
@@ -193,14 +196,6 @@ NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/search/image'): 'kNN search by a stored or uploaded picture; stores nothing',
     ('POST', '/train/preflight'): 'read-only validation under POST',
     ('POST', '/keymap/validate'): 'dry-run report; writes nothing',
-    (
-        'PUT',
-        '/ingest/policy',
-    ): 'writes the project_settings row, which this OpenSearch sweep cannot see',
-    (
-        'PUT',
-        '/vlm/policy',
-    ): 'writes the project_settings row, which this OpenSearch sweep cannot see',
     ('PUT', '/keymap'): 'writes the project_keymaps row, which this OpenSearch sweep cannot see',
     (
         'POST',
@@ -262,13 +257,6 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'POST',
         '/region_profiles/test',
     ): 'runs a profile over a stored crop and previews; never writes',
-}
-
-# Routes of the search index whose ``{crop_id}`` is a seeded item other than ``-item-0001``,
-# because they act on state that item does not have.
-CROP_FOR: dict[tuple[str, str], str] = {
-    # an unlocked item: the default item-0001 is a validated set (locked)
-    ('POST', '/crops/{crop_id}/reprocess'): 'item-0002',
 }
 
 # Routes that answer 5xx in the fixture for a reason that is not isolation.
