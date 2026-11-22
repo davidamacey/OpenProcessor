@@ -48,6 +48,8 @@ class BoxFold:
     closed: bool
     status: str | None
     verifier: str | None
+    label_source: str | None
+    """``human`` or ``import`` once a person's or an import's region claim exists, else ``None``."""
     set_complete: bool | None
     has_box_claims: bool
     no_region_verdict: bool
@@ -285,6 +287,9 @@ def fold_boxes(inp: ItemInputs, live: Sequence[Claim], settings: FoldSettings) -
         verifier = settings.human_detector_name if newest.decider is ActorKind.HUMAN else 'import'
     else:
         verifier = None if machine_region is None else machine_region.verifier
+    label_source = (
+        None if newest is None else ('human' if newest.decider is ActorKind.HUMAN else 'import')
+    )
     set_complete = (
         True if closed else (None if machine_region is None else machine_region.set_complete)
     )
@@ -293,6 +298,7 @@ def fold_boxes(inp: ItemInputs, live: Sequence[Claim], settings: FoldSettings) -
         closed=closed,
         status=status,
         verifier=verifier,
+        label_source=label_source,
         set_complete=set_complete,
         has_box_claims=newest is not None,
         no_region_verdict=no_region,

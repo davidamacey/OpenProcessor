@@ -319,7 +319,7 @@ def fold_item(
         region_status=boxes.status,
         region_validated=boxes.closed,
         region_verifier=boxes.verifier,
-        region_label_source=None,
+        region_label_source=boxes.label_source,
         region_count=len(accepted),
         region_rejected_count=len(rejected),
         region_max_score=max(scores) if scores else None,
