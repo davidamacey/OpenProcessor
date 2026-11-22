@@ -121,7 +121,7 @@
             </td>
             <td class="px-2 py-1.5 lg:px-3">
               <select
-                class="rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta focus:border-accent focus:outline-none"
+                class="min-h-6 rounded border border-line-strong bg-surface-1 px-1.5 py-0.5 text-meta focus:border-accent focus:outline-none"
                 aria-label="Group for {cls.name}"
                 value={cls.group ?? ''}
                 onchange={(e) =>
@@ -144,7 +144,7 @@
                 placeholder="—"
                 aria-label="Hotkey for {cls.name}"
                 title="Single char keyboard shortcut for this class. Empty to clear."
-                class="w-10 rounded border border-line-strong bg-surface-1 px-1 py-0.5 text-center text-meta focus:border-accent focus:outline-none"
+                class="min-h-6 w-10 rounded border border-line-strong bg-surface-1 px-1 py-0.5 text-center text-meta focus:border-accent focus:outline-none"
                 onchange={(e) =>
                   void setHotkey(cls, (e.currentTarget as HTMLInputElement).value)}
                 disabled={busy}

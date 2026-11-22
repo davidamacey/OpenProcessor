@@ -248,6 +248,7 @@
     {#snippet actions()}
       <input
         type="search"
+        aria-label="Filter classes"
         bind:value={query}
         placeholder="Filter by name, group, id…"
         class="input w-64 placeholder:text-fg-3"

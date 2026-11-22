@@ -63,10 +63,7 @@
     <p class="text-body text-fg-2" data-testid="preset-unknown-kind">
       There is no such kind of preset.
     </p>
-    <a
-      class="text-meta text-accent-text hover:underline"
-      href={resolve(projectHref('/settings'))}>Back to settings</a
-    >
+    <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
   {:else}
     <PageHeader title={kind.title}>
       {#snippet meta()}
@@ -77,10 +74,7 @@
         >
       {/snippet}
       {#snippet actions()}
-        <a
-          class="text-meta text-accent-text hover:underline"
-          href={resolve(projectHref('/settings'))}>Back to settings</a
-        >
+        <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
       {/snippet}
     </PageHeader>
     <p class="text-body text-fg-2">{kind.blurb} {activationReach(kind)}</p>

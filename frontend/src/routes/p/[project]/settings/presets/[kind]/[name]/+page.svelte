@@ -46,10 +46,7 @@
     <p class="text-body text-fg-2" data-testid="preset-unknown-kind">
       There is no such kind of preset.
     </p>
-    <a
-      class="text-meta text-accent-text hover:underline"
-      href={resolve(projectHref('/settings'))}>Back to settings</a
-    >
+    <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
   {:else}
     <PageHeader title={name}>
       {#snippet meta()}
@@ -69,9 +66,8 @@
         {/if}
       {/snippet}
       {#snippet actions()}
-        <a
-          class="text-meta text-accent-text hover:underline"
-          href={resolve(projectHref(presetPath(kind)))}>All {kind.title.toLowerCase()}</a
+        <a class="link-meta" href={resolve(projectHref(presetPath(kind)))}
+          >All {kind.title.toLowerCase()}</a
         >
       {/snippet}
     </PageHeader>

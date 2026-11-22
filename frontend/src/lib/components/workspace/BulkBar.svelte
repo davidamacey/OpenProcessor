@@ -218,6 +218,7 @@
           class="btn btn-icon btn-join-end"
           disabled={!hasSelection}
           aria-label="Choose ignore reason"
+          title="Choose ignore reason"
           aria-expanded={reasonsOpen}
           onclick={() => (reasonsOpen = !reasonsOpen)}
         >

@@ -58,10 +58,7 @@
           registering = true;
         }}>Register a space</button
       >
-      <a
-        class="text-meta text-accent-text hover:underline"
-        href={resolve(projectHref('/settings'))}>Back to settings</a
-      >
+      <a class="link-meta" href={resolve(projectHref('/settings'))}>Back to settings</a>
     {/snippet}
   </PageHeader>
   <p class="text-body text-fg-2">

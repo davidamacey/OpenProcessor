@@ -26,6 +26,7 @@
         type="button"
         class="btn-icon btn-ghost btn-sm"
         aria-label="Copy the cluster id"
+        title="Copy the cluster id"
         data-testid="copy-cluster-uid"
         onclick={() => void navigator.clipboard?.writeText(card.uid)}
       >

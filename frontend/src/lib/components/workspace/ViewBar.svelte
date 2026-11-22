@@ -31,6 +31,7 @@
     type="button"
     class="btn btn-icon lg:hidden"
     aria-label="Queues and classes"
+    title="Queues and classes"
     aria-expanded={ws.railOpen}
     data-testid="rail-toggle"
     onclick={() => ws.toggleRail()}
@@ -71,6 +72,7 @@
     type="button"
     class="btn btn-icon md:hidden"
     aria-label="Filters"
+    title="Filters"
     aria-expanded={ws.filtersOpen}
     aria-controls="workspace-filters"
     data-testid="filters-toggle"

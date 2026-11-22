@@ -51,10 +51,7 @@
 <div class="flex flex-col gap-4">
   <PageHeader title="New VLM endpoint">
     {#snippet actions()}
-      <a
-        class="text-meta text-accent-text hover:underline"
-        href={resolve(projectHref('/settings/models'))}>All models</a
-      >
+      <a class="link-meta" href={resolve(projectHref('/settings/models'))}>All models</a>
     {/snippet}
   </PageHeader>
 

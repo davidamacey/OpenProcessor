@@ -83,7 +83,7 @@
             {:else if c.sortable}
               <button
                 type="button"
-                class="hover:text-fg-1 focus-visible:outline-2"
+                class="inline-flex min-h-6 items-center gap-1 hover:text-fg-1 focus-visible:outline-2"
                 aria-label={sortLabel(c)}
                 data-testid="data-table-sort-{c.id}"
                 onclick={() => onsort(c.id)}
@@ -117,15 +117,17 @@
           ondblclick={() => onopen(r)}
         >
           <td class="px-2 py-1">
-            <input
-              type="checkbox"
-              checked={selectedIds.has(key)}
-              aria-label="Select row {key}"
-              onclick={(e) => {
-                e.stopPropagation();
-                onselect(key, e.shiftKey);
-              }}
-            />
+            <label class="flex size-6 items-center justify-center">
+              <input
+                type="checkbox"
+                checked={selectedIds.has(key)}
+                aria-label="Select row {key}"
+                onclick={(e) => {
+                  e.stopPropagation();
+                  onselect(key, e.shiftKey);
+                }}
+              />
+            </label>
           </td>
           {#each columns as c (c.id)}
             <td class="px-2 py-1 whitespace-nowrap {ALIGN[c.align]}">

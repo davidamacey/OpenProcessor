@@ -109,10 +109,7 @@
       {/if}
     {/snippet}
     {#snippet actions()}
-      <a
-        class="text-meta text-accent-text hover:underline"
-        href={resolve(projectHref('/settings/models'))}>All models</a
-      >
+      <a class="link-meta" href={resolve(projectHref('/settings/models'))}>All models</a>
     {/snippet}
   </PageHeader>
 

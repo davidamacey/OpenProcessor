@@ -87,12 +87,12 @@
   {/if}
   <div class="flex flex-wrap gap-x-4 gap-y-1 text-meta">
     <a
-      class="text-accent-text hover:underline"
+      class="link-meta"
       data-testid="dq-open-ready"
       href={resolve(projectHref('/quality/ready'))}>Open Data quality</a
     >
     <a
-      class="text-accent-text hover:underline"
+      class="link-meta"
       data-testid="dq-open-duplicates"
       href={resolve(projectHref('/workspace?view=gallery&near_dup=collapsed'))}
       >Open duplicates in the Gallery</a

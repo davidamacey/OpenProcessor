@@ -53,7 +53,7 @@
   <button
     type="button"
     onclick={open}
-    class="pointer-events-auto block max-w-full truncate rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 text-caption text-warn-text hover:bg-warn/20"
+    class="pointer-events-auto min-h-6 block max-w-full truncate rounded border border-warn/50 bg-warn/10 px-1.5 py-0.5 text-caption text-warn-text hover:bg-warn/20"
     title="Open cluster {clusterUid} (unlabeled)"
   >
     Unlabeled {numberText}

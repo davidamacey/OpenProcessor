@@ -67,6 +67,7 @@
       data-testid="image-card-select"
       aria-pressed={selected}
       aria-label="Select {card.file_name}"
+      title="Select {card.file_name}"
       {onclick}
       ondblclick={onopen}
     >
@@ -153,7 +154,7 @@
     <span class="truncate" title={card.file_name}>{card.file_name}</span>
     <button
       type="button"
-      class="shrink-0 underline hover:text-fg-1"
+      class="inline-flex min-h-6 shrink-0 items-center underline hover:text-fg-1"
       data-testid="image-card-open"
       onclick={onopen}>Details</button
     >
