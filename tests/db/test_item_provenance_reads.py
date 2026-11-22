@@ -7,6 +7,7 @@ hold it, not against a stand-in. Run by the wave (needs PostgreSQL).
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import uuid
 from typing import Any
@@ -24,6 +25,7 @@ from tests.db._review_seed import seed_items
 pytest_plugins = ['_records_world']
 pytestmark = pytest.mark.db
 
+IMPORTED_AT = dt.datetime(2026, 4, 5, 6, 7, 8, tzinfo=dt.UTC)
 SPECS: dict[str, dict[str, Any]] = {
     'human': {'needs_new_class': True},
     'machine': {},
@@ -34,6 +36,11 @@ SPECS: dict[str, dict[str, Any]] = {
     'opened': {},
     'scored': {},
     'plain': {},
+    'embedded': {},
+    'unselected': {},
+    'broken': {},
+    'imported': {},
+    'drawn': {},
 }
 
 
@@ -62,7 +69,9 @@ def _claim(
     )
 
 
-def _seed(conn: Any, project: uuid.UUID, crops: dict[str, uuid.UUID]) -> dict[str, uuid.UUID]:
+def _seed(
+    conn: Any, project: uuid.UUID, crops: dict[str, uuid.UUID], imported: uuid.UUID
+) -> dict[str, uuid.UUID]:
     rows = conn.execute(
         'SELECT crop_id, item_key, photo_key FROM items WHERE project_id = %s', (project,)
     ).fetchall()
@@ -124,7 +133,67 @@ def _seed(conn: Any, project: uuid.UUID, crops: dict[str, uuid.UUID]) -> dict[st
         "VALUES (%s, %s, 'mistakenness', %s, 0.6)",
         (key['scored'][0], project, scorer),
     )
+    _seed_import_and_vectors(conn, project, key, imported)
     return _serve_partition(conn, project, key)
+
+
+def _seed_import_and_vectors(
+    conn: Any, project: uuid.UUID, key: dict[str, tuple[int, int, uuid.UUID]], imported: uuid.UUID
+) -> None:
+    # a machine class: the registry names it, the VLM opinion decided it
+    conn.execute(
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 1)', (project,)
+    )
+    conn.execute(
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "VALUES (%s, 0, 'car', 'car')",
+        (project,),
+    )
+    conn.execute('UPDATE item_state SET class_id = 0 WHERE item_key = %s', (key['machine'][0],))
+    # an import, and the claim by which it drew one item with no parent; a person's identical claim
+    # and an import's claim without the flag say nothing
+    conn.execute(
+        'UPDATE item_state SET import_ids = ARRAY[%s]::uuid[] WHERE item_key = ANY(%s)',
+        (imported, [key['imported'][0], key['drawn'][0]]),
+    )
+    conn.execute(
+        'INSERT INTO dataset_imports (id, project_id, source_key, format, mapping, options, '
+        "created_at) VALUES (%s, %s, 'src', 'coco', '{}', '{}', %s)",
+        (imported, project, IMPORTED_AT),
+    )
+    _claim(
+        conn,
+        project,
+        key['drawn'],
+        'item_drawn',
+        actor_kind='import',
+        p={'standalone_region': True},
+    )
+    _claim(conn, project, key['imported'], 'item_drawn', actor_kind='import', p={})
+    _claim(conn, project, key['imported'], 'item_drawn', p={'standalone_region': True})
+    # vectors: one embedded, one left out by the ingest policy, one that failed, one stale gap
+    # on an embedded item; the rest are deferred
+    space_id, table, dim = conn.execute(
+        "SELECT id, vector_table, dim FROM embedding_spaces WHERE project_id = %s AND target = 'item' "
+        "AND role = 'primary'",
+        (project,),
+    ).fetchone()
+    for name in ('embedded',):
+        conn.execute(
+            f'INSERT INTO {table} (subject_key, project_id, input_rev, embedding) '
+            f'VALUES (%s, %s, 0, array_fill(0.5::real, ARRAY[{dim}])::halfvec({dim}))',
+            (key[name][0], project),
+        )
+    for name, reason in (
+        ('unselected', 'not_selected'),
+        ('broken', 'failed'),
+        ('embedded', 'failed'),
+    ):
+        conn.execute(
+            'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
+            'VALUES (%s, %s, %s, %s)',
+            (space_id, project, key[name][0], reason),
+        )
 
 
 def _serve_partition(
@@ -177,7 +246,7 @@ def served(world, pg_env):
     app.dependency_overrides[get_opensearch] = lambda: fake
     crops = seed_items(world, SPECS)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        ids = _seed(conn, world, crops)
+        ids = _seed(conn, world, crops, uuid.uuid4())
     with TestClient(app) as client:
 
         def detail(name: str) -> dict[str, Any]:
@@ -256,3 +325,46 @@ def test_the_list_serves_the_same_fields_for_the_whole_page(served) -> None:
     assert by_id[crops['machine'].hex]['vlm_endpoint'] == 'local@2'
     assert by_id[crops['human'].hex]['class_labeler'] == 'human'
     assert by_id[crops['opened'].hex]['open_vocab_set'] == 'street'
+
+
+def test_an_item_serves_its_embedding_state_in_each_item_space(served) -> None:
+    detail, _, _, _ = served
+    states = {name: detail(name)['embedding_states'] for name in SPECS}
+    [space] = {k for v in states.values() for k in v}
+    got = {name: v[space] for name, v in states.items()}
+    assert got['embedded'] == 'embedded'  # the vector wins over a stale gap
+    assert got['unselected'] == 'not_selected'
+    assert got['broken'] == 'failed'
+    assert got['plain'] == 'deferred'
+
+
+def test_an_imported_item_serves_when_its_import_ran_and_whether_it_has_no_parent(served) -> None:
+    detail, _, _, _ = served
+    assert dt.datetime.fromisoformat(detail('imported')['imported_at']) == IMPORTED_AT
+    assert detail('imported')['import_standalone_region'] is False
+    assert detail('drawn')['import_standalone_region'] is True
+    assert detail('plain')['imported_at'] is None
+    assert detail('plain')['import_standalone_region'] is False
+
+
+def test_a_machine_class_serves_when_its_opinion_was_made(served, pg_env, world) -> None:
+    detail, _, crops, _ = served
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        found = conn.execute(
+            'SELECT o.created_at FROM class_opinions o JOIN items i USING (item_key) '
+            'WHERE i.crop_id = %s AND i.project_id = %s',
+            (crops['machine'], world),
+        ).fetchone()
+    assert found is not None
+    made = found[0]
+    assert dt.datetime.fromisoformat(detail('machine')['class_labeled_at']) == made
+
+
+def test_the_list_serves_the_same_import_and_vector_fields(served) -> None:
+    _, client, crops, _ = served
+    resp = client.get(f'{SCOPED}/crops', params={'limit': 100})
+    assert resp.status_code == 200, resp.text
+    by_id = {c['crop_id']: c for c in resp.json()['crops']}
+    assert by_id[crops['drawn'].hex]['import_standalone_region'] is True
+    assert dt.datetime.fromisoformat(by_id[crops['imported'].hex]['imported_at']) == IMPORTED_AT
+    assert list(by_id[crops['broken'].hex]['embedding_states'].values()) == ['failed']

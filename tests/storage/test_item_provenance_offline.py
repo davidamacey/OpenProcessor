@@ -135,7 +135,8 @@ def test_a_page_reads_each_provenance_family_once_by_set() -> None:
     for fragment in ('FROM analysers', 'claims.claim_id = ANY', 'claims.kind IN', 'unnest('):
         assert len(session.reads(fragment)) == 1, fragment
     assert 'analyser_id = ANY' in session.reads('FROM analysers')[0]
-    assert len(session.statements) == 19
+    # the page's reads, then the project's item spaces: the page has no import and no space
+    assert len(session.statements) == 20
 
 
 def test_the_records_carry_their_analysers_claim_note_draw_and_placement() -> None:
@@ -180,3 +181,54 @@ def test_a_note_or_draw_of_an_item_the_flag_no_longer_holds_is_not_served() -> N
     cleared = _run(session, [1])[0]
     assert first.provenance.new_class_note == 'a gizmo'
     assert cleared.provenance.new_class_note is None
+
+
+IMPORT = uuid.UUID(int=4100)
+SPACE = uuid.UUID(int=4200)
+
+
+def _imported_page() -> _Session:
+    first = _state_row(1, 100) | {'import_ids': [IMPORT]}
+    second = _state_row(2, 101) | {'import_ids': [IMPORT]}
+    third = _state_row(3, 102)
+    return _Session(
+        {
+            'FROM item_state AS s': [first, second, third],
+            'FROM dataset_imports': [{'id': IMPORT, 'created_at': NOW}],
+            'AND claims.kind =': [{'subject_crop_id': uuid.UUID(int=2)}],
+            'embedding_spaces.space_key': [
+                {'id': SPACE, 'space_key': 'pe_core', 'vector_table': 'vec.v1_i_pe_core'}
+            ],
+            'vector_gaps': [
+                {'item_key': 1, 'space_key': 'pe_core', 'state': 'embedded'},
+                {'item_key': 2, 'space_key': 'pe_core', 'state': 'deferred'},
+                {'item_key': 3, 'space_key': 'pe_core', 'state': 'failed'},
+            ],
+        }
+    )
+
+
+def test_the_imports_and_the_vector_states_of_a_page_are_each_one_statement() -> None:
+    session = _imported_page()
+    first, second, third = _run(session, [1, 2, 3])
+    for fragment in ('FROM dataset_imports', 'embedding_spaces.space_key', 'vector_gaps'):
+        assert len(session.reads(fragment)) == 1, fragment
+    assert len(session.reads('AND claims.kind =')) == 1
+    assert (first.provenance.imported_at, third.provenance.imported_at) == (NOW, None)
+    assert (first.provenance.standalone_region, second.provenance.standalone_region) == (
+        False,
+        True,
+    )
+    assert [r.provenance.embedding_states for r in (first, second, third)] == [
+        {'pe_core': 'embedded'},
+        {'pe_core': 'deferred'},
+        {'pe_core': 'failed'},
+    ]
+
+
+def test_an_item_space_still_pending_has_no_table_and_is_not_probed() -> None:
+    session = _imported_page()
+    session._answers['embedding_spaces.space_key'] = []
+    records = _run(session, [1, 2, 3])
+    assert session.reads('vector_gaps') == []
+    assert all(r.provenance.embedding_states == {} for r in records)

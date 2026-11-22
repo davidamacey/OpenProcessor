@@ -72,9 +72,9 @@ async def _unload_owned_models(record: ProjectRecord) -> list[str]:
     up on delete; ``force`` only bypasses the upfront ``in_use`` 409 for
     the shared subset, never whether this step runs.
 
-    Mirrors :func:`_delete_indexes`: collects (never swallows) failures
-    so the caller can leave the record retryable instead of tombstoning
-    a project some of whose models are still live in Triton."""
+    Collects (never swallows) failures so the caller can leave the
+    record retryable instead of tombstoning a project some of whose
+    models are still live in Triton."""
     from src.services.training.promote_errors import ModelNotPromotedError
     from src.services.training.triton_promote import unload_triton_model
 

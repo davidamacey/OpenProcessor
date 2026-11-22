@@ -200,3 +200,52 @@ def test_a_region_stage_that_ran_under_no_profile_names_none() -> None:
     wired = _wire(region_result=_region(8), provenance=ItemProvenance({8: stage}))
     assert (wired['region_profile'], wired['region_profile_revision']) == (None, None)
     assert _wire()['region_profile'] is None
+
+
+def test_the_embedding_states_are_the_states_read_per_space() -> None:
+    states = {'pe_core_v1_1024': 'embedded', 'mobileclip_v1_512': 'deferred'}
+    wired = _wire(provenance=ItemProvenance(embedding_states=states))
+    assert wired['embedding_states'] == states
+    assert _wire()['embedding_states'] == {}
+
+
+def test_an_imported_item_serves_the_time_of_its_import() -> None:
+    state = _state(import_ids=[uuid.UUID(int=60)])
+    wired = _wire(state=state, provenance=ItemProvenance(imported_at=NOW))
+    assert wired['imported_at'] == NOW.isoformat()
+    assert _wire()['imported_at'] is None
+
+
+def test_an_item_an_import_drew_with_no_parent_says_so() -> None:
+    state = _state(import_ids=[uuid.UUID(int=60)])
+    assert _wire(state=state, provenance=ItemProvenance(standalone_region=True))[
+        'import_standalone_region'
+    ]
+    assert _wire(state=state)['import_standalone_region'] is False
+
+
+def test_a_machine_class_is_labeled_when_the_opinion_that_decided_it_was_made() -> None:
+    state = _state(class_id=3, class_source='vlm', class_opinion_source='vlm')
+    wired = _wire(state=state, opinions=(_vlm_opinion(analyser_id=7, created_at=NOW),))
+    assert wired['class_labeled_at'] == NOW.isoformat()
+
+
+def test_a_class_a_person_set_keeps_the_time_of_the_claim() -> None:
+    claimed = dt.datetime(2026, 3, 4, 5, 6, 7, tzinfo=dt.UTC)
+    state = _state(
+        class_id=3,
+        class_source='human',
+        class_validated=True,
+        class_claim_id=55,
+        class_labeled_at=claimed,
+    )
+    wired = _wire(state=state, opinions=(_vlm_opinion(analyser_id=7, created_at=NOW),))
+    assert wired['class_labeled_at'] == claimed.isoformat()
+
+
+def test_an_item_with_no_class_has_no_labeled_time() -> None:
+    state = _state(class_opinion_source='vlm')
+    wired = _wire(
+        state=state, class_name=None, opinions=(_vlm_opinion(analyser_id=7, created_at=NOW),)
+    )
+    assert wired['class_labeled_at'] is None

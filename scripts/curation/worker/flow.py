@@ -98,8 +98,8 @@ async def _produce(
         if in_q.full():
             await asyncio.sleep(0.05)
             continue
-        # OpenSearch caps a single search hits at 10000 by default;
-        # stay safely under that.
+        # One cycle reads at most this many pending items from the
+        # record, shared across the due projects.
         fetch_n = min(args.batch_size, 9000)
         fetch_started = time.monotonic()
         async with in_flight_lock:
