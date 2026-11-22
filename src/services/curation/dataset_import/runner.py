@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import math
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.core.logging import get_logger
@@ -29,6 +30,12 @@ from src.services.curation.dataset_import.prepare import (
 )
 from src.services.curation.dataset_import.scan import ScanEntry, scan_dataset, source_sha
 from src.services.curation.dataset_import.status import BACKPRESSURE_STAGE
+from src.services.models.model_wait import (
+    ModelsNotLoadableError,
+    ModelsStillLoadingError,
+    ModelWaitCancelledError,
+    retry_while_models_load,
+)
 
 
 if TYPE_CHECKING:
@@ -236,9 +243,29 @@ async def run_import_job(
             return outcome
         number = chunks_done + len(outcome.failed_chunks)
         try:
-            chunk_report = await import_chunk(
-                ctx, [by_key[c.key] for c in batch], {c.key: c.prior for c in batch}
+            chunk_report = await retry_while_models_load(
+                partial(
+                    import_chunk,
+                    ctx,
+                    [by_key[c.key] for c in batch],
+                    {c.key: c.prior for c in batch},
+                ),
+                job,
+                done=done,
+                total=total,
             )
+        except ModelWaitCancelledError:
+            outcome.cancelled = True
+            return outcome
+        except (ModelsNotLoadableError, ModelsStillLoadingError) as refusal:
+            # The models will not load, or did not within the wait: every chunk would end the
+            # same way. The chunk's images stay pending, so a run again continues here.
+            logger.error('dataset_import_models_unavailable', chunk=number, error=str(refusal))
+            outcome.issues.append({'code': refusal.code, 'chunk': number, 'error': str(refusal)})
+            await ledger.save_report(report, issues=outcome.issues)
+            outcome.error = str(refusal)
+            outcome.error_code = refusal.code
+            return outcome
         except EmbeddingSpaceError as refusal:
             # The same refusal would end every chunk: stop now and keep its whole text (the
             # remedy is its last words) as the job's error.

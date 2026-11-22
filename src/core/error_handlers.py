@@ -34,6 +34,8 @@ TRITON_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
 #: An engine restart is ready again in seconds (the engine's own start-up), a model-server restart
 #: in about half a minute: the bulk run's sender retries with its own backoff on top of this hint.
 ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS = 5
+#: The models read in a 503 answer must not hold the answer up when Triton is the thing that is down.
+MODELS_PROBE_TIMEOUT_S = 2.0
 
 
 async def triton_unavailable_response(request: Request, exc: RetryExhaustedError) -> JSONResponse:
@@ -74,15 +76,24 @@ async def engine_unavailable_response(
     """The frame engine could not take the photos of an ingest request and nothing was stored ->
     503 with ``Retry-After`` and the stable ``code`` (the bulk sender retries a 503 that carries
     ``Retry-After``; a person's upload sees a retryable busy answer, not a 500)."""
+    from src.services.models.model_wait import read_models_state
+
     req_id = get_request_id()
     logger.warning('engine_unavailable', request_id=req_id, path=request.url.path, error=str(exc))
+    content: dict[str, object] = {
+        'detail': 'The image engine is temporarily unavailable; retry shortly',
+        'code': 'engine_unavailable',
+        'request_id': req_id,
+    }
+    # A fresh install or a model-server restart loads the models for minutes: say so, with the
+    # count, instead of a bare "unavailable". An unreadable index keeps the plain answer.
+    state = await read_models_state(timeout_s=MODELS_PROBE_TIMEOUT_S)
+    if state.waiting and not state.unreadable:
+        content['detail'] = f'{state.summary()}; retry shortly'
+        content['models'] = state.detail()
     return JSONResponse(
         status_code=503,
-        content={
-            'detail': 'The image engine is temporarily unavailable; retry shortly',
-            'code': 'engine_unavailable',
-            'request_id': req_id,
-        },
+        content=content,
         headers={
             'Retry-After': str(ENGINE_UNAVAILABLE_RETRY_AFTER_SECONDS),
             'X-Request-ID': req_id,

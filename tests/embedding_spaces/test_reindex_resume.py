@@ -10,9 +10,11 @@ import pytest
 from fixtures.job_rows import make_project, project_session, sql
 
 from src.config.job_kinds import KINDS
+from src.core.exceptions import EngineUnavailableError
 from src.db.engine import get_sync_engine
 from src.services.embedding_spaces.reindex import run_reindex
 from src.services.jobs.service import insert_job
+from src.services.models import model_wait
 from src.tasks.runtime.job_task import run_job
 from tests.embedding_spaces._reindex_fakes import KEY, CountingEncoder, FakeIndex, seed_space
 
@@ -162,3 +164,68 @@ def test_a_cancel_of_an_abandoned_build_clears_the_partial_field(pg, engine) -> 
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job.id) == [('cancelled',)]
     assert _space_status(pg, space) == 'failed'
     assert index.vectors == {}
+
+
+class _NotReadyFirst(CountingEncoder):
+    """The engine answers "not ready" for the first ``failures`` calls (the models are loading)."""
+
+    def __init__(self, failures: int) -> None:
+        super().__init__()
+        self.failures = failures
+        self.asked = 0
+
+    async def encode(self, space, docs):
+        self.asked += 1
+        if self.asked <= self.failures:
+            raise EngineUnavailableError('the image engine is not ready; retry later')
+        return await super().encode(space, docs)
+
+
+def _models(monkeypatch, *states):
+    asked = list(states)
+
+    async def read(timeout_s=0):
+        return asked.pop(0) if len(asked) > 1 else asked[0]
+
+    monkeypatch.setattr(model_wait, 'read_models_state', read)
+    monkeypatch.setattr(model_wait, 'BACKOFF_START_S', 0.0)
+    monkeypatch.setattr(model_wait, 'BACKOFF_CAP_S', 0.0)
+
+
+def test_a_batch_met_while_the_models_load_waits_and_nothing_is_marked_failed(
+    pg, engine, monkeypatch
+) -> None:
+    loading = model_wait.ModelsState(
+        7, ({'name': 'pe_image_encoder', 'state': 'LOADING', 'reason': ''},)
+    )
+    _models(monkeypatch, loading, loading, model_wait.ModelsState(7))
+    index, encoder = FakeIndex(20), _NotReadyFirst(failures=2)
+    _, space, job = _start(engine, pg)
+    run_job(KINDS[KIND], _handler(index, encoder), {}, str(job.id))
+    assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job.id) == [('completed',)]
+    assert index.gaps == {}  # no document was marked failed
+    assert len(index.vectors) == 20
+    assert _space_status(pg, space) == 'ready'
+
+
+def test_a_missing_model_fails_the_reindex_at_once_with_its_reason(pg, engine, monkeypatch) -> None:
+    gone = model_wait.ModelsState(
+        7,
+        (
+            {
+                'name': 'pe_image_encoder',
+                'state': 'MISSING',
+                'reason': 'not in the Triton repository',
+            },
+        ),
+    )
+    _models(monkeypatch, gone)
+    index, encoder = FakeIndex(20), _NotReadyFirst(failures=99)
+    _, _, job = _start(engine, pg)
+    run_job(KINDS[KIND], _handler(index, encoder), {}, str(job.id))
+    assert encoder.asked == 1
+    [(status, code, message)] = sql(
+        pg, 'SELECT status, error_code, error_message FROM jobs WHERE id = %s', job.id
+    )
+    assert (status, code) == ('failed', 'model_unavailable')
+    assert 'pe_image_encoder (MISSING): not in the Triton repository' in message

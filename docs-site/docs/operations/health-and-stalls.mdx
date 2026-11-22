@@ -43,6 +43,15 @@ exit 2 (`start`) or 8 (installer); the services keep loading, and
 `./openprocessor status` shows where they are. A model that is missing or whose
 load failed ends the wait at once with its reason.
 
+Work started while the models load is not lost. A request (an upload, an ingest
+batch) is refused with `503` and `Retry-After`; its body says
+`models still loading (n of m READY)` and lists them under `models`. A job
+(reprocess, dataset import, re-index, open-vocabulary drain) waits and runs its
+current slice again, and its progress stage is `waiting_for_models`. The region
+worker claims no crop meanwhile. A model that cannot load fails the job at once
+with `model_unavailable` and the reason; a wait of an hour fails it with
+`models_not_ready`, and running the job again continues.
+
 Required models default to the YOLO detector, SCRFD, ArcFace, the MobileCLIP
 image and text encoders, and the PE image encoder. OCR is not required (the
 minimal profile skips it). Set `OP_REQUIRED_MODELS` to a comma list to replace

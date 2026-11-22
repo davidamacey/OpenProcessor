@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config.project_context import current_project_id
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.queries.rerun_locks import count_locked_on_photos
 from src.db.repos.analysers import LedgerEntry, get_or_create_analyser, record_ledger
@@ -212,6 +213,8 @@ class OpenVocabPass:
             self.result.failed += 1
             self._add('failed_segmenter_unavailable', 1)
             return
+        except EngineUnavailableError:
+            raise
         except Exception as exc:
             logger.warning('open_vocab_image_failed', image_id=photo.image_id, error=str(exc))
             self.result.failed += 1

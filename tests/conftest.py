@@ -121,6 +121,20 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _models_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The Triton models are all READY, so the code that waits for them (the region worker's
+    start, a 503's "n of m" line) finds nothing to wait for; the Docker-free suite has no Triton.
+    A test about the wait passes its own ``read_state`` or replaces this name again; the test
+    of the index read itself calls the function it captured at import."""
+    from src.services.models import model_wait
+
+    async def ready(timeout_s: float = 0.0) -> model_wait.ModelsState:
+        return model_wait.ModelsState(0)
+
+    monkeypatch.setattr(model_wait, 'read_models_state', ready)
+
+
+@pytest.fixture(autouse=True)
 def _front_settings_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The start of ``api-py`` and of a ``jobs`` worker requires ``OP_PHOTO_PATH_URL`` and
     ``OP_STORAGE_URL``; the Docker-free suite sets neither (a test about the check itself calls

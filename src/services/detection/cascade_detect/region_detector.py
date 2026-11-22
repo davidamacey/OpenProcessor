@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from src.domain import frame_engine_wire as wire
-from src.services.curation.ingest_gpu_decode import EngineFailure, call_engine
+from src.services.curation.ingest_gpu_decode import EngineFailure, call_engine, engine_failure_kind
+from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 
 
@@ -91,6 +92,13 @@ class RegionDetector:
             get_frame_engine_pool(), photo, self._plan(), rows, caller='region_stage'
         )
         if isinstance(answer, EngineFailure):
+            if engine_failure_kind(answer) == ERROR_KIND_ENGINE_UNAVAILABLE:
+                # Not a fact about the photo: "found nothing" would be written as a verdict.
+                from src.core.exceptions import (
+                    EngineUnavailableError,  # src.core imports this package
+                )
+
+                raise EngineUnavailableError(answer.detail)
             logger.warning('region_infer_failed: %s', answer.detail)
             return empty
         return self._candidates(answer.outputs, len(boxes)) or empty

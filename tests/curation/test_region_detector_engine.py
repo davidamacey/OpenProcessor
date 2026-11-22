@@ -8,8 +8,14 @@ import numpy as np
 import pytest
 
 from src.config import DetectionProfile
+from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
-from src.services.curation.ingest_gpu_decode import BRANCH_FAILED, EngineFailure
+from src.services.curation.ingest_gpu_decode import (
+    BRANCH_FAILED,
+    CALL_FAILED,
+    OVERLOADED,
+    EngineFailure,
+)
 from src.services.detection.cascade_detect import region_detector as module
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 
@@ -84,6 +90,17 @@ async def test_an_engine_failure_is_a_miss_for_every_box(engine: _Engine) -> Non
     engine.answer = EngineFailure(BRANCH_FAILED, 'region failed')
     found = await RegionDetector(_profile()).detect_batch_multi(b'p', [(0, 0, 1, 1)] * 2)
     assert found == [[], []]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('reason', [CALL_FAILED, OVERLOADED])
+async def test_an_engine_that_cannot_take_the_photo_is_not_a_miss(
+    engine: _Engine, reason: str
+) -> None:
+    """A "found nothing" would be written as the crop's verdict; the crop must stay pending."""
+    engine.answer = EngineFailure(reason, 'frame engine not ready')
+    with pytest.raises(EngineUnavailableError, match='not ready'):
+        await RegionDetector(_profile()).detect_batch_multi(b'p', [(0, 0, 1, 1)])
 
 
 @pytest.mark.asyncio

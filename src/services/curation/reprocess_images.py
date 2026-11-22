@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.db.queries.rerun_locks import count_locked_on_photos
 from src.db.session import async_session_factory, project_tx
@@ -117,7 +118,7 @@ async def embed_image_chunk(
             only_missing=spec.only_missing,
             gate=gate,
         )
-    except EmbeddingSpaceError:
+    except (EmbeddingSpaceError, EngineUnavailableError):
         raise
     except Exception as exc:
         logger.warning('reprocess_embed_failed', error=str(exc))
@@ -154,6 +155,8 @@ async def _detect_chunk(
     for photo in open_photos:
         try:
             counts = await redetect_image(service, photo)
+        except EngineUnavailableError:
+            raise
         except Exception as exc:
             logger.warning('reprocess_detect_failed', image_id=photo.image_id, error=str(exc))
             res.failed += 1
@@ -222,6 +225,11 @@ async def process_images(
     Returns ``(per-scope results, cancelled)``. An image that does not exist
     counts ``not_found``; one the engine cannot read or that raises counts
     ``failed`` for that scope; the rest continue.
+
+    Raises:
+        EngineUnavailableError: the engine cannot take photos now (down, or the models are
+            still loading). That is not a fact about the images, so none is counted failed: the
+            caller refuses (503) or waits and runs the pass again.
     """
     embed_spec = embed or EmbedSpec(parts=sorted(ALL_PARTS))
     results = {s: ReprocessScopeResult(scope=s, selected=len(image_ids)) for s in scopes}

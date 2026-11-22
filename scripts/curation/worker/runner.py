@@ -33,6 +33,7 @@ from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRe
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_factory import build_uncached_labeler as build_vlm_labeler
+from src.services.models.model_wait import wait_while_models_load
 from src.services.serving_router import open_routed_pool, sync_router
 from src.utils.retry import TRITON_CALL_ERRORS
 
@@ -178,6 +179,9 @@ async def run(args: argparse.Namespace) -> int:
     # auto-disabled with a warning if Triton doesn't report pe_image_encoder
     # READY at startup -- a missing/unloaded model must not spam a failure
     # log every flush.
+    # Asked once, at start: the models must be READY first, or the embedder would be switched off
+    # for the life of this process because the crop encoder was still loading.
+    await wait_while_models_load(stop_event.is_set, sleep_s=args.claim_poll_interval)
     region_embed_engine = await _build_region_embedder(pool)
 
     started_at = time.monotonic()

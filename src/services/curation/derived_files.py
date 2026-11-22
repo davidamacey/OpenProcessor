@@ -20,6 +20,7 @@ from src.clients import photo_path
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
+from src.core.exceptions import EngineUnavailableError
 from src.domain import derived_keys, frame_engine_wire as wire, preview_geometry
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.storage_keys import STORE_ROOT, crop_key, make_key, parse_key
@@ -49,7 +50,7 @@ RETRY_AFTER_SECONDS = 5
 _BUSY_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
 
 
-class DerivedBusyError(RuntimeError):
+class DerivedBusyError(EngineUnavailableError):
     """The engine or the front could not take the render now (busy, restarting, or it failed to
     write the store): the route answers 503 with ``Retry-After``, a retry can succeed."""
 

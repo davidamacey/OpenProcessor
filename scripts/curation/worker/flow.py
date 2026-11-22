@@ -19,6 +19,7 @@ from scripts.curation.worker.state import _ItemTask, _wait_while_gpu_claimed
 from src.core.logging import get_logger
 from src.services.curation.ops_metrics import OP_DETECTION_WORKER_ITEMS_TOTAL
 from src.services.jobs.stream_claims import ProjectClaims
+from src.services.models.model_wait import wait_while_models_load
 
 
 if TYPE_CHECKING:
@@ -33,6 +34,9 @@ logger = get_logger('curation_worker')
 # How long the producer remembers a released crop. Only has to outlive the
 # slowest single pending search.
 _RELEASED_AT_TTL_S = 300.0
+
+#: How often the producer asks whether the models are READY (one repository-index read).
+MODELS_CHECK_INTERVAL_S = 30.0
 
 
 class _ClaimedProjects:
@@ -90,8 +94,14 @@ async def _produce(
     # queue), so one project with a slow leg cannot fill it; with a
     # single project the cap is the pipeline itself, as before.
     pipeline_capacity = sum(q.maxsize for q in (in_q, vlm_visible_q, sam_q, combined_q, out_q))
+    models_checked_at = float('-inf')
     while not stop_event.is_set():
         await _wait_while_gpu_claimed(sleep_s=args.claim_poll_interval)
+        if time.monotonic() - models_checked_at >= MODELS_CHECK_INTERVAL_S:
+            # No crop is claimed while the models load (a model server that restarted), so none
+            # meets an engine that cannot take it; a crop that does stays pending (stage A).
+            await wait_while_models_load(stop_event.is_set, sleep_s=args.claim_poll_interval)
+            models_checked_at = time.monotonic()
         if stop_event.is_set():
             return
         # Backpressure: don't overfill the queue.
