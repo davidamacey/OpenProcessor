@@ -106,8 +106,10 @@ def world(pg: Any) -> tuple[Any, uuid.UUID, uuid.UUID, list[uuid.UUID], uuid.UUI
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = _seed_project(conn, PHOTOS)
         serving, uids, stale = _seed_partitions(conn, project)
+        # vacuum, not only analyse: the planner's page and visibility numbers are then the settled
+        # ones, not whatever autovacuum has reached when the plan test runs
         for table in ('cluster_memberships', 'box_state', 'item_state'):
-            conn.execute(f'ANALYZE {table}')
+            conn.execute(f'VACUUM (ANALYZE) {table}')
     return pg, project, serving, uids, stale
 
 
@@ -224,8 +226,16 @@ def test_the_box_cluster_read_walks_the_membership_key_without_a_scan(world: Any
         plan = '\n'.join(
             r[0] for r in conn.execute('EXPLAIN ' + sql, {'parts': [serving], 'keys': keys})
         )
+    # Two keyed plans serve this read, 11% apart in cost, and the visibility map picks between them:
+    # the primary key (partition, subject) with a filter on the cluster (603 buffers), or, once the
+    # table is vacuumed, an index-only skip scan of ``ix_cluster_memberships_cluster`` (32 buffers, no
+    # heap fetch; measured at 0.6 ms each). Whether vacuum reached the table before the plan ran
+    # flipped the winner, so the test holds what both share: no scan of the table, and the box keys
+    # are in the index condition, not a filter.
     assert 'Seq Scan on cluster_memberships' not in plan, plan
-    assert 'pk_cluster_memberships' in plan, plan
+    assert 'pk_cluster_memberships' in plan or 'ix_cluster_memberships_cluster' in plan, plan
+    condition = next(line for line in plan.splitlines() if 'Index Cond' in line)
+    assert 'subject_key = ANY' in condition, plan
 
 
 ITEM_CLUSTERS = 3
