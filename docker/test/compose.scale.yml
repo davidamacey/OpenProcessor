@@ -50,8 +50,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
+    # The proxy takes the port `front` gives up. A re-create of both starts them side by side, and
+    # without this order the proxy can start while the old front still holds the port ("port is
+    # already allocated"), which aborts the whole `up` and leaves the others in Created. The
+    # condition is service_started: the new front exists only after the old one is gone
+    # (https://docs.docker.com/compose/how-tos/startup-order/).
     depends_on:
       api:
         condition: service_healthy
+      front:
+        condition: service_started
     networks:
       - verify_net

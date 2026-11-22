@@ -51,3 +51,13 @@ def test_the_scale_overlay_recreates_every_service_that_held_the_proxys_port() -
     assert 'front' in holders
     assert holders <= set(SCALED_SERVICES)
     assert 'proxy' in SCALED_SERVICES
+
+
+def test_the_proxy_starts_only_after_the_service_that_gives_up_its_port() -> None:
+    """Re-creating front and proxy together must not let the proxy bind the port first."""
+    from compose._helpers import REPO_ROOT, _load_yaml
+
+    overlay = _load_yaml(REPO_ROOT / 'docker' / 'test' / 'compose.scale.yml')['services']
+    assert overlay['front']['ports'] == []
+    assert overlay['proxy']['depends_on']['front']['condition'] == 'service_started'
+    assert overlay['proxy']['depends_on']['api']['condition'] == 'service_healthy'
