@@ -30,6 +30,18 @@ describe('TopNav', () => {
     expect(header.className).toContain('backdrop-blur');
   });
 
+  it('the app-name link is a 24px target and the menu button a tooltipped icon', () => {
+    const el = render('/p/default/dashboard');
+    const name = [...el.querySelectorAll('a')].find(
+      (a) => a.textContent!.trim() === 'Cropwright',
+    )!;
+    expect(name.className).toContain('min-h-6');
+    expect(name.className).toContain('items-center');
+    expect(el.querySelector('[data-testid="nav-open"]')!.getAttribute('title')).toBe(
+      'Open navigation',
+    );
+  });
+
   it('orders the nav as the loop: Dashboard, Data, Workspace, Data quality, Model, Settings', () => {
     const nav = primary(render('/p/default/dashboard'));
     const links = [...nav.querySelectorAll('a')].map((a) => a.textContent!.trim());
