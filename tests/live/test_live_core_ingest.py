@@ -12,6 +12,7 @@ Assertions read the response and the stores (the core indexes), not only the env
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from typing import Any
 
@@ -62,9 +63,11 @@ OCR_RESULT_KEYS = ['image_id', 'matched_text']
 
 def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, core_opensearch: Any) -> None:
     image_id = f'core-{uuid.uuid4().hex[:8]}'
+    # The core index outlives a run and dedups by content hash, so each run ingests its own bytes.
+    jpeg = picture((200, 30 + secrets.randbelow(60), 30 + secrets.randbelow(60)), size=(640, 480))
     resp = api.post(
         '/ingest',
-        files={'image': (f'{image_id}.jpg', picture((200, 30, 30), size=(640, 480)), 'image/jpeg')},
+        files={'image': (f'{image_id}.jpg', jpeg, 'image/jpeg')},
         data={'image_id': image_id, 'enable_ocr': 'true', 'enable_faces': 'true'},
     )
     assert resp.status_code == 201, resp.text
@@ -92,7 +95,7 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, core_opensearch: 
     # The same bytes again are a duplicate by content hash, not a second set of documents.
     again = api.post(
         '/ingest',
-        files={'image': ('again.jpg', picture((200, 30, 30), size=(640, 480)), 'image/jpeg')},
+        files={'image': ('again.jpg', jpeg, 'image/jpeg')},
         data={'image_id': f'{image_id}-copy'},
     )
     assert again.status_code == 200, again.text

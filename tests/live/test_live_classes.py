@@ -172,11 +172,17 @@ def test_freeze_test_holdout_selects_a_deterministic_cohort(api: Any, api_client
     assert body['n_classes_covered'] >= 5
     assert len(body['test_holdout_sha']) == 64
 
-    assert count_rows(PROJECT_SLUG, 'item_state', 'holdout') == body['n_frozen']
-
+    # A freeze only adds held-out items (the fold keeps any live holdout_frozen claim), so a forced
+    # re-freeze over a cohort that changed since the first run leaves the earlier items held out too:
+    # the record and the stats agree with each other, and equal the freeze only on a first run.
+    held = count_rows(PROJECT_SLUG, 'item_state', 'holdout')
     stats = api_client.get('/test_holdout/stats')
     stats.raise_for_status()
-    assert stats.json()['total'] == body['n_frozen']
+    assert stats.json()['total'] == held
+    if already:
+        assert held >= body['n_frozen']
+    else:
+        assert held == body['n_frozen']
 
     # A second freeze without ?force must refuse rather than re-roll the
     # frozen set under a running experiment.
