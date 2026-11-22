@@ -8,18 +8,8 @@
    * ever sits on a served point.
    */
   import { onMount } from 'svelte';
-  import {
-    GPUInitializationError,
-    Map as MapLibreMap,
-    Marker,
-    NavigationControl,
-    setWorkerUrl,
-    type GeoJSONSource,
-  } from 'maplibre-gl';
-  // MapLibre 6 looks for its worker file next to the bundled library chunk, where Vite does
-  // not emit it; handing Vite the file makes the build copy it and gives its served URL.
-  import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
-  import 'maplibre-gl/dist/maplibre-gl.css';
+  import { Map as MapLibreMap, Marker } from 'maplibre-gl';
+  import { addRouteLine, createMap } from './mapSetup';
   import type { PhotoAlong, Track, TrackPoint } from '$contracts/ts/libraryWire';
   import { formatUtc } from '$lib/library/trackTime';
   import { rememberViewerOpener } from '$lib/library/viewerFocus';
@@ -34,9 +24,6 @@
   }
   let { meta, track, position, onpin }: Props = $props();
 
-  /** What a GeoJSON source takes; the served line is already a GeoJSON LineString. */
-  type GeoData = Parameters<GeoJSONSource['setData']>[0];
-
   /** Pins drawn on the map; the photos beyond it are still listed beside the map. */
   const MAX_PINS = 500;
 
@@ -45,13 +32,6 @@
   let marker: Marker | null = null;
   let noWebgl = $state(false);
   let ready = $state(false);
-
-  /** A colour token of app.css as MapLibre reads it (it takes `rgb(r, g, b)`). */
-  function tokenColour(name: string): string {
-    const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-    const parts = raw.match(/\d+(\.\d+)?/g);
-    return parts && parts.length >= 3 ? `rgb(${parts.slice(0, 3).join(',')})` : raw;
-  }
 
   function pinElement(photo: PhotoAlong): HTMLButtonElement {
     // The button is a 24 px target (WCAG 2.2, 2.5.8) around a smaller dot.
@@ -83,52 +63,12 @@
   }
 
   onMount(() => {
-    setWorkerUrl(workerUrl);
-    const [west, south, east, north] = track.bbox as [number, number, number, number];
-    try {
-      map = new MapLibreMap({
-        container,
-        style: {
-          version: 8,
-          sources: {
-            basemap: {
-              type: 'raster',
-              tiles: [meta.tile_url],
-              tileSize: 256,
-              attribution: meta.tile_attribution,
-            },
-          },
-          layers: [{ id: 'basemap', type: 'raster', source: 'basemap' }],
-        },
-        bounds: [
-          [west, south],
-          [east, north],
-        ],
-        fitBoundsOptions: { padding: 48, maxZoom: Math.max(1, meta.max_zoom - 2) },
-        maxZoom: meta.max_zoom + 3,
-      });
-    } catch (err) {
-      if (!(err instanceof GPUInitializationError)) throw err;
-      noWebgl = true;
-      return;
-    }
+    const bbox = track.bbox as [number, number, number, number];
+    map = createMap(container, meta, bbox, () => (noWebgl = true));
     const m = map;
-    m.addControl(new NavigationControl({ showCompass: false }), 'top-right');
-    m.on('error', (e) => {
-      if (e.error instanceof GPUInitializationError) noWebgl = true;
-    });
+    if (!m) return;
     m.on('load', () => {
-      m.addSource('track', {
-        type: 'geojson',
-        data: { type: 'Feature', properties: {}, geometry: track.line } as GeoData,
-      });
-      m.addLayer({
-        id: 'track-line',
-        type: 'line',
-        source: 'track',
-        layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': tokenColour('--color-accent'), 'line-width': 4 },
-      });
+      addRouteLine(m, 'track-line', track.line, '--color-accent', 4);
       for (const photo of track.photos_along.slice(0, MAX_PINS)) {
         new Marker({ element: pinElement(photo) })
           .setLngLat([photo.lon, photo.lat])
