@@ -5,7 +5,7 @@ locks in the plan's order (15a section 7): the entities (rank 4), then the photo
 the faces (rank 7). Each writer loads the live claims and machine edges of its subjects by set,
 folds them (:mod:`src.domain.fold_entity`, :mod:`src.domain.fold_face`) and writes the rows that
 differ (``IS DISTINCT FROM``). Every read is by set: one statement per table however many
-subjects (the member claims: one per entity).
+subjects.
 
 A keyword rename moves its descendants' paths: their rows are refolded after it. The act passes the
 whole subtree (:func:`src.db.repos.entities.keyword_subtree`) as its entity keys, so the
@@ -279,24 +279,21 @@ async def store_memberships(
     wanted_pairs = sorted(set(pairs))
     if not wanted_pairs:
         return 0
-    by_entity: dict[int, list[int]] = defaultdict(list)
-    for entity_key, photo_key in wanted_pairs:
-        by_entity[entity_key].append(photo_key)
-    sets = {'entities': sorted(by_entity), 'photos': sorted({p for _e, p in wanted_pairs})}
+    sets = {
+        'entities': sorted({e for e, _p in wanted_pairs}),
+        'photos': sorted({p for _e, p in wanted_pairs}),
+    }
     edges = {
         (r.entity_key, r.subject_key): EdgeView(r.entity_key, 'machine', r.weight)
         for r in await session.execute(_PHOTO_EDGES, {'p': project, **sets})
     }
     present = {(r.entity_key, r.subject_key) for r in await session.execute(_MEMBERS, sets)}
+    claims = await load_member_claims(session, wanted_pairs)
     keep: list[MembershipRow] = []
-    for entity_key, photos in sorted(by_entity.items()):
-        claims = await load_member_claims(session, entity_key, photos)
-        for photo_key in photos:
-            row = fold_membership(
-                entity_key, photo_key, claims[photo_key], edges.get((entity_key, photo_key))
-            )
-            if row is not None:
-                keep.append(row)
+    for pair in wanted_pairs:
+        row = fold_membership(*pair, claims[pair], edges.get(pair))
+        if row is not None:
+            keep.append(row)
     kept = {(r.entity_key, r.photo_key) for r in keep}
     drop = sorted((e, p) for e, p in wanted_pairs if (e, p) in present and (e, p) not in kept)
     written = await upsert_returning(

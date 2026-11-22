@@ -165,7 +165,7 @@ def run(coro: Any) -> Any:
 def _member_row(entity: int, photo: int, claim_id: int, kind: str = 'added') -> Row:
     builder = b.member_added if kind == 'added' else b.member_removed
     draft = builder(entity, photo_key=photo, photo_id=IMAGE, op_id=OP)
-    return Row(**draft_row(PROJECT, draft), claim_id=claim_id, at=T0, owner=photo)
+    return Row(**draft_row(PROJECT, draft), claim_id=claim_id, at=T0, owner=[entity, photo])
 
 
 def test_memberships_move_member_count_by_the_signed_change_in_one_statement() -> None:

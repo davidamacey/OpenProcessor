@@ -360,16 +360,23 @@ def test_the_entity_loader_uses_the_predicate_of_the_field_index_without_member_
     assert session.calls[0][1] == {'entities': [3, 4]}
 
 
-def test_the_member_loader_reads_one_entity_by_photo_never_by_entity_alone() -> None:
+def test_the_member_loader_reads_every_pair_in_one_statement_by_photo() -> None:
     added = claim_builders_entity.member_added(3, photo_key=5, photo_id=CROP, op_id=OP)
-    session = FakeSession(FakeResult([_gallery_row(added, 1, owner=5)]))
-    loaded = run(claims.load_member_claims(session, 3, [6, 5]))
+    other = claim_builders_entity.member_added(4, photo_key=5, photo_id=CROP, op_id=OP)
+    session = FakeSession(
+        FakeResult([_gallery_row(added, 1, owner=[3, 5]), _gallery_row(other, 2, owner=[4, 5])])
+    )
+    loaded = run(claims.load_member_claims(session, [(3, 6), (3, 5), (4, 6)]))
+    assert len(session.calls) == 1
     sql = _sql(session)
-    assert 'c.photo_key = ANY(:photos) AND c.subject_entity_key = :entity' in sql
+    assert 'ARRAY[c.subject_entity_key, c.photo_key] AS owner' in sql
+    assert 'c.photo_key = ANY(:photos) AND c.subject_entity_key = ANY(:entities)' in sql
     assert "c.kind IN ('member_added', 'member_removed')" in sql
-    assert session.calls[0][1] == {'photos': [5, 6], 'entity': 3}
-    assert [c.kind for c in loaded[5]] == [ClaimKind.MEMBER_ADDED]
-    assert loaded[6] == []
+    assert session.calls[0][1] == {'photos': [5, 6], 'entities': [3, 4]}
+    assert [c.kind for c in loaded[3, 5]] == [ClaimKind.MEMBER_ADDED]
+    assert loaded[3, 6] == loaded[4, 6] == []
+    assert (4, 5) not in loaded  # a pair not asked for is dropped
+    assert run(claims.load_member_claims(FakeSession(), [])) == {}
 
 
 def test_the_face_loader_reads_through_the_photos_and_answers_by_wire_id() -> None:

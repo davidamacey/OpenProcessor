@@ -111,15 +111,16 @@ _OF_ENTITY_FIELDS = text(
         "AND c.kind NOT IN ('member_added', 'member_removed')",
     )
 ).bindparams(bindparam('entities', type_=_KEYS))
-# The member claims of one entity on a set of photos, read by photo (``ix_claims_photo``): never through
-# ``ix_claims_entity``, which would read every member claim of an album of 100,000 photos.
+# The member claims of a set of entities on a set of photos, each under its (entity, photo) pair, read by
+# photo (``ix_claims_photo``): never through ``ix_claims_entity``, which would read every member claim
+# of an album of 100,000 photos.
 _OF_MEMBERS = text(
     _owned(
-        'c.photo_key',
-        'c.photo_key = ANY(:photos) AND c.subject_entity_key = :entity '
+        'ARRAY[c.subject_entity_key, c.photo_key]',
+        'c.photo_key = ANY(:photos) AND c.subject_entity_key = ANY(:entities) '
         "AND c.kind IN ('member_added', 'member_removed')",
     )
-).bindparams(bindparam('photos', type_=_KEYS))
+).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
 # The face claims of a set of faces, read through the photos that hold them (``ix_claims_photo``; no
 # index on subject_face_id is needed).
 _OF_FACES = text(
@@ -280,13 +281,24 @@ async def load_entity_claims(
 
 
 async def load_member_claims(
-    session: AsyncSession, entity_key: int, photo_keys: Iterable[int]
-) -> dict[int, list[Claim]]:
-    """The ``member_added`` and ``member_removed`` claims of one entity on each photo, withdraws
-    included, in claim order, read by photo (``ix_claims_photo``)."""
-    wanted = sorted(set(photo_keys))
-    params = {'photos': wanted, 'entity': entity_key}
-    return await _load_owned(session, _OF_MEMBERS, params, wanted)
+    session: AsyncSession, pairs: Iterable[tuple[int, int]]
+) -> dict[tuple[int, int], list[Claim]]:
+    """The ``member_added`` and ``member_removed`` claims of each (entity, photo) pair, withdraws
+    included, in claim order: one statement for the set, read by photo (``ix_claims_photo``). The
+    read covers every entity on every photo of the set; a pair not asked for is dropped."""
+    wanted = sorted(set(pairs))
+    claims: dict[tuple[int, int], list[Claim]] = {p: [] for p in wanted}
+    if not wanted:
+        return claims
+    params = {
+        'photos': sorted({p for _e, p in wanted}),
+        'entities': sorted({e for e, _p in wanted}),
+    }
+    for row in await session.execute(_OF_MEMBERS, params):
+        found = claims.get((row.owner[0], row.owner[1]))
+        if found is not None:
+            found.append(claim_from_row(row))
+    return claims
 
 
 async def load_face_claims(
