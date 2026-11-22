@@ -40,3 +40,4 @@ tests/db/test_label_op_reads_plans.py
 tests/db/test_policy_preview_plans.py
 tests/db/test_item_provenance_plans.py
 tests/db/test_item_vector_states_plans.py
+tests/db/test_card_counts_plans.py
