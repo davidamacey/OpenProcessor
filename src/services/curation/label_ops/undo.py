@@ -24,7 +24,7 @@ from src.db.repos.records import delete_operation_opinions, opinion_keys_of_oper
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import LiveOperation, withdraw_operation
 from src.domain.fold import fold_item
-from src.domain.label_ops import UndoOutcome, live_claims_of, undo_outcome
+from src.domain.label_ops import UndoOutcome, live_claims_of, opinion_undo_outcome, undo_outcome
 from src.services.curation.label_ops.store import (
     UNDO_PASSES_KEPT,
     LabelOpRecord,
@@ -114,12 +114,19 @@ async def _opinion_chunk(
     context: FoldContext,
     dry_run: bool,
 ) -> Counter[str]:
+    held = list(keys) if dry_run else await lock_items(session, keys)
+    seen = await see_items(session, project, held, context=context)
     if dry_run:
-        return Counter({UndoOutcome.RESTORED.value: len(keys)})
-    held = await lock_items(session, keys)
-    gone = await delete_operation_opinions(session, parse_op_id(op_id), held)
-    await apply(session, project, item_keys=gone, context=context)
-    return Counter({UndoOutcome.RESTORED.value: len(gone)})
+        counted = held
+    else:
+        counted = await delete_operation_opinions(session, parse_op_id(op_id), held)
+        await apply(session, project, item_keys=counted, context=context)
+    return Counter(
+        opinion_undo_outcome(seen[key].inputs.claims).value
+        if key in seen
+        else UndoOutcome.RESTORED.value
+        for key in counted
+    )
 
 
 async def _walk(

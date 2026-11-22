@@ -113,6 +113,19 @@ def undo_outcome(claims: Sequence[Claim], op_id: str, *, unresolved_without: boo
     return UndoOutcome.RESTORED
 
 
+def opinion_undo_outcome(claims: Sequence[Claim]) -> UndoOutcome:
+    """What undoing an operation of machine opinion rows (adoption, a loop's propagation) does for
+    the item whose every claim (withdraws included) is ``claims``.
+
+    The opinion rows are always deleted. A live class decision of a person or an import outranks
+    every opinion, so the item keeps the class it has: ``KEPT_CHANGED``, or ``KEPT_HOLDOUT`` when a
+    holdout freeze pinned it (a freeze is a class-layer claim and is checked first)."""
+    class_claims = [c for c in _live(claims) if KINDS[c.kind].layer is Layer.CLASS]
+    if any(c.kind is ClaimKind.HOLDOUT_FROZEN for c in class_claims):
+        return UndoOutcome.KEPT_HOLDOUT
+    return UndoOutcome.KEPT_CHANGED if class_claims else UndoOutcome.RESTORED
+
+
 __all__ = [
     'FLAG_ACT_KINDS',
     'LABEL_OP_ID_RE',
@@ -121,5 +134,6 @@ __all__ = [
     'competing_kinds',
     'live_claims_beside',
     'live_claims_of',
+    'opinion_undo_outcome',
     'undo_outcome',
 ]
