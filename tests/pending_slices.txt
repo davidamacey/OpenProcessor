@@ -26,5 +26,4 @@ frontend/e2e/live/test_writes.py::test_draw_move_delete_survive_a_redetect S8d
 
 # S7b-ii: the export selects through validated_export_query (the search form) and item_write_fields, which a record project has no state field for.
 # Card: 2_lanes/S7b-ii_export_cohort.md (table row "What an export selects today (search form)").
-tests/integration/test_export_preflight_roundtrip.py::test_include_classes_filter_actually_applies_to_a_real_export S7b-ii
 
