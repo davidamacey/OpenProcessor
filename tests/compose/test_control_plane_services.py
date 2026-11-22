@@ -22,6 +22,7 @@ NEW = (
     'periodic-worker',
     'open-vocab-worker',
     'cluster-worker',
+    'library-worker',
     'jobs-beat',
     'flower',
 )
@@ -31,6 +32,7 @@ CELERY_WORKERS = (
     'periodic-worker',
     'open-vocab-worker',
     'cluster-worker',
+    'library-worker',
 )
 # Python services that run the application image (db-migrate is the one that migrates).
 PYTHON_SERVICES = (
@@ -39,6 +41,7 @@ PYTHON_SERVICES = (
     'periodic-worker',
     'open-vocab-worker',
     'cluster-worker',
+    'library-worker',
     'jobs-beat',
     'flower',
     'curation-detection-worker',
@@ -61,6 +64,7 @@ SEARCH_SERVICE_USERS = (
 )
 NO_SEARCH_SERVICE = (
     'interactive-worker',
+    'library-worker',
     'jobs-beat',
     'flower',
     'curation-detection-worker',
@@ -265,6 +269,7 @@ def _overlay(path: str) -> dict[str, Any]:
 
 DEV_PYTHON = (
     'cluster-worker',
+    'library-worker',
     'db-migrate',
     'jobs-worker',
     'periodic-worker',
@@ -320,6 +325,23 @@ def test_cluster_worker_consumes_only_cluster_and_recycles_every_task() -> None:
     assert '-c 1' in cmd
     assert '--max-tasks-per-child=1' in cmd
     assert _svc('cluster-worker')['profiles'] == ['curation']
+
+
+def test_library_worker_consumes_only_library_and_recycles_every_task() -> None:
+    cmd = _command('library-worker')
+    assert '-Q library ' in cmd
+    assert '-c 1' in cmd
+    assert '--max-tasks-per-child=1' in cmd
+    assert 'profiles' not in _svc('library-worker')  # core: always up, so a library job never waits
+
+
+def test_library_worker_is_cpu_only_and_has_no_search_service() -> None:
+    svc = _svc('library-worker')
+    assert 'devices' not in str(svc.get('deploy', {}))
+    assert not any('GPU' in e or 'CUDA' in e for e in _env('library-worker'))
+    assert 'runtime' not in svc
+    assert 'OPENSEARCH_URL' not in _env('library-worker')
+    assert 'opensearch' not in _depends('library-worker')
 
 
 def test_cluster_worker_is_cpu_only() -> None:

@@ -939,7 +939,8 @@
     "gpu_train",
     "gpu_export",
     "gpu_eval",
-    "cluster"
+    "cluster",
+    "library"
   ],
   "retry_outcomes": [
     "interrupted",

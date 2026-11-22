@@ -58,6 +58,7 @@ def test_the_celery_workers_run_the_pool_healthcheck() -> None:
         'periodic-worker',
         'open-vocab-worker',
         'cluster-worker',
+        'library-worker',
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
         'model-export-worker',

@@ -19,6 +19,7 @@ POOLED = (
     'periodic-worker',
     'open-vocab-worker',
     'cluster-worker',
+    'library-worker',
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
     'curation-trainer',

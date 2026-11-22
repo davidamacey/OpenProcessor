@@ -32,6 +32,7 @@ class TaskQueues:
     GPU_EXPORT = 'gpu_export'
     GPU_EVAL = 'gpu_eval'
     CLUSTER = 'cluster'
+    LIBRARY = 'library'
 
     ALL: tuple[str, ...] = (
         JOBS,
@@ -45,6 +46,7 @@ class TaskQueues:
         GPU_EXPORT,
         GPU_EVAL,
         CLUSTER,
+        LIBRARY,
     )
 
 
@@ -62,6 +64,7 @@ QUEUE_PROFILE: dict[str, str] = {
     TaskQueues.GPU_EXPORT: 'export',
     TaskQueues.GPU_EVAL: 'evaluator',
     TaskQueues.CLUSTER: 'curation',
+    TaskQueues.LIBRARY: 'core',
 }
 
 # Queues whose tasks are not ``jobs`` rows (beat ticks): they have a route and no job kind.
