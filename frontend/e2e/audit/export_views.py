@@ -18,6 +18,8 @@ from typing import Any
 STEP_TIMEOUT_MS = 15_000
 EXPORT_READY = '[data-testid=export-class-count]'
 TRAINING_READY = '[data-testid=training-set-total-in]'
+CARD = '[data-testid=workspace-view] li button'
+PANEL_READY = '[data-testid=training-set-panel] li, [data-testid=training-set-panel] [data-testid=empty-state]'
 
 
 def build() -> list[Any]:
@@ -31,19 +33,25 @@ def build() -> list[Any]:
     def status(stub: Any, body: dict[str, Any]) -> None:
         stub.on('GET', r'/export/status(\?|$)', body)
 
+    def mount(stub: Any) -> None:
+        """The export page's reads and the training-set section it always carries."""
+        training.serve(stub)
+        split.register_export_mount(stub)
+
     def export_full(stub: Any) -> None:
         """A finished export, split counts, and no held-out test set yet."""
-        split.register_export_mount(stub)
+        mount(stub)
 
     def export_held_out(stub: Any) -> None:
         """The same export with a frozen test set of five objects."""
-        split.register_export_mount(stub)
+        mount(stub)
         stub.on('GET', r'/test_holdout/stats(\?|$)', sync.HOLDOUT_STATS)
         stub.on('GET', r'/stats/dataset(\?|$)', sync.STATS_DATASET)
 
     def export_empty(stub: Any) -> None:
         """A project with no classes and nothing exported."""
-        split.register_export_mount(stub)
+        mount(stub)
+        no_detectors(stub)
         stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
         stub.on('GET', r'/stats/classes(\?|$)', {'classes': [], 'thresholds': {}})
         stub.on('GET', r'/stats/dataset(\?|$)', {'total_crops': 0, 'validated': 0, 'by_source': []})
@@ -68,10 +76,20 @@ def build() -> list[Any]:
 
     def export_run(stub: Any) -> None:
         export_ready(stub)
-        stub.on('POST', r'/export/yolo$', sync.EXPORT_RESULT)
+        done = {
+            'status': 'success',
+            'last_run': sync.EXPORT_RESULT['finished_at'],
+            'export_name': sync.EXPORT_RESULT['export_name'],
+        }
+
+        def run(_request: Any, _match: Any) -> Any:
+            status(stub, done)
+            return (200, sync.EXPORT_RESULT)
+
+        stub.on('POST', r'/export/yolo$', run)
 
     def freeze_stale(stub: Any) -> None:
-        split.register_export_mount(stub)
+        mount(stub)
         stub.on(
             'POST',
             r'/test_holdout/freeze(\?|$)',
@@ -121,8 +139,7 @@ def build() -> list[Any]:
     def nothing_in_set(ts: Any) -> None:
         ts.in_set = []
 
-    def no_detector(stub: Any) -> None:
-        training.serve(stub)
+    def no_detectors(stub: Any) -> None:
         stub.on(
             'GET',
             r'/training_set(\?|$)',
@@ -138,15 +155,33 @@ def build() -> list[Any]:
             ),
         )
 
+    def no_detector(stub: Any) -> None:
+        training.serve(stub)
+        no_detectors(stub)
+
     def clusters_to_review(stub: Any) -> None:
         filters.serve(stub, [])
+
+    def nothing_to_review(stub: Any) -> None:
+        filters.serve(stub, [])
+        stub.on(
+            'GET',
+            r'/clusters(\?|$)',
+            fixtures.cluster_list(
+                sort_options=filters.SORT_OPTIONS, flag_vocabulary=filters.FLAG_VOCAB
+            ),
+        )
+
+    def open_refine(page: Any) -> None:
+        page.get_by_role('button', name='Refine').click()
+        page.get_by_label('Validation').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
     base = '/p/default'
     held = (
         states.State('held-out', export_held_out, EXPORT_READY),
         states.State('empty', export_empty, '[data-testid=empty-state]'),
         states.State('blocked', export_blocked, '[data-testid=export-blocking-reasons]'),
-        states.State('ready', export_ready, EXPORT_READY),
+        states.State('ready', export_ready, PANEL_READY),
     )
 
     return [
@@ -173,7 +208,7 @@ def build() -> list[Any]:
         states.View(
             'export-run-complete',
             f'{base}/export',
-            (states.State('full', export_run, EXPORT_READY, run_export),),
+            (states.State('full', export_run, PANEL_READY, run_export),),
         ),
         states.View(
             'export-training-set-states',
