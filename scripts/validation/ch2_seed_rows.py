@@ -404,20 +404,26 @@ def seed_vectors(ctx: SeedContext) -> None:
     conn.commit()
 
 
-BOX_STATE_CYCLE: Final = (
-    'proposed', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted',
-    'rejected', 'rejected', 'rejected', 'false_positive',
-)  # fmt: skip
 BOX_DETECTORS: Final = ('det_a', 'det_b', 'det_c')
+
+
+def box_state_cycle() -> tuple[str, ...]:
+    """The box states the seed cycles through, mostly accepted, with every other state present."""
+    from src.config.region_state import RegionStatus
+
+    return (
+        'proposed', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted',
+        'rejected', 'rejected', 'rejected', RegionStatus.FALSE_POSITIVE.value,
+    )  # fmt: skip
 
 
 def plan_boxes(n: int) -> list[tuple[str, str, str]]:
     """``(box id, state, detector)`` of each region box of item ``n`` (0-based): ``b0`` always, ``b1`` on
     one item in four; states and detectors cycle so every page of every state exists at size."""
+    cycle = box_state_cycle()
     count = 2 if n % 4 == 0 else 1
     return [
-        (f'b{o}', BOX_STATE_CYCLE[(n + o) % len(BOX_STATE_CYCLE)], BOX_DETECTORS[(n + o) % 3])
-        for o in range(count)
+        (f'b{o}', cycle[(n + o) % len(cycle)], BOX_DETECTORS[(n + o) % 3]) for o in range(count)
     ]
 
 
