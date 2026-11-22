@@ -44,6 +44,37 @@ if TYPE_CHECKING:
 
 # The image and digest of the Postgres service in docker-compose.yml.
 POSTGRES_IMAGE = 'pgvector/pgvector:0.8.7-pg18-trixie@sha256:ab49524d18df7200b74ac9a475e1db6297fc1eb57da4c214c63d10ecc4b754fa'
+# The server's start-up, as the postgres service of docker-compose.yml where it shapes a plan or
+# a limit (``random_page_cost``, ``max_connections``, ``shared_buffers``, ``shm_size``: Docker's
+# default /dev/shm is 64 MB), and the settings PostgreSQL's own guide gives for a database that may
+# be lost (https://www.postgresql.org/docs/18/non-durability.html): the data directory in memory
+# (``with_tmpfs_mount``, https://testcontainers-python.readthedocs.io/en/latest/core/README.html),
+# no fsync, no full-page writes. Seeding a library at 100,000 photos is WAL traffic, and every
+# ``DROP DATABASE`` (one per module) makes the server run an immediate checkpoint and wait for it
+# (``CheckpointDone``): on a disk those flushed every worker's dirty pages and the workers waited on
+# one another (``WALWrite``, ``WalSync``) until connections timed out. ``synchronous_commit`` stays on:
+# with it off VACUUM cannot mark the pages of a table it has just seen loaded all-visible (the commit
+# record is not yet flushed), the visibility map stays empty, and the plan tests that expect an
+# index-only scan get a sequential one.
+SHM_SIZE = '256m'
+PG_VOLUME = '/var/lib/postgresql'
+SERVER_COMMAND = [
+    'postgres',
+    '-c',
+    'random_page_cost=1.1',
+    '-c',
+    'max_connections=400',
+    '-c',
+    'shared_buffers=512MB',
+    '-c',
+    'fsync=off',
+    '-c',
+    'full_page_writes=off',
+    '-c',
+    'max_wal_size=8GB',
+    '-c',
+    'checkpoint_timeout=1h',
+]
 URL_ENV = 'OP_TEST_DATABASE_URL'
 _PASSWORDS = {
     'app': 'op-test-app-password',
@@ -92,15 +123,18 @@ class _ContainerHolder:
         try:
             from testcontainers.community.postgres import PostgresContainer
 
-            container = PostgresContainer(
-                POSTGRES_IMAGE,
-                username='op_super',
-                password=_PASSWORDS['super'],
-                dbname='postgres',
-                driver=None,
-            ).with_command(
-                ['postgres', '-c', 'random_page_cost=1.1']
-            )  # as docker-compose.yml: the plans are production's
+            container = (
+                PostgresContainer(
+                    POSTGRES_IMAGE,
+                    username='op_super',
+                    password=_PASSWORDS['super'],
+                    dbname='postgres',
+                    driver=None,
+                    shm_size=SHM_SIZE,
+                )
+                .with_command(SERVER_COMMAND)
+                .with_tmpfs_mount(PG_VOLUME)
+            )
             container.start()
         except Exception as exc:  # any start failure is reported as unavailable
             self.error = f'cannot start the test PostgreSQL container: {type(exc).__name__}: {exc}'
