@@ -1,4 +1,4 @@
--- alembic revision: 0017e_training_detectors
+-- alembic revision: 0018a_embedding_space_columns
 --
 -- PostgreSQL database dump
 --
@@ -1686,10 +1686,7 @@ CREATE TABLE public.embedding_spaces (
     dim integer NOT NULL,
     role text NOT NULL,
     status text NOT NULL,
-    index_role text NOT NULL,
     vector_field text NOT NULL,
-    state_field text,
-    nested_path text,
     revision bigint DEFAULT '1'::bigint NOT NULL,
     built_by_job_id uuid,
     ready_at timestamp with time zone,
@@ -1699,7 +1696,6 @@ CREATE TABLE public.embedding_spaces (
     vector_table text NOT NULL,
     vector_index jsonb NOT NULL,
     CONSTRAINT ck_embedding_spaces_dim CHECK (((dim >= 8) AND (dim <= 4096))),
-    CONSTRAINT ck_embedding_spaces_index_role CHECK ((index_role = ANY (ARRAY['images'::text, 'items'::text]))),
     CONSTRAINT ck_embedding_spaces_primary_is_ready CHECK (((role <> 'primary'::text) OR (status = 'ready'::text))),
     CONSTRAINT ck_embedding_spaces_role CHECK ((role = ANY (ARRAY['primary'::text, 'optional'::text, 'candidate'::text]))),
     CONSTRAINT ck_embedding_spaces_space_key CHECK ((space_key ~ '^[a-z][a-z0-9_]{2,47}$'::text)),
@@ -3005,21 +3001,6 @@ ALTER TABLE ONLY public.project_classes FORCE ROW LEVEL SECURITY;
 
 
 --
--- Name: project_indexes; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.project_indexes (
-    project_id uuid NOT NULL,
-    role text NOT NULL,
-    index_name text NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_project_indexes_role CHECK ((role = ANY (ARRAY['images'::text, 'items'::text])))
-);
-
-ALTER TABLE ONLY public.project_indexes FORCE ROW LEVEL SECURITY;
-
-
---
 -- Name: project_keymaps; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -3121,7 +3102,6 @@ CREATE TABLE public.projects (
     paused_at timestamp with time zone,
     paused_by text,
     origin jsonb,
-    index_prefix text NOT NULL,
     storage_prefix text NOT NULL,
     model_prefix text NOT NULL,
     mlflow_experiment text NOT NULL,
@@ -3295,24 +3275,6 @@ CREATE TABLE public.region_text_runs (
 );
 
 ALTER TABLE ONLY public.region_text_runs FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: search_projection_tasks; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.search_projection_tasks (
-    id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid NOT NULL,
-    kind text NOT NULL,
-    payload jsonb NOT NULL,
-    job_id uuid,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    done_at timestamp with time zone,
-    CONSTRAINT ck_search_projection_tasks_kind CHECK ((kind = ANY (ARRAY['class_rename'::text, 'class_merge'::text, 'cluster_partition'::text])))
-);
-
-ALTER TABLE ONLY public.search_projection_tasks FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -4656,14 +4618,6 @@ ALTER TABLE ONLY public.project_classes
 
 
 --
--- Name: project_indexes pk_project_indexes; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_indexes
-    ADD CONSTRAINT pk_project_indexes PRIMARY KEY (project_id, role);
-
-
---
 -- Name: project_keymaps pk_project_keymaps; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4757,14 +4711,6 @@ ALTER TABLE ONLY public.region_text_consensus_members
 
 ALTER TABLE ONLY public.region_text_runs
     ADD CONSTRAINT pk_region_text_runs PRIMARY KEY (id);
-
-
---
--- Name: search_projection_tasks pk_search_projection_tasks; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.search_projection_tasks
-    ADD CONSTRAINT pk_search_projection_tasks PRIMARY KEY (id);
 
 
 --
@@ -5052,7 +4998,7 @@ ALTER TABLE ONLY public.embedding_spaces
 --
 
 ALTER TABLE ONLY public.embedding_spaces
-    ADD CONSTRAINT uq_embedding_spaces_vector_field UNIQUE (project_id, index_role, vector_field);
+    ADD CONSTRAINT uq_embedding_spaces_vector_field UNIQUE (project_id, vector_field);
 
 
 --
@@ -5181,14 +5127,6 @@ ALTER TABLE ONLY public.partition_clusters
 
 ALTER TABLE ONLY public.photos
     ADD CONSTRAINT uq_photos_image_id UNIQUE (project_id, image_id);
-
-
---
--- Name: project_indexes uq_project_indexes_index_name; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_indexes
-    ADD CONSTRAINT uq_project_indexes_index_name UNIQUE (index_name);
 
 
 --
@@ -5747,6 +5685,13 @@ CREATE INDEX ix_item_state_excluded_reason ON public.item_state USING btree (pro
 
 
 --
+-- Name: ix_item_state_held_back; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_held_back ON public.item_state USING btree (project_id, class_source, class_confidence) INCLUDE (class_id, excluded, review_dismissed_at, holdout, audit_sample, class_validated) WHERE (excluded OR (review_dismissed_at IS NOT NULL) OR holdout OR audit_sample OR class_validated);
+
+
+--
 -- Name: ix_item_state_photo_rank; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6073,13 +6018,6 @@ CREATE INDEX ix_region_text_consensus_groups_run ON public.region_text_consensus
 --
 
 CREATE INDEX ix_region_text_runs_project ON public.region_text_runs USING btree (project_id, started_at DESC);
-
-
---
--- Name: ix_search_projection_tasks_pending; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_search_projection_tasks_pending ON public.search_projection_tasks USING btree (created_at) WHERE (done_at IS NULL);
 
 
 --
@@ -8058,14 +7996,6 @@ ALTER TABLE ONLY public.project_classes
 
 
 --
--- Name: project_indexes fk_project_indexes_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.project_indexes
-    ADD CONSTRAINT fk_project_indexes_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
 -- Name: project_keymaps fk_project_keymaps_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -8239,22 +8169,6 @@ ALTER TABLE ONLY public.region_text_runs
 
 ALTER TABLE ONLY public.region_text_runs
     ADD CONSTRAINT fk_region_text_runs_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
-
-
---
--- Name: search_projection_tasks fk_search_projection_tasks_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.search_projection_tasks
-    ADD CONSTRAINT fk_search_projection_tasks_job_id_jobs FOREIGN KEY (job_id) REFERENCES public.jobs(id) ON DELETE SET NULL;
-
-
---
--- Name: search_projection_tasks fk_search_projection_tasks_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.search_projection_tasks
-    ADD CONSTRAINT fk_search_projection_tasks_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -9636,13 +9550,6 @@ CREATE POLICY p_project_classes_project ON public.project_classes USING ((( SELE
 
 
 --
--- Name: project_indexes p_project_indexes_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_project_indexes_project ON public.project_indexes USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
 -- Name: project_keymaps p_project_keymaps_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9710,13 +9617,6 @@ CREATE POLICY p_region_text_consensus_members_project ON public.region_text_cons
 --
 
 CREATE POLICY p_region_text_runs_project ON public.region_text_runs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
--- Name: search_projection_tasks p_search_projection_tasks_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_search_projection_tasks_project ON public.search_projection_tasks USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -9915,12 +9815,6 @@ ALTER TABLE public.probe_predictions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.project_classes ENABLE ROW LEVEL SECURITY;
 
 --
--- Name: project_indexes; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.project_indexes ENABLE ROW LEVEL SECURITY;
-
---
 -- Name: project_keymaps; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9979,12 +9873,6 @@ ALTER TABLE public.region_text_consensus_members ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.region_text_runs ENABLE ROW LEVEL SECURITY;
-
---
--- Name: search_projection_tasks; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.search_projection_tasks ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: stream_worker_claims; Type: ROW SECURITY; Schema: public; Owner: -
