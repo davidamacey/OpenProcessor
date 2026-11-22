@@ -125,9 +125,9 @@
         {crop}
         selected={sel.has(crop.id)}
         onclick={(c, e) => clickSelect(c, e)}
-        onacceptVlm={(c) => onacceptVlm?.(c)}
-        onrejectVlm={(c) => onrejectVlm?.(c)}
-        ondetail={(c) => ondetail?.(c)}
+        {onacceptVlm}
+        {onrejectVlm}
+        {ondetail}
         {onsimilar}
         chipsAbove={scoreOf?.(crop) != null || !!cornerBadge}
       />

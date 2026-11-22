@@ -67,3 +67,11 @@ def test_one_frozen_class_reads_as_one_class(stub, page, app_url):
     }
     _open(stub, page, app_url, holdout=holdout)
     expect(page.get_by_text('5 test crops across 1 class.', exact=False)).to_be_visible()
+
+
+def test_a_training_set_card_offers_no_button_that_does_nothing(stub, page, app_url):
+    _open(stub, page, app_url)
+    grid = page.get_by_test_id('training-set-grid-in')
+    expect(grid.locator('button[data-crop-id]')).to_have_count(3)
+    expect(grid.get_by_role('button', name='Show crop details')).to_have_count(0)
+    expect(grid.get_by_role('button', name='Accept VLM suggestion')).to_have_count(0)
