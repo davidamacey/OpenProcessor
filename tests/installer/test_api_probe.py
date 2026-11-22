@@ -65,11 +65,16 @@ def _run_probe(
     srv = HTTPServer(('127.0.0.1', 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     try:
-        src = _probe_source().replace(
-            'http://127.0.0.1:8000', f'http://127.0.0.1:{srv.server_port}'
-        )
         return subprocess.run(
-            [sys.executable, '-c', src, curation, vlm, faces],
+            [
+                sys.executable,
+                '-c',
+                _probe_source(),
+                curation,
+                vlm,
+                faces,
+                f'http://127.0.0.1:{srv.server_port}',
+            ],
             check=False,
             capture_output=True,
             text=True,
@@ -110,3 +115,12 @@ def test_health_waits_for_the_vlm_before_the_functional_probe() -> None:
     body = text[text.index('run_health() {') :]
     body = body[: body.index('\n}\n')]
     assert body.index('VLM_PORT') < body.index('_API_PROBE_PY')
+
+
+def test_health_probes_through_the_front_not_a_hardcoded_port() -> None:
+    """api-py listens on 4613; users reach the Rust front `api` on 8000."""
+    text = (REPO_ROOT / 'setup-openprocessor.sh').read_text()
+    assert '127.0.0.1:8000' not in _probe_source()
+    body = text[text.index('run_health() {') :]
+    body = body[: body.index('\n}\n')]
+    assert '"$_API_PROBE_PY" "$cur" "$vlm_on" "$faces_on" "http://api:8000"' in body
