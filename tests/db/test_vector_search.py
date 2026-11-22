@@ -168,6 +168,34 @@ def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(
     assert (kept, missing) == (100, 100)  # 400 and 400 rows qualify; each count stops at the cap
 
 
+def test_the_box_space_unembedded_count_probes_boxes_and_vectors_by_key(
+    pg: PgDatabase, search_world: World
+) -> None:
+    """The items with no searchable box: each item of the project is asked for a box by the
+    ``(item_key, box_id)`` key and the box's vector by the vector table's primary key; the count
+    stops at its cap."""
+    table = search_world.box_space.vector_table
+
+    async def run(session: _Session) -> int:
+        return await vector_search.count_unembedded(
+            session,
+            search_world.project,
+            target=Target.BOX,
+            table=table,
+            where='',
+            params={},
+            cap=100,
+        )
+
+    missing, plans = _plan_run(pg, run)
+    _no_scan_of(plans, table)
+    _no_scan_of(plans, 'public.box_state')
+    for plan in plans:
+        assert 'Limit' in plan, plan  # the cap is a LIMIT inside the count
+        assert 'uq_box_state_item_box' in plan, plan
+    assert missing == 100  # a fifth of the items have no vectored box; the count stops at the cap
+
+
 def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
