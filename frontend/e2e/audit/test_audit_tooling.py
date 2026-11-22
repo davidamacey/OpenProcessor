@@ -520,6 +520,27 @@ def test_a_run_writes_the_pictures_and_the_json_and_exits_zero_on_a_clean_page(
     assert code == 0
 
 
+def test_a_state_that_fails_to_open_once_is_opened_again(fixture_site):
+    attempts: list[int] = []
+
+    def flaky(_stub):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise collect_controls.PlaywrightError('net::ERR_FAILED')
+
+    view = states.View('fixture', '/', (states.State('full', flaky),))
+
+    def open_it() -> int:
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch()
+            session = collect_controls.Session(browser, fixture_site, view, view.states[0], 1440)
+            session.reopen()
+            browser.close()
+        return len(attempts)
+
+    assert run_outside_the_event_loop(open_it) == 2
+
+
 def test_a_run_exits_non_zero_when_a_check_fails(fixture_site, tmp_path, monkeypatch):
     view = states.View('fixture', '/', (states.State('full', lambda _stub: None),))
     monkeypatch.setattr(states, 'uncovered_routes', lambda _views: ['/p/[project]/ghost'])

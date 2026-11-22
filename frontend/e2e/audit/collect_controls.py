@@ -41,6 +41,7 @@ states = importlib.import_module(
 WIDTHS = (1440, 430)
 NARROW = 430
 MIN_TARGET_PX = 24
+OPEN_ATTEMPTS = 2
 STUB_GAP_STATUS = 501  # the harness stub's answer to a request nobody registered
 VIEWPORT_HEIGHT = 1000
 NAV_TIMEOUT_MS = 20_000
@@ -315,8 +316,19 @@ class Session:
         self.stub_gaps: list[str] = []  # of the pages this session has already closed
 
     def reopen(self) -> None:
+        """Open the state on a fresh page; one retry, since a busy server sometimes drops a first
+        navigation and that must not cost a whole view its results."""
         if self.log is not None:
             self.stub_gaps += self.log.stub_gaps
+        for attempt in range(OPEN_ATTEMPTS):
+            try:
+                self._open()
+                return
+            except PlaywrightError:
+                if attempt == OPEN_ATTEMPTS - 1:
+                    raise
+
+    def _open(self) -> None:
         self.close()
         self.context = audit_context(self.browser, self.width)
         self.page = self.context.new_page()
