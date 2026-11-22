@@ -99,6 +99,7 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `opensearch` | none | 4607 | The global `visual_search_*` k-NN indexes of the core routes; a curation project owns no index |
 | `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record. Row-level security scopes every project query. Internal only |
 | `valkey` | none | | Valkey 9: the Celery broker and the event wake-ups. Internal only, password required |
+| `volumes-init` | none | | One-shot: makes the `projects`, `training_runs` and `landing` folders in the state and store volumes before any service mounts them; every mounter waits for it (Docker copies an image folder into an empty volume once per container, and parallel copies raced on a fresh install) |
 | `db-migrate` | none | | One-shot: Alembic upgrade and the migration of the global OpenSearch indexes; the API and every worker wait for it and refuse to start at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker` | none | | Celery workers for the `jobs` (default concurrency 4), `interactive` (label operations, concurrency 2), `periodic` and `open_vocab` queues |
 | `jobs-beat` | none | | The beat scheduler, one replica (`src/tasks/beat_schedule.py`: reaper, ingest dispatch, open-vocabulary sweep, serving inventory, near-duplicate rescore, cluster refresh and the rest) |

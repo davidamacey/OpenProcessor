@@ -211,6 +211,8 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       triton-server:
         condition: service_started
       # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
@@ -284,6 +286,8 @@ services:
       start_period: 60s
       retries: 5
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       api-py:
         condition: service_healthy
     networks:
@@ -457,6 +461,8 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -577,6 +583,34 @@ services:
     networks:
       - triton_net
 
+  # One-shot: populates the two shared volumes before any service mounts them. Docker copies an
+  # image folder's files into an EMPTY named volume at the first mount, and every container that
+  # finds the volume empty copies on its own, so a fresh install's parallel creates raced
+  # ("failed to mkdir .../_data/projects: file exists", moby/moby#43068); a `volume.subpath` mount
+  # (frame-engine, api: `projects`) also needs its folder to exist before the mount. Every service
+  # that mounts either volume waits for this one to complete, so the volumes are never empty when
+  # they meet a second container.
+  # https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container
+  # https://docs.docker.com/reference/compose-file/services/#depends_on
+  volumes-init:
+    image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
+    logging: *default-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: "no"
+    mem_reservation: 32m
+    command:
+      - sh
+      - -c
+      - mkdir -p /var/lib/openprocessor/projects /var/lib/openprocessor/training_runs /data/store/landing
+    volumes:
+      - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store
+    networks:
+      - triton_net
+
   # One-shot: Alembic, then the OpenSearch step. Every other Python service waits on it (completed).
   db-migrate:
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
@@ -687,6 +721,8 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -751,6 +787,8 @@ services:
         reservations:
           memory: 512m
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -823,6 +861,8 @@ services:
         reservations:
           memory: 512m
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -881,6 +921,8 @@ services:
       start_period: 60s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -939,6 +981,8 @@ services:
       start_period: 60s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -1302,6 +1346,8 @@ services:
       start_period: 60s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -1356,6 +1402,8 @@ services:
       start_period: 60s
       retries: 3
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       api:
         condition: service_healthy
       db-migrate:
@@ -1428,6 +1476,8 @@ services:
         reservations:
           memory: 2g
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -1499,6 +1549,8 @@ services:
         reservations:
           memory: 2g
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       api:
         condition: service_healthy
       db-migrate:
@@ -1566,6 +1618,8 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
@@ -1717,6 +1771,8 @@ services:
               capabilities:
                 - gpu
     depends_on:
+      volumes-init:
+        condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       postgres:
