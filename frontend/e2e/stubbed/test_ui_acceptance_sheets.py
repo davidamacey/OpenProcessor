@@ -1,0 +1,258 @@
+"""The helpers of the UI acceptance run (`e2e/live/test_ui_label_train.py`), without a backend.
+
+The run needs a live stack, a hosted model and a GPU, so only its pure helpers are tested here:
+the contact sheet a cluster's crops are written to (in the file layout of the sheet exchange the
+research judge uses), the verdict a judge writes back and how it is refused, the run settings read
+from the environment, and the multipart body of an ingest call that repeats the `images` field.
+
+The helpers live in `e2e/live/`, which is not on the stubbed tier's import path (its modules import
+the live conftest), so they are loaded by file path, as `e2e/conftest.py` loads `pending_rust`.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+
+LIVE_DIR = Path(__file__).resolve().parents[1] / 'live'
+
+
+def _load(name: str):
+    module = sys.modules.get(name)
+    if module is None:
+        spec = importlib.util.spec_from_file_location(name, LIVE_DIR / f'{name}.py')
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+sheets = _load('ui_acceptance_sheets')
+api = _load('ui_acceptance_api')
+
+
+def _png(colour: tuple[int, int, int], size: tuple[int, int] = (80, 60)) -> bytes:
+    buf = io.BytesIO()
+    Image.new('RGB', size, colour).save(buf, format='PNG')
+    return buf.getvalue()
+
+
+def _crops(n: int) -> list[tuple[str, bytes]]:
+    return [(f'crop-{i}', _png((10 * i, 40, 200 - 10 * i))) for i in range(1, n + 1)]
+
+
+def _manifest(n: int = 8) -> dict:
+    return sheets.build_sheet('c01-abcd', _crops(n), {'cluster_uid': 'cl-1'}).manifest
+
+
+# -- the sheet ----------------------------------------------------------------
+
+
+def test_sheet_has_one_cell_per_crop_and_a_prompt_that_asks_the_three_questions():
+    sheet = sheets.build_sheet('c01-abcd', _crops(8), {'cluster_uid': 'cl-1'})
+
+    assert [c['cell'] for c in sheet.manifest['cells']] == list(range(1, 9))
+    assert [c['crop_id'] for c in sheet.manifest['cells']] == [f'crop-{i}' for i in range(1, 9)]
+    assert sheet.manifest['sheet_id'] == 'c01-abcd'
+    assert sheet.manifest['cluster_uid'] == 'cl-1'
+    for ask in ('make and model', 'outliers', 'split'):
+        assert ask in sheet.prompt
+    assert '8 numbered cells' in sheet.prompt
+    for key in ('"class_name"', '"outliers"', '"split"'):
+        assert key in sheet.prompt
+
+
+@pytest.mark.parametrize('n', [1, 5, 6, 7, 24])
+def test_sheet_image_holds_exactly_the_grid_the_manifest_names(n):
+    sheet = sheets.build_sheet('c01-abcd', _crops(n))
+    cols, rows = sheet.manifest['grid']
+
+    assert cols * rows >= n > cols * (rows - 1)
+    with Image.open(io.BytesIO(sheet.png)) as img:
+        assert img.size == (cols * sheets.THUMB_PX, rows * sheets.THUMB_PX)
+
+
+def test_sheet_refuses_no_crops_too_many_crops_and_bytes_that_are_not_an_image():
+    with pytest.raises(ValueError, match='no crops'):
+        sheets.build_sheet('c01-abcd', [])
+    with pytest.raises(ValueError, match='at most'):
+        sheets.build_sheet('c01-abcd', _crops(sheets.MAX_CELLS + 1))
+    with pytest.raises(ValueError, match='crop-bad'):
+        sheets.build_sheet('c01-abcd', [('crop-bad', b'not an image')])
+
+
+def test_write_sheet_uses_the_exchange_layout_and_keeps_crop_ids_off_the_judge_files(tmp_path):
+    sheet = sheets.build_sheet('c01-abcd', _crops(3))
+    sheets.write_sheet(tmp_path, sheet)
+
+    assert (tmp_path / 'pending' / 'c01-abcd.png').read_bytes() == sheet.png
+    assert (tmp_path / 'pending' / 'c01-abcd.prompt.txt').read_text() == sheet.prompt + '\n'
+    assert json.loads((tmp_path / 'manifests' / 'c01-abcd.json').read_text()) == sheet.manifest
+    assert 'crop-1' not in (tmp_path / 'pending' / 'c01-abcd.prompt.txt').read_text()
+    assert sorted(p.name for p in (tmp_path / 'pending').iterdir()) == [
+        'c01-abcd.png',
+        'c01-abcd.prompt.txt',
+    ]
+
+
+# -- the verdict ---------------------------------------------------------------
+
+
+def test_verdict_maps_outlier_cells_back_to_crop_ids():
+    verdict = sheets.parse_verdict(
+        _manifest(), '{"class_name": "Toyota Corolla", "outliers": [3, 5], "split": false}'
+    )
+
+    assert verdict.class_name == 'Toyota Corolla'
+    assert verdict.class_slug == 'toyota_corolla'
+    assert verdict.outlier_crop_ids == ('crop-3', 'crop-5')
+    assert verdict.split is False
+
+
+def test_verdict_accepts_a_reply_in_a_code_fence_and_dedupes_outlier_cells():
+    verdict = sheets.parse_verdict(
+        _manifest(),
+        'Here you go:\n```json\n{"class_name": "Ford F-150", "outliers": [2, 2, 1], "split": true}\n```',
+    )
+
+    assert verdict.class_slug == 'ford_f_150'
+    assert verdict.outlier_crop_ids == ('crop-1', 'crop-2')
+    assert verdict.split is True
+
+
+@pytest.mark.parametrize(
+    ('reply', 'message'),
+    [
+        ('{"class_name": "", "outliers": [], "split": false}', 'class_name'),
+        ('{"class_name": "   ", "outliers": [], "split": false}', 'class_name'),
+        ('{"class_name": "!!!", "outliers": [], "split": false}', 'class_name'),
+        ('{"outliers": [], "split": false}', 'class_name'),
+        ('{"class_name": 7, "outliers": [], "split": false}', 'class_name'),
+        ('{"class_name": "A B", "outliers": [0], "split": false}', 'outliers'),
+        ('{"class_name": "A B", "outliers": [9], "split": false}', 'outliers'),
+        ('{"class_name": "A B", "outliers": ["2"], "split": false}', 'outliers'),
+        ('{"class_name": "A B", "outliers": [true], "split": false}', 'outliers'),
+        ('{"class_name": "A B", "outliers": 2, "split": false}', 'outliers'),
+        (
+            '{"class_name": "A B", "outliers": [1, 2, 3, 4, 5, 6, 7, 8], "split": true}',
+            'every cell',
+        ),
+        ('{"class_name": "A B", "outliers": []}', 'split'),
+        ('{"class_name": "A B", "outliers": [], "split": "no"}', 'split'),
+        ('no json here', 'JSON'),
+        ('{"class_name": ', 'JSON'),
+    ],
+)
+def test_verdict_is_refused_with_a_message_naming_the_field(reply, message):
+    with pytest.raises(sheets.VerdictError, match=message):
+        sheets.parse_verdict(_manifest(8), reply)
+
+
+def test_read_verdict_waits_for_the_judge_then_reads_the_file_and_refuses_a_bad_one(tmp_path):
+    sheet = sheets.build_sheet('c01-abcd', _crops(4), {'cluster_uid': 'cl-1'})
+    sheets.write_sheet(tmp_path, sheet)
+
+    assert sheets.read_verdict(tmp_path, 'c01-abcd') is None
+
+    (tmp_path / 'verdicts').mkdir()
+    (tmp_path / 'verdicts' / 'c01-abcd.json').write_text(
+        '{"class_name": "Kia Rio", "outliers": [4], "split": false}'
+    )
+    verdict = sheets.read_verdict(tmp_path, 'c01-abcd')
+    assert verdict is not None and verdict.outlier_crop_ids == ('crop-4',)
+
+    (tmp_path / 'verdicts' / 'c01-abcd.json').write_text(
+        '{"class_name": "Kia Rio", "outliers": [5], "split": false}'
+    )
+    with pytest.raises(sheets.VerdictError, match='c01-abcd'):
+        sheets.read_verdict(tmp_path, 'c01-abcd')
+
+
+def test_class_slug_is_the_registry_name_rule():
+    assert sheets.class_slug(' BMW 3-Series (E90) ') == 'bmw_3_series_e90'
+    assert sheets.class_slug('traffic light') == 'traffic_light'
+    assert sheets.class_slug('---') == ''
+
+
+# -- run settings ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize('stage', [None, '', 'train', 'PREPARE', ' apply '])
+def test_no_stage_or_an_unknown_one_means_the_run_is_skipped(stage):
+    environ = {} if stage is None else {'OP_UI_ACCEPTANCE_STAGE': stage}
+    environ['OP_UI_ACCEPTANCE_RUN'] = 'w4-run'
+
+    assert api.run_config(environ) is None
+
+
+def test_a_stage_needs_a_run_name_and_the_run_folder_follows_it(tmp_path):
+    environ = {
+        'OP_UI_ACCEPTANCE_STAGE': 'prepare',
+        'OP_UI_ACCEPTANCE_DIR': str(tmp_path),
+        'OP_UI_ACCEPTANCE_DATA_ROOT': str(tmp_path / 'photos'),
+    }
+    with pytest.raises(api.ConfigError, match='OP_UI_ACCEPTANCE_RUN'):
+        api.run_config(environ)
+    with pytest.raises(api.ConfigError, match='OP_UI_ACCEPTANCE_RUN'):
+        api.run_config({**environ, 'OP_UI_ACCEPTANCE_RUN': '../escape'})
+
+    cfg = api.run_config({**environ, 'OP_UI_ACCEPTANCE_RUN': 'w4-run'})
+    assert cfg is not None
+    assert (cfg.stage, cfg.run, cfg.run_dir) == ('prepare', 'w4-run', tmp_path / 'w4-run')
+    assert cfg.train_gpu != '1'
+    assert cfg.manifest == tmp_path / 'photos' / 'manifests' / 'setp200.txt'
+
+
+def test_no_folder_is_built_in_and_the_sample_folder_is_needed_only_to_prepare(tmp_path):
+    base = {'OP_UI_ACCEPTANCE_STAGE': 'apply', 'OP_UI_ACCEPTANCE_RUN': 'w4-run'}
+    with pytest.raises(api.ConfigError, match='OP_UI_ACCEPTANCE_DIR'):
+        api.run_config(base)
+
+    base['OP_UI_ACCEPTANCE_DIR'] = str(tmp_path)
+    assert api.run_config(base) is not None
+    with pytest.raises(api.ConfigError, match='OP_UI_ACCEPTANCE_DATA_ROOT'):
+        api.run_config({**base, 'OP_UI_ACCEPTANCE_STAGE': 'prepare'})
+
+
+def test_the_training_gpu_one_is_refused():
+    environ = {
+        'OP_UI_ACCEPTANCE_STAGE': 'apply',
+        'OP_UI_ACCEPTANCE_RUN': 'w4-run',
+        'OP_UI_ACCEPTANCE_TRAIN_GPU': '1',
+    }
+    with pytest.raises(api.ConfigError, match='GPU'):
+        api.run_config(environ)
+
+
+# -- the ingest call -------------------------------------------------------------
+
+
+def test_multipart_body_repeats_the_images_field_and_carries_the_source():
+    body, content_type = api.multipart_body(
+        [('a.jpg', b'AAA'), ('b.jpg', b'BBB')], {'source': 'ui-acceptance'}
+    )
+    boundary = content_type.split('boundary=')[1]
+
+    assert content_type.startswith('multipart/form-data; boundary=')
+    assert body.count(f'--{boundary}\r\n'.encode()) == 3
+    assert body.endswith(f'--{boundary}--\r\n'.encode())
+    assert body.count(b'name="images"; filename=') == 2
+    assert b'filename="a.jpg"' in body and b'filename="b.jpg"' in body
+    assert b'name="source"\r\n\r\nui-acceptance\r\n' in body
+    assert b'AAA' in body and b'BBB' in body
+
+
+def test_a_poll_returns_the_first_truthy_probe_and_fails_after_its_bound():
+    seen = iter([None, 0, 'ready'])
+    assert api.poll('x', lambda: next(seen), timeout_s=5.0, step_s=0.0) == 'ready'
+
+    with pytest.raises(AssertionError, match='waiting for never'):
+        api.poll('never', lambda: None, timeout_s=0.05, step_s=0.01)
