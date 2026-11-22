@@ -1,0 +1,211 @@
+"""The reads behind the library's track and video routes. Every function takes a session inside
+``project_tx``; a list is paged by a served keyset cursor, never by ``OFFSET``.
+
+- the track list: ``ix_media_tracks_start`` (``project_id``, ``start_utc DESC``, ``track_key DESC``);
+- a track by its wire id: ``uq_media_tracks_track_id``; its video by the primary key of ``library_videos``;
+- a page of points: the primary key ``(track_key, seq)``;
+- the photos along a track: the GiST index ``ix_photo_state_location`` inside the track's box, then the
+  time filter, one statement;
+- the video list: ``ix_library_videos_recent`` (``project_id``, ``video_key DESC``).
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.db.queries.keyset import SortKey, keyset_clause, order_terms, sort_spec
+from src.db.queries.totals import scalar_in_budget
+from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+TRACK_SORT = sort_spec(
+    'library_tracks',
+    [SortKey('t.start_utc', 'timestamptz', 'desc')],
+    tiebreak='t.track_key',
+    tiebreak_kind='bigint',
+)
+VIDEO_SORT = sort_spec(
+    'library_videos', [], tiebreak='v.video_key', tiebreak_kind='bigint', direction='desc'
+)
+PHOTOS_ALONG_MAX = 200
+
+_CARD = (
+    't.track_key, t.track_id, t.source_kind, t.device, t.file_name, t.start_utc, t.end_utc, '
+    't.n_points, t.min_lon, t.min_lat, t.max_lon, t.max_lat, v.video_id'
+)
+
+
+def _track_filter(
+    time_from: dt.datetime | None, time_to: dt.datetime | None
+) -> tuple[str, dict[str, Any]]:
+    parts, params = [], {}
+    if time_from is not None:
+        parts.append('AND t.end_utc >= :time_from')
+        params['time_from'] = time_from
+    if time_to is not None:
+        parts.append('AND t.start_utc <= :time_to')
+        params['time_to'] = time_to
+    return ' '.join(parts), params
+
+
+async def track_total(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    time_from: dt.datetime | None,
+    time_to: dt.datetime | None,
+) -> Total:
+    """The tracks in range, counted to the cap inside the budget (``unknown`` when it ran over)."""
+    where, params = _track_filter(time_from, time_to)
+    statement = text(
+        'SELECT count(*) FROM (SELECT 1 FROM media_tracks t WHERE t.project_id = :project '  # nosec B608  fixed column lists, the sort's own text and bound parameters
+        f'{where} LIMIT :cap) c'
+    )
+    counted = await scalar_in_budget(
+        session, statement, {'project': project_id, 'cap': TOTAL_CAP + 1, **params}, COUNT_BUDGET_MS
+    )
+    return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
+
+
+async def tracks_page(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    time_from: dt.datetime | None,
+    time_to: dt.datetime | None,
+    after: Sequence[Any] | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Up to ``limit`` track cards after the cursor, newest first, with the keys a cursor is made of."""
+    where, params = _track_filter(time_from, time_to)
+    keyset = keyset_clause(TRACK_SORT, after)
+    rows = await session.execute(
+        text(
+            f'SELECT {_CARD}, {TRACK_SORT.select_list()} FROM media_tracks t '  # nosec B608  fixed column lists, the sort's own text and bound parameters
+            'LEFT JOIN library_videos v ON v.video_key = t.video_key '
+            f'WHERE t.project_id = :project {where} {"AND " + keyset.sql if keyset.sql else ""} '
+            f'ORDER BY {order_terms(TRACK_SORT)} LIMIT :limit'
+        ),
+        {'project': project_id, 'limit': limit, **params, **keyset.params},
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def track_by_id(
+    session: AsyncSession, project_id: uuid.UUID, track_id: uuid.UUID
+) -> dict[str, Any] | None:
+    """The card of one track (``uq_media_tracks_track_id``), or ``None``."""
+    row = (
+        await session.execute(
+            text(
+                f'SELECT {_CARD}, t.simplified FROM media_tracks t '  # nosec B608  fixed column lists, the sort's own text and bound parameters
+                'LEFT JOIN library_videos v ON v.video_key = t.video_key '
+                'WHERE t.project_id = :project AND t.track_id = :track_id'
+            ),
+            {'project': project_id, 'track_id': track_id},
+        )
+    ).first()
+    return None if row is None else dict(row._mapping)
+
+
+async def cards_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, track_keys: Sequence[int]
+) -> list[dict[str, Any]]:
+    """The cards of tracks just stored (the primary key), newest first."""
+    if not track_keys:
+        return []
+    rows = await session.execute(
+        text(
+            f'SELECT {_CARD} FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '  # nosec B608  fixed column lists, the sort's own text and bound parameters
+            'WHERE t.project_id = :project AND t.track_key = ANY(:keys) '
+            'ORDER BY t.start_utc DESC, t.track_key DESC'
+        ),
+        {'project': project_id, 'keys': list(track_keys)},
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def points_page(
+    session: AsyncSession, track_key: int, *, after_seq: int, limit: int
+) -> list[dict[str, Any]]:
+    """The points after ``after_seq`` in time order (the primary key), at most ``limit``."""
+    rows = await session.execute(
+        text(
+            'SELECT seq, t_utc, lat, lon, alt_m, speed_mps FROM media_track_points '
+            'WHERE track_key = :track_key AND seq > :after ORDER BY seq LIMIT :limit'
+        ),
+        {'track_key': track_key, 'after': after_seq, 'limit': limit},
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def photos_along(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    box: tuple[float, float, float, float],
+    start_utc: dt.datetime,
+    end_utc: dt.datetime,
+) -> list[dict[str, Any]]:
+    """The visible photos inside a track's box (``ix_photo_state_location``, the GiST index) and time
+    span, oldest first, at most :data:`PHOTOS_ALONG_MAX`."""
+    west, south, east, north = box
+    rows = await session.execute(
+        text(
+            'SELECT p.image_id, s.taken_utc, s.lat, s.lon FROM photo_state s '
+            'JOIN photos p ON p.photo_key = s.photo_key '
+            'WHERE s.project_id = :project AND s.lat IS NOT NULL '
+            'AND point(s.lon, s.lat) <@ box(point(:west, :south), point(:east, :north)) '
+            'AND s.taken_utc BETWEEN :start AND :end '
+            'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived '
+            'ORDER BY s.taken_utc, s.photo_key LIMIT :limit'
+        ),
+        {
+            'project': project_id,
+            'west': west,
+            'south': south,
+            'east': east,
+            'north': north,
+            'start': start_utc.replace(tzinfo=None),
+            'end': end_utc.replace(tzinfo=None),
+            'limit': PHOTOS_ALONG_MAX,
+        },
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def video_total(session: AsyncSession, project_id: uuid.UUID) -> Total:
+    """The videos, counted to the cap inside the budget."""
+    statement = text(
+        'SELECT count(*) FROM (SELECT 1 FROM library_videos v WHERE v.project_id = :project '
+        'LIMIT :cap) c'
+    )
+    counted = await scalar_in_budget(
+        session, statement, {'project': project_id, 'cap': TOTAL_CAP + 1}, COUNT_BUDGET_MS
+    )
+    return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
+
+
+async def videos_page(
+    session: AsyncSession, project_id: uuid.UUID, *, after: Sequence[Any] | None, limit: int
+) -> list[dict[str, Any]]:
+    """Up to ``limit`` videos after the cursor, newest scan first (the columns a row of the list shows)."""
+    keyset = keyset_clause(VIDEO_SORT, after)
+    rows = await session.execute(
+        text(
+            f"SELECT v.video_id, v.path, v.capture ->> 'taken_local' AS taken_local, v.duration_s, "  # nosec B608  fixed column lists, the sort's own text and bound parameters
+            f'v.codec, v.has_track, {VIDEO_SORT.select_list()} FROM library_videos v '
+            f'WHERE v.project_id = :project {"AND " + keyset.sql if keyset.sql else ""} '
+            f'ORDER BY {order_terms(VIDEO_SORT)} LIMIT :limit'
+        ),
+        {'project': project_id, 'limit': limit, **keyset.params},
+    )
+    return [dict(r._mapping) for r in rows]

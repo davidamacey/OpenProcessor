@@ -264,15 +264,17 @@ async def _scan_gpx(
         counts.refused += 1
         return
     async with ctx.session() as session:
-        counts.segments += await store_segments(
-            session,
-            project_id,
-            source_kind='gpx_file',
-            video_key=None,
-            file_name=entry.path.name,
-            device=creator,
-            segments=segments,
-            policy=policy,
+        counts.segments += len(
+            await store_segments(
+                session,
+                project_id,
+                source_kind='gpx_file',
+                video_key=None,
+                file_name=entry.path.name,
+                device=creator,
+                segments=segments,
+                policy=policy,
+            )
         )
     counts.gpx_files += 1
 
