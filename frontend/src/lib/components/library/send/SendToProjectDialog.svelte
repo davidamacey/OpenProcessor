@@ -162,7 +162,9 @@
   const reason = $derived(
     targetWire === null
       ? target === 'existing'
-        ? 'Choose a project first'
+        ? workspaces.length === 0
+          ? 'You have no labelling project yet: choose "A new project"'
+          : 'Choose a project first'
         : 'Name the new project first'
       : check === 'checking'
         ? 'Counting what would be copied'

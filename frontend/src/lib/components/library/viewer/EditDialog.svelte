@@ -26,6 +26,8 @@
     onclose: () => void;
     /** What the preview says while no valid edit is entered. */
     idleText?: string;
+    /** Why Apply is off while the fields are not a valid edit, in this dialog's words. */
+    disabledReason?: string;
     children: Snippet;
   }
   let {
@@ -37,6 +39,7 @@
     onapply,
     onclose,
     idleText = 'Fill in the fields to see what this will change.',
+    disabledReason = 'Fill in the fields first',
     children,
   }: Props = $props();
 
@@ -47,7 +50,7 @@
   );
   const reason = $derived(
     !valid
-      ? 'Fill in the fields first'
+      ? disabledReason
       : session.status === 'checking'
         ? 'Checking what this will change'
         : preview !== null && preview.n_media === 0

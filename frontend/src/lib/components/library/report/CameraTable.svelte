@@ -7,6 +7,7 @@
   import type { CameraRow } from '$contracts/ts/libraryWire';
   import { formatCount } from '$lib/format/count';
   import { formatDateOnly } from '$lib/format/date';
+  import { formatLocalTime } from '$lib/library/metadataFormat';
   import { breakdown, cameraName, OFFSET_LABELS, SOURCE_LABELS } from './reportRows';
 
   let { cameras }: { cameras: CameraRow[] } = $props();
@@ -56,9 +57,13 @@
     {:else if col.id === 'videos'}
       {formatCount(row.videos)}
     {:else if col.id === 'first'}
-      <span title={row.first_taken ?? ''}>{formatDateOnly(row.first_taken)}</span>
+      <span title={row.first_taken ? formatLocalTime(row.first_taken) : ''}
+        >{formatDateOnly(row.first_taken)}</span
+      >
     {:else if col.id === 'last'}
-      <span title={row.last_taken ?? ''}>{formatDateOnly(row.last_taken)}</span>
+      <span title={row.last_taken ? formatLocalTime(row.last_taken) : ''}
+        >{formatDateOnly(row.last_taken)}</span
+      >
     {:else if col.id === 'sources'}
       {@render lines(row.time_sources, SOURCE_LABELS)}
     {:else}
