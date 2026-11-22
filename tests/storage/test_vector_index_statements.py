@@ -54,5 +54,7 @@ def test_the_migration_spells_the_four_target_codes_as_vector_ddl_does() -> None
     source = Path('src/db/migrations/versions/0014_vector_cutover.py').read_text()
     case = dict(re.findall(r"WHEN '(\w+)' THEN '(\w)'", source))
     case['item_text'] = re.search(r"ELSE '(\w)'", source).group(1)  # type: ignore[union-attr]
-    assert case == {t.value: c for t, c in vector_ddl.TARGET_CODES.items()}
-    assert set(case) == {t.value for t in Target}
+    # 0019 adds the face target (code x) after this revision: it makes no vector table
+    known = {t: c for t, c in vector_ddl.TARGET_CODES.items() if t is not Target.FACE}
+    assert case == {t.value: c for t, c in known.items()}
+    assert set(case) == {t.value for t in Target} - {Target.FACE.value}

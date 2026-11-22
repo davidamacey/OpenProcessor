@@ -33,6 +33,8 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
         paused_at=row.paused_at.isoformat() if row.paused_at is not None else None,
         paused_by=row.paused_by,
         storage_prefix=row.storage_prefix,
+        kind=row.kind,  # type: ignore[arg-type]  # the table CHECK is the closed set
+        reserved=row.reserved,
     )
 
 

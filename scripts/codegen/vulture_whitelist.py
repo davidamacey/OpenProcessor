@@ -266,3 +266,9 @@ _.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a
 _.SendToProjectResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectJobResult  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
+_.require_library  # src/services/library/scope.py FastAPI dependency of every library route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.visibility  # src/domain/library_visibility.py the visibility of one photo: first caller lane GF (chapter 4); entry removed by that lane
+_.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
+_.LIBRARY_SOURCE_SCAN  # src/config/advisory_locks.py advisory lock class of the source scan: first caller lane L-N10 (chapter 4); entry removed by that lane

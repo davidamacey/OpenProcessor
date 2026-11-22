@@ -1,0 +1,38 @@
+"""Offline project records of each kind, bound the way a request binds its project."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import TYPE_CHECKING
+
+import pytest
+
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import bind_project
+from src.config.projects import ProjectRecord, new_project_record
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+@pytest.fixture
+def library_record() -> ProjectRecord:
+    return replace(new_project_record('memories', base_curation_config()), kind='library')
+
+
+@pytest.fixture
+def workspace_record() -> ProjectRecord:
+    return new_project_record('cats', base_curation_config())
+
+
+@pytest.fixture
+def bound_library(library_record: ProjectRecord) -> Iterator[ProjectRecord]:
+    with bind_project(library_record):
+        yield library_record
+
+
+@pytest.fixture
+def bound_workspace(workspace_record: ProjectRecord) -> Iterator[ProjectRecord]:
+    with bind_project(workspace_record):
+        yield workspace_record

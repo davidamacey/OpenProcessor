@@ -7775,6 +7775,7 @@
               "project_building",
               "project_deleting",
               "project_failed",
+              "project_not_library",
               "project_busy",
               "slug_taken",
               "slug_retired",
@@ -40446,7 +40447,8 @@
           "item",
           "box",
           "frame",
-          "item_text"
+          "item_text",
+          "face"
         ],
         "title": "Target",
         "type": "string"

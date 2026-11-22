@@ -41,7 +41,7 @@ class UpgradeRun(Base):
     finished_at: Mapped[dt.datetime | None]
 
 
-PURGE_KINDS = ('faces', 'ocr')
+PURGE_KINDS = ('faces', 'ocr', 'photos', 'person', 'project', 'identity_text')
 # Every count is a number or a flag, so a record cannot carry an id, a name or text.
 COUNTS_ONLY = (
     "jsonb_typeof(counts) = 'object' AND NOT jsonb_path_exists("

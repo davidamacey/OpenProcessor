@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import _library_plan as library
 import _near_dup_plan as near_dup
 import _region_text_plan as region_text
 import _research_plan as research
@@ -213,6 +214,14 @@ UNPROTECTED |= storage.UNPROTECTED
 FOREIGN_KEYS |= storage.ALL_FOREIGN_KEYS
 NAMED_CHECKS |= storage.NAMED_CHECKS_0012
 NAMED_CHECKS |= storage.NAMED_CHECKS_0017C
+TABLES |= library.TABLES
+UNIQUE_CONSTRAINTS |= library.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= library.PARTIAL_INDEXES
+PLAIN_INDEXES |= library.PLAIN_INDEXES
+NAMED_CHECKS |= library.NAMED_CHECKS
+POLICIES |= library.POLICIES
+UNPROTECTED |= library.UNPROTECTED
+FOREIGN_KEYS |= library.FOREIGN_KEYS
 
 
 @pytest.fixture(scope='module')

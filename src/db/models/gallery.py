@@ -7,6 +7,7 @@ claims folded into ``entity_state``.
 
 import datetime as dt
 import uuid
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -18,9 +19,10 @@ from sqlalchemy import (
     LargeBinary,
     Numeric,
     UniqueConstraint,
+    func,
     text,
 )
-from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION
+from sqlalchemy.dialects.postgresql import DOUBLE_PRECISION, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
@@ -76,17 +78,23 @@ class EntityEdge(Base):
     """A machine link of a subject to an entity: a result."""
 
     __tablename__ = 'entity_edges'
-    __table_args__ = (
-        fk_index('entity_edges', 'project_id'),
-        check('subject_kind', in_list('subject_kind', EDGE_SUBJECT_KINDS)),
-    )
+    __table_args__ = (check('subject_kind', in_list('subject_kind', EDGE_SUBJECT_KINDS)),)
 
     entity_key: Mapped[int] = _entity_key()
     project_id: Mapped[uuid.UUID] = project_column()
     subject_kind: Mapped[str] = mapped_column(primary_key=True)
     subject_key: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
+    analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'), primary_key=True)
     weight: Mapped[float | None] = mapped_column(REAL)
+
+
+# L-P1, ER-a: the edges of one face or photo, the erasure delete
+Index(
+    'ix_entity_edges_subject',
+    EntityEdge.project_id,
+    EntityEdge.subject_kind,
+    EntityEdge.subject_key,
+)
 
 
 class EntityState(Base):
@@ -101,7 +109,6 @@ class EntityState(Base):
             postgresql_nulls_not_distinct=True,
             postgresql_where=text("kind = 'keyword'"),
         ),
-        fk_index('entity_state', 'project_id'),
         fk_index('entity_state', 'parent_key', partial=True),
         fk_index('entity_state', 'cover_photo_key', partial=True),
         check('sort', 'sort IS NULL OR ' + in_list('sort', ALBUM_SORTS)),
@@ -129,12 +136,19 @@ class EntityState(Base):
     updated_at: Mapped[dt.datetime]
 
 
+# L-A5, L-P2: the people, album and keyword lists
+Index(
+    'ix_entity_state_list',
+    EntityState.project_id,
+    EntityState.kind,
+    EntityState.member_count.desc(),
+    EntityState.entity_key,
+)
+
+
 class MembershipState(Base):
     __tablename__ = 'membership_state'
-    __table_args__ = (
-        fk_index('membership_state', 'project_id'),
-        check('source', in_list('source', MEMBERSHIP_SOURCES)),
-    )
+    __table_args__ = (check('source', in_list('source', MEMBERSHIP_SOURCES)),)
 
     entity_key: Mapped[int] = _entity_key()
     project_id: Mapped[uuid.UUID] = project_column()
@@ -143,6 +157,15 @@ class MembershipState(Base):
     source: Mapped[str]
     position: Mapped[float | None] = mapped_column(Numeric())
     weight: Mapped[float | None] = mapped_column(REAL)
+
+
+# L-A2, L-A3, ER-a: a photo's albums and keywords, the keyword facet, the erasure delete by subject
+Index(
+    'ix_membership_state_subject',
+    MembershipState.project_id,
+    MembershipState.subject_kind,
+    MembershipState.subject_key,
+)
 
 
 class FaceState(Base):
@@ -169,7 +192,6 @@ class PhotoState(Base):
     """Fold of photo and media claims over the capture data: what the timeline and map read."""
 
     __tablename__ = 'photo_state'
-    __table_args__ = (fk_index('photo_state', 'project_id'),)
 
     photo_key: Mapped[int] = _photo_key()
     project_id: Mapped[uuid.UUID] = project_column()
@@ -191,12 +213,49 @@ class PhotoState(Base):
     updated_at: Mapped[dt.datetime]
 
 
+_TAKEN = (
+    PhotoState.project_id,
+    PhotoState.taken_local.desc().nulls_last(),
+    PhotoState.photo_key.desc(),
+)
+# L-A3: the timeline, locate, neighbours and every default-ordered list (the effective value)
+Index('ix_photo_state_taken', *_TAKEN)
+# L-A1, L-A2, L-A5: the Favourites album and its count
+Index('ix_photo_state_favourite', *_TAKEN, postgresql_where=text('favourite'))
+# L-A3, L-F2: the Hidden and Archived lists
+Index('ix_photo_state_hidden_archived', *_TAKEN, postgresql_where=text('hidden OR archived'))
+# L-A1: the trash list, newest trashed first, and the daily expiry
+Index(
+    'ix_photo_state_trashed',
+    PhotoState.project_id,
+    PhotoState.trashed_at.desc(),
+    PhotoState.photo_key.desc(),
+    postgresql_where=text('trashed_at IS NOT NULL'),
+)
+# L-A3: the order "added"
+Index('ix_photo_state_added', PhotoState.project_id, PhotoState.photo_key.desc())
+# L-A6: the library map cells and the photos along a track
+Index(
+    'ix_photo_state_location',
+    func.point(PhotoState.lon, PhotoState.lat),
+    postgresql_using='gist',
+    postgresql_where=text('lat IS NOT NULL'),
+)
+
+
 class PhotoFile(Base):
     """The other files of one photo (motion, edited, recipe, raw, sidecar)."""
 
     __tablename__ = 'photo_files'
     __table_args__ = (
         fk_index('photo_files', 'project_id'),
+        # ER-a: the shared-original count before a kept original is removed
+        Index(
+            'ix_photo_files_sha256',
+            'project_id',
+            'content_sha256',
+            postgresql_where=text('content_sha256 IS NOT NULL'),
+        ),
         check('role', in_list('role', FILE_ROLES)),
         check('source_state', in_list('source_state', SOURCE_STATES)),
     )
@@ -208,6 +267,7 @@ class PhotoFile(Base):
     size_bytes: Mapped[int] = mapped_column(BigInteger)
     content_sha256: Mapped[bytes | None] = mapped_column(LargeBinary)
     source_state: Mapped[str] = mapped_column(server_default='present')
+    recipe: Mapped[Any | None] = mapped_column(JSONB)
 
 
 class PhotoDerivative(Base):
@@ -240,7 +300,11 @@ class PhotoPlace(Base):
     """A result of the effective position: recomputed when a position claim changes it."""
 
     __tablename__ = 'photo_places'
-    __table_args__ = (fk_index('photo_places', 'project_id'),)
+    __table_args__ = (
+        fk_index('photo_places', 'project_id'),
+        # L-A6: the place filter and the place lists with counts
+        Index('ix_photo_places_filter', 'project_id', 'country_code', 'admin1', 'geonames_id'),
+    )
 
     photo_key: Mapped[int] = _photo_key()
     project_id: Mapped[uuid.UUID] = project_column()

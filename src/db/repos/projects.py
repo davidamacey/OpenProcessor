@@ -93,6 +93,8 @@ class ProjectRow:
     updated_at: dt.datetime
     created_by: str
     created_by_user_id: uuid.UUID | None
+    kind: str
+    reserved: bool
 
 
 @dataclass(frozen=True)
@@ -135,6 +137,8 @@ def _row(project: Project) -> ProjectRow:
         updated_at=project.updated_at,
         created_by=project.created_by,
         created_by_user_id=project.created_by_user_id,
+        kind=project.kind,
+        reserved=project.reserved,
     )
 
 

@@ -124,6 +124,13 @@ class PhotoProvenance(Base):
             postgresql_where=text('import_id IS NOT NULL'),
         ),
         fk_index('photo_provenance', 'combine_job_id', partial=True),
+        # ER-b: the copies of an erased library photo in other projects, by (slug, image id)
+        Index(
+            'ix_photo_provenance_origin',
+            'origin_project_slug',
+            'origin_image_id',
+            postgresql_where=text('origin_image_id IS NOT NULL'),
+        ),
         check('kind', in_list('kind', PROVENANCE_KINDS)),
         check('label_state', 'label_state IS NULL OR ' + in_list('label_state', LABEL_STATES)),
         check('import_kind', "(kind = 'import') = (import_id IS NOT NULL)"),
@@ -185,6 +192,14 @@ class PhotoCapture(Base):
     heading_deg: Mapped[float | None] = mapped_column(REAL)
     location_precision: Mapped[str | None]
     burst_id: Mapped[str | None]
+    camera_serial: Mapped[str | None]
+    software: Mapped[str | None]
+    title: Mapped[str | None]
+    caption: Mapped[str | None]
+    keywords_read: Mapped[list[str] | None] = mapped_column(ARRAY(Text()))
+    gps_speed_mps: Mapped[float | None] = mapped_column(REAL)
+    gps_direction_ref: Mapped[str | None]
+    gps_datum: Mapped[str | None]
 
 
 Index(
@@ -198,4 +213,11 @@ Index(
     func.point(PhotoCapture.lon, PhotoCapture.lat),
     postgresql_using='gist',
     postgresql_where=text('lat IS NOT NULL'),
+)
+# L-M2: batch time shift by camera
+Index(
+    'ix_photo_capture_serial',
+    PhotoCapture.project_id,
+    PhotoCapture.camera_serial,
+    postgresql_where=text('camera_serial IS NOT NULL'),
 )
