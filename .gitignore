@@ -377,6 +377,7 @@ FILES_CHANGED.txt
 
 # Backup folders (git history is sufficient)
 backups/
+db-backups/
 
 # ============================================================================
 # Security and Credentials

@@ -15,7 +15,7 @@ ensure_bind_mount_dirs() {
     local root="${1:-.}"
     ( umask 077; mkdir -p "$root/secrets/vlm" )
     ensure_control_plane_secrets "$root" || return 1
-    mkdir -p "$root/data/source" "$root/cache/huggingface" "$root/cache/vllm" "$root/backups/postgres"
+    mkdir -p "$root/data/source" "$root/cache/huggingface" "$root/cache/vllm" "$root/db-backups"
     # test_images is only mounted by the checkout (dev) overlay.
     if [[ -f "$root/src/main.py" ]]; then
         mkdir -p "$root/test_images"

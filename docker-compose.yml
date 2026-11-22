@@ -797,7 +797,7 @@ services:
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
-      - ${OP_DB_BACKUP_DIR:-./backups/postgres}:/backups/postgres
+      - ${OP_DB_BACKUP_DIR:-./db-backups}:/backups/postgres
       - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro

@@ -2859,7 +2859,7 @@ do_install() {
 
     local d
     ensure_control_plane_secrets "$OP_DIR" || die "could not create the control-plane secrets under ${OP_DIR}/secrets"
-    for d in models pytorch_models data data/samples data/source cache cache/huggingface cache/vllm backups/postgres; do
+    for d in models pytorch_models data data/samples data/source cache cache/huggingface cache/vllm db-backups; do
         mkdir -p "${OP_DIR}/${d}"
     done
     assert_compose_config
@@ -3050,7 +3050,7 @@ main() {
             _OP_SCRATCH="$(mktemp -d)"
             if [[ "$DIR_STATE" != fresh ]]; then
                 tar -C "$OP_REAL_DIR" --exclude=./models --exclude=./pytorch_models --exclude=./data \
-                    --exclude=./cache --exclude=./backups --exclude=./.git -cf - . | tar -C "$_OP_SCRATCH" -xf -
+                    --exclude=./cache --exclude=./backups --exclude=./db-backups --exclude=./.git -cf - . | tar -C "$_OP_SCRATCH" -xf -
             fi
             OP_DIR="$_OP_SCRATCH"
         else

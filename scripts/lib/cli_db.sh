@@ -17,7 +17,7 @@ _DB_APP_SERVICES=(
 _db_backup_dir() {
     local dir="${1:-}"
     [[ -n "$dir" ]] || dir="$(_env_value OP_DB_BACKUP_DIR)"
-    [[ -n "$dir" ]] || dir="$PROJECT_DIR/backups/postgres"
+    [[ -n "$dir" ]] || dir="$PROJECT_DIR/db-backups"
     [[ "$dir" == /* ]] || dir="$PROJECT_DIR/$dir"
     echo "$dir"
 }
