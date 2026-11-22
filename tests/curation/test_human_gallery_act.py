@@ -15,8 +15,10 @@ from collections.abc import AsyncIterator, Sequence
 from typing import Any
 
 import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import IntegrityError
 
+from src.db.repos import entities
 from src.db.repos.claims import OperationClaim
 from src.db.repos.records import LabelOperationRow, RecordNotFoundError
 from src.domain import claim_builders_entity as entity, claim_builders_face as face_builders
@@ -393,6 +395,64 @@ def test_a_replayed_act_appends_nothing_and_a_photo_gone_is_skipped(
     assert first.missing == human.GallerySubjects(photo_keys=(3,))
     keys = [[(c.op_id, c.kind, c.subject) for c in a['claims']] for a in rec.applied]
     assert keys[0] == keys[1]
+
+
+class _EntityTable:
+    """The ``entities`` table as far as ``create_entity`` reaches it: the unique wire id, a server
+    default when none is given, and ``ON CONFLICT DO NOTHING``."""
+
+    def __init__(self) -> None:
+        self.rows: dict[object, int] = {}
+
+    async def execute(self, statement: Any, _params: Any = None) -> Any:
+        compiled = statement.compile(dialect=postgresql.dialect())
+        if statement.is_insert:
+            entity_id = compiled.params.get('entity_id') or uuid.uuid4()
+            if entity_id in self.rows and 'ON CONFLICT' not in str(compiled):
+                raise IntegrityError('insert', {}, Exception('uq_entities_entity_id'))
+            self.rows.setdefault(entity_id, 100 + len(self.rows))
+            return _Answer(self.rows[entity_id], entity_id)
+        ((key, entity_id),) = (
+            (self.rows[v], v) for v in compiled.params.values() if v in self.rows
+        )
+        return _Answer(key, entity_id)
+
+
+class _Answer:
+    def __init__(self, entity_key: int, entity_id: object) -> None:
+        self.entity_key, self.entity_id = entity_key, entity_id
+
+    def scalar_one(self) -> int:
+        return self.entity_key
+
+    def one(self) -> _Answer:
+        return self
+
+
+def test_a_resumed_act_with_a_creating_builder_creates_nothing_new(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    rec = Recorder(monkeypatch)
+    table = _EntityTable()
+
+    async def new_album_for(_session: Any, op_id: str) -> human.GalleryBuilder:
+        album = await entities.create_entity(table, PROJECT, 'album', op_id=op_id)  # type: ignore[arg-type]
+        return lambda seen: [
+            entity.member_added(album.entity_key, photo_key=k, photo_id=IMAGE, op_id=op_id)
+            for k in sorted(seen.photos)
+        ]
+
+    photos = list(range(1, 2501))
+    first = run(
+        human.write_gallery_act(PROJECT, OP, params={}, photo_keys=photos, build_for=new_album_for)
+    )
+    again = run(
+        human.write_gallery_act(PROJECT, OP, params={}, photo_keys=photos, build_for=new_album_for)
+    )
+    assert len(table.rows) == 1  # three chunks and a resume: one album
+    assert (first.appended, again.appended) == (2500, 0)
+    subjects = {c.subject.entity_key for a in rec.applied for c in a['claims']}
+    assert subjects == set(table.rows.values())
 
 
 def test_a_face_claim_refolds_the_face_by_its_locked_key(monkeypatch: pytest.MonkeyPatch) -> None:

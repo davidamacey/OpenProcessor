@@ -478,6 +478,27 @@ def test_the_entity_and_face_locks_are_for_no_key_update_in_key_order(
     assert run(lock(FakeSession(), [])) == []
 
 
+def test_an_entity_a_person_creates_takes_its_id_from_the_operation_and_never_doubles() -> None:
+    op = str(uuid.uuid4())
+    sessions = [FakeSession(FakeResult(), FakeResult([7])) for _ in range(2)]
+    refs = [run(entities.create_entity(s, PROJECT, 'album', op_id=op)) for s in sessions]
+    other = run(
+        entities.create_entity(
+            FakeSession(FakeResult(), FakeResult([8])), PROJECT, 'album', op_id=op, slot='b'
+        )
+    )
+    assert refs[0] == refs[1] == entities.EntityRef(7, str(entities.entity_id_for(op)))
+    assert other.entity_id != refs[0].entity_id
+    s = sessions[0]
+    assert 'ON CONFLICT (project_id, entity_id) DO NOTHING' in s.sql(0)
+    assert s.calls[0][0].compile(dialect=postgresql.dialect()).params['entity_id'] == uuid.UUID(
+        refs[0].entity_id
+    )
+    assert 'entities.project_id = ' in s.sql(1)
+    assert 'entities.entity_id = ' in s.sql(1)
+    assert 'entities.kind = ' in s.sql(1)
+
+
 def test_a_top_level_keyword_is_looked_up_with_is_null_which_the_unique_index_serves() -> None:
     top, child = FakeSession(), FakeSession()
     run(entities.keyword_key_by_name(top, PROJECT, 'travel', None))

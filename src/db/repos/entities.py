@@ -12,7 +12,8 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import insert, select
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.gallery import Entity, EntityState
 from src.db.repos.upserts import any_of
@@ -31,16 +32,37 @@ class EntityRef:
     """The wire id (``album_id``, ``keyword_id``, ``person_id``)."""
 
 
-async def create_entity(session: AsyncSession, project: uuid.UUID, kind: str) -> EntityRef:
-    """Insert the identity row a person's ``entity_created`` claim then names."""
-    row = (
+ENTITY_NAMESPACE = uuid.UUID('4d7c2e19-8a3b-5f60-9c41-2b8e6d0a7f35')
+"""The namespace of the wire ids a person's act derives from its operation (:func:`create_entity`)."""
+
+
+def entity_id_for(op_id: str, slot: str = '') -> uuid.UUID:
+    """The wire id the operation ``op_id`` gives the entity it creates in ``slot`` (``''`` for an
+    act that creates one): the same on every chunk and every resume of the act."""
+    return uuid.uuid5(ENTITY_NAMESPACE, f'{op_id}/{slot}')
+
+
+async def create_entity(
+    session: AsyncSession, project: uuid.UUID, kind: str, *, op_id: str, slot: str = ''
+) -> EntityRef:
+    """The identity row a person's ``entity_created`` claim then names, created once per operation
+    and slot: its wire id is derived from them, so a later chunk or a resumed act finds the row the
+    first one made (``uq_entities_entity_id``) instead of making another. A row of that id with
+    another kind is refused (``NoResultFound``)."""
+    entity_id = entity_id_for(op_id, slot)
+    await session.execute(
+        pg_insert(Entity)
+        .values(project_id=project, kind=kind, entity_id=entity_id)
+        .on_conflict_do_nothing(index_elements=['project_id', 'entity_id'])
+    )
+    key = (
         await session.execute(
-            insert(Entity)
-            .values(project_id=project, kind=kind)
-            .returning(Entity.entity_key, Entity.entity_id)
+            select(Entity.entity_key).where(
+                Entity.project_id == project, Entity.entity_id == entity_id, Entity.kind == kind
+            )
         )
-    ).one()
-    return EntityRef(row.entity_key, str(row.entity_id))
+    ).scalar_one()
+    return EntityRef(key, str(entity_id))
 
 
 async def lock_entities(session: AsyncSession, entity_keys: Iterable[int]) -> list[int]:

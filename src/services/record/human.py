@@ -517,8 +517,9 @@ class GallerySeen:
 
 type GalleryBuilder = Callable[[GallerySeen], Sequence[ClaimDraft]]
 type GalleryBuilderFor = Callable[[AsyncSession, str], Awaitable[GalleryBuilder]]
-"""Makes the act's builder in the chunk's transaction, for the operation's id; it may create the
-entity the act names (``create_entity``) before the locks are taken."""
+"""Makes the act's builder in the chunk's transaction, for the operation's id. It runs again in every
+chunk and on every resume, so an entity the act creates comes from ``create_entity(..., op_id=,
+slot=)``, which answers the same row each time; the builder creates before the locks are taken."""
 
 
 class RevisionConflictError(Exception):
