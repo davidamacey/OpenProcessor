@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fixtures.read_only_posts import is_allowed_request, load_read_only_post_patterns
 
 
 API_PREFIX = '/curation'
@@ -58,21 +59,12 @@ ROOT = Path(__file__).resolve().parents[2]
 # every earlier run's review screenshots.
 SCREENSHOT_ROOT = ROOT / 'artifacts_local' / 'cw-live' / 'live-shots'
 
-# Requests to `**/curation/**` matching this method set pass through
-# untouched; everything else is aborted and recorded. HEAD is included
-# even though the app never issues it today — it's exactly as read-only
-# as GET, and excluding it would be an arbitrary asymmetry.
-_SAFE_METHODS = {'GET', 'HEAD'}
-
-# POSTs the backend documents as side-effect free, allowed by path suffix
-# (the scoped prefix varies per project, e.g.
-# `/curation/projects/default/train/preflight`, so this matches on the
-# tail rather than a fixed absolute path). Keep this minimal: every entry
-# needs a citation to the backend's own docstring/contract saying it
-# doesn't write.
-#   /train/preflight: OpenProcessor curation_train/preflight.py `preflight` — "no side
-#   effects"; /train fires it on mount whenever an export exists.
-_READ_ONLY_POST_SUFFIXES = ('/train/preflight',)
+# Requests to `**/curation/**` pass through only when `is_allowed_request` says so (GET and HEAD,
+# and a contract-marked read-only POST); everything else is aborted and recorded.
+# POSTs the generated contract marks `x-op-read-only` (a preview or preflight: a read with a body
+# that writes nothing, declared by the backend with `openapi_extra`) pass too; see
+# `fixtures/read_only_posts.py`. Nothing is listed here by hand.
+_READ_ONLY_POSTS = load_read_only_post_patterns()
 
 
 def _env_live_url() -> str | None:
@@ -321,10 +313,7 @@ def guarded_page(live_url: str, page: Any) -> Any:
 
     def _guard_curation(route: Any, request: Any) -> None:
         path = urllib.parse.urlsplit(request.url).path
-        if request.method == 'POST' and path.endswith(_READ_ONLY_POST_SUFFIXES):
-            route.continue_()
-            return
-        if request.method not in _SAFE_METHODS:
+        if not is_allowed_request(request.method, path, _READ_ONLY_POSTS):
             gp.write_attempts.append((request.method, request.url))
             route.abort('failed')
             return
