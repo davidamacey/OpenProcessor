@@ -203,7 +203,12 @@ class _Analysers:
         if key not in self._ids:
             kind, name, version = key
             self._ids[key] = await get_or_create_analyser(
-                self._session, kind=kind, name=name, version=version, params=params or {}
+                self._session,
+                kind=kind,
+                name=name,
+                version=version,
+                params=params or {},
+                config_ref=params,
             )
         return self._ids[key]
 
@@ -214,8 +219,12 @@ async def _vlm_answers(
     """The combined call's class opinion and assist answer of this task, as result rows."""
     writes: list[ResultWrite] = []
     if task.opinion_row is not None:
-        model = task.vlm_identity.model if task.vlm_identity is not None else 'vlm'
-        key, params = vlm_analyser_key(model, pack_stamp)
+        identity = task.vlm_identity
+        key, params = vlm_analyser_key(
+            identity.model if identity is not None else 'vlm',
+            pack_stamp,
+            identity.endpoint_ref if identity is not None else '',
+        )
         analyser = await analysers.get(key, params)
         writes.append(
             ResultWrite(

@@ -115,9 +115,11 @@ def test_no_keys_means_no_statement() -> None:
 def test_every_family_is_one_statement_by_set_never_one_per_item() -> None:
     session = _Session([_state_row(1), _state_row(2), _state_row(3)])
     _run(session, [1, 2, 3])
-    assert len(session.statements) == 15
+    # state, 11 families, the near-dup groups, the photos' provenance and combine claims, and the
+    # serving placements; no analyser, class-claim or draw statement for a page that names none
+    assert len(session.statements) == 16
     for statement in session.statements:
-        assert '= ANY' in statement
+        assert '= ANY' in statement or 'unnest(' in statement
     assert sum('FROM photo_provenance' in s for s in session.statements) == 1
     assert sum('FROM claims' in s for s in session.statements) == 1
     assert 'FROM item_state AS s JOIN photos AS p' in session.statements[0]

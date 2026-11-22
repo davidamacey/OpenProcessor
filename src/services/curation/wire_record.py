@@ -41,6 +41,17 @@ from src.services.curation.wire import (
     region_box_to_wire,
     slot_label,
 )
+from src.services.curation.wire_provenance import (
+    assist_provenance,
+    audit_provenance,
+    class_provenance,
+    cluster_ref,
+    open_vocab_provenance,
+    proposal_chain,
+    region_profile_provenance,
+    score_provenance,
+    vlm_provenance,
+)
 from src.utils.class_names import normalize_class_name
 
 
@@ -187,6 +198,7 @@ def _record_region(record: ItemRecord) -> dict[str, Any]:
         'region_skip_verify': r.skip_verify if r else None,
         'region_gate_skip': r.gate_skip if r else None,
     }
+    values.update(region_profile_provenance(record))
     return {key: values.get(key) for key in REGION_WIRE_KEYS}
 
 
@@ -214,7 +226,6 @@ def _record_probe(record: ItemRecord) -> dict[str, Any]:
             'probe_pred_entropy': None,
             'probe_disagreement': None,
             'probe_in_scope': None,
-            'probe_model_version': None,
             'probe_actionable': None,
         }
     disagreement = None
@@ -229,7 +240,6 @@ def _record_probe(record: ItemRecord) -> dict[str, Any]:
         'probe_pred_entropy': probe.entropy,
         'probe_disagreement': disagreement,
         'probe_in_scope': in_scope,
-        'probe_model_version': None,
         'probe_actionable': probe_actionable(
             probe_pred_class=probe.class_name,
             probe_in_scope=in_scope,
@@ -244,8 +254,6 @@ def _record_scores(record: ItemRecord) -> dict[str, Any]:
     mistaken, unique = by_kind.get('mistakenness'), by_kind.get('uniqueness')
     return {
         'mistakenness_score': mistaken.score if mistaken else None,
-        'mistakenness_method': None,
-        'mistakenness_version': None,
         'mistakenness_scored_at': _iso(mistaken.scored_at) if mistaken else None,
         'uniqueness_score': unique.score if unique else None,
     }
@@ -263,6 +271,7 @@ def _record_assist(record: ItemRecord, box_ids: set[str]) -> dict[str, Any] | No
             'class_confidence': a.class_confidence,
             'attributes': a.attributes,
             'boxes': a.box_attributes,
+            **assist_provenance(record),
         },
         box_ids,
     )
@@ -304,11 +313,8 @@ def serialize_record(
     ``label`` is the region profile's slot label (:func:`slot_label`) when the caller serves many
     items and looked it up once; ``api_prefix`` defaults to the bound project's base.
 
-    Not read from the record yet, because their rows belong to later slices or to a read of the
-    page's analysers: the cluster, the embedding states, the analyser
-    names (``class_detector``, ``vlm_endpoint``, ``probe_model_version``, ``mistakenness_method``),
-    claim actors and the dataset provenance of the photo. They are served as null, empty or
-    false."""
+    Not read from the record yet: the embedding states, the claim actors, the import time and
+    standalone-region flag. They are served as null, empty or false."""
     prefix = _api_prefix() if api_prefix is None else api_prefix
     s = record.state
     group = record.near_dup
@@ -355,14 +361,10 @@ def serialize_record(
         'label_source': s.label_source or '',
         'label_validated': bool(s.class_validated or s.region_validated),
         'class_validated': s.class_validated,
-        'class_detector': None,
-        'class_detector_version': None,
+        **class_provenance(record),
         'class_labeled_at': _iso(s.class_labeled_at),
-        'class_labeler': None,
         'vlm_confidence': s.vlm_confidence,
-        'vlm_prompt_pack': None,
-        'vlm_endpoint': None,
-        'vlm_model': None,
+        **vlm_provenance(record),
         'vlm_class_attempted_at': _iso(vlm.created_at) if vlm else None,
         'vlm_class_empty_reason': vlm.empty_reason if vlm else None,
         'vlm_raw_class': raw_class,
@@ -371,9 +373,9 @@ def serialize_record(
         **proposed,
         **display_name_of(named, str(proposed['proposed_class_name'])),
         'needs_new_class': s.needs_new_class,
-        'needs_new_class_note': None,
+        'needs_new_class_note': record.provenance.new_class_note,
         'embedding_states': {},
-        'cluster': None,
+        'cluster': cluster_ref(record),
         'class_excluded': s.excluded,
         'excluded_reason': s.excluded_reason,
         'excluded_at': _iso(s.excluded_at),
@@ -387,7 +389,7 @@ def serialize_record(
         'proposed_by_import': None if imported is None else str(imported),
         'on_negative_frame': record.on_negative_frame,
         'import_standalone_region': False,
-        'proposal_chain': [],
+        'proposal_chain': proposal_chain(record),
         **_record_origin(record),
         'combine_conflict': s.combine_conflict,
         'crop_rank_in_image': s.rank,
@@ -400,11 +402,11 @@ def serialize_record(
         'detector_class_id': detection.class_id if detection else None,
         'detector_confidence': s.detector_confidence,
         'source_prompt': open_vocab.prompt if open_vocab else None,
-        'open_vocab_set': None,
-        'open_vocab_revision': None,
+        **open_vocab_provenance(record),
         'mask_polygon': _outline(open_vocab.mask_polygon if open_vocab else None),
         **_record_probe(record),
         **_record_scores(record),
+        **score_provenance(record),
         'near_dup_group_id': None if group is None else to_wire(group.lineage_id),
         'near_dup_group_size': None if group is None else group.group_size,
         'near_dup_is_representative': None if group is None else group.is_representative,
@@ -416,12 +418,8 @@ def serialize_record(
         'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={crop_revision(s.bbox)}',
         'item_text_lines': _record_lines(record),
         'audit_sample': True if s.audit_sample else None,
-        'audit_batch_id': None,
-        'audit_sampled_at': None,
-        'audit_label_name': None,
-        'audit_label_source': None,
         'audit_outcome': s.audit_outcome,
-        'audit_human_name': None,
+        **audit_provenance(record),
         **_record_region(record),
         'region_count': s.region_count,
         'region_rejected_count': s.region_rejected_count,

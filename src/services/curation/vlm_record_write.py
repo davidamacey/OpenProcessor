@@ -68,14 +68,16 @@ async def write_vlm_opinions(
     if not keyed:
         return 0
     project = current_project_id()
-    key, params = vlm_analyser_key(ctx.labeler.identity.model, ctx.pack_stamp)
+    key, params = vlm_analyser_key(
+        ctx.labeler.identity.model, ctx.pack_stamp, ctx.labeler.identity.endpoint_ref
+    )
     async with async_session_factory()() as session, project_tx(session, project):
         kept = sorted(await _unmoved(session, crops, await lock_items(session, keyed)))
         if not kept:
             return 0
         kind, name, version = key
         analyser = await get_or_create_analyser(
-            session, kind=kind, name=name, version=version, params=params
+            session, kind=kind, name=name, version=version, params=params, config_ref=params
         )
         write = ResultWrite(
             'class_opinions',
@@ -122,7 +124,7 @@ async def write_assist_answers(
         if not kept:
             return 0
         analyser = await get_or_create_analyser(
-            session, kind=kind, name=name, version=version, params=params
+            session, kind=kind, name=name, version=version, params=params, config_ref=params
         )
         write = ResultWrite(
             'assist_answers', [{'item_key': k, 'analyser_id': analyser, **keyed[k]} for k in kept]
@@ -153,7 +155,7 @@ async def write_assist_box_attributes(
             return 0
         stored = await stored_answers(session, locked)
         analyser = await get_or_create_analyser(
-            session, kind=kind, name=name, version=version, params=params
+            session, kind=kind, name=name, version=version, params=params, config_ref=params
         )
         named = {by_key[c]: boxes for c, boxes in by_crop.items() if c in by_key}
         rows = [

@@ -6344,22 +6344,6 @@
       "ClusterRef": {
         "description": "The served cluster of an item (the active partition's assignment).",
         "properties": {
-          "assigned_by": {
-            "anyOf": [
-              {
-                "enum": [
-                  "run",
-                  "incremental",
-                  "edit"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Assigned By"
-          },
           "display_no": {
             "anyOf": [
               {

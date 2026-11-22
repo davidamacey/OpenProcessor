@@ -71,7 +71,6 @@ describe('mapRawCrop, the fields the Workspace reads', () => {
       class_validated: true,
       label_validated: true,
       cluster: {
-        assigned_by: 'run',
         display_no: 17,
         margin: 0.12,
         partition_id: '5e1c0000-0000-4000-8000-000000000001',

@@ -107,7 +107,6 @@ describe('mapRawCrop full field mapping', () => {
         state: 'assigned',
         score: 0,
         margin: 0,
-        assigned_by: 'run',
         display_no: null,
       },
       crop_rank_in_image: 0,

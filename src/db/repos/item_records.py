@@ -3,8 +3,8 @@
 ``load_item_records(session, item_keys)`` runs one statement per family, each ``WHERE item_key =
 ANY(:keys)``, and returns one :class:`ItemRecord` per key in the order of ``item_keys``. The state
 row is joined to ``items``, ``photos`` and the class registry, so a record carries the class name
-and the photo's public id and never a storage path. Analyser names are not read here: a record holds
-the ids, and the reader that serves a name reads the page's analysers once.
+and the photo's public id and never a storage path. The provenance the wire names (analyser names,
+the class claim, the cluster) is read for the page by :mod:`src.db.repos.item_provenance`.
 
 The session is already inside ``project_tx`` (row-level security adds the project). Nothing is
 written or committed.
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import and_, any_, column, literal, null, select, table
@@ -27,6 +27,7 @@ from src.db.models.items import ClassOpinion, Detection, ItemNote, ItemRegionRes
 from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.repos.claims import combine_origin_claims_statement
+from src.db.repos.item_provenance import ItemProvenance, read_provenance
 from src.db.repos.near_dup import item_groups
 from src.db.repos.photo_provenance import item_wire_provenance_statement
 from src.domain.item_origin import CombineClaim, CombineSource, ItemOrigin, item_origin
@@ -302,6 +303,9 @@ class ItemRecord:
     origin: ItemOrigin | None = None
     """Where a combine copied the item from and the conflicts and merges it holds; ``None`` for an
     item no combine touched."""
+    provenance: ItemProvenance = field(default_factory=ItemProvenance)
+    """The analysers, class claim, flag note, audit draw and serving cluster the wire names
+    (:mod:`src.db.repos.item_provenance`)."""
 
 
 _STATE_COLUMNS = tuple(f.name for f in fields(ItemStateRecord))
@@ -566,4 +570,11 @@ async def load_item_records(
         groups.update(await item_groups(session, project, list(states)))
     sources = await _sources(session, photo_keys)
     combined = await _combine_claims(session, photo_keys)
-    return [_record(states[key], fam, groups, sources, combined) for key in keys if key in states]
+    records = [
+        _record(states[key], fam, groups, sources, combined) for key in keys if key in states
+    ]
+    provenance: dict[int, ItemProvenance] = {}
+    for project in {r['project_id'] for r in states.values()}:
+        mine = [r for r in records if states[r.item_key]['project_id'] == project]
+        provenance.update(await read_provenance(session, project, mine))
+    return [replace(r, provenance=provenance[r.item_key]) for r in records]

@@ -69,7 +69,12 @@ async def test_label_batch_stamps_vlm_prompt_pack(monkeypatch: pytest.MonkeyPatc
     await run_label_batch(_Labeler(), ['cand'])
 
     (ctx,) = world.contexts
-    assert vlm_analyser_key(ctx.labeler.identity.model, ctx.pack_stamp) == (
+    assert vlm_analyser_key(
+        ctx.labeler.identity.model, ctx.pack_stamp, ctx.labeler.identity.endpoint_ref
+    ) == (
         ('vlm', 'test-vlm', '1'),
-        {'prompt_pack': prompt_pack_stamp(GENERIC_ITEM_PACK)},
+        {
+            'prompt_pack': prompt_pack_stamp(GENERIC_ITEM_PACK),
+            'vlm_endpoint': ctx.labeler.identity.endpoint_ref,
+        },
     )

@@ -20,7 +20,6 @@ export interface ClusterRef {
   state: string | null;
   score: number | null;
   margin: number | null;
-  assigned_by: string | null;
   display_no: number | null;
 }
 

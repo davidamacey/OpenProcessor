@@ -231,9 +231,16 @@ def preview_class_fields(
     return fields
 
 
-def vlm_analyser_key(model: str, pack_stamp: str | None) -> tuple[AnalyserKey, dict[str, Any]]:
-    """The analyser identity both VLM class writers use: the answering model, the prompt pack."""
-    return ('vlm', model, VLM_ANALYSER_VERSION), {'prompt_pack': pack_stamp}
+def vlm_analyser_key(
+    model: str, pack_stamp: str | None, endpoint: str
+) -> tuple[AnalyserKey, dict[str, Any]]:
+    """The analyser identity of a VLM class answer: the answering model, the prompt pack and the
+    endpoint that served it (``name@revision``). The item wire reads the pack and the endpoint back
+    from the analyser's configuration (``config_ref``), so they are part of what names it."""
+    return ('vlm', model, VLM_ANALYSER_VERSION), {
+        'prompt_pack': pack_stamp,
+        'vlm_endpoint': endpoint,
+    }
 
 
 def _run_id(meta: RunMeta) -> uuid.UUID:

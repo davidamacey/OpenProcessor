@@ -120,7 +120,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
 def _ctx() -> Any:
     return SimpleNamespace(
-        labeler=SimpleNamespace(identity=SimpleNamespace(model='qwen')), pack_stamp='p@1'
+        labeler=SimpleNamespace(identity=SimpleNamespace(model='qwen', endpoint_ref='ep@2')),
+        pack_stamp='p@1',
     )
 
 
@@ -165,8 +166,16 @@ async def test_an_empty_re_ask_is_written_with_the_attempt_time_and_publishes_no
     [stored] = write.rows
     assert isinstance(stored['created_at'], now)
     assert (stored['item_key'], stored['analyser_id'], stored['outcome']) == (1, 42, 'empty')
+    identity = {'prompt_pack': 'p@1', 'vlm_endpoint': 'ep@2'}
+    # the wire reads the pack and the endpoint back from the analyser's configuration
     assert world.analysers == [
-        {'kind': 'vlm', 'name': 'qwen', 'version': '1', 'params': {'prompt_pack': 'p@1'}}
+        {
+            'kind': 'vlm',
+            'name': 'qwen',
+            'version': '1',
+            'params': identity,
+            'config_ref': identity,
+        }
     ]
     assert world.published == [{}]
 
@@ -203,6 +212,7 @@ async def test_an_item_row_never_names_box_attributes(world: _World) -> None:
     assert 'box_attributes' not in row
     assert (row['item_key'], row['analyser_id'], row['run_id']) == (1, 42, RUN)
     assert world.analysers[0]['kind'] == 'assist'
+    assert world.analysers[0]['config_ref'] == world.analysers[0]['params']
 
 
 @pytest.mark.asyncio

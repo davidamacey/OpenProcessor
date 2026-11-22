@@ -62,7 +62,6 @@ function crop(over: Partial<Crop> = {}): Crop {
       state: 'assigned',
       score: 0.8,
       margin: null,
-      assigned_by: 'run',
     },
     label_confidence: 0.655,
     label_source: 'vlm',
