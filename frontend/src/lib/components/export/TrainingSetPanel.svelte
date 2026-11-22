@@ -69,7 +69,7 @@
               d.n_labelled,
             )}{plus(d.counts_capped)} labelled
           </span>
-          <label class="flex items-center gap-2 text-meta text-fg-1">
+          <label class="flex min-h-6 items-center gap-2 text-meta text-fg-1">
             <input
               type="checkbox"
               data-testid="training-set-switch"
