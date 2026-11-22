@@ -129,6 +129,18 @@ services:
     ulimits:
       memlock: -1
       stack: 67108864
+    healthcheck:
+      # Liveness: the server answers. /v2/health/ready would wait for every --load-model model
+      # (about 27 minutes of TensorRT engines on a first start) and hold `compose up --wait` and
+      # the service_healthy dependents; model readiness is waited for once, with progress, by
+      # `./openprocessor start` (scripts/lib/api_ready.sh), and the workers wait for the models
+      # themselves (src/services/models/model_wait.py).
+      # https://github.com/kserve/open-inference-protocol/blob/main/specification/protocol/inference_rest.md
+      test: ["CMD-SHELL", "curl -sf http://localhost:8000/v2/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      start_period: 60s
+      retries: 5
     deploy:
       resources:
         reservations:
