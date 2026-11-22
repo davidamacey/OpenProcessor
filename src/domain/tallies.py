@@ -11,10 +11,12 @@ Base key columns are ``NOT NULL`` with a sentinel for "none" (class ``-1``, text
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.domain import review_tabs
+from src.domain.library_visibility import visibility
 
 
 if TYPE_CHECKING:
@@ -34,11 +36,26 @@ KIND_REGION = 3
 KIND_BOX = 4
 KIND_PHOTOS = 5
 KIND_PHOTO_COUNTS = 6
-KINDS = (KIND_ITEMS, KIND_REVIEW, KIND_REGION, KIND_BOX, KIND_PHOTOS, KIND_PHOTO_COUNTS)
 KIND_CLUSTER = 7
 KIND_CLUSTER_CLASS = 8
 KIND_CLUSTER_REVIEW = 9
 KIND_CLUSTER_DUP = 10
+# photos per month and visibility of a library; written only by ``src/db/repos/photo_state.py``
+KIND_TIMELINE = 11
+KINDS = (
+    KIND_ITEMS,
+    KIND_REVIEW,
+    KIND_REGION,
+    KIND_BOX,
+    KIND_PHOTOS,
+    KIND_PHOTO_COUNTS,
+    KIND_TIMELINE,
+)
+
+UNDATED_BUCKET = dt.date(1, 1, 1)
+"""The month key of a photo with no capture time (the timeline's "no date" bucket)."""
+BUCKET_SQL = "coalesce(date_trunc('month', taken_local)::date, DATE '0001-01-01')"
+"""The SQL form of :func:`bucket_of` over ``photo_state.taken_local`` (local time, no zone)."""
 
 COUNTED_ITEM_COLUMNS: tuple[str, ...] = (
     'photo_key',
@@ -371,3 +388,34 @@ def _delta(
     if kind in (KIND_PHOTO_COUNTS, KIND_CLUSTER):
         return Delta(kind, key, values[0], tuple(values[1:]), conf_sum, max_updated)
     return Delta(kind, key, values[0])
+
+
+TimelineKey = tuple[dt.date, int]
+"""One photo's place in the month counts: (first day of its month, visibility)."""
+
+
+def bucket_of(taken_local: dt.datetime | None) -> dt.date:
+    """The first day of the month of ``taken_local``; :data:`UNDATED_BUCKET` for no capture time."""
+    if taken_local is None:
+        return UNDATED_BUCKET
+    return dt.date(taken_local.year, taken_local.month, 1)
+
+
+def timeline_key(
+    taken_local: dt.datetime | None, trashed_at: dt.datetime | None, hidden: bool, archived: bool
+) -> TimelineKey:
+    """The month and visibility a ``photo_state`` row counts under."""
+    return bucket_of(taken_local), visibility(trashed_at, hidden, archived)
+
+
+def timeline_deltas(old: TimelineKey | None, new: TimelineKey | None) -> tuple[Delta, ...]:
+    """The kind 11 rows of one ``photo_state`` write: ``-1`` for the key the row counted under,
+    ``+1`` for the key it counts under now. ``None`` is no row (an insert has no ``old``, a delete no
+    ``new``); an unchanged key emits nothing."""
+    if old == new:
+        return ()
+    rows = []
+    for key, sign in ((old, -1), (new, 1)):
+        if key is not None:
+            rows.append(Delta(KIND_TIMELINE, (('bucket', key[0]), ('vis', key[1])), sign))
+    return tuple(rows)

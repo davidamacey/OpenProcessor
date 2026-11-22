@@ -18,6 +18,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = 'src/db/repos/state.py'
+PHOTO_STATE = (
+    'src/db/repos/photo_state.py'  # the one writer of photo_state and of delta kind 11 (lane GF)
+)
 COMPACT = 'src/db/repos/sum_compact.py'
 CLUSTER_SQL = 'src/db/repos/sum_cluster_sql.py'  # the compactor's SQL builder for kinds 7 to 10
 
@@ -26,7 +29,8 @@ COUNTED = {
     'item_state': ('item_state', ('ItemStateRow',), {STATE}),
     'box_state': ('box_state', ('BoxStateRow',), {STATE}),
     'photo_capture': ('photo_capture', ('PhotoCapture',), {STATE}),
-    'sum_deltas': ('sum_deltas', ('SumDelta',), {STATE, COMPACT, CLUSTER_SQL}),
+    'photo_state': ('photo_state', ('PhotoState',), {PHOTO_STATE}),
+    'sum_deltas': ('sum_deltas', ('SumDelta',), {STATE, COMPACT, CLUSTER_SQL, PHOTO_STATE}),
 }
 # the zero photo_counts row of a new photo is the one base-row write outside the compactor (6.2 item 6)
 BASE = {
@@ -34,7 +38,7 @@ BASE = {
     'sum_box': ('SumBox',), 'sum_photos': ('SumPhotos',), 'photo_counts': ('PhotoCounts',),
     'sum_cluster': ('SumCluster',), 'sum_cluster_class': ('SumClusterClass',),
     'sum_cluster_review': ('SumClusterReview',), 'sum_cluster_dup': ('SumClusterDup',),
-    'sum_cluster_card': ('SumClusterCard',),
+    'sum_cluster_card': ('SumClusterCard',), 'sum_timeline': ('SumTimeline',),
 }  # fmt: skip
 BASE_WRITERS = {COMPACT, CLUSTER_SQL}
 ZERO_ROW_WRITERS = {STATE: {'photo_counts'}}
@@ -72,7 +76,9 @@ def test_only_the_state_writer_writes_a_counted_table(table: str, sources: dict[
     assert writers <= allowed, (
         f'{table} is written outside {sorted(allowed)}: {sorted(writers - allowed)}'
     )
-    assert writers, f'no writer of {table} found: the scan would pass on a renamed module'
+    # a writer module that does not exist yet (photo_state's, lane GF) has nothing to find
+    if all((ROOT / p).exists() for p in allowed):
+        assert writers, f'no writer of {table} found: the scan would pass on a renamed module'
 
 
 @pytest.mark.parametrize('table', sorted(BASE))
@@ -88,6 +94,19 @@ def test_only_the_compactor_writes_a_base_summary_table(
     assert f"'{table}'" in sources[COMPACT] or f'INTO {table} ' in sources[CLUSTER_SQL]
 
 
+def test_only_the_photo_state_writer_and_the_compactor_name_delta_kind_11(
+    sources: dict[str, str],
+) -> None:
+    """Delta kind 11 (the month counts) is emitted by the one function that writes ``photo_state`` and
+    folded by the compactor; ``tallies.py`` defines it. A second emitter would drift the scrubber."""
+    allowed = {'src/domain/tallies.py', COMPACT, PHOTO_STATE}
+    named = {p for p, text in sources.items() if re.search(r'\bKIND_TIMELINE\b', text)}
+    assert named <= allowed, (
+        f'kind 11 is named outside {sorted(allowed)}: {sorted(named - allowed)}'
+    )
+    assert {'src/domain/tallies.py', COMPACT} <= named
+
+
 def test_the_scan_sees_a_second_writer_when_there_is_one() -> None:
     assert writes_of(
         'await session.execute("UPDATE item_state SET class_id = 1")', 'item_state', ()
@@ -99,6 +118,10 @@ def test_the_scan_sees_a_second_writer_when_there_is_one() -> None:
         'await upsert_distinct(session, PhotoCapture, rows)', 'photo_capture', ('PhotoCapture',)
     )
     assert writes_of('INSERT INTO sum_deltas (a) SELECT 1', 'sum_deltas', ('SumDelta',))
+    assert writes_of('INSERT INTO photo_state (a) SELECT 1', 'photo_state', ('PhotoState',))
+    assert writes_of(
+        'await session.execute(update(PhotoState).values(x=1))', 'photo_state', ('PhotoState',)
+    )
     assert not writes_of('select(ItemStateRow.item_key)', 'item_state', ('ItemStateRow',))
 
 
