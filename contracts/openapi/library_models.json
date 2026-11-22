@@ -598,10 +598,13 @@
           {
             "accuracy_m": 5.0,
             "altitude_m": 12.0,
+            "datum": "WGS-84",
+            "direction_ref": null,
             "heading_deg": null,
             "latitude": 38.7223,
             "longitude": -9.1393,
-            "precision": "exact"
+            "precision": "exact",
+            "speed_mps": null
           }
         ],
         "properties": {
@@ -628,6 +631,35 @@
             ],
             "default": null,
             "title": "Altitude M"
+          },
+          "datum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Datum"
+          },
+          "direction_ref": {
+            "anyOf": [
+              {
+                "enum": [
+                  "T",
+                  "M"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "North of heading.",
+            "title": "Direction Ref"
           },
           "heading_deg": {
             "anyOf": [
@@ -657,6 +689,18 @@
             ],
             "title": "Precision",
             "type": "string"
+          },
+          "speed_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Speed Mps"
           }
         },
         "required": [
@@ -665,7 +709,10 @@
           "altitude_m",
           "accuracy_m",
           "heading_deg",
-          "precision"
+          "precision",
+          "speed_mps",
+          "direction_ref",
+          "datum"
         ],
         "title": "CaptureLocationWire",
         "type": "object"
@@ -746,27 +793,38 @@
           {
             "camera_make": "Fujifilm",
             "camera_model": "X-T3",
+            "caption": "The first one of the trip.",
             "exif_status": "ok",
             "focal_length_35mm": 52.0,
             "focal_length_mm": 35.0,
             "has_location": true,
+            "keywords_read": [
+              "food",
+              "lisbon"
+            ],
             "lens_model": "XF35mmF2",
             "location": {
               "accuracy_m": 5.0,
               "altitude_m": 12.0,
+              "datum": "WGS-84",
+              "direction_ref": null,
               "heading_deg": null,
               "latitude": 38.7223,
               "longitude": -9.1393,
-              "precision": "exact"
+              "precision": "exact",
+              "speed_mps": null
             },
             "offset_minutes": 60,
             "offset_source": "exif_offset",
             "orientation": 1,
             "parser": "capture@2",
+            "serial_suffix": "4821",
+            "software": "X-T3 Ver.5.10",
             "taken_local": "2019-06-14T18:22:05",
             "taken_utc": "2019-06-14T17:22:05",
             "time_precision": "second",
-            "time_source": "exif_original"
+            "time_source": "exif_original",
+            "title": "Pastel de nata"
           }
         ],
         "properties": {
@@ -793,6 +851,18 @@
             ],
             "default": null,
             "title": "Camera Model"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Caption"
           },
           "exif_status": {
             "enum": [
@@ -832,6 +902,14 @@
             "default": false,
             "title": "Has Location",
             "type": "boolean"
+          },
+          "keywords_read": {
+            "description": "Keywords in the file.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords Read",
+            "type": "array"
           },
           "lens_model": {
             "anyOf": [
@@ -874,6 +952,10 @@
             "enum": [
               "exif_offset",
               "gps_utc_delta",
+              "container_offset",
+              "make_table",
+              "track_utc_delta",
+              "user",
               "none"
             ],
             "title": "Offset Source",
@@ -902,6 +984,31 @@
             ],
             "default": null,
             "title": "Parser"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Last four serial characters.",
+            "title": "Serial Suffix"
+          },
+          "software": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Software"
           },
           "taken_local": {
             "anyOf": [
@@ -951,10 +1058,25 @@
               "exif_original",
               "exif_digitized",
               "gps_utc",
+              "container",
+              "sidecar",
+              "user",
               "none"
             ],
             "title": "Time Source",
             "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
           }
         },
         "required": [
@@ -973,7 +1095,12 @@
           "focal_length_35mm",
           "orientation",
           "location",
-          "has_location"
+          "has_location",
+          "serial_suffix",
+          "software",
+          "title",
+          "caption",
+          "keywords_read"
         ],
         "title": "CaptureWire",
         "type": "object"
@@ -3110,27 +3237,38 @@
             "effective": {
               "camera_make": "Fujifilm",
               "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
               "exif_status": "ok",
               "focal_length_35mm": 52.0,
               "focal_length_mm": 35.0,
               "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
               "lens_model": "XF35mmF2",
               "location": {
                 "accuracy_m": 5.0,
                 "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "direction_ref": null,
                 "heading_deg": null,
                 "latitude": 38.7223,
                 "longitude": -9.1393,
-                "precision": "exact"
+                "precision": "exact",
+                "speed_mps": null
               },
               "offset_minutes": 60,
               "offset_source": "exif_offset",
               "orientation": 1,
               "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05",
               "time_precision": "second",
-              "time_source": "exif_original"
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
             },
             "keywords": [
               {
@@ -3150,27 +3288,38 @@
             "read": {
               "camera_make": "Fujifilm",
               "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
               "exif_status": "ok",
               "focal_length_35mm": 52.0,
               "focal_length_mm": 35.0,
               "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
               "lens_model": "XF35mmF2",
               "location": {
                 "accuracy_m": 5.0,
                 "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "direction_ref": null,
                 "heading_deg": null,
                 "latitude": 38.7223,
                 "longitude": -9.1393,
-                "precision": "exact"
+                "precision": "exact",
+                "speed_mps": null
               },
               "offset_minutes": 60,
               "offset_source": "exif_offset",
               "orientation": 1,
               "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05",
               "time_precision": "second",
-              "time_source": "exif_original"
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
             },
             "title": null,
             "track_id": null
@@ -4558,27 +4707,38 @@
             "capture": {
               "camera_make": "Fujifilm",
               "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
               "exif_status": "ok",
               "focal_length_35mm": 52.0,
               "focal_length_mm": 35.0,
               "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
               "lens_model": "XF35mmF2",
               "location": {
                 "accuracy_m": 5.0,
                 "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "direction_ref": null,
                 "heading_deg": null,
                 "latitude": 38.7223,
                 "longitude": -9.1393,
-                "precision": "exact"
+                "precision": "exact",
+                "speed_mps": null
               },
               "offset_minutes": 60,
               "offset_source": "exif_offset",
               "orientation": 1,
               "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
               "taken_local": "2019-06-14T18:22:05",
               "taken_utc": "2019-06-14T17:22:05",
               "time_precision": "second",
-              "time_source": "exif_original"
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
             },
             "faces": [
               {

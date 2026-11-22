@@ -14,9 +14,9 @@ use serde_json::{Map, Value};
 use crate::capture::orientation;
 use crate::exiftool::{ExifToolError, ExifToolPool};
 
-/// The tags a size read asks ExifTool for, in the keys `-G` prints them under (the width and
+/// The tags a size read asks ExifTool for, in the keys `-G1` prints them under (the width and
 /// height carry the group of the format, so they are asked for without one).
-pub const DIMENSION_TAGS: [&str; 3] = ["ImageWidth", "ImageHeight", "EXIF:Orientation"];
+pub const DIMENSION_TAGS: [&str; 3] = ["ImageWidth", "ImageHeight", "IFD0:Orientation"];
 
 /// The most a side may be: the answer is a `u32` and a header that claims more is not a picture
 /// this product holds.
@@ -40,7 +40,7 @@ pub fn oriented_dimensions(tags: &Map<String, Value>) -> Option<Dimensions> {
         Some((group, side(value)?))
     })?;
     let height = side(tags.get(&format!("{group}:ImageHeight"))?)?;
-    let quarter_turn = orientation(tags.get("EXIF:Orientation")).is_some_and(|o| o >= 5);
+    let quarter_turn = orientation(tags.get("IFD0:Orientation")).is_some_and(|o| o >= 5);
     Some(if quarter_turn {
         Dimensions {
             width: height,
@@ -105,10 +105,10 @@ mod tests {
             (8, (15, 23)),
         ] {
             let given = json!({"File:ImageWidth": 23, "File:ImageHeight": 15,
-                               "EXIF:Orientation": orientation});
+                               "IFD0:Orientation": orientation});
             assert_eq!(size(given), Some(want), "orientation {orientation}");
         }
-        let odd = json!({"File:ImageWidth": 23, "File:ImageHeight": 15, "EXIF:Orientation": 9});
+        let odd = json!({"File:ImageWidth": 23, "File:ImageHeight": 15, "IFD0:Orientation": 9});
         assert_eq!(size(odd), Some((23, 15)));
     }
 

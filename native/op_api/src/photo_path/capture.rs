@@ -5,7 +5,10 @@
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use op_media::capture::{CaptureMetadata, capture_document, read_capture_file};
+use op_local_file::Root;
+use op_media::capture::{
+    CaptureMetadata, capture_document, read_capture_file, read_capture_file_with_sidecar,
+};
 use op_media::exiftool::ExifToolError;
 use op_storage::keys::StorageKey;
 use serde::Serialize;
@@ -47,7 +50,13 @@ async fn capture_of(
     key: StorageKey,
 ) -> Result<Captured, ItemError> {
     let path = file_of(state, key.clone()).await?;
-    let read = reads.read(read_capture_file(&state.exiftool, &path)).await;
+    let read = if key.root() == Root::Source {
+        reads
+            .read(read_capture_file_with_sidecar(&state.exiftool, &path))
+            .await
+    } else {
+        reads.read(read_capture_file(&state.exiftool, &path)).await
+    };
     Ok(Captured {
         key: key.to_string(),
         capture: document_of(read)?,

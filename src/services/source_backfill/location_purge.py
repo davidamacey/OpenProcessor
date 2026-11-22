@@ -36,6 +36,7 @@ SETTLE_S: Final = POLICY_CACHE_TTL_S + 1
 
 _POSITION: Final = (
     'lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision',
+    'gps_speed_mps', 'gps_direction_ref', 'gps_datum',
 )  # fmt: skip
 
 
@@ -56,6 +57,9 @@ def within_policy(row: dict[str, Any], policy: str) -> dict[str, Any]:
         accuracy_m=row['location_accuracy_m'],
         heading_deg=row['heading_deg'],
         precision=row['location_precision'],
+        speed_mps=row['gps_speed_mps'],
+        direction_ref=row['gps_direction_ref'],
+        datum=row['gps_datum'],
     )
     meta = CaptureMetadata(exif_status=row['exif_status'], location=stored)
     place = apply_location_policy(meta, policy).location
@@ -69,6 +73,9 @@ def within_policy(row: dict[str, Any], policy: str) -> dict[str, Any]:
             'location_accuracy_m': place.accuracy_m,
             'heading_deg': place.heading_deg,
             'location_precision': place.precision,
+            'gps_speed_mps': place.speed_mps,
+            'gps_direction_ref': place.direction_ref,
+            'gps_datum': place.datum,
         }
     )
     return {**row, **kept}

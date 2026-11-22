@@ -66,7 +66,7 @@ impl Child {
         command
             .args(["--pdeathsig", "TERM", "--"])
             .arg(binary)
-            .args(["-stay_open", "True", "-@", "-", "-common_args", "-G", "-n"])
+            .args(["-stay_open", "True", "-@", "-", "-common_args", "-n"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -28,6 +28,11 @@ const capture = (over: Partial<CaptureWire> = {}): CaptureWire => ({
   orientation: 1,
   location: null,
   has_location: false,
+  serial_suffix: '4821',
+  software: 'X-T3 Ver.5.10',
+  title: null,
+  caption: null,
+  keywords_read: [],
   ...over,
 });
 const override = (field: string): OverrideRow => ({ field, value: 1, op_id: 'op-1' });

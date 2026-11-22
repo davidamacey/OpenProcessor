@@ -28,10 +28,13 @@ ENV RUSTUP_TOOLCHAIN=1.99.1
 
 WORKDIR /repo
 COPY native /repo/native
-# the retired-variable list the binary embeds, from the named build context `contracts_json` (the
-# root .dockerignore keeps contracts/ out of the main context; hadolint cannot know a build context)
+# the contract files the binary embeds (the retired-variable list, the QuickTime per-make time
+# table), from the named build context `contracts_json` (the root .dockerignore keeps contracts/ out
+# of the main context; hadolint cannot know a build context)
 # hadolint ignore=DL3022
 COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json quicktime_time_rules.json /repo/contracts/json/quicktime_time_rules.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/repo/native/target \
     cargo build --release --locked --manifest-path native/Cargo.toml -p op_server \

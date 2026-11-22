@@ -94,6 +94,14 @@ def capture_row(
         'heading_deg': None if place is None else place.heading_deg,
         'location_precision': None if place is None else place.precision,
         'burst_id': None,
+        'camera_serial': kept.camera_serial,
+        'software': kept.software,
+        'title': kept.title,
+        'caption': kept.caption,
+        'keywords_read': list(kept.keywords_read) or None,
+        'gps_speed_mps': None if place is None else place.speed_mps,
+        'gps_direction_ref': None if place is None else place.direction_ref,
+        'gps_datum': None if place is None else place.datum,
     }
 
 

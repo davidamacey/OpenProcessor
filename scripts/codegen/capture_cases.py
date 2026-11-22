@@ -2,7 +2,7 @@
 """Cases for the Rust capture mapping (plan 18a, slice R1x, module ``capture``).
 
 Writes ``contracts/json/capture_cases.json``: tag sets (the dictionary one ExifTool read returns,
-``-j -G -n``) and what ``src.domain.capture_metadata.parse_capture`` and
+``-j -G1 -n``) and what ``src.domain.capture_metadata.parse_capture`` and
 ``src.domain.location_policy.apply_location_policy`` answered. The expectations are never typed
 here: the Python functions are the definition and ``native/op_media`` is held to them case by case.
 
@@ -48,26 +48,27 @@ def _domain() -> tuple[Any, Any]:
 
 
 OUT = ROOT / 'contracts' / 'json' / 'capture_cases.json'
+RULES_OUT = ROOT / 'contracts' / 'json' / 'quicktime_time_rules.json'
 RECORDED = ROOT / 'native' / 'op_media' / 'tests' / 'fixtures' / 'exiftool' / 'recorded.json'
 
-OT = 'EXIF:DateTimeOriginal'
-OFF = 'EXIF:OffsetTimeOriginal'
-SUB = 'EXIF:SubSecTimeOriginal'
-CD = 'EXIF:CreateDate'
-GPSD = 'EXIF:GPSDateStamp'
-GPST = 'EXIF:GPSTimeStamp'
+OT = 'ExifIFD:DateTimeOriginal'
+OFF = 'ExifIFD:OffsetTimeOriginal'
+SUB = 'ExifIFD:SubSecTimeOriginal'
+CD = 'ExifIFD:CreateDate'
+GPSD = 'GPS:GPSDateStamp'
+GPST = 'GPS:GPSTimeStamp'
 LAT = 'Composite:GPSLatitude'
 LON = 'Composite:GPSLongitude'
 ALT = 'Composite:GPSAltitude'
-STATUS = 'EXIF:GPSStatus'
-ACC = 'EXIF:GPSHPositioningError'
-DIR = 'EXIF:GPSImgDirection'
-MAKE = 'EXIF:Make'
-MODEL = 'EXIF:Model'
-LENS = 'EXIF:LensModel'
-FL = 'EXIF:FocalLength'
-FL35 = 'EXIF:FocalLengthIn35mmFormat'
-ORI = 'EXIF:Orientation'
+STATUS = 'GPS:GPSStatus'
+ACC = 'GPS:GPSHPositioningError'
+DIR = 'GPS:GPSImgDirection'
+MAKE = 'IFD0:Make'
+MODEL = 'IFD0:Model'
+LENS = 'ExifIFD:LensModel'
+FL = 'ExifIFD:FocalLength'
+FL35 = 'ExifIFD:FocalLengthIn35mmFormat'
+ORI = 'IFD0:Orientation'
 
 BASE_TIME = {OT: '2024:03:05 14:22:11'}
 FIX = {LAT: 47.5, LON: 8.25}
@@ -84,10 +85,13 @@ def _time_cases() -> list[tuple[str, dict[str, Any]]]:
         ('time_original_no_offset', BASE_TIME),
         ('time_original_t_separator', {OT: '2024:03:05T14:22:11'}),
         ('time_original_padded_with_spaces', {OT: '  2024:03:05 14:22:11  ', OFF: ' -05:30 '}),
-        ('time_createdate_only', {CD: '2023:12:31 23:59:59', 'EXIF:OffsetTimeDigitized': '+14:00'}),
+        (
+            'time_createdate_only',
+            {CD: '2023:12:31 23:59:59', 'ExifIFD:OffsetTimeDigitized': '+14:00'},
+        ),
         (
             'time_createdate_digitized_subsec',
-            {CD: '2023:12:31 23:59:59', 'EXIF:SubSecTimeDigitized': '123'},
+            {CD: '2023:12:31 23:59:59', 'ExifIFD:SubSecTimeDigitized': '123'},
         ),
         (
             'time_original_wins_over_createdate',
@@ -316,17 +320,278 @@ def _status_cases() -> list[tuple[str, dict[str, Any]]]:
         ('status_one_tag_ok', {MAKE: 'X'}),
         ('status_null_tag_counts_as_present', {MAKE: None}),
         ('status_keys_without_group_are_ignored', {'DateTimeOriginal': '2024:03:05 14:22:11', 'Make': 'X'}),
-        ('status_keys_other_group_are_ignored', {'XMP:DateTimeOriginal': '2024:03:05 14:22:11', 'IFD0:Make': 'X'}),
+        ('status_keys_other_group_are_ignored', {'XMP-exif:DateTimeOriginal': '2024:03:05 14:22:11', 'EXIF:Make': 'X'}),
         (
             'status_realistic_phone_photo',
             {
                 'SourceFile': 'IMG_0001.jpg', OT: '2024:07:14 18:03:27', OFF: '+02:00', SUB: '412', CD: '2024:07:14 18:03:27',
-                'EXIF:OffsetTimeDigitized': '+02:00', 'EXIF:SubSecTimeDigitized': '412', MAKE: 'Apple', MODEL: 'iPhone 15 Pro',
+                'ExifIFD:OffsetTimeDigitized': '+02:00', 'ExifIFD:SubSecTimeDigitized': '412', MAKE: 'Apple', MODEL: 'iPhone 15 Pro',
                 LENS: 'iPhone 15 Pro back triple camera 6.765mm f/1.78', FL: 6.765, FL35: 24, ORI: 6, GPSD: '2024:07:14',
                 GPST: '16:03:20', STATUS: 'A', ACC: 4.7, DIR: 211.4, LAT: 47.6205, LON: -122.3493, ALT: 56.1,
             },
         ),
     ]  # fmt: skip
+
+
+def _gps_extra_cases() -> list[tuple[str, dict[str, Any]]]:
+    spd, spd_ref, dir_ref, datum = (
+        'GPS:GPSSpeed',
+        'GPS:GPSSpeedRef',
+        'GPS:GPSImgDirectionRef',
+        'GPS:GPSMapDatum',
+    )
+    cases: list[tuple[str, dict[str, Any]]] = []
+    for label, speed in [
+        ('zero', 0), ('int', 36), ('float', 12.5), ('negative', -1), ('text', '36'), ('junk', 'fast'),
+        ('null', None), ('bool', True), ('inf_text', 'inf'), ('big', 1e300),
+    ]:  # fmt: skip
+        cases.append((f'speed_kmh_{label}', {**FIX, spd: speed, spd_ref: 'K'}))
+    for label, ref in [
+        ('k', 'K'), ('lower_k', 'k'), ('mph', 'M'), ('knots', 'N'), ('padded', ' n '), ('unknown', 'X'),
+        ('empty', ''), ('number', 5), ('null', None), ('long', 'KM'),
+    ]:  # fmt: skip
+        cases.append((f'speed_ref_{label}', {**FIX, spd: 10, spd_ref: ref}))
+    cases.append(('speed_without_ref', {**FIX, spd: 10}))
+    cases.append(('speed_without_fix', {spd: 10, spd_ref: 'K'}))
+    for label, ref in [
+        ('true', 'T'), ('magnetic', 'M'), ('lower', 'm'), ('padded', ' t '), ('other', 'X'),
+        ('empty', ''), ('number', 3), ('null', None), ('word', 'True'),
+    ]:  # fmt: skip
+        cases.append((f'direction_ref_{label}', {**FIX, DIR: 45, dir_ref: ref}))
+    for label, value in [
+        ('wgs84', 'WGS-84'), ('padded', ' WGS-84 '), ('empty', ''), ('long', LONG), ('number', 84),
+        ('null', None), ('control', 'WG\x00S'), ('list', ['WGS-84']),
+    ]:  # fmt: skip
+        cases.append((f'datum_{label}', {**FIX, datum: value}))
+    cases.append(
+        (
+            'all_gps_extras',
+            {**FIX, ALT: -3.5, spd: 36, spd_ref: 'K', DIR: 10, dir_ref: 'M', datum: 'WGS-84'},
+        )
+    )
+    cases.extend(
+        [
+            ('gps_datetime_composite_only', {'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_datetime_composite_fraction', {'Composite:GPSDateTime': '2024:03:05 13:22:11.5Z'}),
+            ('gps_datetime_composite_no_z', {'Composite:GPSDateTime': '2024:03:05 13:22:11'}),
+            ('gps_datetime_composite_dot_only', {'Composite:GPSDateTime': '2024:03:05 13:22:11.Z'}),
+            ('gps_datetime_composite_bad', {'Composite:GPSDateTime': '2024:13:05 13:22:11Z'}),
+            ('gps_datetime_composite_shape', {'Composite:GPSDateTime': '2024-03-05T13:22:11Z'}),
+            ('gps_datetime_composite_with_clock', {OT: '2024:03:05 14:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_win_over_composite', {OT: '2024:03:05 14:22:11', GPSD: '2024:03:05', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_bad_value_no_composite_fallback', {OT: '2024:03:05 14:22:11', GPSD: '2024:13:05', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+            ('gps_stamps_wrong_shape_composite_used', {OT: '2024:03:05 14:22:11', GPSD: '20240305', GPST: '12:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+        ]
+    )  # fmt: skip
+    return cases
+
+
+def _serial_cases() -> list[tuple[str, dict[str, Any]]]:
+    capture_metadata, _ = _domain()
+    cases: list[tuple[str, dict[str, Any]]] = [
+        (f'serial_{tag.replace(":", "_")}', {tag: 'SN-0042'})
+        for tag in capture_metadata.SERIAL_TAGS
+    ]
+    cases += [
+        ('serial_exif_wins', {'ExifIFD:SerialNumber': 'E1', 'Canon:SerialNumber': 'C1', 'Nikon:SerialNumber': 'N1'}),
+        ('serial_canon_before_nikon', {'Nikon:SerialNumber': 'N1', 'Canon:SerialNumber': 'C1'}),
+        ('serial_internal_last', {'Panasonic:InternalSerialNumber': 'P1', 'Minolta:InternalSerialNumber': 'M1'}),
+        ('serial_empty_falls_through', {'ExifIFD:SerialNumber': '', 'Sony:SerialNumber': 'S1'}),
+        ('serial_spaces_fall_through', {'ExifIFD:SerialNumber': '   ', 'Sony:SerialNumber': 'S1'}),
+        ('serial_number', {'ExifIFD:SerialNumber': 123456}),
+        ('serial_float', {'ExifIFD:SerialNumber': 1.5}),
+        ('serial_null_falls_through', {'ExifIFD:SerialNumber': None, 'Kodak:SerialNumber': 'K1'}),
+        ('serial_long', {'ExifIFD:SerialNumber': LONG}),
+        ('serial_control_characters', {'ExifIFD:SerialNumber': 'S\x00N\x07'}),
+        ('serial_list', {'ExifIFD:SerialNumber': ['a']}),
+        ('serial_lens_serial_is_not_requested', {'ExifIFD:LensSerialNumber': 'L1'}),
+    ]  # fmt: skip
+    return cases
+
+
+def _text_cases() -> list[tuple[str, dict[str, Any]]]:
+    caption = 'XMP-dc:Description'
+    cases: list[tuple[str, dict[str, Any]]] = []
+    for tag in ('IFD0:Software', 'Keys:Software'):
+        cases += [(f'software_{tag}_{label}', {tag: v}) for label, v in [('plain', ' Editor 1.0 '), ('long', LONG), ('number', 12), ('empty', ''), ('null', None)]]  # fmt: skip
+    cases += [
+        ('software_ifd0_wins', {'IFD0:Software': 'A', 'Keys:Software': 'B'}),
+        ('software_falls_through', {'IFD0:Software': '', 'Keys:Software': 'B'}),
+        ('title_xmp_wins', {'XMP-dc:Title': 'X', 'IPTC:ObjectName': 'I', 'Keys:Title': 'K'}),
+        ('title_iptc_second', {'XMP-dc:Title': ' ', 'IPTC:ObjectName': 'I', 'Keys:Title': 'K'}),
+        ('title_keys_third', {'Keys:Title': 'K'}),
+        ('title_256', {'XMP-dc:Title': 'T' * 256}),
+        ('title_257', {'XMP-dc:Title': 'T' * 257}),
+        ('title_control', {'XMP-dc:Title': 'A\tB\nC'}),
+        ('title_number', {'XMP-dc:Title': 2024}),
+        ('title_emoji_at_limit', {'XMP-dc:Title': 'a' * 255 + '\U0001f4f7b'}),
+        ('caption_xmp_wins', {caption: 'X', 'IPTC:Caption-Abstract': 'I', 'IFD0:ImageDescription': 'D'}),
+        ('caption_iptc_second', {caption: '', 'IPTC:Caption-Abstract': 'I', 'IFD0:ImageDescription': 'D'}),
+        ('caption_description_third', {'IFD0:ImageDescription': 'D'}),
+        ('caption_line_breaks_kept', {caption: 'One\nTwo\n\nThree'}),
+        ('caption_crlf_to_lf', {caption: 'One\r\nTwo\rThree'}),
+        ('caption_other_controls_dropped', {caption: 'A\x00B\x07C\tD\x1bE'}),
+        ('caption_trimmed', {caption: '  \n lead and trail \n  '}),
+        ('caption_only_breaks', {caption: '\n\n'}),
+        ('caption_2000', {caption: 'c' * 2000}),
+        ('caption_2001', {caption: 'c' * 2001}),
+        ('caption_cut_leaves_trailing_break', {caption: 'c' * 1999 + '\n' + 'd' * 10}),
+        ('caption_unicode_line_separator', {caption: 'A\u2028B'}),
+        ('caption_number', {caption: 5}),
+        ('caption_null', {caption: None}),
+        ('caption_list', {caption: ['a']}),
+    ]  # fmt: skip
+    return cases
+
+
+def _keyword_cases() -> list[tuple[str, dict[str, Any]]]:
+    sub, kw, hier = 'XMP-dc:Subject', 'IPTC:Keywords', 'XMP-lr:HierarchicalSubject'
+    return [
+        ('keywords_flat_list', {sub: ['cat', 'dog']}),
+        ('keywords_single_string', {sub: 'cat'}),
+        ('keywords_iptc_single', {kw: 'bird'}),
+        ('keywords_two_sources_in_order', {kw: ['bird'], sub: ['cat']}),
+        ('keywords_hierarchy_leaf', {hier: 'Animals|Cat'}),
+        ('keywords_hierarchy_list', {hier: ['Animals|Cat', 'Animals|Pets|Fish', 'plain']}),
+        ('keywords_hierarchy_trailing_bar', {hier: 'Animals|'}),
+        ('keywords_hierarchy_number', {hier: 5}),
+        ('keywords_all_three', {sub: ['cat'], kw: ['Dog'], hier: ['Animals|Fish']}),
+        ('keywords_repeat_ignoring_case', {sub: ['Cat', 'cat', 'CAT'], hier: 'x|cAt'}),
+        ('keywords_repeat_non_ascii_case', {sub: ['\u00c9cole', '\u00e9cole', 'STRASSE', 'Stra\u00dfe']}),
+        ('keywords_trimmed_and_empty_dropped', {sub: [' a ', '', '   ', None, 'b']}),
+        ('keywords_numbers', {kw: [2024, 1.5, 'trip']}),
+        ('keywords_bool_and_object_dropped', {sub: [True, {'a': 1}, [1], 'ok']}),
+        ('keywords_long_word_cut', {sub: ['k' * 300]}),
+        ('keywords_control_characters', {sub: ['a\x00b']}),
+        ('keywords_200', {sub: [f'k{i}' for i in range(200)]}),
+        ('keywords_201', {sub: [f'k{i}' for i in range(201)]}),
+        ('keywords_500_over_three_sources', {sub: [f'a{i}' for i in range(150)], kw: [f'b{i}' for i in range(150)], hier: [f'x|c{i}' for i in range(150)]}),
+        ('keywords_null', {sub: None}),
+        ('keywords_empty_list', {sub: []}),
+        ('rating_is_ignored', {'XMP-xmp:Rating': 5, 'IFD0:Rating': 4, 'IFD0:RatingPercent': 99}),
+    ]  # fmt: skip
+
+
+def rule_fixture(rule: Any) -> dict[str, Any]:
+    """The tag set of a video of ``rule``'s maker: an integer date and the make atom."""
+    return {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': rule.sample_make}
+
+
+def _container_cases() -> list[tuple[str, dict[str, Any]]]:
+    _domain()
+    from src.domain import quicktime_time_rules
+
+    kd, ud, cr = 'Keys:CreationDate', 'UserData:DateTimeOriginal', 'QuickTime:CreateDate'
+    stamps = {GPSD: '2024:03:05', GPST: '13:22:11'}
+    cases: list[tuple[str, dict[str, Any]]] = [
+        (f'quicktime_rule_{rule.make}', rule_fixture(rule)) for rule in quicktime_time_rules.RULES
+    ]
+    cases += [
+        ('container_keys_offset', {kd: '2024:03:05 14:22:11+01:00'}),
+        ('container_keys_offset_negative_half_hour', {kd: '2024:03:05 14:22:11-05:30'}),
+        ('container_keys_offset_fraction', {kd: '2024:03:05 14:22:11.25+01:00'}),
+        ('container_keys_offset_nine_digit_fraction', {kd: '2024:03:05 14:22:11.123456789+01:00'}),
+        ('container_keys_offset_t_separator', {kd: '2024:03:05T14:22:11+01:00'}),
+        ('container_keys_offset_padded', {kd: '  2024:03:05 14:22:11+01:00  '}),
+        ('container_user_offset', {ud: '2024:03:05 14:22:11+09:00'}),
+        ('container_keys_offset_beats_user_offset', {kd: '2024:03:05 14:22:11+01:00', ud: '2024:03:05 14:22:11+09:00'}),
+        ('container_user_offset_beats_bare_keys', {kd: '2024:03:05 14:22:11', ud: '2024:03:05 14:22:11+09:00'}),
+        ('container_offset_beats_gps_and_table', {kd: '2024:03:05 14:22:11+01:00', cr: '2024:03:05 13:22:11', 'Keys:Make': 'Apple', **stamps}),
+        ('container_offset_out_of_range_is_bare', {kd: '2024:03:05 14:22:11+15:00'}),
+        ('container_offset_minutes_60_is_bare', {kd: '2024:03:05 14:22:11+01:75'}),
+        ('container_zulu_is_not_a_container_date', {kd: '2024:03:05 14:22:11Z'}),
+        ('container_offset_without_colon_is_not_a_container_date', {kd: '2024:03:05 14:22:11+0100'}),
+        ('container_bare_keys', {kd: '2024:03:05 14:22:11'}),
+        ('container_bare_user', {ud: '2024:03:05 14:22:11'}),
+        ('container_bare_integer_date', {cr: '2024:03:05 13:22:11'}),
+        ('container_bare_order_keys_first', {kd: '2024:03:05 14:22:11', ud: '2020:01:01 00:00:00', cr: '2019:01:01 00:00:00'}),
+        ('container_unset_integer_date', {cr: '0000:00:00 00:00:00'}),
+        ('container_unset_then_user', {cr: '0000:00:00 00:00:00', ud: '2024:03:05 14:22:11'}),
+        ('container_garbled_keys_then_integer', {kd: 'soon', cr: '2024:03:05 13:22:11'}),
+        ('container_number', {cr: 20240305}),
+        ('container_null', {cr: None}),
+        ('container_feb_30', {cr: '2024:02:30 13:22:11'}),
+        ('container_gps_stamps_give_the_offset', {cr: '2024:03:05 14:22:11', **stamps}),
+        ('container_gps_composite_gives_the_offset', {kd: '2024:03:05 14:22:11', 'Composite:GPSDateTime': '2024:03:05 13:22:11Z'}),
+        ('container_gps_out_of_range', {cr: '2024:03:06 14:22:11', **stamps}),
+        ('container_gps_beats_table', {cr: '2024:03:05 14:22:11', 'Keys:Make': 'Apple', **stamps}),
+        ('container_table_utc_writer', {cr: '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}),
+        ('container_table_utc_writer_ifd0_make', {cr: '2024:03:05 13:22:11', 'IFD0:Make': ' SAMSUNG '}),
+        ('container_table_local_writer', {cr: '2024:03:05 13:22:11', 'Keys:Make': 'GoPro'}),
+        ('container_table_unknown_make', {cr: '2024:03:05 13:22:11', 'Keys:Make': 'Unheard Of Cameras'}),
+        ('container_table_applies_to_the_integer_date_only', {kd: '2024:03:05 14:22:11', 'Keys:Make': 'Apple'}),
+        ('container_table_make_with_fraction_in_keys_is_not_utc', {ud: '2024:03:05 14:22:11.5', 'Keys:Make': 'Apple'}),
+        ('container_year_0001_offset_overflow', {kd: '0001:01:01 00:30:00+01:00'}),
+        ('container_year_9999_offset_overflow', {kd: '9999:12:31 23:30:00-01:00'}),
+        ('container_year_0999_unpadded', {kd: '0999:06:15 10:00:00+01:00'}),
+        ('container_arabic_digits', {kd: f'{ARABIC_2024}:03:05 14:22:11+01:00'}),
+        ('container_photo_clock_wins', {OT: '2024:03:05 14:22:11', cr: '2020:01:01 00:00:00'}),
+        ('container_wins_over_gps_clock_alone', {cr: '2024:03:05 14:22:11', GPSD: '2024:03:04', GPST: '01:00:00'}),
+        ('video_make_model_from_keys', {'Keys:Make': ' Apple ', 'Keys:Model': 'iPhone 15'}),
+        ('video_make_ifd0_wins', {'IFD0:Make': 'Photo Maker', 'Keys:Make': 'Apple', 'IFD0:Model': 'P1', 'Keys:Model': 'K1'}),
+        ('video_make_falls_through_when_ifd0_empty', {'IFD0:Make': '  ', 'Keys:Make': 'Apple'}),
+        ('photo_utc_overflow_year_0001', {OT: '0001:01:01 00:30:00', OFF: '+01:00'}),
+        ('photo_utc_overflow_year_9999', {OT: '9999:12:31 23:30:00', OFF: '-01:00'}),
+    ]  # fmt: skip
+    return cases
+
+
+def _sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """``(name, embedded tags, sidecar tags)``: the sidecar's own read merged into the file's."""
+    sd, sc, sp = 'XMP-exif:DateTimeOriginal', 'XMP-xmp:CreateDate', 'XMP-photoshop:DateCreated'
+    full: dict[str, Any] = {
+        sd: '2024:06:01 09:30:00+02:00', 'XMP-tiff:Make': 'Side Maker', 'XMP-tiff:Model': 'Side Model',
+        'XMP-aux:Lens': 'Side Lens', 'XMP-tiff:Orientation': 3, 'XMP-xmp:CreatorTool': 'Side Tool',
+        'XMP-dc:Title': 'Side title', 'XMP-dc:Description': 'Side\ncaption', 'XMP-dc:Subject': ['sidekw'],
+        'XMP-lr:HierarchicalSubject': ['A|B'], 'XMP-exif:GPSLatitude': 10.5, 'XMP-exif:GPSLongitude': -20.25,
+        'Composite:GPSAltitude': -3.0,
+    }  # fmt: skip
+    embedded: dict[str, Any] = {
+        OT: '2024:03:05 14:22:11', OFF: '+01:00', SUB: '50', MAKE: ' Acme ', MODEL: 'Cam1', LENS: 'Lens 1',
+        FL: 35, FL35: 52, ORI: 6, LAT: 47.5, LON: 8.25, ALT: 410, ACC: 4, DIR: 90.5,
+        'GPS:GPSSpeed': 36, 'GPS:GPSSpeedRef': 'K', 'GPS:GPSMapDatum': 'WGS-84', 'ExifIFD:SerialNumber': 'SN-1',
+        'IFD0:Software': 'Cam fw', 'XMP-dc:Title': 'Embedded title', 'IPTC:Keywords': ['emb'],
+    }  # fmt: skip
+    keep = {'XMP-tiff:Make': 'Only Make'}
+    cases: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
+        ('sidecar_full_over_embedded', embedded, full),
+        ('sidecar_full_over_nothing', {}, full),
+        ('sidecar_full_over_error_row', {ERROR_KEY: 'File format error'}, full),
+        ('sidecar_make_only_keeps_the_rest', embedded, keep),
+        ('sidecar_none_keys', embedded, {}),
+        ('sidecar_unrequested_keys_only', embedded, {'XMP-x:XMPToolkit': 'x', 'XMP-xmp:Rating': 5}),
+        ('sidecar_error_row', embedded, {ERROR_KEY: 'File format error'}),
+        ('sidecar_empty_values_change_nothing', embedded, {'XMP-dc:Title': '', 'XMP-tiff:Make': '  ', 'XMP-dc:Subject': []}),
+        ('sidecar_date_no_offset', embedded, {sc: '2024:06:01 09:30:00.5'}),
+        ('sidecar_date_offset', embedded, {sd: '2024:06:01 09:30:00-05:30'}),
+        ('sidecar_date_order_first_wins', {}, {sd: '2024:06:01 09:30:00', sc: '2020:01:01 00:00:00', sp: '2019:01:01 00:00:00'}),
+        ('sidecar_date_garbled_skipped', {}, {sd: 'not a date', sc: '2024:06:01', sp: '2024:06:01 09:30:00-05:00'}),
+        ('sidecar_date_zulu_is_not_a_date', embedded, {sd: '2024:06:01 09:30:00Z'}),
+        ('sidecar_date_unset', embedded, {sd: '0000:00:00 00:00:00'}),
+        ('sidecar_date_number', embedded, {sd: 20240601}),
+        ('sidecar_date_offset_out_of_range', {}, {sd: '2024:06:01 09:30:00+15:00'}),
+        ('sidecar_date_overflow_year_1', {}, {sd: '0001:01:01 00:30:00+01:00'}),
+        ('sidecar_date_replaces_malformed_embedded', {OT: 'garbage'}, {sd: '2024:06:01 09:30:00'}),
+        ('sidecar_text_keeps_malformed_embedded', {OT: 'garbage'}, {'XMP-dc:Title': 'T'}),
+        ('sidecar_text_over_absent_embedded', {}, {'XMP-dc:Title': 'T'}),
+        ('sidecar_text_over_unreadable_embedded', {ERROR_KEY: 'x'}, {'XMP-dc:Title': 'T'}),
+        ('sidecar_gps_valid', embedded, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5}),
+        ('sidecar_gps_with_altitude', {}, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5, 'Composite:GPSAltitude': -1}),
+        ('sidecar_gps_zero_zero', embedded, {'XMP-exif:GPSLatitude': 0, 'XMP-exif:GPSLongitude': 0}),
+        ('sidecar_gps_out_of_range', embedded, {'XMP-exif:GPSLatitude': 95, 'XMP-exif:GPSLongitude': 0.5}),
+        ('sidecar_gps_lat_only', embedded, {'XMP-exif:GPSLatitude': 12.5}),
+        ('sidecar_gps_text', {}, {'XMP-exif:GPSLatitude': '12.5', 'XMP-exif:GPSLongitude': ' 7.5 '}),
+        ('sidecar_gps_replaces_void_embedded', {**embedded, 'GPS:GPSStatus': 'V'}, {'XMP-exif:GPSLatitude': 12.5, 'XMP-exif:GPSLongitude': 7.5}),
+        ('sidecar_orientation_values', embedded, {'XMP-tiff:Orientation': 8}),
+        ('sidecar_orientation_invalid_keeps_embedded', embedded, {'XMP-tiff:Orientation': 9}),
+        ('sidecar_keywords_replace_embedded', embedded, {'XMP-dc:Subject': ['a', 'A', 'b']}),
+        ('sidecar_hierarchy_only', embedded, {'XMP-lr:HierarchicalSubject': 'x|y|z'}),
+        ('sidecar_caption_lines', embedded, {'XMP-dc:Description': 'a\r\nb\x00'}),
+        ('sidecar_title_long', embedded, {'XMP-dc:Title': 'T' * 300}),
+        ('sidecar_software_number', embedded, {'XMP-xmp:CreatorTool': 12}),
+        ('sidecar_video_container_base', {'QuickTime:CreateDate': '2024:03:05 13:22:11', 'Keys:Make': 'Apple'}, {sd: '2024:06:01 09:30:00+02:00'}),
+    ]  # fmt: skip
+    return cases
 
 
 def hand_cases() -> list[tuple[str, dict[str, Any]]]:
@@ -338,6 +603,11 @@ def hand_cases() -> list[tuple[str, dict[str, Any]]]:
         *_orientation_cases(),
         *_camera_cases(),
         *_focal_cases(),
+        *_gps_extra_cases(),
+        *_serial_cases(),
+        *_text_cases(),
+        *_keyword_cases(),
+        *_container_cases(),
     ]
     names = [name for name, _ in cases]
     if len(names) != len(set(names)):
@@ -374,14 +644,58 @@ SCENARIOS: dict[str, list[str]] = {
     ],
     'tagged_camera_only': ['-Make=Another Maker', '-Model=Z 9'],
     'tagged_orientation_3': ['-Orientation#=3'],
+    'tagged_gps_extras': [
+        '-GPSLatitude=47.5', '-GPSLatitudeRef=N', '-GPSLongitude=8.25', '-GPSLongitudeRef=E',
+        '-GPSAltitude=12', '-GPSAltitudeRef#=0', '-GPSSpeed=36', '-GPSSpeedRef#=K',
+        '-GPSImgDirection=90.5', '-GPSImgDirectionRef#=M', '-GPSMapDatum=WGS-84',
+        '-GPSDateStamp=2024:03:05', '-GPSTimeStamp=13:22:11',
+    ],
+    'tagged_serial_and_software': ['-SerialNumber=SN-0042', '-Software=Test Editor 2.1'],
+    'tagged_text': [
+        '-XMP-dc:Title=A made-up title', '-XMP-dc:Description=First line', '-XMP-dc:Subject=cat',
+        '-XMP-dc:Subject=dog', '-IPTC:Keywords=bird', '-XMP-lr:HierarchicalSubject=Animals|Cat',
+        '-IPTC:ObjectName=Object name', '-IPTC:Caption-Abstract=Caption abstract',
+        '-IFD0:ImageDescription=Image description', '-XMP-xmp:Rating=5',
+    ],
 }  # fmt: skip
+SIDECAR_SKELETON = (
+    '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+    '<rdf:Description rdf:about=""/></rdf:RDF></x:xmpmeta>\n'
+)
+#: The tags ExifTool writes into a copy of the skeleton above to make the recorded sidecar.
+SIDECAR_WRITES = [
+    '-XMP-exif:DateTimeOriginal=2024:06:01 09:30:00+02:00', '-XMP-tiff:Make=Side Maker',
+    '-XMP-tiff:Model=Side Model', '-XMP-aux:Lens=Side Lens', '-XMP-tiff:Orientation#=3',
+    '-XMP-xmp:CreatorTool=Side Tool', '-XMP-dc:Title=Side title', '-XMP-dc:Description=Side caption',
+    '-XMP-dc:Subject=sidekw', '-XMP-lr:HierarchicalSubject=A|B', '-XMP-exif:GPSLatitude=47.5 N',
+    '-XMP-exif:GPSLongitude=8.25 W', '-XMP-exif:GPSAltitude=12', '-XMP-exif:GPSAltitudeRef#=1',
+    '-XMP-xmp:Rating=3',
+]  # fmt: skip
 IMAGE_SUFFIXES = {'.jpg', '.jpeg', '.png', '.tif', '.tiff', '.webp'}
+QUICKTIME_SUFFIXES = {'.mov', '.mp4', '.m4v', '.3gp'}
+
+#: ``name -> ffmpeg metadata`` for the tiny generated videos (ffmpeg's lavfi colour source, 64x48,
+#: one second; every value is made up). ``com.apple.quicktime.*`` keys become ``Keys:`` atoms.
+VIDEOS: dict[str, list[str]] = {
+    'video_phone_keys': [
+        'creation_time=2024-03-05T13:22:11Z',
+        'com.apple.quicktime.creationdate=2024-03-05T14:22:11+0100',
+        'com.apple.quicktime.location.ISO6709=+47.5000+008.2500+410.000/',
+        'com.apple.quicktime.make=Apple',
+        'com.apple.quicktime.model=Test Phone',
+    ],
+    'video_integer_date_only': ['creation_time=2024-03-05T13:22:11Z'],
+    'video_no_date': [],
+}
 
 
-def _tag_args() -> list[str]:
+def _tag_args(path: str = '', *, sidecar: bool = False) -> list[str]:
+    """The arguments of the pool's request; a QuickTime container is read without ``-fast``."""
     capture_metadata, _ = _domain()
-    wanted = (*capture_metadata.EXIFTOOL_TAGS, ERROR_KEY)
-    return ['-j', '-fast', '-G', '-n', *(f'-{tag}' for tag in wanted)]
+    own = capture_metadata.SIDECAR_TAGS if sidecar else capture_metadata.EXIFTOOL_TAGS
+    wanted = (*own, ERROR_KEY)
+    fast = [] if Path(path).suffix.lower() in QUICKTIME_SUFFIXES else ['-fast']
+    return ['-j', '-G1', *fast, '-n', *(f'-{tag}' for tag in wanted)]
 
 
 def _exiftool(*args: str, cwd: Path | None = None) -> str:
@@ -394,10 +708,39 @@ def _exiftool(*args: str, cwd: Path | None = None) -> str:
     return done.stdout.decode()
 
 
-def _read(path: str, cwd: Path) -> dict[str, Any]:
-    out = _exiftool(*_tag_args(), path, cwd=cwd)
+def _read(path: str, cwd: Path, *, sidecar: bool = False) -> dict[str, Any]:
+    out = _exiftool(*_tag_args(path, sidecar=sidecar), path, cwd=cwd)
     rows = json.loads(out) if out.strip() else [{}]
     return dict(rows[0])
+
+
+def _record_videos(tmp: Path) -> list[dict[str, Any]]:
+    """The recorded rows of the generated videos (needs ``ffmpeg`` as well as ``exiftool``)."""
+    program = shutil.which('ffmpeg')
+    if program is None:
+        raise SystemExit('--record needs ffmpeg on the PATH for the video rows')
+    rows = []
+    for name, metadata in VIDEOS.items():
+        flags = [arg for item in metadata for arg in ('-metadata', item)]
+        path = tmp / f'{name}.mp4'
+        subprocess.run(  # nosec B603  fixed argv, no shell; the program is looked up above
+            [program, '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=blue:s=64x48:d=1:r=5',
+             '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', 'use_metadata_tags', *flags, str(path)],
+            check=True, timeout=60,
+        )  # fmt: skip
+        row = _read(path.name, tmp)
+        row['SourceFile'] = f'scenario/{name}.mp4'
+        rows.append({'name': f'scenario/{name}', 'row': row})
+    return rows
+
+
+def _record_sidecar(tmp: Path) -> dict[str, Any]:
+    path = tmp / 'sidecar_full.xmp'
+    path.write_text(SIDECAR_SKELETON, encoding='utf-8')
+    _exiftool('-overwrite_original', '-q', *SIDECAR_WRITES, str(path))
+    row = _read(path.name, tmp, sidecar=True)
+    row['SourceFile'] = 'scenario/sidecar_full.xmp'
+    return {'name': 'sidecar/sidecar_full', 'row': row}
 
 
 def record() -> dict[str, Any]:
@@ -422,12 +765,31 @@ def record() -> dict[str, Any]:
             row = _read(path.name, Path(tmp))
             row['SourceFile'] = f'scenario/{name}.jpg'
             rows.append({'name': f'scenario/{name}', 'row': row})
+        rows += _record_videos(Path(tmp))
+        rows.append(_record_sidecar(Path(tmp)))
     return {'exiftool_version': version, 'args': _tag_args(), 'rows': rows}
 
 
 def _recorded_cases() -> list[tuple[str, dict[str, Any]]]:
     data = json.loads(RECORDED.read_text(encoding='utf-8'))
-    return [(f'recorded:{item["name"]}', item['row']) for item in data['rows']]
+    return [
+        (f'recorded:{item["name"]}', item['row'])
+        for item in data['rows']
+        if not item['name'].startswith('sidecar/')
+    ]
+
+
+def _recorded_sidecar_cases() -> list[tuple[str, dict[str, Any], dict[str, Any]]]:
+    """The recorded sidecar read merged into the recorded rows of the tagged photos."""
+    rows = {
+        item['name']: item['row']
+        for item in json.loads(RECORDED.read_text(encoding='utf-8'))['rows']
+    }
+    sidecar = rows['sidecar/sidecar_full']
+    return [
+        (f'recorded:sidecar_over_{name}', rows[f'scenario/{name}'], sidecar)
+        for name in ('tagged_full', 'tagged_gps_south_west', 'tagged_text', 'video_phone_keys')
+    ]
 
 
 # ------------------------------------------------------------------------------------ the file
@@ -460,6 +822,11 @@ def build() -> dict[str, Any]:
                 }
             )
     bad_policies = ['', 'STORE', 'store ', 'drop_all', 'none']
+    for name, tags, sidecar in [*_sidecar_cases(), *_recorded_sidecar_cases()]:
+        meta = capture_metadata.parse_capture(tags, sidecar)
+        parse_rows.append(
+            {'name': name, 'tags': tags, 'sidecar_tags': sidecar, 'expected': _encode(meta)}
+        )
     for policy in bad_policies:
         try:
             location_policy.apply_location_policy(capture_metadata.parse_capture({**FIX}), policy)
@@ -470,6 +837,7 @@ def build() -> dict[str, Any]:
         'source': 'src/domain/capture_metadata.py parse_capture, src/domain/location_policy.py apply_location_policy',
         'parser_version': capture_metadata.PARSER_VERSION,
         'exiftool_tags': list(capture_metadata.EXIFTOOL_TAGS),
+        'sidecar_tags': list(capture_metadata.SIDECAR_TAGS),
         'file_error_key': ERROR_KEY,
         'policies': list(location_policy.LOCATION_POLICIES),
         'refused_policies': bad_policies,
@@ -480,6 +848,14 @@ def build() -> dict[str, Any]:
 
 def render() -> str:
     return json.dumps(build(), indent=1, ensure_ascii=True) + '\n'
+
+
+def render_rules() -> str:
+    """``contracts/json/quicktime_time_rules.json``: the per-make table the Rust reader embeds."""
+    _domain()
+    from src.domain import quicktime_time_rules
+
+    return json.dumps(quicktime_time_rules.rules_document(), indent=1, ensure_ascii=True) + '\n'
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -494,14 +870,19 @@ def main(argv: list[str] | None = None) -> int:
             json.dumps(record(), indent=1, ensure_ascii=True) + '\n', encoding='utf-8'
         )
         sys.stdout.write(f'wrote {RECORDED}\n')
-    text = render()
+    files = {args.out: render(), RULES_OUT: render_rules()}
     if args.check:
-        if not args.out.is_file() or args.out.read_text(encoding='utf-8') != text:
-            sys.stderr.write(f'{args.out} is stale: run scripts/codegen/capture_cases.py\n')
-            return 1
-        return 0
-    args.out.write_text(text, encoding='utf-8')
-    sys.stdout.write(f'wrote {args.out} ({len(text)} bytes)\n')
+        stale = [
+            path
+            for path, text in files.items()
+            if not path.is_file() or path.read_text(encoding='utf-8') != text
+        ]
+        for path in stale:
+            sys.stderr.write(f'{path} is stale: run scripts/codegen/capture_cases.py\n')
+        return 1 if stale else 0
+    for path, text in files.items():
+        path.write_text(text, encoding='utf-8')
+        sys.stdout.write(f'wrote {path} ({len(text)} bytes)\n')
     return 0
 
 

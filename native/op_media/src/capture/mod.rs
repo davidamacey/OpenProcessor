@@ -4,14 +4,15 @@
 //! runs the Python functions over hand-written tag sets and over ExifTool outputs recorded from the
 //! committed test images).
 //!
-//! [`parse_capture`] takes the tag map the ExifTool read of one file returns (`-j -G -n`: numeric
-//! values, group-prefixed keys; see <https://exiftool.org/exiftool_pod.html>) and returns the
-//! capture fields. A missing or garbled tag gives `None` for that field and never an error; a
+//! [`parse_capture`] takes the tag map the ExifTool read of one file returns (`-j -G1 -n`: numeric
+//! values, keys prefixed by the family 1 group such as `ExifIFD:DateTimeOriginal`; see
+//! <https://exiftool.org/exiftool_pod.html>) and returns the capture fields. A missing or garbled tag gives `None` for that field and never an error; a
 //! malformed capture date sets [`ExifStatus::Malformed`].
 
 mod clock;
 mod document;
 mod location;
+mod sidecar_read;
 
 use std::path::Path;
 
@@ -22,40 +23,108 @@ use crate::pytext::{float_repr, is_printable, strip};
 
 pub use document::capture_document;
 pub use location::{LocationPolicy, UnknownLocationPolicy, apply_location_policy, coarse_location};
+pub use sidecar_read::{SIDECAR_READ_TAGS, SIDECAR_TAGS, merge_sidecar, sidecar_candidates};
 
 /// The parser stamp of the fields written today; a file stamped with another is read again.
-pub const PARSER_VERSION: &str = "capture@1";
+pub const PARSER_VERSION: &str = "capture@2";
 
-/// The tags a read asks ExifTool for, in the keys `-G` prints them under.
-pub const EXIFTOOL_TAGS: [&str; 20] = [
-    "EXIF:DateTimeOriginal",
-    "EXIF:OffsetTimeOriginal",
-    "EXIF:SubSecTimeOriginal",
-    "EXIF:CreateDate",
-    "EXIF:OffsetTimeDigitized",
-    "EXIF:SubSecTimeDigitized",
-    "EXIF:Make",
-    "EXIF:Model",
-    "EXIF:LensModel",
-    "EXIF:FocalLength",
-    "EXIF:FocalLengthIn35mmFormat",
-    "EXIF:Orientation",
-    "EXIF:GPSDateStamp",
-    "EXIF:GPSTimeStamp",
-    "EXIF:GPSStatus",
-    "EXIF:GPSHPositioningError",
-    "EXIF:GPSImgDirection",
+/// The body serial number tags, in the order they are trusted: the EXIF tag (0xa431, which the EXIF
+/// specification calls BodySerialNumber; ExifTool names it `SerialNumber`, see
+/// <https://exiftool.org/TagNames/EXIF.html>), then the maker-note body serials, then the maker
+/// notes that keep the body serial only in an internal field.
+pub const SERIAL_TAGS: [&str; 14] = [
+    "ExifIFD:SerialNumber",
+    "Canon:SerialNumber",
+    "Nikon:SerialNumber",
+    "Sony:SerialNumber",
+    "Olympus:SerialNumber",
+    "Pentax:SerialNumber",
+    "Samsung:SerialNumber",
+    "Sigma:SerialNumber",
+    "Leica:SerialNumber",
+    "Kodak:SerialNumber",
+    "Ricoh:BodySerialNumber",
+    "Panasonic:InternalSerialNumber",
+    "FujiFilm:InternalSerialNumber",
+    "Minolta:InternalSerialNumber",
+];
+const SOFTWARE_TAGS: [&str; 2] = ["IFD0:Software", "Keys:Software"];
+const TITLE_TAGS: [&str; 3] = ["XMP-dc:Title", "IPTC:ObjectName", "Keys:Title"];
+const CAPTION_TAGS: [&str; 3] = [
+    "XMP-dc:Description",
+    "IPTC:Caption-Abstract",
+    "IFD0:ImageDescription",
+];
+const FLAT_KEYWORD_TAGS: [&str; 2] = ["XMP-dc:Subject", "IPTC:Keywords"];
+const HIERARCHY_TAG: &str = "XMP-lr:HierarchicalSubject";
+const MAKE_TAGS: [&str; 2] = ["IFD0:Make", "Keys:Make"];
+const MODEL_TAGS: [&str; 2] = ["IFD0:Model", "Keys:Model"];
+
+/// The tags a read asks ExifTool for, in the keys `-G1` prints them under.
+pub const EXIFTOOL_TAGS: [&str; 55] = [
+    "ExifIFD:DateTimeOriginal",
+    "ExifIFD:OffsetTimeOriginal",
+    "ExifIFD:SubSecTimeOriginal",
+    "ExifIFD:CreateDate",
+    "ExifIFD:OffsetTimeDigitized",
+    "ExifIFD:SubSecTimeDigitized",
+    "IFD0:Make",
+    "IFD0:Model",
+    "ExifIFD:LensModel",
+    "ExifIFD:FocalLength",
+    "ExifIFD:FocalLengthIn35mmFormat",
+    "IFD0:Orientation",
+    "GPS:GPSDateStamp",
+    "GPS:GPSTimeStamp",
+    "GPS:GPSStatus",
+    "GPS:GPSHPositioningError",
+    "GPS:GPSImgDirection",
+    "GPS:GPSImgDirectionRef",
+    "GPS:GPSSpeed",
+    "GPS:GPSSpeedRef",
+    "GPS:GPSMapDatum",
     "Composite:GPSLatitude",
     "Composite:GPSLongitude",
     "Composite:GPSAltitude",
+    "Composite:GPSDateTime",
+    "ExifIFD:SerialNumber",
+    "Canon:SerialNumber",
+    "Nikon:SerialNumber",
+    "Sony:SerialNumber",
+    "Olympus:SerialNumber",
+    "Pentax:SerialNumber",
+    "Samsung:SerialNumber",
+    "Sigma:SerialNumber",
+    "Leica:SerialNumber",
+    "Kodak:SerialNumber",
+    "Ricoh:BodySerialNumber",
+    "Panasonic:InternalSerialNumber",
+    "FujiFilm:InternalSerialNumber",
+    "Minolta:InternalSerialNumber",
+    "IFD0:Software",
+    "Keys:Software",
+    "XMP-dc:Title",
+    "IPTC:ObjectName",
+    "Keys:Title",
+    "XMP-dc:Description",
+    "IPTC:Caption-Abstract",
+    "IFD0:ImageDescription",
+    "XMP-dc:Subject",
+    "IPTC:Keywords",
+    "XMP-lr:HierarchicalSubject",
+    "Keys:CreationDate",
+    "UserData:DateTimeOriginal",
+    "QuickTime:CreateDate",
+    "Keys:Make",
+    "Keys:Model",
 ];
 
 /// Set by ExifTool when it reports an error for the file itself (unreadable or corrupt).
 pub const FILE_ERROR_KEY: &str = "ExifTool:Error";
 
 /// Every tag a read asks ExifTool for: [`EXIFTOOL_TAGS`] and [`FILE_ERROR_KEY`], in that order.
-pub const READ_TAGS: [&str; 21] = {
-    let mut tags = [FILE_ERROR_KEY; 21];
+pub const READ_TAGS: [&str; 56] = {
+    let mut tags = [FILE_ERROR_KEY; 56];
     let mut i = 0;
     while i < EXIFTOOL_TAGS.len() {
         tags[i] = EXIFTOOL_TAGS[i];
@@ -64,8 +133,14 @@ pub const READ_TAGS: [&str; 21] = {
     tags
 };
 
-/// The longest camera make, model or lens text kept, in characters.
+/// The longest camera make, model, lens, serial, software or keyword kept, in characters.
 const TEXT_MAX: usize = 128;
+/// The longest title kept.
+const TITLE_MAX: usize = 256;
+/// The longest caption kept.
+const CAPTION_MAX: usize = 2000;
+/// The most keywords kept.
+const KEYWORDS_MAX: usize = 200;
 
 /// What the read found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +164,10 @@ pub enum TimeSource {
     ExifDigitized,
     /// The GPS UTC time, when the file has no camera clock.
     GpsUtc,
+    /// A video container's own date.
+    Container,
+    /// An XMP sidecar's date.
+    Sidecar,
     /// No capture time.
     #[default]
     None,
@@ -101,6 +180,10 @@ pub enum OffsetSource {
     ExifOffset,
     /// The camera clock against the GPS clock, rounded to 15 minutes.
     GpsUtcDelta,
+    /// A zone or an offset written in a video container.
+    ContainerOffset,
+    /// The per-make rule of `contracts/json/quicktime_time_rules.json`.
+    MakeTable,
     /// No offset.
     #[default]
     None,
@@ -124,8 +207,17 @@ pub enum LocationPrecision {
     Coarse,
 }
 
+/// What a heading is measured from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectionRef {
+    /// True north.
+    True,
+    /// Magnetic north.
+    Magnetic,
+}
+
 /// A valid GPS fix, signed decimal degrees (WGS 84).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CaptureLocation {
     /// Degrees north, -90 to 90.
     pub latitude: f64,
@@ -139,6 +231,12 @@ pub struct CaptureLocation {
     pub heading_deg: Option<f64>,
     /// Whether the policy rounded it.
     pub precision: LocationPrecision,
+    /// Speed in metres per second, not negative.
+    pub speed_mps: Option<f64>,
+    /// What `heading_deg` is measured from.
+    pub direction_ref: Option<DirectionRef>,
+    /// The map datum, such as `WGS-84`.
+    pub datum: Option<String>,
 }
 
 /// Everything capture-related read from one file; every field may be absent.
@@ -176,6 +274,16 @@ pub struct CaptureMetadata {
     pub location: Option<CaptureLocation>,
     /// A valid GPS fix was in the file; the location policy does not change it.
     pub has_location: bool,
+    /// The camera body serial number (the full one; only its end is ever served).
+    pub camera_serial: Option<String>,
+    /// The software that last wrote the file.
+    pub software: Option<String>,
+    /// The title.
+    pub title: Option<String>,
+    /// The caption or description, with its line breaks.
+    pub caption: Option<String>,
+    /// The keywords the file carried.
+    pub keywords_read: Vec<String>,
 }
 
 /// The capture of a file whose read failed (an ExifTool outage): nothing known and no parser
@@ -206,20 +314,84 @@ fn empty(exif_status: ExifStatus) -> CaptureMetadata {
         orientation: None,
         location: None,
         has_location: false,
+        camera_serial: None,
+        software: None,
+        title: None,
+        caption: None,
+        keywords_read: Vec::new(),
     }
 }
 
-/// A printable, trimmed text of at most [`TEXT_MAX`] characters from a string or a number.
-fn text(value: Option<&Value>) -> Option<String> {
+/// A printable, trimmed text of at most `limit` characters from a string or a number; `lines`
+/// keeps line breaks (a caption) and turns `\r\n` into `\n`.
+fn text_limited(value: Option<&Value>, limit: usize, lines: bool) -> Option<String> {
     let raw = match value? {
         Value::String(s) => s.clone(),
         Value::Number(n) if n.is_i64() || n.is_u64() => n.to_string(),
         Value::Number(n) => float_repr(n.as_f64()?),
         _ => return None,
     };
-    let printable: String = raw.chars().filter(|c| is_printable(*c)).collect();
-    let cleaned: String = strip(&printable).chars().take(TEXT_MAX).collect();
-    (!cleaned.is_empty()).then_some(cleaned)
+    let raw = if lines {
+        raw.replace("\r\n", "\n")
+    } else {
+        raw
+    };
+    let printable: String = raw
+        .chars()
+        .filter(|c| is_printable(*c) || (lines && *c == '\n'))
+        .collect();
+    let cleaned: String = strip(&printable).chars().take(limit).collect();
+    let cleaned = if lines { strip(&cleaned) } else { &cleaned };
+    (!cleaned.is_empty()).then(|| cleaned.to_owned())
+}
+
+fn text(value: Option<&Value>) -> Option<String> {
+    text_limited(value, TEXT_MAX, false)
+}
+
+/// The text of the first of `keys` that gives one.
+fn first_text(
+    tags: &Map<String, Value>,
+    keys: &[&str],
+    limit: usize,
+    lines: bool,
+) -> Option<String> {
+    keys.iter()
+        .find_map(|key| text_limited(tags.get(*key), limit, lines))
+}
+
+fn keyword_items(value: Option<&Value>) -> Vec<Option<&Value>> {
+    match value {
+        Some(Value::Array(items)) => items.iter().map(Some).collect(),
+        other => vec![other],
+    }
+}
+
+/// The flat keyword lists, then the leaf of each hierarchical keyword, without repeats (ignoring
+/// case), at most [`KEYWORDS_MAX`].
+fn keywords(tags: &Map<String, Value>) -> Vec<String> {
+    let mut items: Vec<Value> = FLAT_KEYWORD_TAGS
+        .iter()
+        .flat_map(|key| keyword_items(tags.get(*key)))
+        .map(|v| v.cloned().unwrap_or(Value::Null))
+        .collect();
+    for path in keyword_items(tags.get(HIERARCHY_TAG)) {
+        if let Some(Value::String(path)) = path {
+            let leaf = path.rsplit('|').next().unwrap_or(path);
+            items.push(Value::String(leaf.to_owned()));
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut kept = Vec::new();
+    for item in &items {
+        let Some(word) = text(Some(item)) else {
+            continue;
+        };
+        if kept.len() < KEYWORDS_MAX && seen.insert(word.to_lowercase()) {
+            kept.push(word);
+        }
+    }
+    kept
 }
 
 fn positive(value: Option<&Value>) -> Option<f64> {
@@ -244,7 +416,8 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
             ExifStatus::Absent
         });
     }
-    let when = clock::parse_time(tags);
+    let make = first_text(tags, &MAKE_TAGS, TEXT_MAX, false);
+    let when = clock::parse_time(tags, make.as_deref());
     let location = location::parse_location(tags);
     CaptureMetadata {
         exif_status: if when.malformed || unreadable {
@@ -258,16 +431,31 @@ pub fn parse_capture(tags: &Map<String, Value>) -> CaptureMetadata {
         time_source: when.source,
         offset_source: when.offset_source,
         time_precision: when.precision,
-        camera_make: text(tags.get("EXIF:Make")),
-        camera_model: text(tags.get("EXIF:Model")),
-        lens_model: text(tags.get("EXIF:LensModel")),
-        focal_length_mm: positive(tags.get("EXIF:FocalLength")),
-        focal_length_35mm: positive(tags.get("EXIF:FocalLengthIn35mmFormat")),
-        orientation: orientation(tags.get("EXIF:Orientation")),
+        camera_model: first_text(tags, &MODEL_TAGS, TEXT_MAX, false),
+        camera_make: make,
+        lens_model: text(tags.get("ExifIFD:LensModel")),
+        focal_length_mm: positive(tags.get("ExifIFD:FocalLength")),
+        focal_length_35mm: positive(tags.get("ExifIFD:FocalLengthIn35mmFormat")),
+        orientation: orientation(tags.get("IFD0:Orientation")),
         has_location: location.is_some(),
         location,
+        camera_serial: first_text(tags, &SERIAL_TAGS, TEXT_MAX, false),
+        software: first_text(tags, &SOFTWARE_TAGS, TEXT_MAX, false),
+        title: first_text(tags, &TITLE_TAGS, TITLE_MAX, false),
+        caption: first_text(tags, &CAPTION_TAGS, CAPTION_MAX, true),
+        keywords_read: keywords(tags),
         ..empty(ExifStatus::Ok)
     }
+}
+
+/// The capture fields in `tags` with the XMP sidecar's tags (its own read) merged in: the
+/// sidecar's value beats the embedded one, field by field.
+#[must_use]
+pub fn parse_capture_with_sidecar(
+    tags: &Map<String, Value>,
+    sidecar_tags: &Map<String, Value>,
+) -> CaptureMetadata {
+    merge_sidecar(parse_capture(tags), sidecar_tags)
 }
 
 /// The capture of the stored file at `path`, read through `pool`; `None` when there is no such
@@ -286,4 +474,51 @@ pub async fn read_capture_file(
     }
     let tags = pool.read(path, &READ_TAGS).await?;
     Ok(Some(parse_capture(&tags)))
+}
+
+/// [`read_capture_file`] for a photo in a source folder: when the photo has an XMP sidecar beside
+/// it ([`sidecar_candidates`]; a regular file, never a link), that file is read too, with a second
+/// ExifTool read of its own, and merged by [`merge_sidecar`].
+///
+/// # Errors
+///
+/// The pool's [`ExifToolError`] on an outage, of either read.
+pub async fn read_capture_file_with_sidecar(
+    pool: &ExifToolPool,
+    path: &Path,
+) -> Result<Option<CaptureMetadata>, ExifToolError> {
+    let Some(meta) = read_capture_file(pool, path).await? else {
+        return Ok(None);
+    };
+    let Some(sidecar) = sidecar_read::find(path).await else {
+        return Ok(Some(meta));
+    };
+    let tags = pool.read(&sidecar, &SIDECAR_READ_TAGS).await?;
+    Ok(Some(merge_sidecar(meta, &tags)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_group_of_tags_is_asked_for_in_the_read() {
+        let groups: [&[&str]; 8] = [
+            &SERIAL_TAGS,
+            &SOFTWARE_TAGS,
+            &TITLE_TAGS,
+            &CAPTION_TAGS,
+            &FLAT_KEYWORD_TAGS,
+            &[HIERARCHY_TAG],
+            &MAKE_TAGS,
+            &MODEL_TAGS,
+        ];
+        for tag in groups.concat() {
+            assert!(
+                EXIFTOOL_TAGS.contains(&tag),
+                "{tag} is parsed but not requested"
+            );
+        }
+        assert_eq!(READ_TAGS[EXIFTOOL_TAGS.len()], FILE_ERROR_KEY);
+    }
 }

@@ -187,6 +187,9 @@ class CaptureLocationWire(LibraryResponse):
         accuracy_m=5.0,
         heading_deg=None,
         precision='exact',
+        speed_mps=None,
+        direction_ref=None,
+        datum='WGS-84',
     )
 
     latitude: float
@@ -195,6 +198,9 @@ class CaptureLocationWire(LibraryResponse):
     accuracy_m: float | None = None
     heading_deg: float | None = None
     precision: Literal['exact', 'coarse'] = 'exact'
+    speed_mps: float | None = None
+    direction_ref: Literal['T', 'M'] | None = Field(default=None, description='North of heading.')
+    datum: str | None = None
 
 
 class CaptureWire(LibraryResponse):
@@ -217,6 +223,11 @@ class CaptureWire(LibraryResponse):
         orientation=1,
         location=sample(CaptureLocationWire),
         has_location=True,
+        serial_suffix='4821',
+        software='X-T3 Ver.5.10',
+        title='Pastel de nata',
+        caption='The first one of the trip.',
+        keywords_read=['food', 'lisbon'],
     )
 
     exif_status: ExifStatus
@@ -237,6 +248,11 @@ class CaptureWire(LibraryResponse):
         default=None, description='Left out when the location policy forbids serving positions.'
     )
     has_location: bool = False
+    serial_suffix: str | None = Field(default=None, description='Last four serial characters.')
+    software: str | None = None
+    title: str | None = None
+    caption: str | None = None
+    keywords_read: list[str] = Field(default_factory=list, description='Keywords in the file.')
 
 
 class PhotoTile(LibraryResponse):

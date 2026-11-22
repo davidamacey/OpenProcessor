@@ -13,12 +13,13 @@ from pydantic import BaseModel, ValidationError
 from scripts.codegen import export_api_contracts as export
 from src.db.models.gallery import FILE_ROLES
 from src.db.models.photos import SOURCE_STATES
-from src.domain.capture_metadata import CaptureMetadata
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.schemas.curation import library_organise as wire
 from src.schemas.curation.library_organise import (
     WIRE_BASES,
     WIRE_MODELS,
     AnnotationsRequest,
+    CaptureLocationWire,
     CaptureWire,
     CountedPage,
     KeptForModels,
@@ -166,9 +167,24 @@ def test_the_wire_words_match_the_stored_vocabularies() -> None:
     assert set(wire.SourceState.__args__) == set(SOURCE_STATES)  # type: ignore[attr-defined]
 
 
+#: The one field the wire names differently: the full serial is never served, only its end.
+CAPTURE_RENAMES = {'camera_serial': 'serial_suffix'}
+
+
 def test_capture_wire_has_every_field_of_capture_metadata() -> None:
-    domain = set(CaptureMetadata.__dataclass_fields__)
+    domain = {CAPTURE_RENAMES.get(n, n) for n in CaptureMetadata.__dataclass_fields__}
     assert domain == set(CaptureWire.model_fields)
+
+
+def test_capture_location_wire_has_every_field_of_capture_location() -> None:
+    assert set(CaptureLocation.__dataclass_fields__) == set(CaptureLocationWire.model_fields)
+
+
+def test_the_wire_serves_four_characters_of_the_serial_at_most() -> None:
+    assert 'camera_serial' not in CaptureWire.model_fields
+    example = sample(CaptureWire)
+    assert len(example['serial_suffix']) <= 4
+    assert CaptureWire.model_validate(example).keywords_read == ['food', 'lisbon']
 
 
 # --- kept for models --------------------------------------------------------

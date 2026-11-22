@@ -204,3 +204,108 @@ async def test_the_start_route_passes_the_chosen_steps_as_job_params(
     for gone in ('frobnicate', 'content'):
         with pytest.raises(ValueError, match='steps'):
             SourceBackfillRequest(steps=[gone])
+
+
+def _v2_doc() -> CaptureMetadata:
+    return CaptureMetadata(
+        exif_status='ok',
+        has_location=True,
+        location=CaptureLocation(
+            47.5, 8.25, speed_mps=3.5, direction_ref='T', datum='WGS-84', heading_deg=10.0
+        ),
+        camera_serial='SN-0042',
+        software='Editor 2',
+        title='A title',
+        caption='Two\nlines',
+        keywords_read=('cat', 'dog'),
+    )
+
+
+def test_capture_row_carries_the_eight_version_two_columns() -> None:
+    row = capture.capture_row(_v2_doc(), 'store', photo_key=1, analyser_id=9)
+    assert (row['camera_serial'], row['software'], row['title'], row['caption']) == (
+        'SN-0042',
+        'Editor 2',
+        'A title',
+        'Two\nlines',
+    )
+    assert row['keywords_read'] == ['cat', 'dog']
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (
+        3.5,
+        'T',
+        'WGS-84',
+    )
+
+
+def test_a_file_without_keywords_stores_null_not_an_empty_array() -> None:
+    row = capture.capture_row(
+        CaptureMetadata(exif_status='absent'), 'store', photo_key=1, analyser_id=9
+    )
+    assert row['keywords_read'] is None
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (None,) * 3
+
+
+@pytest.mark.parametrize('policy', ['drop', 'store_coarse'])
+def test_the_policy_keeps_no_speed_direction_reference_or_datum(policy: str) -> None:
+    row = capture.capture_row(_v2_doc(), policy, photo_key=1, analyser_id=9)
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (None,) * 3
+    assert row['camera_serial'] == 'SN-0042'
+    assert row['has_location'] is True
+
+
+def test_the_stamp_is_version_two_and_a_new_version_is_a_new_analyser() -> None:
+    assert (capture.CAPTURE_PARSER_NAME, capture.CAPTURE_PARSER_VERSION) == ('capture', '2')
+
+
+@pytest.mark.asyncio
+async def test_the_reader_is_registered_under_its_version(monkeypatch: pytest.MonkeyPatch) -> None:
+    bind_backfill(monkeypatch, 'store')
+    asked: list[dict[str, Any]] = []
+
+    async def register(_s: Any, **kw: Any) -> int:
+        asked.append(kw)
+        return READER
+
+    monkeypatch.setattr(capture, 'get_or_create_analyser', register)
+    await capture.capture_analyser(cast('Any', object()))
+    assert asked == [{'kind': 'capture_parser', 'name': 'capture', 'version': '2', 'params': {}}]
+
+
+@pytest.mark.asyncio
+async def test_a_photo_with_the_current_stamp_is_not_read_again_and_an_older_stamp_is(
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = bind_backfill(monkeypatch, 'store')
+    old_reader = READER - 1
+    for photo_key in (1, 2):
+        photo_front.captures[_photo(photo_front, record, photo_key)] = _gps_doc()
+    record.ledger[1] = LedgerEntry(1, 'capture_parser', READER, 'done', None)
+    record.ledger[2] = LedgerEntry(2, 'capture_parser', old_reader, 'done', None)
+
+    await job.run(BackfillCtx(['capture']))
+
+    assert sorted(record.captures) == [2]
+    assert record.ledger[2] == _entry(2)
+
+
+@pytest.mark.asyncio
+async def test_adding_a_thousand_files_reads_only_those(
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = bind_backfill(monkeypatch, 'store')
+    for photo_key in range(1, 1001):
+        photo_front.captures[_photo(photo_front, record, photo_key)] = _doc()
+    first = await job.run(BackfillCtx(['capture']))
+    assert isinstance(first, JobResult)
+    assert first.result is not None
+    assert first.result['capture_recorded'] == 1000
+
+    for photo_key in range(1001, 2001):
+        photo_front.captures[_photo(photo_front, record, photo_key)] = _doc()
+    calls_before = len(photo_front.calls)
+    second = await job.run(BackfillCtx(['capture']))
+    assert isinstance(second, JobResult)
+    assert second.result is not None
+    assert second.result['capture_recorded'] == 1000
+    read = [key for _call, keys in photo_front.calls[calls_before:] for key in keys]
+    assert sorted(read) == sorted(record.photos[k] for k in range(1001, 2001))

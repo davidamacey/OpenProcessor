@@ -224,9 +224,12 @@ def key_path(key: str) -> Path:
 def _capture_from_document(document: Mapping[str, Any]) -> CaptureMetadata:
     fields = dict(document)
     location = fields.pop('location', None)
+    keywords = tuple(fields.pop('keywords_read', ()) or ())
     try:
         return CaptureMetadata(
-            **fields, location=None if location is None else CaptureLocation(**location)
+            **fields,
+            keywords_read=keywords,
+            location=None if location is None else CaptureLocation(**location),
         )
     except TypeError as exc:
         raise PhotoPathCallError(

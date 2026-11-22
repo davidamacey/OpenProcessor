@@ -182,6 +182,9 @@ def capture_of(row: Mapping[str, Any], policy: str, *, photo_key: int) -> Row:
             accuracy_m=row['location_accuracy_m'],
             heading_deg=row['heading_deg'],
             precision=row['location_precision'] or 'exact',
+            speed_mps=row['gps_speed_mps'],
+            direction_ref=row['gps_direction_ref'],
+            datum=row['gps_datum'],
         )
     )
     meta = CaptureMetadata(
@@ -200,6 +203,11 @@ def capture_of(row: Mapping[str, Any], policy: str, *, photo_key: int) -> Row:
         orientation=row['orientation'],
         location=place,
         has_location=row['has_location'],
+        camera_serial=row['camera_serial'],
+        software=row['software'],
+        title=row['title'],
+        caption=row['caption'],
+        keywords_read=tuple(row['keywords_read'] or ()),
     )
     return capture_row(meta, policy, photo_key=photo_key, analyser_id=row['analyser_id'])
 

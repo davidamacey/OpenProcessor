@@ -286,7 +286,7 @@ async def test_a_long_list_is_sent_in_calls_of_at_most_512() -> None:
 async def test_capture_builds_the_stored_document() -> None:
     document = {
         'exif_status': 'ok',
-        'parser': 'capture@1',
+        'parser': 'capture@2',
         'taken_local': '2024-07-14T18:03:27',
         'taken_utc': None,
         'offset_minutes': None,
@@ -306,8 +306,16 @@ async def test_capture_builds_the_stored_document() -> None:
             'accuracy_m': None,
             'heading_deg': None,
             'precision': 'exact',
+            'speed_mps': 3.5,
+            'direction_ref': 'T',
+            'datum': 'WGS-84',
         },
         'has_location': True,
+        'camera_serial': 'SN-0042',
+        'software': 'Editor 2',
+        'title': 'A title',
+        'caption': 'A caption',
+        'keywords_read': ['cat', 'dog'],
     }
     got = await _client(
         _echo(lambda b: [{'key': k, 'capture': document} for k in b['keys']])
@@ -321,8 +329,15 @@ async def test_capture_builds_the_stored_document() -> None:
             camera_make='Apple',
             focal_length_mm=6.7,
             orientation=6,
-            location=CaptureLocation(latitude=47.6, longitude=-122.3),
+            location=CaptureLocation(
+                latitude=47.6, longitude=-122.3, speed_mps=3.5, direction_ref='T', datum='WGS-84'
+            ),
             has_location=True,
+            camera_serial='SN-0042',
+            software='Editor 2',
+            title='A title',
+            caption='A caption',
+            keywords_read=('cat', 'dog'),
         )
     ]
 

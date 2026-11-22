@@ -6,8 +6,8 @@
 use serde_json::{Value, json};
 
 use super::{
-    CaptureLocation, CaptureMetadata, ExifStatus, LocationPrecision, OffsetSource, TimePrecision,
-    TimeSource,
+    CaptureLocation, CaptureMetadata, DirectionRef, ExifStatus, LocationPrecision, OffsetSource,
+    TimePrecision, TimeSource,
 };
 
 fn float(value: Option<f64>) -> Value {
@@ -25,6 +25,12 @@ fn location(fix: &CaptureLocation) -> Value {
             LocationPrecision::Exact => "exact",
             LocationPrecision::Coarse => "coarse",
         },
+        "speed_mps": float(fix.speed_mps),
+        "direction_ref": fix.direction_ref.map(|r| match r {
+            DirectionRef::True => "T",
+            DirectionRef::Magnetic => "M",
+        }),
+        "datum": fix.datum,
     })
 }
 
@@ -47,11 +53,15 @@ pub fn capture_document(meta: &CaptureMetadata) -> Value {
             TimeSource::ExifOriginal => "exif_original",
             TimeSource::ExifDigitized => "exif_digitized",
             TimeSource::GpsUtc => "gps_utc",
+            TimeSource::Container => "container",
+            TimeSource::Sidecar => "sidecar",
             TimeSource::None => "none",
         },
         "offset_source": match meta.offset_source {
             OffsetSource::ExifOffset => "exif_offset",
             OffsetSource::GpsUtcDelta => "gps_utc_delta",
+            OffsetSource::ContainerOffset => "container_offset",
+            OffsetSource::MakeTable => "make_table",
             OffsetSource::None => "none",
         },
         "time_precision": meta.time_precision.map(|p| match p {
@@ -66,5 +76,10 @@ pub fn capture_document(meta: &CaptureMetadata) -> Value {
         "orientation": meta.orientation,
         "location": meta.location.as_ref().map_or(Value::Null, location),
         "has_location": meta.has_location,
+        "camera_serial": meta.camera_serial,
+        "software": meta.software,
+        "title": meta.title,
+        "caption": meta.caption,
+        "keywords_read": meta.keywords_read,
     })
 }

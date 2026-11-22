@@ -24,6 +24,9 @@ def _row(photo_key: int, lat: float | None, lon: float | None, **extra: Any) -> 
         'location_accuracy_m': 4.0 if located else None,
         'heading_deg': 90.0 if located else None,
         'location_precision': 'exact' if located else None,
+        'gps_speed_mps': 3.5 if located else None,
+        'gps_direction_ref': 'T' if located else None,
+        'gps_datum': 'WGS-84' if located else None,
         'camera_make': 'Acme',
         **extra,
     }
@@ -35,7 +38,10 @@ def _seed(record: CaptureRecord, *rows: dict[str, Any]) -> None:
         record.captures[row['photo_key']] = row
 
 
-_POSITION = ('lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision')
+_POSITION = (
+    'lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision',
+    'gps_speed_mps', 'gps_direction_ref', 'gps_datum',
+)  # fmt: skip
 
 
 @pytest.mark.asyncio
@@ -73,7 +79,7 @@ async def test_a_switch_to_store_coarse_rounds_exact_positions_and_leaves_coarse
     record = bind_backfill(monkeypatch, 'store_coarse')
     coarse = _row(
         2, 10.0, 20.0, location_precision='coarse', altitude_m=None, location_accuracy_m=None,
-        heading_deg=None,
+        heading_deg=None, gps_speed_mps=None, gps_direction_ref=None, gps_datum=None,
     )  # fmt: skip
     _seed(record, _row(1, 47.123456, 8.987654), coarse)
 
@@ -85,6 +91,7 @@ async def test_a_switch_to_store_coarse_rounds_exact_positions_and_leaves_coarse
     row = record.captures[1]
     assert (row['lat'], row['lon'], row['location_precision']) == (47.12, 8.99, 'coarse')
     assert (row['altitude_m'], row['location_accuracy_m'], row['heading_deg']) == (None,) * 3
+    assert (row['gps_speed_mps'], row['gps_direction_ref'], row['gps_datum']) == (None,) * 3
     assert record.captures[2] == coarse
 
 
@@ -155,7 +162,9 @@ def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
     meta = CaptureMetadata(
         exif_status='ok',
         has_location=True,
-        location=CaptureLocation(47.123456, 8.987654, 410.0, 4.0, 90.0),
+        location=CaptureLocation(
+            47.123456, 8.987654, 410.0, 4.0, 90.0, speed_mps=3.5, direction_ref='T', datum='WGS-84'
+        ),
     )
     stored = capture_row(meta, 'store', photo_key=1, analyser_id=5)
     for policy in ('drop', 'store_coarse'):

@@ -17,7 +17,7 @@
 #   .huge      answers with 17 MiB, more than the pool accepts
 # Started with other arguments than the pool's, it exits with 64.
 
-[ "$*" = "-stay_open True -@ - -common_args -G -n" ] || exit 64
+[ "$*" = "-stay_open True -@ - -common_args -n" ] || exit 64
 
 answer() {
     printf '[{\n"SourceFile": "%s",\n"Fake:Pid": %s,\n"Fake:Execute": %s,\n"Fake:Args": [%s]\n}]\n' "$1" "$$" "$id" "$2"

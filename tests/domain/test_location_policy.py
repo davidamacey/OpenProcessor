@@ -50,3 +50,27 @@ def test_a_photo_without_a_fix_is_unchanged_by_every_policy() -> None:
     bare = CaptureMetadata(exif_status='absent')
     for policy in ('drop', 'store_coarse', 'store'):
         assert apply_location_policy(bare, policy) == bare
+
+
+def _v2_meta() -> CaptureMetadata:
+    return CaptureMetadata(
+        exif_status='ok',
+        location=CaptureLocation(
+            47.123456, 8.987654, 410.0, 4.0, 90.0, speed_mps=3.5, direction_ref='M', datum='WGS-84'
+        ),
+        has_location=True,
+        camera_serial='SN-0042',
+        title='A title',
+    )
+
+
+def test_store_coarse_drops_speed_direction_reference_and_datum_with_the_altitude() -> None:
+    out = apply_location_policy(_v2_meta(), 'store_coarse')
+    assert out.location == CaptureLocation(47.12, 8.99, precision='coarse')
+    assert (out.camera_serial, out.title) == ('SN-0042', 'A title')
+
+
+def test_drop_removes_the_whole_fix_and_keeps_the_text_fields() -> None:
+    out = apply_location_policy(_v2_meta(), 'drop')
+    assert out.location is None
+    assert (out.camera_serial, out.title) == ('SN-0042', 'A title')
