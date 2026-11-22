@@ -719,7 +719,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
     tmpfs:
       - /run/op-prom-worker:mode=1777
@@ -748,8 +747,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
     networks:
       - triton_net
@@ -966,7 +963,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
     tmpfs:
       - /run/beat:mode=1777
     volumes:
@@ -992,8 +988,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy
@@ -1036,8 +1030,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy
@@ -1268,7 +1260,6 @@ services:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - TRITON_URL=triton-server:8001
-      - OPENSEARCH_URL=http://opensearch:9200
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # D5: the segmenter leg is opt-in. Empty OP_SEGMENTER_URL makes it a
       # documented no-op (see scripts/curation/worker/client.py
@@ -1308,8 +1299,6 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      opensearch:
-        condition: service_healthy
       triton-server:
         condition: service_healthy
     networks:
@@ -1342,7 +1331,6 @@ services:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - OP_API=http://api:8000
-      - OPENSEARCH_URL=http://opensearch:9200
     # G-10: matches api's extra_hosts -- lets OP_VLM_URL point at
     # http://host.docker.internal:PORT/v1 for an external VLM on Linux.
     extra_hosts:
@@ -1366,8 +1354,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy

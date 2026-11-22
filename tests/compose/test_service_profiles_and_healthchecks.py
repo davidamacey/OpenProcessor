@@ -164,8 +164,8 @@ def test_curation_worker_healthchecks_use_liveness() -> None:
 
 # Workers whose depends_on already names api directly (main compose
 # doesn't have every curation worker depend on api — e.g.
-# curation-detection-worker depends on triton-server/opensearch, and
-# curation-auto-label-worker only on opensearch, both by design, since
+# curation-detection-worker depends on triton-server, and
+# curation-auto-label-worker only on the stores, both by design, since
 # they're triggered via files, not a direct HTTP call at startup).
 _WORKERS_DEPENDING_ON_API = ('curation-vlm-worker', 'curation-assist-loop-worker')
 
