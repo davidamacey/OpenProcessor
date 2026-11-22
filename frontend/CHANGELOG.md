@@ -115,6 +115,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Toasts: Dismiss and Undo are control-tier buttons (tooltip on Dismiss, at least 24 px targets, 44 px at 430 px wide).
 - Library, Places: the trail links (All places and the steps) are control-tier links, at least 24 px high.
+- UX audit: focus returned to a control drawn again after its screen closed (a track pin, a photo link) is judged on the control of the same kind and photo, not on the old element; stubbed tests press Escape in the viewer from a pin and a photo link and assert focus within 1 s.
 - Near-duplicates: the selected level and purpose toggles are visibly selected, and a level never built offers "Build" instead of "Full rebuild".
 - Matching items and the review queue say how many test-holdout and ignored items they leave out.
 - Class sidebar and Classes table show each class's item count (`sample_count`) instead of a per-class cluster size the API does not serve (it read 0 for every class); the table column is "Items".

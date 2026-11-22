@@ -436,3 +436,44 @@ def test_the_trail_links_are_at_least_24_px_high(stub, page, app_url):
     for i in range(links.count()):
         box = links.nth(i).bounding_box()
         assert box['height'] >= 24 and box['width'] >= 24, (i, box)
+
+
+FOCUS_WINDOW_MS = 1000  # the audit waits this long for focus after Escape
+
+
+def _focus_is_on(page, testid, image_id):
+    return page.wait_for_function(
+        """([t, id]) => {
+          const a = document.activeElement;
+          return !!a && a.dataset.testid === t && a.dataset.imageId === id;
+        }""",
+        arg=[testid, image_id],
+        timeout=FOCUS_WINDOW_MS,
+    )
+
+
+def test_escape_in_the_viewer_returns_focus_to_the_pin_it_opened_from(stub, page, app_url):
+    _track(stub, page, app_url)
+    pins = page.get_by_test_id('track-pin')
+    expect(pins).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    image_id = pins.first.get_attribute('data-image-id')
+    _viewer_reads_fail(stub)
+    pins.first.click()
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/{image_id}$'))
+    page.keyboard.press('Escape')
+    expect(page).to_have_url(re.compile(r'/tracks/'))
+    _focus_is_on(page, 'track-pin', image_id)
+
+
+def test_escape_in_the_viewer_returns_focus_to_the_link_it_opened_from(stub, page, app_url):
+    _track(stub, page, app_url)
+    links = page.get_by_test_id('photo-along')
+    expect(links).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    image_id = links.first.get_attribute('data-image-id')
+    _viewer_reads_fail(stub)
+    links.first.focus()
+    links.first.press('Enter')
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/{image_id}$'))
+    page.keyboard.press('Escape')
+    expect(page).to_have_url(re.compile(r'/tracks/'))
+    _focus_is_on(page, 'photo-along', image_id)
