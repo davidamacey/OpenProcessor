@@ -8,6 +8,8 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
+from src.db.vector_ddl import qualified
+
 
 def make_project(conn: Any, slug: str) -> uuid.UUID:
     project = uuid.uuid4()
@@ -141,10 +143,11 @@ def make_space(
     vector_field: str | None = None,
 ) -> uuid.UUID:
     field = vector_field or f'emb_{space_key}'
+    lock_key = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()[0]
     return conn.execute(
         'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, dim, role, '
         'status, vector_field, vector_table, vector_index, created_by) VALUES '
-        "(%s, %s, %s, %s, 1024, %s, %s, %s, 'vec.v' || %s, '{}', 'test') RETURNING id",
+        "(%s, %s, %s, %s, 1024, %s, %s, %s, %s, '{}', 'test') RETURNING id",
         (
             project,
             space_key,
@@ -153,7 +156,7 @@ def make_space(
             role,
             status,
             field,
-            f'{project.int % 10**9}_{space_key}_{target}',
+            qualified(lock_key, target, space_key),
         ),
     ).fetchone()[0]
 

@@ -19,6 +19,7 @@ import pytest
 from _item_read_support import new_project, seed_items
 from _research_seed import add_cluster, make_identity, make_partition, primary_field
 from _vector_world import _seed_boxes
+from fixtures.job_rows import create_default_vector_tables
 from sqlalchemy import event
 
 from src.db.engine import current_async_engine
@@ -274,6 +275,8 @@ def item_world(world: Any) -> tuple[uuid.UUID, list[uuid.UUID], uuid.UUID]:
             (project, primary_field(conn, project, 'item'), serving),
         )
         conn.execute('ANALYZE cluster_memberships')
+    # the manifest reads each item's embedding state: a serving space has its vector table
+    create_default_vector_tables(pg, project)
     return project, uids, stale
 
 
