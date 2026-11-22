@@ -572,3 +572,73 @@ def test_the_scripts_take_an_output_folder_and_an_optional_route(argv):
     args = collect_controls.parse_args('t', argv)
     assert args.out == Path('out')
     assert args.route == (argv[2] if len(argv) > 2 else None)
+
+
+# ---- the states a person really sees: held and failed reads (UX-T3 A1, A4, A5)
+
+
+def answer_of(page, path: str) -> tuple[int, str]:
+    """What the page's fetch of `path` gets, on a page whose own address is served."""
+    return page.evaluate(
+        'async (p) => { const r = await fetch(p); return [r.status, await r.text()]; }', path
+    )
+
+
+def open_served_state(page, view_id: str, state_name: str):
+    """The real stub of `view_id`'s `state_name` on a fixture origin; the page answers its own `/`."""
+    serve_site(page, {'/': '<main>fixture</main>'})
+    page.goto(f'{SITE}/')
+    stub = states.load('harness.stub').Stub(page)
+    view = {v.id: v for v in states.all_views()}[view_id]
+    view.state(state_name).serve(stub)
+    return stub
+
+
+def test_a_failed_read_says_what_failed_and_what_to_do_not_the_word_failed(page):
+    stub = open_served_state(page, 'library-duplicates', 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects/p/near_duplicates/groups')
+    assert status == 500
+    detail = json.loads(body)['detail']
+    assert detail != 'failed'
+    assert 'could not be read' in detail
+    assert 'Try again' in detail
+
+
+def test_the_projects_list_itself_fails_in_the_projects_failed_state(page):
+    stub = open_served_state(page, 'projects', 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects')
+    assert status == 500
+    assert 'could not be read' in json.loads(body)['detail']
+
+
+def test_the_projects_list_is_served_in_the_full_state_and_held_in_loading(page):
+    stub = open_served_state(page, 'projects', 'full')
+    assert answer_of(page, f'{stub.api_prefix}/projects')[0] == 200
+    page.unroute_all()
+    stub = open_served_state(page, 'projects', 'loading')
+    held = page.evaluate(
+        """async (p) => {
+          const ctl = new AbortController();
+          setTimeout(() => ctl.abort(), 700);
+          try { await fetch(p, { signal: ctl.signal }); return 'answered'; } catch { return 'held'; }
+        }""",
+        f'{stub.api_prefix}/projects',
+    )
+    assert held == 'held'
+
+
+@pytest.mark.parametrize(
+    ('view_id', 'path', 'subject'),
+    [
+        ('library-person', 'library/people/person-000', 'person'),
+        ('library-person-faces', 'library/people/person-000/faces', 'faces'),
+        ('library-person-review', 'library/people/person-000/suggestions', 'suggestions'),
+    ],
+)
+def test_each_people_failure_names_its_own_subject(page, view_id, path, subject):
+    stub = open_served_state(page, view_id, 'failed')
+    status, body = answer_of(page, f'{stub.api_prefix}/projects/holiday/{path}')
+    assert status == 500
+    detail = json.loads(body)['detail']
+    assert subject in detail
+    assert 'people' not in detail
