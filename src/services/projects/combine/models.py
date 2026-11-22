@@ -14,6 +14,8 @@ from src.utils.issue_ids import stamp_issue_ids
 
 
 MAX_SOURCES = 8
+# The target is a new project: its own keymap and classes are not cloned.
+CLONE_AXES = ['settings_defaults', 'activations', 'prompt_packs']
 
 LabelStates = Literal['all', 'validated_only']
 HoldoutMode = Literal['preserve_union', 'recompute', 'none']
