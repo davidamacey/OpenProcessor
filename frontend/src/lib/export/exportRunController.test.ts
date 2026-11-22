@@ -18,48 +18,6 @@ beforeEach(() => {
   vi.spyOn(toastStore, 'info').mockImplementation(() => undefined as never);
 });
 
-describe('the counts are asked for, never on load', () => {
-  const counts = {
-    image_count: 4,
-    object_count: 9,
-    images_dropped_not_fully_labeled: 0,
-    images_with_unlabeled_items: 0,
-    unlabeled_items_on_exported_images: 0,
-    warning: null,
-  };
-
-  it('a new controller has asked for nothing: the preview is a POST and the page opens read-only', () => {
-    const c = createExportRunController(async () => {});
-    expect(c.previewRequested).toBe(false);
-    expect(previewExportYolo).not.toHaveBeenCalled();
-    c.dispose();
-  });
-
-  it('requestPreview marks the counts as wanted and reads them once', async () => {
-    vi.mocked(previewExportYolo).mockResolvedValue(counts);
-    const c = createExportRunController(async () => {});
-    await c.requestPreview();
-    expect(c.previewRequested).toBe(true);
-    expect(previewExportYolo).toHaveBeenCalledTimes(1);
-    expect(c.preview?.image_count).toBe(4);
-    c.dispose();
-  });
-
-  it('says it is counting while the answer is on its way', async () => {
-    let release: (v: typeof counts) => void = () => {};
-    vi.mocked(previewExportYolo).mockImplementation(
-      () => new Promise((r) => (release = r)),
-    );
-    const c = createExportRunController(async () => {});
-    const pending = c.requestPreview();
-    expect(c.previewing).toBe(true);
-    release(counts);
-    await pending;
-    expect(c.previewing).toBe(false);
-    c.dispose();
-  });
-});
-
 describe('refreshPreview', () => {
   const small = {
     image_count: 1,

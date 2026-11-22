@@ -62,10 +62,6 @@ export function createExportRunController(loadAll: () => Promise<void>) {
   let preview = $state<ExportPreview | null>(null);
   let previewError = $state<string | null>(null);
   let previewSeq = 0;
-  // The preview is a POST (it carries the filter), so the page asks for it on a press, not on
-  // load; once asked, the counts follow the options.
-  let previewRequested = $state<boolean>(false);
-  let previewing = $state<boolean>(false);
   const nearDup = createNearDupRefreshController();
 
   const exportClassSplit = $derived(
@@ -162,7 +158,6 @@ export function createExportRunController(loadAll: () => Promise<void>) {
   /** Re-reads the served counts for the current options; a stale answer is dropped. */
   async function refreshPreview(): Promise<void> {
     const seq = ++previewSeq;
-    previewing = true;
     try {
       const res = await previewExportYolo({
         require_fully_labeled_images: requireFullyLabeled,
@@ -183,14 +178,7 @@ export function createExportRunController(loadAll: () => Promise<void>) {
         previewError = null;
         nearDup.show(levels);
       } else previewError = apiErrorText(e);
-    } finally {
-      if (seq === previewSeq) previewing = false;
     }
-  }
-
-  async function requestPreview(): Promise<void> {
-    previewRequested = true;
-    await refreshPreview();
   }
 
   function closeExportModal(): void {
@@ -231,14 +219,7 @@ export function createExportRunController(loadAll: () => Promise<void>) {
     get previewError() {
       return previewError;
     },
-    get previewRequested() {
-      return previewRequested;
-    },
-    get previewing() {
-      return previewing;
-    },
     refreshPreview,
-    requestPreview,
     get exportRunning() {
       return exportRunning;
     },
