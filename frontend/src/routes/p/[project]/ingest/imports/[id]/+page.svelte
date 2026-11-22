@@ -82,9 +82,8 @@
 </script>
 
 <div class="mt-4 space-y-6">
-  <a
-    class="inline-flex items-center gap-1 text-meta text-accent-text hover:underline"
-    href={resolve(projectHref('/ingest?tab=import'))}>Import dataset</a
+  <a class="link-meta gap-1" href={resolve(projectHref('/ingest?tab=import'))}
+    >Import dataset</a
   >
 
   <DatasetsGate>
@@ -114,7 +113,7 @@
               · <code>{j.source.root}</code>
             </span>
             <a
-              class="ml-auto text-meta text-accent-text underline hover:text-accent-text"
+              class="link-meta ml-auto underline"
               data-testid="review-imported-link"
               href={resolve(
                 projectHref(

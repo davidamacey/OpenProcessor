@@ -80,7 +80,7 @@
       {/if}
       <span class="grow"></span>
       <a
-        class="text-meta text-fg-2 underline"
+        class="inline-flex min-h-6 items-center text-meta text-fg-2 underline"
         data-testid="vlm-menu-models"
         href={resolve(projectHref('/settings/models'))}
         >{active ? 'Models settings' : 'Activate a VLM in Models settings'}</a

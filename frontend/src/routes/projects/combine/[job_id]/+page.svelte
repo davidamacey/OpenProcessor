@@ -80,7 +80,9 @@
   <header class="flex h-12 shrink-0 items-center gap-4 border-b border-line px-4">
     <span class="text-body font-semibold tracking-tight">{appName}</span>
     <span class="text-fg-3">/</span>
-    <a href={resolve('/projects')} class="text-body text-fg-2 hover:text-white"
+    <a
+      href={resolve('/projects')}
+      class="inline-flex min-h-6 items-center text-body text-fg-2 hover:text-white"
       >Projects</a
     >
   </header>
