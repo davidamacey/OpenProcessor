@@ -4,7 +4,7 @@
    * `.btn-primary`, ...), so the 390 hand-written `class="btn"` sites and this component are
    * the same styling, not two copies. One `primary` per view. `loading` disables the button,
    * sets aria-busy and swaps the leading icon for a spinner. An icon-only button needs an
-   * `aria-label`.
+   * `aria-label`, and shows it as its tooltip unless a `title` is given.
    */
   import type { Snippet } from 'svelte';
   import type { HTMLButtonAttributes } from 'svelte/elements';
@@ -28,6 +28,7 @@
     class: className = '',
     type = 'button',
     disabled,
+    title,
     children,
     ...rest
   }: Props = $props();
@@ -39,11 +40,13 @@
     danger: 'btn-danger',
   } as const;
   const iconOnly = $derived(!!icon && !children);
+  const tooltip = $derived(title ?? (iconOnly ? rest['aria-label'] : undefined));
 </script>
 
 <button
   {...rest}
   {type}
+  title={tooltip}
   disabled={disabled || loading}
   aria-busy={loading || undefined}
   class="{size === 'sm' ? 'btn-sm' : 'btn'} {VARIANT[variant]} {iconOnly
