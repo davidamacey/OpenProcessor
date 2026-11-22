@@ -280,6 +280,7 @@ def test_0019a_backfills_the_machine_name_and_its_downgrade_drops_it(pg) -> None
     assert sql(pg, probe) == [(0,)]
     project = uuid.uuid4()
     slug = f'mn-{project.hex[:8]}'
+    sql(pg, 'INSERT INTO project_slugs (slug) VALUES (%s)', slug)
     sql(
         pg,
         'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
