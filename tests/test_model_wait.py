@@ -18,6 +18,7 @@ from src.services.models.model_wait import (
     ModelWaitCancelledError,
     read_models_state,
     retry_while_models_load,
+    wait_while_models_load,
     will_not_load,
 )
 from src.utils.upstream_errors import UpstreamError
@@ -195,6 +196,33 @@ async def test_an_unreadable_model_server_is_waited_for_not_called_ready() -> No
 )
 def test_which_states_will_not_load_by_waiting(state: str, reason: str, broken: bool) -> None:
     assert will_not_load(state, reason) is broken
+
+
+@pytest.mark.asyncio
+async def test_a_worker_waits_while_loading_and_goes_on_when_ready() -> None:
+    clock = Clock()
+    state = await wait_while_models_load(
+        lambda: False, sleep_s=3.0, read_state=States(LOADING, LOADING, READY), sleep=clock.sleep
+    )
+    assert state.all_ready
+    assert clock.slept == [3.0, 3.0]
+
+
+@pytest.mark.asyncio
+async def test_a_worker_does_not_wait_for_a_model_that_will_not_load() -> None:
+    clock = Clock()
+    state = await wait_while_models_load(
+        lambda: False, read_state=States(MISSING), sleep=clock.sleep
+    )
+    assert state.broken
+    assert clock.slept == []
+
+
+@pytest.mark.asyncio
+async def test_a_stopped_worker_ends_the_wait() -> None:
+    clock = Clock()
+    await wait_while_models_load(lambda: True, read_state=States(LOADING), sleep=clock.sleep)
+    assert clock.slept == []
 
 
 class _Index:

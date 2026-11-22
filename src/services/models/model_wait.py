@@ -200,3 +200,29 @@ async def retry_while_models_load[T](
         )
         await sleep(min(delay, max(deadline - clock(), 0.0)))
         delay = min(delay * 2, BACKOFF_CAP_S)
+
+
+async def wait_while_models_load(
+    should_stop: Callable[[], bool],
+    *,
+    sleep_s: float = 10.0,
+    read_state: Callable[[], Awaitable[ModelsState]] | None = None,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> ModelsState:
+    """For a long-lived worker with no job row: block while the required models are loading.
+
+    Returns the state once every model is READY, when one will not load by waiting (the caller
+    goes on, and its own work then fails closed and stays pending), or when ``should_stop`` says
+    so. The worker holds nothing meanwhile: it claims no crop, so none is touched while the models
+    load."""
+    first = True
+    while True:
+        state = await (read_state or read_models_state)()
+        if state.all_ready or state.broken or should_stop():
+            if not first:
+                logger.info('models_loading_done', summary=state.summary())
+            return state
+        if first:
+            logger.warning('models_loading_pausing', summary=state.summary())
+            first = False
+        await sleep(sleep_s)
