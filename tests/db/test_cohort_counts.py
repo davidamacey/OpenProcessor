@@ -89,10 +89,10 @@ async def test_a_crop_cohort_counts_what_the_crops_list_shows(world: Any) -> Non
 async def test_a_cohort_of_a_family_not_on_the_record_yet_is_unknown_and_the_others_are_counted(
     world: Any,
 ) -> None:
-    """``model_disagreements`` reads the probe's result table (lane for that family): it is served
-    unknown, never zero and never a refusal of the whole matrix."""
+    """``open_vocab_set`` reads the open-vocabulary runs (lane S8d): it is served unknown, never zero
+    and never a refusal of the whole matrix."""
     _pg, project, _k = world
-    unmoved = CohortQuery(ItemFilter(review_tab='model_disagreements'))
+    unmoved = CohortQuery(ItemFilter(open_vocab_set='run'))
     counted = CohortQuery(ItemFilter(label_validated=True))
 
     totals = await _totals(project, [unmoved, counted])
@@ -148,8 +148,8 @@ async def test_a_cohort_whose_filter_has_not_moved_is_unknown_and_the_others_sti
     world: Any,
 ) -> None:
     _pg, project, _k = world
-    # model_disagreements reads the probe's result table, which is not on the record yet
-    unmoved = CohortQuery(ItemFilter(review_tab='model_disagreements'))
+    # open_vocab_set reads the open-vocabulary runs, which are not on the record yet
+    unmoved = CohortQuery(ItemFilter(open_vocab_set='run'))
     moved = CohortQuery(ItemFilter(), 'detector_blind_spots')
 
     async with async_session_factory()() as session:

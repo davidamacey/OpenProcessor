@@ -327,5 +327,8 @@ def test_the_per_class_count_probes_the_class_index_and_stops_at_the_cap(world: 
         classes, off, project=project, limit=TOTAL_CAP + 1
     )
     plan = _plan(pg, statement, analyze=True)
-    assert 'ix_item_state_class_updated' in plan, plan
+    # the class index, or the held-back index that carries the class and every flag the probe reads
+    # (an index-only walk of a class's validated rows): either stops at the cap, neither reads the table
+    assert 'ix_item_state_class_updated' in plan or 'ix_item_state_held_back' in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
     assert _rows_read(plan) <= 3 * TOTAL_CAP, plan

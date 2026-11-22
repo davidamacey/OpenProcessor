@@ -93,7 +93,9 @@ async def test_the_facets_count_the_live_members_of_the_cluster_by_the_crops_pre
     assert sum(facets.confidence_bins) == 2
     assert facets.confidence_bins[9] == 1
     assert facets.confidence_bins[7] == 1
-    assert 'all' not in facets.review_tabs  # reads the probe results
+    # every tab is counted by the crops' own predicate: only the unlabelled car is left to review
+    assert facets.review_tabs['all'] == 1
+    assert all(n == 0 for tab, n in facets.review_tabs.items() if tab != 'all')
 
 
 @pytest.mark.asyncio

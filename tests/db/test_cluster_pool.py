@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
 def _pool(world: World, *, exclude_holdout: bool) -> list[int]:
@@ -68,71 +68,73 @@ def _keys(pg: PgDatabase, world: World, where: str) -> list[int]:
         ]
 
 
-def test_the_pool_is_what_nobody_has_settled(pg: PgDatabase, search_world: World) -> None:
+def test_the_pool_is_what_nobody_has_settled(pg: PgDatabase, scratch_world: World) -> None:
     confident = sorted(confident_class_sources())
     assert confident
     _mark(
         pg,
-        search_world,
+        scratch_world,
         'UPDATE item_state SET class_source = %s WHERE item_key %% 4 = 1 AND project_id = %s',
         confident[0],
     )
     _mark(
         pg,
-        search_world,
+        scratch_world,
         "UPDATE item_state SET class_source = 'detector' WHERE item_key %% 4 = 2 AND project_id = %s",
     )
     _mark(
         pg,
-        search_world,
+        scratch_world,
         'UPDATE item_state SET excluded = true WHERE item_key %% 11 = 0 AND project_id = %s',
     )
     expected = _keys(
         pg,
-        search_world,
+        scratch_world,
         'NOT s.class_validated AND NOT s.excluded AND (s.class_source IS NULL OR s.class_source <> ALL(ARRAY['
         + ','.join(f"'{c}'" for c in confident)
         + ']))',
     )
-    got = _pool(search_world, exclude_holdout=False)
+    got = _pool(scratch_world, exclude_holdout=False)
     assert got == expected
     assert got
 
 
-def test_a_dismissed_item_stays_in_the_pool(pg: PgDatabase, search_world: World) -> None:
-    before = set(_pool(search_world, exclude_holdout=False))
+def test_a_dismissed_item_stays_in_the_pool(pg: PgDatabase, scratch_world: World) -> None:
+    before = set(_pool(scratch_world, exclude_holdout=False))
     victims = sorted(before)[:20]
     assert victims
     _mark(
         pg,
-        search_world,
+        scratch_world,
         'UPDATE item_state SET review_dismissed_at = now() WHERE item_key = ANY(%s) AND project_id = %s',
         victims,
     )
-    assert set(_pool(search_world, exclude_holdout=False)) == before
+    assert set(_pool(scratch_world, exclude_holdout=False)) == before
 
 
-def test_an_item_without_a_class_source_is_in_the_pool(pg: PgDatabase, search_world: World) -> None:
-    _mark(pg, search_world, 'UPDATE item_state SET class_source = NULL WHERE project_id = %s')
-    assert _pool(search_world, exclude_holdout=False) == _keys(
-        pg, search_world, 'NOT s.class_validated AND NOT s.excluded'
+def test_an_item_without_a_class_source_is_in_the_pool(
+    pg: PgDatabase, scratch_world: World
+) -> None:
+    _mark(pg, scratch_world, 'UPDATE item_state SET class_source = NULL WHERE project_id = %s')
+    assert _pool(scratch_world, exclude_holdout=False) == _keys(
+        pg, scratch_world, 'NOT s.class_validated AND NOT s.excluded'
     )
 
 
-def test_the_holdout_is_out_only_when_asked(pg: PgDatabase, search_world: World) -> None:
-    with_holdout = set(_pool(search_world, exclude_holdout=False))
+def test_the_holdout_is_out_only_when_asked(pg: PgDatabase, scratch_world: World) -> None:
+    with_holdout = set(_pool(scratch_world, exclude_holdout=False))
     held = sorted(with_holdout)[:10]
     _mark(
         pg,
-        search_world,
+        scratch_world,
         'UPDATE item_state SET holdout = true WHERE item_key = ANY(%s) AND project_id = %s',
         held,
     )
-    assert set(_pool(search_world, exclude_holdout=False)) == with_holdout
-    assert set(_pool(search_world, exclude_holdout=True)) == with_holdout - set(held)
+    assert set(_pool(scratch_world, exclude_holdout=False)) == with_holdout
+    assert set(_pool(scratch_world, exclude_holdout=True)) == with_holdout - set(held)
 
 
-def test_another_projects_pool_is_empty(search_world: World) -> None:
+def test_another_projects_pool_is_empty(scratch_world: World) -> None:
     from _vector_world import new_project
 
     other = new_project()
@@ -146,8 +148,8 @@ def test_another_projects_pool_is_empty(search_world: World) -> None:
                     async for b in stream_item_vectors(
                         session,
                         other,
-                        table=search_world.item_space.vector_table,
-                        dim=search_world.dim,
+                        table=scratch_world.item_space.vector_table,
+                        dim=scratch_world.dim,
                         where=pool.where,
                         params=pool.params,
                     )

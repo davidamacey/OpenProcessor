@@ -58,13 +58,19 @@ def library(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
     )
 
 
-def photos_only(conn: Any, project: uuid.UUID, rows: int) -> None:
-    """``rows`` bare photos of ``project`` (no items), so the photo table holds many projects' rows."""
+def photos_only(conn: Any, project: uuid.UUID, rows: int, *, spread: bool = False) -> None:
+    """``rows`` bare photos of ``project`` (no items), so the photo table holds many projects' rows.
+
+    They are stored now, unless ``spread``: then they arrive in time order, :data:`MINUTES` apart and
+    the last one now, as a library's photos do, so a time range is a narrow part of every project."""
+    created = "now() - (%s - n) * %s * interval '1 minute'" if spread else 'now()'
+    args = (project, rows, MINUTES, rows) if spread else (project, rows)
     conn.execute(
         'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
-        "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), "
-        "'k/' || n, 10, 640, 480, 1, 'gpu', 'test' FROM generate_series(1, %s) AS n",
-        (project, rows),
+        "frame, decode_route, source, created_at) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), "
+        f"'hex'), 'k/' || n, 10, 640, 480, 1, 'gpu', 'test', {created} FROM generate_series(1, %s) AS n "
+        'ORDER BY n',
+        args,
     )
 
 
@@ -141,14 +147,20 @@ def ledger(conn: Any, project: uuid.UUID, det: int, kind: str, open_every: int =
 
 
 def neighbour(
-    conn: Any, rows: int = NEIGHBOUR_ROWS, *, results: bool = False, photos: int = 0
+    conn: Any,
+    rows: int = NEIGHBOUR_ROWS,
+    *,
+    results: bool = False,
+    photos: int = 0,
+    spread: bool = False,
 ) -> uuid.UUID:
     """Another project with ``rows`` photos and items, written after the first so the tables hold
-    two projects' rows; with ``results`` it has detections and region results as well."""
+    two projects' rows; with ``results`` it has detections and region results as well; ``spread`` ages
+    its bare photos as :func:`photos_only` does."""
     other = make_project(conn, f'nb-{uuid.uuid4().hex[:8]}')
     library(conn, other, rows)
     if photos:
-        photos_only(conn, other, photos)
+        photos_only(conn, other, photos, spread=spread)
     if results:
         det = detections_and_results(conn, other)
         captures(conn, other, det)
