@@ -57,9 +57,9 @@ def _error(resp: Any) -> str:
 
 
 @pytest.mark.parametrize('path', list(KINDS))
-def test_a_preset_document_goes_through_its_revisions(api: Any, opensearch: Any, path: str) -> None:
+def test_a_preset_document_goes_through_its_revisions(api: Any, path: str) -> None:
     body, activatable, global_ = KINDS[path]
-    with ingest_project(api, opensearch, 'preset') as project:
+    with ingest_project(api, 'preset') as project:
         base = f'{API_PREFIX}/{path}' if global_ else f'{project.prefix}/{path}'
         name = f'live-{uuid.uuid4().hex[:6]}'
         doc = f'{base}/{name}'

@@ -22,8 +22,8 @@ pytestmark = pytest.mark.live
 DETECTORS_OFF = 'Every labelled object belongs to a detector that is switched off for training.'
 
 
-def test_an_export_and_its_readiness_follow_the_detector_choice(api: Any, opensearch: Any) -> None:
-    with ingest_project(api, opensearch, 'tsexport') as project:
+def test_an_export_and_its_readiness_follow_the_detector_choice(api: Any) -> None:
+    with ingest_project(api, 'tsexport') as project:
         _check(api, project)
 
 

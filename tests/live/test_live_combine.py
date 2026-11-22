@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from ._ingest_support import count, ingest_project, picture
+from ._ingest_support import count_rows, ingest_project, picture
 from .conftest import API_PREFIX, JOB_TERMINAL, wait_for_state, wait_until
 
 
@@ -31,11 +31,11 @@ def _upload(api: Any, prefix: str, pictures: dict[str, tuple[int, int, int]]) ->
     assert resp.json()['summary']['successful'] == len(pictures), resp.text
 
 
-def test_combine_merges_two_projects_and_dedups_by_content(api: Any, opensearch: Any) -> None:
+def test_combine_merges_two_projects_and_dedups_by_content(api: Any) -> None:
     target = f'combined{uuid.uuid4().hex[:6]}'
     with (
-        ingest_project(api, opensearch, 'comba') as a,
-        ingest_project(api, opensearch, 'combb') as b,
+        ingest_project(api, 'comba') as a,
+        ingest_project(api, 'combb') as b,
     ):
         _upload(api, a.prefix, {'shared.jpg': SHARED, 'only_a.jpg': ONLY_A})
         _upload(api, b.prefix, {'shared-b.jpg': SHARED, 'only_b.jpg': ONLY_B})
@@ -84,13 +84,12 @@ def test_combine_merges_two_projects_and_dedups_by_content(api: Any, opensearch:
             listed = api.get(f'{API_PREFIX}/projects').json()['projects']
             assert next(p for p in listed if p['slug'] == target)['status'] == 'active'
 
-            images = f'verify_prj_{target}__images'
             # Four pictures went in, one is the same bytes twice: three images in the target,
             # and the source projects are untouched.
-            assert count(opensearch, images) == 3
-            assert count(opensearch, a.images_index) == 2
-            assert count(opensearch, b.images_index) == 2
-            assert count(opensearch, f'verify_prj_{target}__items') >= 3
+            assert count_rows(target, 'photos') == 3
+            assert a.count_rows('photos') == 2
+            assert b.count_rows('photos') == 2
+            assert count_rows(target, 'items') >= 3
         finally:
             deleted = api.delete(f'{API_PREFIX}/projects/{target}', params={'confirm': target})
             assert deleted.status_code == 202, deleted.text

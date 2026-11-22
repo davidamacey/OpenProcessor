@@ -23,7 +23,8 @@ import boto3
 import pytest
 from botocore.config import Config
 
-from ._ingest_support import IngestProject, count, ingest_project, picture
+from . import _compose
+from ._ingest_support import IngestProject, ingest_project, picture
 from .conftest import REPO_ROOT, wait_for_state
 
 
@@ -77,8 +78,8 @@ def bucket() -> tuple[Any, str]:
 
 
 @pytest.fixture(scope='module')
-def project(api: Any, opensearch: Any) -> Iterator[IngestProject]:
-    with ingest_project(api, opensearch, 's3src') as handle:
+def project(api: Any) -> Iterator[IngestProject]:
+    with ingest_project(api, 's3src') as handle:
         yield handle
 
 
@@ -102,16 +103,17 @@ def _reference(bucket: str, key: str, etag: str) -> str:
     return f's3://{bucket}/{quote(key, safe="/")}#etag={quote(etag, safe="")}'
 
 
-def _stored_references(opensearch: Any, project: IngestProject) -> set[str]:
-    count(opensearch, project.images_index)
-    hits = opensearch.post(
-        f'/{project.images_index}/_search', json={'size': 100, 'query': {'match_all': {}}}
-    ).json()['hits']['hits']
-    return {h['_source']['source_identifier'] for h in hits}
+def _stored_references(project: IngestProject) -> set[str]:
+    """The source identifier of every photo the project's record holds."""
+    out = _compose.psql(
+        'SELECT source_identifier FROM photos '
+        f"WHERE project_id = (SELECT id FROM projects WHERE slug = '{project.slug}')"
+    )
+    return set(out.splitlines())
 
 
 def test_objects_route_fetches_each_object_and_stores_its_reference(
-    api: Any, opensearch: Any, project: IngestProject, bucket: tuple[Any, str]
+    api: Any, project: IngestProject, bucket: tuple[Any, str]
 ) -> None:
     client, name = bucket
     prefix = f'objects-{uuid.uuid4().hex[:8]}/'
@@ -129,11 +131,11 @@ def test_objects_route_fetches_each_object_and_stores_its_reference(
     assert body['summary']['failed'] == 0, body
     expected = {_reference(name, k, e) for k, e in etags.items()}
     assert {r['source_identifier'] for r in body['results']} == expected
-    assert expected <= _stored_references(opensearch, project)
+    assert expected <= _stored_references(project)
 
 
 def test_bulk_run_over_a_bucket_prefix_ingests_every_object(
-    api: Any, opensearch: Any, project: IngestProject, bucket: tuple[Any, str]
+    api: Any, project: IngestProject, bucket: tuple[Any, str]
 ) -> None:
     client, name = bucket
     prefix = f'bulk-{uuid.uuid4().hex[:8]}/'
@@ -154,4 +156,4 @@ def test_bulk_run_over_a_bucket_prefix_ingests_every_object(
     assert progress['failed'] == 0, progress
     assert progress['ingested'] == len(BULK_COLOURS), progress
     expected = {_reference(name, k, e) for k, e in etags.items()}
-    assert expected <= _stored_references(opensearch, project)
+    assert expected <= _stored_references(project)

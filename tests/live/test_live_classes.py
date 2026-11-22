@@ -16,16 +16,15 @@ import pytest
 
 from src.services.curation.keymap import reserved_hotkeys
 
+from ._ingest_support import count_rows
+from ._record import cohort_crop_ids
 from .conftest import (
     FROZEN_CLASS,
-    INDEXES,
     MERGE_SOURCE_CLASS,
     MERGE_TARGET_CLASS,
-    crop_ids_in,
-    refresh,
+    PROJECT_SLUG,
     request_when_free,
     run_near_duplicates,
-    search,
     wait_job,
 )
 
@@ -45,7 +44,7 @@ def test_registry_lists_the_seeded_classes_with_live_counts(
     classes = _classes(api_client)
     assert len(classes) >= 8, classes
     box = classes[class_ids['box']]
-    # Counts come from a live aggregation over the items index, not from
+    # Counts come from a live aggregation over the record, not from
     # the registry's stored sample_count.
     assert box['sample_count'] > 0
 
@@ -157,9 +156,7 @@ def test_settings_put_then_get_round_trips(api_client: Any) -> None:
     assert stale.status_code == 409, stale.text
 
 
-def test_freeze_test_holdout_selects_a_deterministic_cohort(
-    api: Any, api_client: Any, opensearch: Any
-) -> None:
+def test_freeze_test_holdout_selects_a_deterministic_cohort(api: Any, api_client: Any) -> None:
     run_near_duplicates(api)
 
     resp = api_client.post('/test_holdout/freeze', json={'percent': 10})
@@ -169,12 +166,7 @@ def test_freeze_test_holdout_selects_a_deterministic_cohort(
     assert body['n_classes_covered'] >= 5
     assert len(body['test_holdout_sha']) == 64
 
-    refresh(opensearch, INDEXES['items'])
-    frozen = opensearch.post(
-        f'/{INDEXES["items"]}/_count',
-        json={'query': {'term': {'test_holdout': True}}},
-    ).json()['count']
-    assert frozen == body['n_frozen']
+    assert count_rows(PROJECT_SLUG, 'item_state', 'holdout') == body['n_frozen']
 
     stats = api_client.get('/test_holdout/stats')
     stats.raise_for_status()
@@ -187,24 +179,12 @@ def test_freeze_test_holdout_selects_a_deterministic_cohort(
 
 
 def test_merge_is_refused_when_it_would_relabel_frozen_holdout_rows(
-    api_client: Any, opensearch: Any, class_ids: dict[str, int]
+    api_client: Any, class_ids: dict[str, int]
 ) -> None:
     frozen_id = class_ids[FROZEN_CLASS]
-    frozen_in_class = search(
-        opensearch,
-        INDEXES['items'],
-        {
-            'size': 0,
-            'query': {
-                'bool': {
-                    'must': [
-                        {'term': {'class_id': frozen_id}},
-                        {'term': {'test_holdout': True}},
-                    ]
-                }
-            },
-        },
-    )['hits']['total']['value']
+    frozen_in_class = count_rows(
+        PROJECT_SLUG, 'item_state', f'holdout AND class_id = {int(frozen_id)}'
+    )
     assert frozen_in_class > 0, 'precondition: the freeze must have covered this class'
 
     resp = api_client.post(
@@ -253,9 +233,9 @@ def test_merge_success_relabels_items(api_client: Any, class_ids: dict[str, int]
 
 
 def test_labeling_against_a_deprecated_class_is_refused(
-    api_client: Any, opensearch: Any, class_ids: dict[str, int]
+    api_client: Any, class_ids: dict[str, int]
 ) -> None:
-    crop_id = crop_ids_in(opensearch, 'noise', limit=1)[0]
+    crop_id = cohort_crop_ids('noise', 1)[0]
     resp = api_client.put(
         f'/crops/{crop_id}/label', json={'class_id': class_ids[MERGE_SOURCE_CLASS]}
     )

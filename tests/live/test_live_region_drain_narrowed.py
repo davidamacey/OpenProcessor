@@ -41,8 +41,8 @@ def _profile(api: Any, prefix: str, name: str, **extra: Any) -> None:
     assert activated.status_code == 200, activated.text
 
 
-def test_narrowing_the_profile_drains_the_items_it_seeded(api: Any, opensearch: Any) -> None:
-    with ingest_project(api, opensearch, 'narrow') as project:
+def test_narrowing_the_profile_drains_the_items_it_seeded(api: Any) -> None:
+    with ingest_project(api, 'narrow') as project:
         _profile(api, project.prefix, 'broad')
         uploaded = api.post(
             f'{project.prefix}/ingest/upload',

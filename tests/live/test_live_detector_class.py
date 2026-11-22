@@ -13,8 +13,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from ._ingest_support import IngestProject, count, ingest_project, picture
-from .conftest import wait_job, wait_until
+from ._ingest_support import IngestProject, ingest_project, picture
+from .conftest import all_crops, wait_job, wait_until
 
 
 if TYPE_CHECKING:
@@ -26,17 +26,13 @@ COLOURS = [(200, 30, 30), (30, 200, 30), (30, 30, 200), (220, 220, 30)]
 
 
 @pytest.fixture(scope='module')
-def project(api: Any, opensearch: Any) -> Iterator[IngestProject]:
-    with ingest_project(api, opensearch, 'detcls') as handle:
+def project(api: Any) -> Iterator[IngestProject]:
+    with ingest_project(api, 'detcls') as handle:
         yield handle
 
 
-def _items(opensearch: Any, project: IngestProject) -> list[dict[str, Any]]:
-    count(opensearch, project.items_index)
-    hits = opensearch.post(
-        f'/{project.items_index}/_search', json={'size': 100, 'query': {'match_all': {}}}
-    ).json()['hits']['hits']
-    return [{'_id': h['_id'], **h['_source']} for h in hits]
+def _items(api: Any, project: IngestProject) -> list[dict[str, Any]]:
+    return all_crops(api, project.prefix)
 
 
 def _upload(api: Any, project: IngestProject, colour: tuple[int, int, int], name: str) -> None:
@@ -67,13 +63,13 @@ def _set_resolution(api: Any, project: IngestProject, resolution: str) -> None:
 
 
 def test_ingest_assigns_the_detector_class_and_creates_the_registry_class(
-    api: Any, opensearch: Any, project: IngestProject
+    api: Any, project: IngestProject
 ) -> None:
     assert api.get(f'{project.prefix}/ingest/policy').json()['detect']['class_resolution'] == (
         'by_name'
     )
     _upload(api, project, COLOURS[0], 'first')
-    items = [i for i in _items(opensearch, project) if i.get('detector_class_name')]
+    items = [i for i in _items(api, project) if i.get('detector_class_name')]
     assert items
     names = _class_names(api, project)
     for item in items:
@@ -93,15 +89,15 @@ def test_ingest_assigns_the_detector_class_and_creates_the_registry_class(
 
 
 def test_adopt_gives_stored_items_their_detector_class_and_can_be_undone(
-    api: Any, opensearch: Any, project: IngestProject
+    api: Any, project: IngestProject
 ) -> None:
     _set_resolution(api, project, 'proposal')
     _upload(api, project, COLOURS[1], 'second')
     _upload(api, project, COLOURS[2], 'third')
     undecided = [
         i
-        for i in _items(opensearch, project)
-        if i.get('detector_class_name') and 'class_id' not in i
+        for i in _items(api, project)
+        if i.get('detector_class_name') and i.get('class_id') is None
     ]
     assert len(undecided) == 2, undecided
 
@@ -125,8 +121,7 @@ def test_adopt_gives_stored_items_their_detector_class_and_can_be_undone(
     job = wait_job(api, started.json()['job_id'], prefix=project.prefix)
     assert job['status'] == 'completed', job
 
-    count(opensearch, project.items_index)
-    after = {i['crop_id']: i for i in _items(opensearch, project)}
+    after = {i['crop_id']: i for i in _items(api, project)}
     adopted = after[undecided[1]['crop_id']]
     assert adopted['class_name'] == adopted['detector_class_name']
     assert adopted['class_source'] == 'detector'
@@ -144,13 +139,11 @@ def test_adopt_gives_stored_items_their_detector_class_and_can_be_undone(
     assert wait_job(api, undone.json()['job_id'], prefix=project.prefix)['status'] == 'completed'
     assert wait_until(
         lambda: (
-            {i['crop_id']: i for i in _items(opensearch, project)}[undecided[1]['crop_id']].get(
-                'class_id'
-            )
+            {i['crop_id']: i for i in _items(api, project)}[undecided[1]['crop_id']].get('class_id')
             is None
         )
     )
-    restored = {i['crop_id']: i for i in _items(opensearch, project)}
+    restored = {i['crop_id']: i for i in _items(api, project)}
     assert restored[human['crop_id']]['class_source'] == 'human'
 
     # Adopt again (the undo put the item back): the next steps stop offering the action.

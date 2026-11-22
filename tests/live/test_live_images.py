@@ -1,6 +1,6 @@
-"""Live: the image view model against a real OpenSearch.
+"""Live: the image view model against the record.
 
-The gallery's served counts must equal what the items index holds, the single-image view must list
+The gallery's served counts must equal what the record holds (the photo and item rows), the single-image view must list
 exactly the items `GET /crops?image_id=` lists, and the pixel routes must serve the seeded files by
 image id. The crop-anchored image routes are gone.
 """
@@ -11,7 +11,8 @@ from typing import Any
 
 import pytest
 
-from .conftest import INDEXES, refresh
+from ._ingest_support import count_rows
+from .conftest import PROJECT_SLUG
 
 
 pytestmark = pytest.mark.live
@@ -34,31 +35,20 @@ def _gallery(api_client: Any, **params: Any) -> list[dict[str, Any]]:
             return cards
 
 
-def _count(opensearch: Any, index: str, query: dict[str, Any]) -> int:
-    resp = opensearch.post(f'/{index}/_count', json={'query': query})
-    resp.raise_for_status()
-    return int(resp.json()['count'])
+def _live_items(include_test: bool) -> int:
+    """The items a gallery counts: not excluded, and not held out unless the test set is shown."""
+    return count_rows(
+        PROJECT_SLUG, 'item_state', 'NOT excluded' + ('' if include_test else ' AND NOT holdout')
+    )
 
 
-def _live_items(include_test: bool) -> dict[str, Any]:
-    must_not: list[dict[str, Any]] = [{'term': {'class_excluded': True}}]
-    if not include_test:
-        must_not.append({'term': {'test_holdout': True}})
-    return {'bool': {'must_not': must_not}}
-
-
-def test_gallery_counts_sum_to_the_items_index(api_client: Any, opensearch: Any) -> None:
-    refresh(opensearch, INDEXES['items'])
+def test_gallery_counts_sum_to_the_record(api_client: Any) -> None:
     cards = _gallery(api_client)
     assert len({c['image_id'] for c in cards}) == len(cards), 'an image appears twice'
-    assert len(cards) == _count(opensearch, INDEXES['images'], {'match_all': {}})
-    assert sum(c['counts']['items'] for c in cards) == _count(
-        opensearch, INDEXES['items'], _live_items(include_test=False)
-    )
+    assert len(cards) == count_rows(PROJECT_SLUG, 'photos')
+    assert sum(c['counts']['items'] for c in cards) == _live_items(include_test=False)
     with_test = _gallery(api_client, include_test=True)
-    assert sum(c['counts']['items'] for c in with_test) == _count(
-        opensearch, INDEXES['items'], _live_items(include_test=True)
-    )
+    assert sum(c['counts']['items'] for c in with_test) == _live_items(include_test=True)
     for card in cards:
         counts = card['counts']
         assert counts['labeled'] + counts['unlabeled'] == counts['items'], card['image_id']
@@ -114,7 +104,7 @@ def test_pixels_are_served_by_image_id(api_client: Any) -> None:
     assert missing.headers['content-type'].startswith('application/json')
 
 
-def test_the_crop_anchored_image_routes_are_gone(api_client: Any, opensearch: Any) -> None:
+def test_the_crop_anchored_image_routes_are_gone(api_client: Any) -> None:
     crop_id = api_client.get('/crops', params={'limit': 1}).json()['crops'][0]['crop_id']
     assert api_client.get(f'/crops/{crop_id}/context').status_code == 404
     assert api_client.get(f'/crops/{crop_id}/image').status_code == 404

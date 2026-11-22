@@ -6,7 +6,7 @@ What the fake VLM proves — and what it does not
 The fake returns a **fixed** answer per prompt kind. That makes these
 tests a proof of *wiring and persistence*: the router builds a
 well-formed OpenAI request, the labeler's parser understands the reply,
-and the parsed verdict reaches OpenSearch under the documented field
+and the parsed verdict reaches the record and is served under the documented field
 names. It proves **nothing about label quality** — no real model is
 involved anywhere in this file.
 
@@ -22,17 +22,8 @@ from typing import Any
 
 import pytest
 
-from .conftest import (
-    API_URL,
-    INDEXES,
-    VERIFY_DATA_DIR,
-    compose,
-    crop_ids_in,
-    get_doc,
-    refresh,
-    wait_job,
-    wait_until,
-)
+from ._record import cohort_crop_ids, history, item_doc
+from .conftest import API_URL, VERIFY_DATA_DIR, compose, wait_job, wait_until
 
 
 pytestmark = pytest.mark.live
@@ -54,26 +45,20 @@ def _batch(api_client: Any, route: str, payload: dict[str, Any]) -> dict[str, An
     return result
 
 
-def _source(opensearch: Any, crop_id: str) -> dict[str, Any]:
-    return get_doc(opensearch, INDEXES['items'], crop_id)['_source']
-
-
 @pytest.fixture(scope='module')
 def sample_jpeg_b64() -> str:
     """One of the seeded source JPEGs, base64-encoded.
 
     The batch VLM endpoints take caller-supplied JPEG bytes rather than
-    re-deriving a crop from OpenSearch, so the test supplies real pixels.
+    re-deriving a crop, so the test supplies real pixels.
     """
     images = sorted((VERIFY_DATA_DIR / 'images').glob('*.jpg'))
     assert images, f'no seeded images under {VERIFY_DATA_DIR / "images"}'
     return base64.b64encode(images[0].read_bytes()).decode()
 
 
-def test_vlm_label_batch_persists_the_exact_fake_answer(
-    api_client: Any, opensearch: Any, fake_vlm: Any
-) -> None:
-    crop_ids = crop_ids_in(opensearch, 'cnd10001', limit=4)
+def test_vlm_label_batch_persists_the_exact_fake_answer(api_client: Any, fake_vlm: Any) -> None:
+    crop_ids = cohort_crop_ids('cnd10001', 4)
     assert len(crop_ids) == 4
 
     body = _batch(api_client, '/vlm/label_batch', {'crop_ids': crop_ids})
@@ -81,17 +66,17 @@ def test_vlm_label_batch_persists_the_exact_fake_answer(
     assert body['updated'] == len(crop_ids), body
     assert body['new_class_proposals'] == []
 
-    refresh(opensearch, INDEXES['items'])
     for crop_id in crop_ids:
-        src = _source(opensearch, crop_id)
+        src = item_doc(api_client, crop_id)
         assert src['class_name'] == FAKE_CLASS, crop_id
         assert src['class_source'] == 'vlm'
         assert src['label_source'] == 'vlm'
         assert src['vlm_confidence'] == 'high'
         # The raw answer is captured verbatim on every branch so a terms
         # agg can quantify what the model actually said.
-        assert src['vlm_raw_label'] == FAKE_CLASS
-        assert src['class_labeler'] == 'vlm'
+        assert src['vlm_raw_class'] == FAKE_CLASS
+        # The writer of the newest class decision is the VLM (the record keeps it as the claim).
+        assert history(api_client, crop_id)[-1]['label_source'] == 'vlm', crop_id
         # A VLM write must never claim human validation.
         assert src.get('class_validated') is not True
 
@@ -99,26 +84,18 @@ def test_vlm_label_batch_persists_the_exact_fake_answer(
     assert counts.get('class_open', 0) >= 1, counts
 
 
-def test_vlm_label_batch_leaves_human_owned_crops_alone(api_client: Any, opensearch: Any) -> None:
-    human_ids = [
-        h['_id']
-        for h in opensearch.post(
-            f'/{INDEXES["items"]}/_search',
-            json={
-                'size': 2,
-                '_source': False,
-                'query': {'term': {'class_source': 'human'}},
-            },
-        ).json()['hits']['hits']
-    ]
+def test_vlm_label_batch_leaves_human_owned_crops_alone(api_client: Any) -> None:
+    listed = api_client.get('/crops', params={'class_source': 'human', 'limit': 2})
+    assert listed.status_code == 200, listed.text
+    human_ids = [c['crop_id'] for c in listed.json()['crops']]
     assert human_ids, 'precondition: human-labelled crops must exist'
-    before = {cid: _source(opensearch, cid)['class_id'] for cid in human_ids}
+    before = {cid: item_doc(api_client, cid)['class_id'] for cid in human_ids}
 
     body = _batch(api_client, '/vlm/label_batch', {'crop_ids': human_ids})
     assert body['updated'] == 0, body
 
     for cid, class_id in before.items():
-        assert _source(opensearch, cid)['class_id'] == class_id
+        assert item_doc(api_client, cid)['class_id'] == class_id
 
 
 def test_vlm_label_batch_caps_the_request_size(api_client: Any) -> None:
@@ -126,14 +103,12 @@ def test_vlm_label_batch_caps_the_request_size(api_client: Any) -> None:
     assert resp.status_code == 400, resp.text
 
 
-def test_assist_verify_persists_the_verdict(
-    api_client: Any, opensearch: Any, fake_vlm: Any
-) -> None:
+def test_assist_verify_persists_the_verdict(api_client: Any, fake_vlm: Any) -> None:
     import time
 
-    crop_ids = crop_ids_in(opensearch, 'rgn', limit=40)[-3:]
+    crop_ids = cohort_crop_ids('rgn', 40)[-3:]
     # One verdict per stored box, and a seeded crop holds several.
-    n_boxes = sum(len(_source(opensearch, cid)['region_boxes']) for cid in crop_ids)
+    n_boxes = sum(len(item_doc(api_client, cid)['region_boxes']) for cid in crop_ids)
     assert n_boxes > len(crop_ids)
 
     resp = api_client.post(
@@ -153,17 +128,16 @@ def test_assist_verify_persists_the_verdict(
         time.sleep(0.5)
     assert state['result']['verify']['boxes'] == n_boxes, state
 
-    refresh(opensearch, INDEXES['items'])
     for crop_id in crop_ids:
-        src = _source(opensearch, crop_id)
+        src = item_doc(api_client, crop_id)
         assert src['region_verified'] is True, crop_id
         assert src['region_reason'], crop_id
 
 
 def test_vlm_verify_region_batch_returns_ordered_verdicts(
-    api_client: Any, opensearch: Any, fake_vlm: Any, sample_jpeg_b64: str
+    api_client: Any, fake_vlm: Any, sample_jpeg_b64: str
 ) -> None:
-    crop_ids = crop_ids_in(opensearch, 'rgnfp', limit=3)
+    crop_ids = cohort_crop_ids('rgnfp', 3)
     payload = {
         'items': [
             {
@@ -182,10 +156,8 @@ def test_vlm_verify_region_batch_returns_ordered_verdicts(
         assert result['candidate_text'] == f'candidate-{i}'
 
 
-def test_vlm_verify_region_batch_rejects_bad_input(
-    api_client: Any, opensearch: Any, sample_jpeg_b64: str
-) -> None:
-    crop_id = crop_ids_in(opensearch, 'rgnfp', limit=1)[0]
+def test_vlm_verify_region_batch_rejects_bad_input(api_client: Any, sample_jpeg_b64: str) -> None:
+    crop_id = cohort_crop_ids('rgnfp', 1)[0]
     bad_b64 = api_client.post(
         '/vlm/verify_region_batch',
         json={'items': [{'crop_id': crop_id, 'region_image_b64': 'not base64!!'}]},
@@ -205,7 +177,7 @@ def test_vlm_verify_region_batch_rejects_bad_input(
 
 
 def test_vlm_verdict_key_matches_the_shipped_prompt(
-    api_client: Any, opensearch: Any, fake_vlm: Any, sample_jpeg_b64: str
+    api_client: Any, fake_vlm: Any, sample_jpeg_b64: str
 ) -> None:
     """The built-in prompt pack asks the model to answer with `is_region`
     (vlm_prompts.GENERIC_ITEM_PACK.region_user / region_batch_user), and
@@ -216,7 +188,7 @@ def test_vlm_verdict_key_matches_the_shipped_prompt(
     just documents the invariant this test exists to protect.
     """
     fake_vlm.post('/__control', json={'region_verdict_key': 'is_region'})
-    crop_ids = crop_ids_in(opensearch, 'rgnfp', limit=2)
+    crop_ids = cohort_crop_ids('rgnfp', 2)
     results = _batch(
         api_client,
         '/vlm/verify_region_batch',
@@ -230,13 +202,13 @@ def test_vlm_verdict_key_matches_the_shipped_prompt(
 
 
 def test_vlm_region_visible_batch_honours_an_explicit_negative(
-    api_client: Any, opensearch: Any, fake_vlm: Any, sample_jpeg_b64: str
+    api_client: Any, fake_vlm: Any, sample_jpeg_b64: str
 ) -> None:
     """The visibility endpoint fails *open* to True on any RPC/parse
     failure, so only an explicit negative distinguishes "the fake was
     understood" from "the fake was ignored"."""
     fake_vlm.post('/__control', json={'region_visible': False})
-    crop_ids = crop_ids_in(opensearch, 'cnd10002', limit=3)
+    crop_ids = cohort_crop_ids('cnd10002', 3)
 
     resp = api_client.post(
         '/vlm/region_visible_batch',
@@ -257,15 +229,15 @@ def test_vlm_region_visible_batch_honours_an_explicit_negative(
     assert resp.json()['visible'][crop_ids[0]] is True
 
 
-def test_state_survives_an_api_container_restart(api_client: Any, opensearch: Any) -> None:
+def test_state_survives_an_api_container_restart(api_client: Any) -> None:
     """Recreate ONLY the API container and re-read everything.
 
-    Every write this suite made lives in OpenSearch or on a mounted
+    Every write this suite made lives in the record or on a mounted
     volume, never in process memory — a restarted API must observe an
     identical world.
     """
-    labelled = crop_ids_in(opensearch, 'cnd10001', limit=4)
-    before_docs = {cid: _source(opensearch, cid)['class_name'] for cid in labelled}
+    labelled = cohort_crop_ids('cnd10001', 4)
+    before_docs = {cid: item_doc(api_client, cid)['class_name'] for cid in labelled}
     before_classes = api_client.get('/classes').json()['classes']
     before_holdout = api_client.get('/test_holdout/stats').json()['total']
     before_exports = api_client.get('/export/datasets').json()['count']

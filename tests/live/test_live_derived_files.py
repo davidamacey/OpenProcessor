@@ -21,7 +21,7 @@ import pytest
 
 from . import _compose
 from ._ingest_support import ingest_project, picture
-from .conftest import VERIFY_DATA_DIR, wait_until
+from .conftest import VERIFY_DATA_DIR, all_crops, wait_until
 
 
 if TYPE_CHECKING:
@@ -35,7 +35,6 @@ STORE = VERIFY_DATA_DIR / 'store'
 STORE_IN_ENGINE = '/verify-data/store'
 PHOTOS = int(os.environ.get('VERIFY_DERIVED_PHOTOS', '24'))
 BATCH = 50
-PAGE = 200
 SIZE = 32
 PHOTO_SIZE = (640, 480)
 VARIANT = re.compile(r'^[0-9a-f]{16}_[0-9a-f]{8}\.jpg$')
@@ -78,22 +77,6 @@ def _upload(api: Any, prefix: str, count: int) -> None:
         assert response.json()['summary']['successful'] == len(files), response.text
 
 
-def _crops(api: Any, opensearch: Any, items_index: str, prefix: str) -> list[dict[str, Any]]:
-    """Every crop of the project, following the cursor."""
-    opensearch.post(f'/{items_index}/_refresh').raise_for_status()
-    crops: list[dict[str, Any]] = []
-    cursor = None
-    while True:
-        params = {'limit': PAGE, **({'cursor': cursor} if cursor else {})}
-        page = api.get(f'{prefix}/crops', params=params)
-        assert page.status_code == 200, page.text
-        body = page.json()
-        crops.extend(body['crops'])
-        cursor = body['next_cursor']
-        if cursor is None:
-            return crops
-
-
 def _fetch_thumbnails(api: Any, prefix: str, crops: list[dict[str, Any]]) -> None:
     for crop in crops:
         response = api.get(f'{prefix}/crops/{crop["id"]}/thumbnail', params={'size': SIZE})
@@ -103,10 +86,10 @@ def _fetch_thumbnails(api: Any, prefix: str, crops: list[dict[str, Any]]) -> Non
 
 
 @pytest.fixture
-def uploaded(api: Any, opensearch: Any) -> Iterator[tuple[Any, str, Path]]:
+def uploaded(api: Any) -> Iterator[tuple[Any, str, Path]]:
     """A project with ``PHOTOS`` photos ingested: its API prefix and its derived folder."""
     keys_before = _project_keys()
-    with ingest_project(api, opensearch, 'derived') as project:
+    with ingest_project(api, 'derived') as project:
         _upload(api, project.prefix, PHOTOS)
         new = _project_keys() - keys_before
         assert len(new) == 1, f'expected one new project folder under store/projects/, got {new}'
@@ -116,14 +99,14 @@ def uploaded(api: Any, opensearch: Any) -> Iterator[tuple[Any, str, Path]]:
 
 
 def test_listing_crops_makes_no_engine_call_and_a_thumbnail_is_made_once(
-    api: Any, opensearch: Any, uploaded: tuple[Any, str, Path]
+    api: Any, uploaded: tuple[Any, str, Path]
 ) -> None:
-    project, prefix, derived = uploaded
+    _, prefix, derived = uploaded
     written = _files(derived)
     assert sum(name.endswith('/grid_360.jpg') for name in written) == PHOTOS
     assert any(name.startswith('crops/') for name in written)
 
-    crops = _crops(api, opensearch, project.items_index, prefix)
+    crops = all_crops(api, prefix)
     assert len(crops) >= PHOTOS
     assert _files(derived) == written, 'listing the crops wrote or touched a derived file'
 
@@ -139,10 +122,10 @@ def test_listing_crops_makes_no_engine_call_and_a_thumbnail_is_made_once(
 
 
 def test_a_removed_crop_is_rendered_again_on_the_next_fetch(
-    api: Any, opensearch: Any, uploaded: tuple[Any, str, Path]
+    api: Any, uploaded: tuple[Any, str, Path]
 ) -> None:
-    project, prefix, derived = uploaded
-    crop = _crops(api, opensearch, project.items_index, prefix)[0]
+    _, prefix, derived = uploaded
+    crop = all_crops(api, prefix)[0]
     folder = derived / 'crops' / crop['image_id']
     before = _files(folder)
     assert before, 'ingest wrote no crop of the photo'

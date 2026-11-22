@@ -5,7 +5,7 @@ Two halves, split by what the harness can serve:
 * ``POST /ocr/predict`` runs the real route, client and response mapping against the frame
   engine's stub pipeline (``ocr`` branch).
 * The region text a box carries and the filters over it (``/crops?region_text=`` exact, fuzzy,
-  fragment, and ``same_text_as``) run against the real OpenSearch mapping. The text is written
+  fragment, and ``same_text_as``) run against the record. The text is written
   through ``PATCH /crops/{id}/regions/{box}`` (a human reading). The harness has no region-stage
   worker (the cascade needs a detector plus the OCR leg in the ``curation-detection-worker``), so
   OCR-written text in the cascade is not covered here.
@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from .conftest import INDEXES, crop_ids_in, get_doc, refresh
+from ._record import cohort_crop_ids, item_doc
 
 
 pytestmark = pytest.mark.live
@@ -70,16 +70,15 @@ def test_ocr_predict_filters_by_recognition_score_and_refuses_an_empty_upload(ap
 
 
 @pytest.fixture(scope='module')
-def text_items(api_client: Any, opensearch: Any) -> dict[str, str]:
+def text_items(api_client: Any) -> dict[str, str]:
     """Three region-cohort items given plate text; returns text -> crop id."""
-    ids = crop_ids_in(opensearch, 'rgn', limit=40)[30:33]
+    ids = cohort_crop_ids('rgn', 40)[30:33]
     assert len(ids) == 3
     texts = ['KLM4821', 'KLM4822', 'ZQX9000']
     for crop_id, text in zip(ids, texts, strict=True):
-        box = get_doc(opensearch, INDEXES['items'], crop_id)['_source']['region_boxes'][0]
+        box = item_doc(api_client, crop_id)['region_boxes'][0]
         resp = api_client.patch(f'/crops/{crop_id}/regions/{box["box_id"]}', json={'text': text})
         assert resp.status_code == 200, resp.text
-    refresh(opensearch, INDEXES['items'])
     return dict(zip(texts, ids, strict=True))
 
 
@@ -109,10 +108,10 @@ def test_region_text_exact_fuzzy_and_fragment_filters(
 
 
 def test_same_text_as_finds_the_boxes_sharing_a_plate(
-    api_client: Any, opensearch: Any, text_items: dict[str, str]
+    api_client: Any, text_items: dict[str, str]
 ) -> None:
     crop_id = text_items['KLM4821']
-    box = get_doc(opensearch, INDEXES['items'], crop_id)['_source']['region_boxes'][0]
+    box = item_doc(api_client, crop_id)['region_boxes'][0]
     found = _found(api_client, same_text_as=f'{crop_id}:{box["box_id"]}')
     assert found == {crop_id}
 

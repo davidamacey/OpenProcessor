@@ -1,7 +1,7 @@
-"""Live auto-label loop: the whole path against a real OpenSearch, the loop worker and a fake VLM.
+"""Live auto-label loop: the whole path against the record, the loop worker and a fake VLM.
 
 What this proves: the routes, the worker's job-file hand-off, the budget log, the lock rule at
-write time, the propagated label kind on stored documents, and rollback. It proves nothing about
+write time, the propagated label kind on the stored items, and rollback. It proves nothing about
 label quality (the fake VLM answers by a rule, see ``docker/test/fake_vlm.py``).
 
 The loop runs in its own project (a fresh slug per run), seeded with the harness cohorts, so the cohorts
@@ -19,14 +19,14 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from ._record import cohort_crop_ids, placements
 from .conftest import (
     API_PREFIX,
+    all_crops,
     compose,
     create_project,
     probe_vlm_endpoint,
-    refresh,
     run_near_duplicates,
-    search,
     wait_until,
 )
 
@@ -40,21 +40,8 @@ pytestmark = pytest.mark.live
 # A deleted slug is retired for good, so each run takes a fresh one.
 PROJECT = f'looplive{uuid.uuid4().hex[:6]}'
 PREFIX = f'{API_PREFIX}/projects/{PROJECT}'
-ITEMS = f'verify_prj_{PROJECT}__items'
 COHORTS = ['cnd10000', 'cnd10001', 'cnd10002']
 TERMINAL = ('completed', 'cancelled', 'failed', 'interrupted', 'paused')
-ITEM_FIELDS = [
-    'class_id',
-    'class_name',
-    'class_source',
-    'class_validated',
-    'class_detector_version',
-    'test_holdout',
-    'cluster_uid',
-    'cluster_partition_id',
-    'cluster_state',
-    'pe_embedding',
-]
 
 
 def _request(loop_project: dict[str, Any], **over: Any) -> dict[str, Any]:
@@ -69,24 +56,32 @@ def _request(loop_project: dict[str, Any], **over: Any) -> dict[str, Any]:
     return body
 
 
-def _docs(opensearch: Any, query: dict[str, Any], size: int = 500) -> dict[str, dict[str, Any]]:
-    refresh(opensearch, ITEMS)
-    body = {
-        'size': size,
-        'query': query,
-        '_source': {'excludes': ['pe_embedding']},
-        'sort': [{'crop_id': {'order': 'asc'}}],
-    }
-    hits = search(opensearch, ITEMS, body)['hits']['hits']
-    return {h['_id']: h['_source'] for h in hits}
+def _docs(cohorts: list[str], api: Any) -> dict[str, dict[str, Any]]:
+    """The items of the given seeded cohorts as the loop project serves them (every item, held out
+    and excluded ones too), with the serving partition's placement of each as ``cluster_uid``,
+    ``cluster_partition_id`` and ``cluster_state``."""
+    wanted = {crop_id for cohort in cohorts for crop_id in cohort_crop_ids(cohort, 1000)}
+    placed = placements(PROJECT)
+    docs: dict[str, dict[str, Any]] = {}
+    for crop in all_crops(api, PREFIX, include_test=True, include_excluded=True):
+        if crop['crop_id'] not in wanted:
+            continue
+        where = placed.get(crop['crop_id'], {})
+        docs[crop['crop_id']] = {
+            **crop,
+            'cluster_uid': where.get('cluster_uid'),
+            'cluster_partition_id': where.get('partition_id'),
+            'cluster_state': where.get('state'),
+        }
+    return dict(sorted(docs.items()))
 
 
-def _roots(opensearch: Any) -> dict[str, dict[str, Any]]:
+def _roots(api: Any) -> dict[str, dict[str, Any]]:
     """Every item seeded into the three candidate cohorts."""
-    return _docs(opensearch, {'prefix': {'crop_id': 'cnd1000'}})
+    return _docs(COHORTS, api)
 
 
-def _serve_partition(api: Any, opensearch: Any) -> list[str]:
+def _serve_partition(api: Any) -> list[str]:
     """Cluster the project's items, serve the partition and return the uid of the cluster each
     seeded candidate cohort mostly landed in."""
     run = api.post(f'{PREFIX}/clusters/runs', json={'target': 'item'})
@@ -111,18 +106,17 @@ def _serve_partition(api: Any, opensearch: Any) -> list[str]:
         )
         assert activated.status_code == 202, activated.text
 
-    def projected() -> bool:
-        docs = _docs(opensearch, {'prefix': {'crop_id': 'cnd1000'}})
+    def served() -> bool:
+        docs = _docs(COHORTS, api)
         return bool(docs) and all(
             d.get('cluster_partition_id') == partition['id'] for d in docs.values()
         )
 
-    assert wait_until(projected, timeout=300), 'the partition was not projected onto the items'
+    assert wait_until(served, timeout=300), 'the partition was not served for the items'
     uids: list[str] = []
     for cohort in COHORTS:
-        found = _docs(opensearch, {'prefix': {'crop_id': cohort}})
         counts: dict[str, int] = {}
-        for doc in found.values():
+        for doc in _docs([cohort], api).values():
             if doc.get('cluster_state') == 'assigned':
                 counts[doc['cluster_uid']] = counts.get(doc['cluster_uid'], 0) + 1
         assert counts, f'no member of {cohort} was assigned to a cluster'
@@ -132,9 +126,7 @@ def _serve_partition(api: Any, opensearch: Any) -> list[str]:
 
 
 @pytest.fixture(scope='module')
-def loop_project(
-    api: Any, opensearch: Any, seeded: dict[str, Any], fake_vlm: Any
-) -> Iterator[dict[str, Any]]:
+def loop_project(api: Any, seeded: dict[str, Any], fake_vlm: Any) -> Iterator[dict[str, Any]]:
     """A fresh project holding the seeded cohorts, with seven human labels, some of them frozen."""
     create_project(api, PROJECT, 'Loop live')
     proc = compose(
@@ -167,13 +159,13 @@ def loop_project(
     assert active.status_code == 200, active.text
     probe_vlm_endpoint(api, name)
     fake_vlm.post('/__reset')  # the probe's calls are not the loop's
-    root_uids = _serve_partition(api, opensearch)
+    root_uids = _serve_partition(api)
     classes = api.get(f'{PREFIX}/classes').json()
     person_class = next(c['class_id'] for c in classes['classes'] if c['class_name'] == 'box')
 
     ids = sorted(
         crop_id
-        for crop_id, doc in _docs(opensearch, {'prefix': {'crop_id': COHORTS[0]}}).items()
+        for crop_id, doc in _docs(COHORTS[:1], api).items()
         if doc['cluster_uid'] == root_uids[0]
     )
     assert len(ids) >= 15, ids
@@ -195,7 +187,7 @@ def loop_project(
             json={'class_id': person_class, 'label_source': 'human'},
         )
         assert r.status_code == 200, r.text
-    before = _roots(opensearch)
+    before = _roots(api)
     held = [i for i in humans if before[i].get('test_holdout')]
     assert 1 <= len(held) <= 4, held
     yield {'humans': humans, 'held': held, 'before': before, 'root_uids': root_uids}
@@ -261,7 +253,7 @@ def _assert_locked_items_untouched(
 
 
 def test_a_dry_run_sizes_the_loop_and_writes_nothing(
-    api: Any, opensearch: Any, loop_project: dict[str, Any], fake_vlm: Any
+    api: Any, loop_project: dict[str, Any], fake_vlm: Any
 ) -> None:
     resp = api.post(f'{PREFIX}/assist/loops', json=_request(loop_project, dry_run=True))
     assert resp.status_code == 200, resp.text
@@ -274,12 +266,12 @@ def test_a_dry_run_sizes_the_loop_and_writes_nothing(
     assert 0 < state['plan']['eligible_items'] <= 58, state['plan']
     assert state['plan']['fits_budget'] is True
     assert api.get(f'{PREFIX}/assist/loops').json() == {'loops': []}
-    assert _roots(opensearch) == loop_project['before']
+    assert _roots(api) == loop_project['before']
     assert fake_vlm.get('/__stats').json()['counts'] == {}
 
 
 def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
-    api: Any, opensearch: Any, loop_project: dict[str, Any], fake_vlm: Any
+    api: Any, loop_project: dict[str, Any], fake_vlm: Any
 ) -> None:
     fake_vlm.post('/__reset')
     start = api.post(f'{PREFIX}/assist/loops', json=_request(loop_project))
@@ -299,7 +291,7 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert state['totals']['items_propagated'] > 0, state['totals']
     assert state['audit']['status'] == 'off'
 
-    after = _roots(opensearch)
+    after = _roots(api)
     propagated = {i: d for i, d in after.items() if d.get('class_source') == 'assist_propagated'}
     assert len(propagated) == state['totals']['items_propagated']
     for doc in propagated.values():
@@ -331,7 +323,7 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert dry.status_code == 200, dry.text
     assert dry.json()['restored'] == len(propagated), dry.text
     assert dry.json()['kept_changed'] == 0
-    assert _roots(opensearch) == after, 'a rollback dry run writes nothing'
+    assert _roots(api) == after, 'a rollback dry run writes nothing'
 
     # A person edits one propagated item after the loop: the rollback keeps it.
     edited = next(iter(propagated))
@@ -344,7 +336,7 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
     assert real.json()['restored'] == len(propagated) - 1
     assert real.json()['kept_changed'] == 1
 
-    restored = _roots(opensearch)
+    restored = _roots(api)
     for crop_id in propagated:
         if crop_id == edited:
             assert restored[crop_id]['class_source'] == 'human'
@@ -365,11 +357,11 @@ def test_a_loop_propagates_within_budget_leaves_locks_alone_and_rolls_back(
 
 
 def test_a_cluster_that_fails_the_gate_is_split_then_left_for_review(
-    api: Any, opensearch: Any, loop_project: dict[str, Any], fake_vlm: Any
+    api: Any, loop_project: dict[str, Any], fake_vlm: Any
 ) -> None:
     fake_vlm.post('/__reset')
     fake_vlm.post('/__control', json={'class_cycle': ['box', 'box', 'box', 'envelope']})
-    before = _roots(opensearch)
+    before = _roots(api)
     start = api.post(f'{PREFIX}/assist/loops', json=_request(loop_project, seed=11))
     assert start.status_code == 200, start.text
     loop_id = start.json()['loop_id']
@@ -386,7 +378,7 @@ def test_a_cluster_that_fails_the_gate_is_split_then_left_for_review(
     assert 'pass' not in roots.values(), roots
     assert state['totals']['clusters_left_for_review'] > 0
     assert state['totals']['items_left_for_review'] > 0
-    after = _roots(opensearch)
+    after = _roots(api)
     written = [d for d in after.values() if d.get('class_source') == 'assist_propagated']
     assert len(written) == state['totals']['items_propagated']
     _assert_locked_items_untouched(before, after, loop_project)
@@ -397,9 +389,7 @@ def test_a_cluster_that_fails_the_gate_is_split_then_left_for_review(
     fake_vlm.post('/__reset')
 
 
-def test_the_budget_is_a_hard_cap(
-    api: Any, opensearch: Any, loop_project: dict[str, Any], fake_vlm: Any
-) -> None:
+def test_the_budget_is_a_hard_cap(api: Any, loop_project: dict[str, Any], fake_vlm: Any) -> None:
     fake_vlm.post('/__reset')
     # on_budget 'complete' leaves the nodes the budget cannot cover unvisited and ends the loop;
     # the default, 'pause', is the next test.
@@ -417,7 +407,7 @@ def test_the_budget_is_a_hard_cap(
 
 
 def test_a_reached_budget_pauses_the_loop_by_default(
-    api: Any, opensearch: Any, loop_project: dict[str, Any], fake_vlm: Any
+    api: Any, loop_project: dict[str, Any], fake_vlm: Any
 ) -> None:
     fake_vlm.post('/__reset')
     start = api.post(
