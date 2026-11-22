@@ -10,6 +10,7 @@
  * Pinned key-for-key to the vendored OpenAPI by
  * `src/lib/contract/projectsContract.test.ts`.
  */
+import type { ProjectKind } from '$lib/types';
 import type { ModelSharingUser } from '$lib/types_models';
 
 export interface ProjectCounts {
@@ -54,6 +55,9 @@ export interface ProjectSummary {
    *  client-side — always this served value. */
   prefix: string;
   status: string;
+  /** Served: what the project is for, labelling and training (`workspace`) or a photo
+   *  library (`library`). */
+  kind: ProjectKind;
   /** Served: whether writes are accepted (false for everything but
    *  `active`). */
   writable: boolean;
@@ -169,6 +173,8 @@ export interface CreateProjectRequest {
   description?: string;
   clone_settings_from?: string | null;
   clone_axes?: string[] | null;
+  /** Omitted means `workspace`. */
+  kind?: ProjectKind;
 }
 
 export interface PatchProjectRequest {

@@ -236,6 +236,7 @@ async def create_project(
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,
         idempotency_key=idempotency_key,
+        kind=body.kind,
     )
     response.status_code = 202 if started.created else 200
     record = record_from_row(row)

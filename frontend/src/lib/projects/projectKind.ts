@@ -1,14 +1,13 @@
 /**
- * What a project is. The summary's served `kind` is not in the wire type yet; a summary that does
- * not say `library` is a workspace, so library screens never open on a project the server did
- * not mark.
+ * What a project is: the summary's served `kind`. A project that does not say `library` (or none
+ * loaded yet) is a workspace, so library screens never open on a project the server did not mark.
  */
 import type { ProjectKind } from '$lib/types';
 
-export function kindOf(project: object | null | undefined): ProjectKind {
-  return (project as { kind?: unknown } | null | undefined)?.kind === 'library'
-    ? 'library'
-    : 'workspace';
+export function kindOf(
+  project: { readonly kind?: string } | null | undefined,
+): ProjectKind {
+  return project?.kind === 'library' ? 'library' : 'workspace';
 }
 
 /** `projects` with the libraries first; each kind keeps its served order. */

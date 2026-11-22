@@ -111,6 +111,7 @@ class NewProject:
     origin: Any | None = None
     status: str = 'building'
     created_by_user_id: uuid.UUID | None = None
+    kind: str = 'workspace'
 
 
 # ---------------------------------------------------------------- reads
@@ -323,6 +324,7 @@ async def create_project(session: AsyncSession, new: NewProject) -> ProjectRow:
         'mlflow_experiment': new.mlflow_experiment,
         'created_by': new.created_by,
         'created_by_user_id': new.created_by_user_id,
+        'kind': new.kind,
     }
     project_id = await _insert_project_rows(session, values, new.created_by)
     row = await get_by_id(session, project_id)

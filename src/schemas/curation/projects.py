@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.config.projects import (
     CLONEABLE_AXES,
@@ -67,6 +67,8 @@ class ProjectSummary(BaseModel):
     description: str
     prefix: str
     status: Literal['building', 'active', 'archived', 'deleting', 'deleted', 'failed']
+    # 'library' projects serve the library routes; 'workspace' ones are labelling and training
+    kind: Literal['workspace', 'library']
     writable: bool
     selectable: bool
     is_default: bool
@@ -191,10 +193,13 @@ class CreateProjectRequest(BaseModel):
     description: str = ''
     clone_settings_from: str | None = None
     clone_axes: list[str] | None = None
+    kind: Literal['workspace', 'library'] = 'workspace'
 
 
 class PatchProjectRequest(BaseModel):
-    """``PATCH {prefix}`` (P3). The slug is immutable."""
+    """``PATCH {prefix}`` (P3). The slug and the kind are immutable: a body that names either is a 422."""
+
+    model_config = ConfigDict(extra='forbid')
 
     display_name: str | None = None
     description: str | None = None

@@ -8402,6 +8402,15 @@
             "title": "Display Name",
             "type": "string"
           },
+          "kind": {
+            "default": "workspace",
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "slug": {
             "title": "Slug",
             "type": "string"
@@ -26030,7 +26039,8 @@
         "type": "object"
       },
       "PatchProjectRequest": {
-        "description": "``PATCH {prefix}`` (P3). The slug is immutable.",
+        "additionalProperties": false,
+        "description": "``PATCH {prefix}`` (P3). The slug and the kind are immutable: a body that names either is a 422.",
         "properties": {
           "description": {
             "anyOf": [
@@ -27061,6 +27071,14 @@
             "title": "Is Default",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "origin": {
             "anyOf": [
               {
@@ -27130,6 +27148,7 @@
           "description",
           "prefix",
           "status",
+          "kind",
           "writable",
           "selectable",
           "is_default",
@@ -27309,6 +27328,14 @@
             "title": "Is Default",
             "type": "boolean"
           },
+          "kind": {
+            "enum": [
+              "workspace",
+              "library"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "origin": {
             "anyOf": [
               {
@@ -27373,6 +27400,7 @@
           "description",
           "prefix",
           "status",
+          "kind",
           "writable",
           "selectable",
           "is_default",

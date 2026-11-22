@@ -20,6 +20,7 @@ export function testProject(
     description: '',
     prefix: `${API_PREFIX}/projects/${slug}`,
     status: 'active',
+    kind: 'workspace',
     writable: true,
     selectable: true,
     is_default: false,

@@ -68,7 +68,7 @@ describe('ProjectPickerController', () => {
   });
 
   it('lists libraries first, in served order within each kind, across pages', async () => {
-    const lib = (slug: string) => ({ ...testProject({ slug }), kind: 'library' });
+    const lib = (slug: string) => testProject({ slug, kind: 'library' });
     pages.next = [
       testProjectsResponse(
         [testProject({ slug: 'aa' }), lib('l1'), testProject({ slug: 'bb' })],

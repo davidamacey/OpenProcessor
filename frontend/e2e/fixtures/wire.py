@@ -79,6 +79,7 @@ def project(api_prefix: str, slug: str, **over: Any) -> dict[str, Any]:
         'description': '',
         'prefix': f'{api_prefix}/projects/{slug}',
         'status': 'active',
+        'kind': 'workspace',
         'writable': True,
         'selectable': True,
         'is_default': False,
