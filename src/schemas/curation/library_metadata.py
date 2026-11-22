@@ -337,6 +337,7 @@ class TrackCard(LibraryResponse):
         end_utc='2019-06-14T17:30:00Z',
         n_points=2400,
         bbox=[-9.2, 38.7, -9.1, 38.8],
+        video_id=None,
     )
 
     track_id: str
@@ -347,6 +348,9 @@ class TrackCard(LibraryResponse):
     end_utc: str
     n_points: int
     bbox: list[float] = Field(min_length=4, max_length=4, description='West, south, east, north.')
+    video_id: str | None = Field(
+        description='The video this track was read from; null for a GPX track.'
+    )
 
 
 class Tracks(CountedPage):

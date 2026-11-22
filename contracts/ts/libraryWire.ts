@@ -667,6 +667,50 @@ export interface PlacesQuery {
   parent: string | null;
 }
 
+export interface PlaybackPlan {
+  mode: string;
+  state: string;
+  media: string | null;
+  url: string | null;
+  mime: string | null;
+  ready_s: number | null;
+  duration_s: number | null;
+  retry_after_s: number | null;
+  can_retry: boolean;
+  note: string;
+}
+
+export interface PlaybackQuery {
+  supported: string[];
+  failed: string[];
+}
+
+export interface PlaybackRequest {
+  mode: string;
+}
+
+export interface ProbeAudio {
+  content_type: string;
+}
+
+export interface ProbeType {
+  key: string;
+  mime: string;
+  alt_mime: string | null;
+  decoding_type: string;
+  video: ProbeVideo | null;
+  audio: ProbeAudio | null;
+}
+
+export interface ProbeVideo {
+  content_type: string;
+  width: number;
+  height: number;
+  bitrate: number;
+  framerate: number;
+  transfer_function: string | null;
+}
+
 export interface RuleCondition {
   field: string;
   op: string;
@@ -946,6 +990,7 @@ export interface Track {
   end_utc: string;
   n_points: number;
   bbox: number[];
+  video_id: string | null;
   line: TrackLine;
   points: TrackPoint[];
   next_points_cursor: string | null;
@@ -961,6 +1006,7 @@ export interface TrackCard {
   end_utc: string;
   n_points: number;
   bbox: number[];
+  video_id: string | null;
 }
 
 export interface TrackLine {
@@ -978,6 +1024,19 @@ export interface TrackPoint {
 
 export interface TrackQuery {
   points_cursor: string | null;
+  limit: number;
+}
+
+export interface TrackVideos {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  videos: VideoAlong[];
+}
+
+export interface TrackVideosQuery {
+  cursor: string | null;
   limit: number;
 }
 
@@ -1045,6 +1104,32 @@ export interface TrashTile {
   days_left: number;
 }
 
+export interface VideoAlong {
+  video_id: string;
+  file_name: string;
+  start_utc: string;
+  duration_s: number | null;
+  offset_s: number;
+}
+
+export interface VideoDetail {
+  video_id: string;
+  file_name: string;
+  taken_local: string | null;
+  start_utc: string | null;
+  duration_s: number | null;
+  width: number | null;
+  height: number | null;
+  rotation_deg: number;
+  frame_rate: number | null;
+  bitrate_bps: number | null;
+  codec_label: string | null;
+  file_path: string;
+  probe_types: ProbeType[];
+  has_track: boolean;
+  track_id: string | null;
+}
+
 export interface VideoRow {
   video_id: string;
   file_name: string;
@@ -1052,6 +1137,35 @@ export interface VideoRow {
   duration_s: number | null;
   codec: string | null;
   has_track: boolean;
+}
+
+export interface VideoTrack {
+  video_id: string;
+  track_id: string | null;
+  source_kind: string | null;
+  state: string;
+  alignment: string;
+  note: string;
+  gap_note: string;
+  interpolate: boolean;
+  covered_from_s: number | null;
+  covered_to_s: number | null;
+  bbox: number[] | null;
+  segments: VideoTrackSegment[];
+  thinned: boolean;
+}
+
+export interface VideoTrackPoint {
+  t_s: number;
+  lat: number;
+  lon: number;
+  alt_m: number | null;
+  speed_mps: number | null;
+  heading_deg: number | null;
+}
+
+export interface VideoTrackSegment {
+  points: VideoTrackPoint[];
 }
 
 export interface Videos {
