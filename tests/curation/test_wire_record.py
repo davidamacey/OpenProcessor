@@ -112,7 +112,7 @@ def test_a_vlm_suggestion_is_proposed_until_a_person_dismisses_it() -> None:
 
 def _vlm_opinion(**over: Any) -> OpinionRecord:
     base: dict[str, Any] = {f.name: None for f in fields(OpinionRecord)} | {
-        'source': 'vlm', 'analyser_id': 1, 'outcome': 'answered',
+        'source': 'vlm', 'analyser_id': 1, 'outcome': 'answered', 'created_at': NOW,
     }  # fmt: skip
     return OpinionRecord(**(base | over))
 

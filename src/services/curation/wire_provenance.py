@@ -48,6 +48,28 @@ def class_provenance(record: ItemRecord) -> dict[str, Any]:
     }
 
 
+def class_labeled_at(record: ItemRecord) -> str | None:
+    """When the class was set: the time of the person's or import's claim (the folded state holds
+    it), else the time the machine opinion that decided the class was made."""
+    s = record.state
+    if s.class_labeled_at is not None:
+        return str(s.class_labeled_at.isoformat())
+    opinion = _opinion(record, s.class_opinion_source)
+    if opinion is None or record.class_name is None:
+        return None
+    return str(opinion.created_at.isoformat())
+
+
+def import_provenance(record: ItemRecord) -> dict[str, Any]:
+    """``imported_at`` (when the earliest import that names the item ran) and
+    ``import_standalone_region`` (an import drew the item with no parent item)."""
+    at = record.provenance.imported_at
+    return {
+        'imported_at': None if at is None else at.isoformat(),
+        'import_standalone_region': record.provenance.standalone_region,
+    }
+
+
 def vlm_provenance(record: ItemRecord) -> dict[str, Any]:
     """``vlm_model``, ``vlm_prompt_pack`` and ``vlm_endpoint`` of the item's VLM answer: the answering
     analyser's name and the configuration it was made with."""

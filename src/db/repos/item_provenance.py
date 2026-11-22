@@ -3,9 +3,10 @@
 A record (:class:`~src.db.repos.item_records.ItemRecord`) holds analyser ids, claim ids and the
 folded state; this module reads the rest the wire names: the analysers of the page (name, version,
 the configuration a result was made with), the class claim that decided a class, the newest note of
-a new-class flag and the newest audit draw of an item, and the item's place in the serving cluster
-partition. Each is one statement for the whole page, keyed by an array (``= ANY``), never one per
-row; a statement with nothing to ask is not sent.
+a new-class flag and the newest audit draw of an item, the item's place in the serving cluster
+partition, when its imports ran, whether an import drew it with no parent, and its embedding state
+in each item space (:mod:`src.db.repos.item_vector_states`). Each is one statement for the whole
+page, keyed by an array (``= ANY``), never one per row; a statement with nothing to ask is not sent.
 
 The session is already inside ``project_tx`` (row-level security adds the project). Nothing is
 written.
@@ -22,9 +23,11 @@ from sqlalchemy.orm import aliased
 
 from src.db.models.analysis import Analyser
 from src.db.models.claims import Claim
+from src.db.models.datasets import DatasetImport
 from src.db.queries.item_filter.cluster import SERVING_PARTITION
+from src.db.repos.item_vector_states import read_embedding_states
 from src.db.repos.upserts import any_of
-from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_kinds import ActorKind, ClaimKind
 
 
 if TYPE_CHECKING:
@@ -91,6 +94,9 @@ class ItemProvenance:
     new_class_note: str | None = None
     audit_draw: AuditDrawRecord | None = None
     cluster: ClusterPlacement | None = None
+    embedding_states: dict[str, str] = field(default_factory=dict)
+    imported_at: dt.datetime | None = None
+    standalone_region: bool = False
 
 
 def analyser_ids(record: ItemRecord) -> set[int]:
@@ -170,6 +176,43 @@ async def read_newest_draws(
     return {(r.subject_crop_id, r.kind): (r.at, dict(r.payload or {})) for r in rows}
 
 
+async def read_import_times(
+    session: AsyncSession, import_ids: Iterable[uuid.UUID]
+) -> dict[uuid.UUID, dt.datetime]:
+    """When each import was made, one statement (``pk_dataset_imports``)."""
+    wanted = sorted(set(import_ids))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(DatasetImport.id, DatasetImport.created_at).where(any_of(DatasetImport.id, wanted))
+    )
+    return {r.id: r.created_at for r in rows}
+
+
+async def read_standalone_items(
+    session: AsyncSession, photo_keys: Sequence[int], crop_ids: Sequence[uuid.UUID]
+) -> set[uuid.UUID]:
+    """The items an import drew with no parent item (an ``item_drawn`` claim of an import marked
+    ``standalone_region``): by the photos' keys (``ix_claims_photo``); a claim a withdraw names
+    (``uq_claims_withdraws``) is not live."""
+    if not crop_ids:
+        return set()
+    withdraw = aliased(Claim)
+    rows = await session.execute(
+        select(Claim.subject_crop_id)
+        .where(
+            any_of(Claim.photo_key, sorted(set(photo_keys))),
+            any_of(Claim.subject_crop_id, sorted(set(crop_ids))),
+            Claim.kind == ClaimKind.ITEM_DRAWN.value,
+            Claim.actor_kind == ActorKind.IMPORT.value,
+            Claim.payload['standalone_region'].as_boolean().is_(True),
+            ~exists().where(withdraw.withdraws_claim_id == Claim.claim_id),
+        )
+        .distinct()
+    )
+    return {r.subject_crop_id for r in rows}
+
+
 # The serving partition is read once, in this statement, by the filter's own expression; an item's
 # moved cluster counts only while that partition serves (``fold.moved_placement``, M21).
 _PLACEMENTS = text(
@@ -232,8 +275,9 @@ async def read_placements(
 async def read_provenance(
     session: AsyncSession, project: uuid.UUID, records: Sequence[ItemRecord]
 ) -> dict[int, ItemProvenance]:
-    """The provenance of each record of a page: at most four statements for the whole page (the
-    analysers, the class claims, the draws and the placements)."""
+    """The provenance of each record of a page: at most eight statements for the whole page (the
+    analysers, the class claims, the draws and the placements; the import times and the drawn
+    claims of the imported items; the item spaces and their vector states)."""
     analysers = await read_analysers(session, [i for r in records for i in analyser_ids(r)])
     class_claims = await read_class_claims(
         session, [c for r in records if (c := r.state.class_claim_id) is not None]
@@ -243,6 +287,14 @@ async def read_provenance(
         session, [r.photo_key for r in asking], [r.crop_id for r in asking]
     )
     placements = await read_placements(session, project, records)
+    imported = [r for r in records if r.state.import_ids]
+    import_times = await read_import_times(
+        session, [i for r in imported for i in r.state.import_ids or ()]
+    )
+    standalone = await read_standalone_items(
+        session, [r.photo_key for r in imported], [r.crop_id for r in imported]
+    )
+    vector_states = await read_embedding_states(session, project, [r.item_key for r in records])
     out: dict[int, ItemProvenance] = {}
     for r in records:
         note = draws.get((r.crop_id, ClaimKind.NEEDS_NEW_CLASS.value))
@@ -262,5 +314,11 @@ async def read_provenance(
                 audit[1].get('label_source'),
             ),
             cluster=placements.get(r.item_key),
+            embedding_states=vector_states.get(r.item_key, {}),
+            imported_at=min(
+                (import_times[i] for i in r.state.import_ids or () if i in import_times),
+                default=None,
+            ),
+            standalone_region=r.crop_id in standalone,
         )
     return out

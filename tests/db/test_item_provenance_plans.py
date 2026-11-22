@@ -1,8 +1,9 @@
 """Plans of the item wire's provenance reads (pending the wave run: needs PostgreSQL 18).
 
 A page of 50 items reads its analysers by primary key, the claims that decided its classes by
-primary key, the newest flag and audit claims by the photo index and its serving placements by the
-membership key. At the size a library holds, none holds a sequential scan of a large table.
+primary key, the newest flag and audit claims and the claims by which an import drew an item by the
+photo index, the times of its imports by primary key and its serving placements by the membership
+key. At the size a library holds, none holds a sequential scan of a large table.
 Following ``test_state_plans.py``: a project of our own at library size (``_plan_seed``) beside a
 neighbour, no planner option set.
 """
@@ -27,6 +28,7 @@ pytestmark = pytest.mark.db
 
 PAGE = 50
 ANALYSERS = 5_000
+IMPORTS = 5_000
 CLUSTERS = 20_000
 """Clusters of the served partition: a library of 100,000 items groups into thousands, and a page
 reads the cluster number of 50 of them by key, never by hashing the whole partition."""
@@ -182,3 +184,32 @@ def test_the_placements_of_a_page_are_read_by_the_membership_key(planner) -> Non
     _assert_indexed(plan, 'pk_cluster_memberships')
     assert 'pk_partition_clusters' in plan, plan
     assert 'Seq Scan on partition_clusters' not in plan, plan
+
+
+def test_the_import_claims_of_a_page_are_read_by_the_photo_index(planner) -> None:
+    conn, project = planner
+    page = _page(conn, project)
+    recorder = _Recorder()
+    asyncio.run(
+        reads.read_standalone_items(
+            recorder,  # type: ignore[arg-type]
+            [p for _, p, _ in page],
+            [c for _, _, c in page],
+        )
+    )
+    _assert_indexed(_plan(conn, recorder), 'ix_claims_photo')
+
+
+def test_the_import_times_of_a_page_are_read_by_primary_key(planner) -> None:
+    conn, project = planner
+    conn.execute(
+        'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+        "SELECT %s, 'src' || n, 'coco', '{}', '{}' FROM generate_series(1, %s) n",
+        (project, IMPORTS),
+    )
+    conn.execute('ANALYZE dataset_imports')
+    ids = [r[0] for r in conn.execute('SELECT id FROM dataset_imports LIMIT 5').fetchall()]
+    recorder = _Recorder()
+    asyncio.run(reads.read_import_times(recorder, ids))  # type: ignore[arg-type]
+    plan = _plan(conn, recorder)
+    assert 'pk_dataset_imports' in plan, plan

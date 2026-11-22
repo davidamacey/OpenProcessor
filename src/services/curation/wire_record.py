@@ -44,8 +44,10 @@ from src.services.curation.wire import (
 from src.services.curation.wire_provenance import (
     assist_provenance,
     audit_provenance,
+    class_labeled_at,
     class_provenance,
     cluster_ref,
+    import_provenance,
     open_vocab_provenance,
     proposal_chain,
     region_profile_provenance,
@@ -311,10 +313,7 @@ def serialize_record(
     the served URLs and carries no server path.
 
     ``label`` is the region profile's slot label (:func:`slot_label`) when the caller serves many
-    items and looked it up once; ``api_prefix`` defaults to the bound project's base.
-
-    Not read from the record yet: the embedding states, the claim actors, the import time and
-    standalone-region flag. They are served as null, empty or false."""
+    items and looked it up once; ``api_prefix`` defaults to the bound project's base."""
     prefix = _api_prefix() if api_prefix is None else api_prefix
     s = record.state
     group = record.near_dup
@@ -362,7 +361,7 @@ def serialize_record(
         'label_validated': bool(s.class_validated or s.region_validated),
         'class_validated': s.class_validated,
         **class_provenance(record),
-        'class_labeled_at': _iso(s.class_labeled_at),
+        'class_labeled_at': class_labeled_at(record),
         'vlm_confidence': s.vlm_confidence,
         **vlm_provenance(record),
         'vlm_class_attempted_at': _iso(vlm.created_at) if vlm else None,
@@ -374,7 +373,7 @@ def serialize_record(
         **display_name_of(named, str(proposed['proposed_class_name'])),
         'needs_new_class': s.needs_new_class,
         'needs_new_class_note': record.provenance.new_class_note,
-        'embedding_states': {},
+        'embedding_states': dict(record.provenance.embedding_states),
         'cluster': cluster_ref(record),
         'class_excluded': s.excluded,
         'excluded_reason': s.excluded_reason,
@@ -385,10 +384,9 @@ def serialize_record(
         'label_locked': label_locked,
         'import_ids': [str(i) for i in s.import_ids or ()],
         'dataset_split': record.dataset_split,
-        'imported_at': None,
         'proposed_by_import': None if imported is None else str(imported),
         'on_negative_frame': record.on_negative_frame,
-        'import_standalone_region': False,
+        **import_provenance(record),
         'proposal_chain': proposal_chain(record),
         **_record_origin(record),
         'combine_conflict': s.combine_conflict,
