@@ -11,6 +11,7 @@ so a view's own `serve` only adds or overrides what that view is about (a later 
 from __future__ import annotations
 
 import importlib
+import sys
 from typing import Any
 
 
@@ -56,8 +57,42 @@ def serve_baseline(stub: Any) -> None:
     load('test_a11y_axe').serve_clusters(stub)
     stub.page.route('**/__tiles/**', _tile)
 
+    # Screens a link or a tab opens from anywhere: Train and Export, the label history, the
+    # dataset imports and the embedding models; the map's cells.
+    load('test_train_gpus').register_train_mount(stub)
+    load('test_label_ops').serve(stub)
+    load('test_ingest_import_tab')._serve(stub)
+    stub.on('GET', r'/embedding/models$', load('test_embedding_spaces_page').MODELS)
+    stub.on(
+        'GET',
+        r'/map/cells(\?|$)',
+        (200, load('test_map_view')._cells(), 'application/geo+json'),
+    )
+    # The table view's own thumbnail handler would replace the harness's picture default.
+    stub.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', stub._image)
+
     # The dashboard and the quality pages (their stub also serves the class registry).
     stub.on('GET', r'/detections/summary(\?|$)', load('test_dashboard_pages').SUMMARY)
     stub.on('GET', r'/quality/readiness(\?|$)', load('test_quality_ready').READINESS)
     load('test_dashboard_stats').serve_dashboard(stub)
     stub.on('GET', r'/quality/readiness(\?|$)', load('test_quality_ready').READINESS)
+
+
+def serve_library_family(stub: Any) -> None:
+    """Every library screen's reads, for a view on the library project: a press on its sidebar or on
+    a photo opens another screen of the family, which finds its reads served. The view's own
+    `serve` goes on top."""
+    states = _states()
+    load = states.load
+    library_dir = str(states.E2E_DIR / 'stubbed' / 'library')
+    if library_dir not in sys.path:
+        sys.path.insert(0, library_dir)
+    data = load('library.stub_data')
+    data.serve_library(stub)
+    load('collections_stub').serve_collections(stub)
+    places = load('library.stub_places_search')
+    for serve in (places.serve_places, places.serve_map, places.serve_tracks, places.serve_search):
+        serve(stub)
+    load('library.viewer_stub').serve_viewer(stub)
+    load('library.people_stub').serve_people(stub)
+    data.serve_report(stub)

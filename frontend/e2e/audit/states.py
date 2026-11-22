@@ -1311,6 +1311,8 @@ def open_state(page: Any, app_url: str, view: View, state: State) -> Any:
     load('harness.assets').serve_app_through_harness(page, app_url)
     stub = load('harness.stub').Stub(page)
     baseline.serve_baseline(stub)
+    if urlparse(view.path).path.startswith(f'/p/{load("library.stub_data").LIBRARY_SLUG}/'):
+        baseline.serve_library_family(stub)
     state.serve(stub)
     page.goto(f'{app_url}{view.path}', timeout=STEP_TIMEOUT_MS)
     if state.ready:
