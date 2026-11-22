@@ -12,11 +12,12 @@ consumer; ``db_backup`` (owner) runs only in the ``periodic`` consumer; nothing 
 from __future__ import annotations
 
 import re
+import shutil
 from typing import Any
 
 import pytest
 
-from tests.compose._helpers import REPO_ROOT, _load_yaml
+from tests.compose._helpers import REPO_ROOT, _load_yaml, render
 
 
 SECRET_DIR = '/run/secrets/op_pg'
@@ -145,3 +146,61 @@ def test_the_role_readers_in_the_code_are_the_ones_the_map_assumes() -> None:
     assert found == READERS
     for role in ('app', 'owner', 'super', 'vector'):
         assert role in ALL_ROLES
+
+
+H = 'docker/test/compose.yml'
+BUILT = 'docker/test/compose.built.yml'
+# Each overlay combination the repo uses (see test_overlay_render.py and the live
+# harness's compose_file_args). The merged result is what a container really gets: an `!override`
+# in an overlay can drop a mount that the base file holds.
+MERGED_COMBINATIONS: dict[str, tuple[str, tuple[str, ...]]] = {
+    'prod-base': ('docker-compose.yml', ()),
+    'prod-dev': ('docker-compose.yml', ('docker-compose.dev.yml',)),
+    'prod-ingest-focus': ('docker-compose.yml', ('docker-compose.ingest-focus.yml',)),
+    'prod-faces-off': ('docker-compose.yml', ('docker-compose.faces-off.yml',)),
+    'prod-gpu-clustering': (
+        'docker-compose.yml',
+        ('docker-compose.dev.yml', 'docker-compose.gpu-clustering.yml'),
+    ),
+    'prod-pgbouncer': ('docker-compose.yml', ('docker-compose.pgbouncer.yml',)),
+    'harness-base': (H, ()),
+    'harness-built': (H, (BUILT,)),
+    'harness-scale': (H, ('docker/test/compose.scale.yml',)),
+}
+
+
+def _merged_mounted_roles(service: dict[str, Any]) -> set[str]:
+    targets = {v.get('target', '') for v in service.get('volumes') or []}
+    roles: set[str] = set()
+    for target in targets:
+        if target == SECRET_DIR:
+            roles |= ALL_ROLES
+        elif target.startswith(f'{SECRET_DIR}/') and target.endswith('_password'):
+            roles.add(target.rsplit('/', 1)[1].removesuffix('_password'))
+    return roles
+
+
+@pytest.mark.parametrize('name', sorted(MERGED_COMBINATIONS))
+def test_merged_overlay_keeps_each_services_roles(name: str) -> None:
+    if not shutil.which('docker'):
+        pytest.skip('docker CLI not installed')
+    base, overlays = MERGED_COMBINATIONS[name]
+    env = {'OP_TEST_IMAGE_TAG': 'x1', 'VERIFY_COMPOSE_PROJECT': 'op-merged-check'}
+    services = render(env, base, *overlays)
+    expected = SERVICE_ROLES[base]
+    problems = []
+    for svc_name, service in services.items():
+        if svc_name in OTHER_HOLDERS:
+            continue
+        mounted = _merged_mounted_roles(service)
+        variables = _variable_roles(service)
+        if svc_name in expected:
+            want = expected[svc_name]
+            if mounted != want or variables != want:
+                problems.append(
+                    f'{svc_name}: mounts {sorted(mounted)}, sets {sorted(variables)},'
+                    f' wants {sorted(want)}'
+                )
+        elif mounted - {'app'} or variables - {'app'}:
+            problems.append(f'{svc_name}: unmapped service holds {sorted(mounted | variables)}')
+    assert not problems, f'{name}:\n' + '\n'.join(problems)
