@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatCount, formatTotal } from './count';
+import { formatCount, formatTotal, pluralTotal } from './count';
 
 describe('formatCount', () => {
   it('renders null as an em dash, not 0', () => {
@@ -30,5 +30,13 @@ describe('formatTotal', () => {
 
   it('says "many" when the count did not finish, whatever the number', () => {
     expect(formatTotal(0, false, true)).toBe('many');
+  });
+});
+
+describe('pluralTotal', () => {
+  it('words an exact, a single and a capped total', () => {
+    expect(pluralTotal(1204, false, 'photo')).toBe('1,204 photos');
+    expect(pluralTotal(1, false, 'photo')).toBe('1 photo');
+    expect(pluralTotal(10000, true, 'photo')).toBe('10,000+ photos');
   });
 });

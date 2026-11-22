@@ -33,6 +33,29 @@ def test_a_loading_person_shows_the_avatar_the_acts_the_tabs_and_the_grid(stub, 
     expect(loading.get_by_test_id('grid-skeleton-heading').first).to_be_visible()
 
 
+def test_a_loading_person_draws_title_and_count_bars_not_the_word_person(stub, page, app_url):
+    data = serve_people(stub)
+    hold(stub, r'/library/people/person-[0-9]+$', fail=False)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{_person_url(data)}')
+    loading = page.get_by_test_id('person-screen')
+    expect(loading.get_by_test_id('title-skeleton')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(loading.get_by_test_id('description-skeleton')).to_be_visible()
+    expect(loading.get_by_text('Person', exact=True)).to_have_count(0)
+    expect(loading.get_by_role('heading', name='Person', exact=True)).to_have_count(0)
+
+
+def test_a_loading_review_draws_the_toggle_and_the_action_row(stub, page, app_url):
+    data = serve_people(stub)
+    hold(stub, r'/library/people/person-[0-9]+/suggestions$', fail=False)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{_person_url(data)}/review')
+    loading = page.get_by_test_id('review-loading')
+    expect(loading).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('review-toggle-skeleton')).to_be_visible()
+    expect(loading.get_by_test_id('review-acts-skeleton')).to_be_visible()
+
+
 def _no_photos(stub):
     serve_library(stub, total=0)
 
@@ -98,3 +121,24 @@ def test_unnamed_person_text_reaches_4_5_to_1_on_the_people_grid(stub, page, app
     expect(unnamed).to_be_visible()
     ratio = unnamed.evaluate(SURFACE_RATIO)
     assert ratio >= 4.5, ratio
+
+
+def test_an_empty_person_tab_keeps_one_primary_act_on_the_screen(stub, page, app_url):
+    data = serve_people(stub)
+    _no_photos(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{_person_url(data)}')
+    expect(page.get_by_test_id('empty-state')).to_contain_text(
+        'No photos of Ana yet', timeout=ACTION_TIMEOUT_MS
+    )
+    screen = page.get_by_test_id('person-screen')
+    expect(screen.locator('.btn-primary')).to_have_count(1)
+    expect(screen.get_by_test_id('person-review')).to_be_visible()
+
+    data.person('Ana').faces = [f for f in data.person('Ana').faces if f.state == 'suggested']
+    page.goto(f'{app_url}{_person_url(data, query="?tab=faces")}')
+    expect(page.get_by_test_id('person-faces').get_by_test_id('empty-state')).to_contain_text(
+        'No faces yet', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(screen.locator('.btn-primary')).to_have_count(1)
+    expect(screen.get_by_test_id('person-review')).to_be_visible()

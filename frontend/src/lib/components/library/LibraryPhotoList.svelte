@@ -29,7 +29,8 @@
     LibrarySelection as WireSelection,
   } from '$contracts/ts/libraryWire';
   import type { TimelineOrder } from '$lib/api_library';
-  import { plural } from '$lib/format/plural';
+  import { pluralTotal } from '$lib/format/count';
+  import { barClearance } from '$lib/library/barClearance.svelte';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -174,7 +175,9 @@
     <PageHeader
       {title}
       description={store.status === 'ready' && store.total > 0
-        ? [plural(store.total, 'photo'), help].filter(Boolean).join(' · ')
+        ? [pluralTotal(store.shownTotal.total, store.shownTotal.capped, 'photo'), help]
+            .filter(Boolean)
+            .join(' · ')
         : undefined}
       {actions}
     />
@@ -224,7 +227,7 @@
         bind:scrollTop
         bind:viewport
         onextend={extend}
-        endSpace={selection.empty ? 0 : 72}
+        endSpace={barClearance.height}
       >
         {#snippet tile(photo, box, month)}
           <PhotoTile

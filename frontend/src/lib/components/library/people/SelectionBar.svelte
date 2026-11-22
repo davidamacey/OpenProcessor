@@ -2,11 +2,13 @@
   /**
    * The bar of acts on what is selected (people, faces): Clear the selection, how many, then one
    * button per act, the same as the Photos bar. At
-   * 430 px it sits at the bottom of the screen with 44 px buttons. Every act says in a tooltip
+   * 430 px it sits at the bottom of the screen in one row: 44 px buttons that show their icon, their words
+   * in the accessible name and the tooltip. Every act says in a tooltip
    * why it is disabled; an act that runs is busy and the others wait.
    */
   import Button from '$components/ui/Button.svelte';
   import type { IconName } from '$components/ui/iconRegistry';
+  import { reserveBarSpace } from '$lib/library/barClearance.svelte';
 
   export interface BarAct {
     id: string;
@@ -38,6 +40,7 @@
   role="toolbar"
   aria-label={ariaLabel}
   data-testid={testid}
+  use:reserveBarSpace
 >
   <Button
     variant="ghost"
@@ -59,10 +62,11 @@
       icon={act.icon}
       loading={busy === act.id}
       disabled={busy !== null || !!act.disabledReason}
-      title={act.disabledReason ?? act.title}
+      aria-label={act.label}
+      title={act.disabledReason ?? act.title ?? act.label}
       class="max-md:min-h-11"
       data-testid="{testid}-{act.id}"
-      onclick={() => onact(act.id)}>{act.label}</Button
+      onclick={() => onact(act.id)}><span class="max-md:hidden">{act.label}</span></Button
     >
   {/each}
 </div>

@@ -4,11 +4,13 @@
    * and the person's served name under it, or a plain "Unnamed person" when there is none. The
    * boxes are positioned in percent, so they follow the picture at any zoom. A face that
    * belongs to a person is a link to that person, so the keyboard reaches it with Tab; its name
-   * is the tooltip. A face with no person has nowhere to go and stays a plain box.
+   * is the tooltip. A face with no person has nowhere to go: its box is a focusable, disabled
+   * button whose tooltip says it is not grouped into a person yet.
    */
   import { resolve } from '$app/paths';
   import type { PhotoFaceWire } from '$contracts/ts/libraryWire';
   import { libraryHref } from '$lib/library/libraryUrl';
+  import { UNGROUPED_FACE } from '$lib/library/ungroupedFace';
 
   interface Props {
     faces: PhotoFaceWire[];
@@ -46,18 +48,21 @@
         {@render label()}
       </a>
     {:else}
-      <div
-        class={BOX}
+      <button
+        type="button"
+        class="{BOX} pointer-events-auto cursor-default focus-visible:border-accent"
         style:left="{x1 * 100}%"
         style:top="{y1 * 100}%"
         style:width="{(x2 - x1) * 100}%"
         style:height="{(y2 - y1) * 100}%"
-        title={name}
+        title="{name}: {UNGROUPED_FACE}"
+        aria-label="{name}, {UNGROUPED_FACE.toLowerCase()}"
+        aria-disabled="true"
         data-testid="face-box"
         data-face-id={face.face_id}
       >
         {@render label()}
-      </div>
+      </button>
     {/if}
   {/each}
 </div>

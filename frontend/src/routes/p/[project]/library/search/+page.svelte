@@ -15,6 +15,7 @@
   import FilterChip from '$components/library/FilterChip.svelte';
   import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
   import SearchBar from '$components/library/search/SearchBar.svelte';
@@ -255,6 +256,7 @@
   <div class="flex min-h-0 flex-1">
     <div
       class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
+      style:padding-bottom={clearPadding()}
       data-testid="search-results"
     >
       {#if !searching}

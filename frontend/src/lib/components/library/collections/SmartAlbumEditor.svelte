@@ -141,24 +141,34 @@
     />
   </label>
 
-  <div class="flex flex-wrap items-center gap-4">
-    <Segmented
-      label="Kind"
-      showLabel
-      value={kind}
-      onchange={(v) => (kind = v as SmartAlbumKind)}
-      options={[
-        { value: 'smart_album', label: 'Smart album' },
-        { value: 'saved_search', label: 'Saved search' },
-      ]}
-    />
-    <Button
-      icon="pin"
-      aria-pressed={pinned}
-      title="A pinned album comes first in the list"
-      onclick={() => (pinned = !pinned)}
-      data-testid="smart-album-pinned">Pin this album</Button
-    >
+  <div class="flex flex-wrap items-start gap-x-8 gap-y-4">
+    <div class="flex max-w-xs flex-col gap-1">
+      <Segmented
+        label="Kind"
+        showLabel
+        value={kind}
+        onchange={(v) => (kind = v as SmartAlbumKind)}
+        options={[
+          { value: 'smart_album', label: 'Smart album' },
+          { value: 'saved_search', label: 'Saved search' },
+        ]}
+      />
+      <p class="text-caption text-fg-3" data-testid="smart-album-kind-help">
+        Choose how this rule is listed: as a smart album, or as a search you can run
+        again.
+      </p>
+    </div>
+    <div class="flex max-w-xs flex-col gap-1">
+      <Button
+        icon="pin"
+        aria-pressed={pinned}
+        onclick={() => (pinned = !pinned)}
+        data-testid="smart-album-pinned">Pin this album</Button
+      >
+      <p class="text-caption text-fg-3" data-testid="smart-album-pinned-help">
+        A pinned album comes first in the list.
+      </p>
+    </div>
   </div>
 
   <section aria-labelledby="rule-heading" class="flex flex-col gap-2">

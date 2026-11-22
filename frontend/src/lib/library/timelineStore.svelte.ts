@@ -18,6 +18,8 @@ export interface TimelineSection {
   status: SectionStatus;
   photos: PhotoTile[];
   error: unknown;
+  /** The number the server counted up to when it stopped counting this month; null when exact. */
+  cappedAt?: number | null;
 }
 
 /** The library filter with nothing narrowed: what the Photos timeline shows. */
@@ -48,6 +50,17 @@ export class TimelineStore {
   error = $state<unknown>(null);
   buckets = $state.raw<TimelineBucket[]>([]);
   total = $state(0);
+  /** The count the header shows: the exact total, or, once a month page was served capped, that
+   *  cap with `capped` set so it reads "10,000+" (`formatTotal`). */
+  get shownTotal(): { total: number; capped: boolean } {
+    const caps = Object.values(this.sections)
+      .map((s) => s.cappedAt)
+      .filter((c): c is number => c != null);
+    return caps.length > 0
+      ? { total: Math.max(...caps), capped: true }
+      : { total: this.total, capped: false };
+  }
+
   /** Month key to its photos; a month not here has not been asked for. */
   sections = $state.raw<Record<string, TimelineSection>>({});
 
@@ -156,6 +169,7 @@ export class TimelineStore {
     if (!keepShown) this.#set(key, { status: 'loading', photos: [], error: null });
     const photos: PhotoTile[] = [];
     let cursor: string | null = null;
+    let cappedAt: number | null = null;
     try {
       do {
         const page = await getTimelinePhotos(
@@ -169,9 +183,10 @@ export class TimelineStore {
           this.#ctrl.signal,
         );
         photos.push(...page.photos);
+        if (page.total_capped) cappedAt = page.total;
         cursor = page.next_cursor;
       } while (cursor);
-      this.#set(key, { status: 'ready', photos, error: null });
+      this.#set(key, { status: 'ready', photos, error: null, cappedAt });
     } catch (e) {
       if (this.#ctrl.signal.aborted) return;
       this.#set(key, { status: 'failed', photos: [], error: e });

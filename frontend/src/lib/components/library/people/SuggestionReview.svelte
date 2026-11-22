@@ -32,6 +32,7 @@
   } from '$lib/components/library/people/SelectionBar.svelte';
   import { SuggestionQueue } from '$lib/components/library/people/suggestionQueue.svelte';
   import { formatTotal } from '$lib/format/count';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -151,7 +152,11 @@
         href={resolve(libraryHref(backPath) as '/')}
         data-testid="review-back">Back to {who}</a
       >
-      {#if suggestions.status === 'ready' && suggestions.items.length > 0}
+      {#if suggestions.status === 'loading'}
+        <div class="h-8 w-56 max-md:h-11" data-testid="review-toggle-skeleton">
+          <Skeleton block />
+        </div>
+      {:else if suggestions.status === 'ready' && suggestions.items.length > 0}
         <Segmented
           label="How to review"
           value={mode}
@@ -170,7 +175,14 @@
 
   {#if suggestions.status === 'loading'}
     <div class="grid gap-6 md:grid-cols-2" data-testid="review-loading">
-      <Skeleton block class="aspect-square w-full max-w-md" />
+      <div>
+        <Skeleton block class="aspect-square w-full max-w-md" />
+        <div class="mt-4 flex flex-wrap gap-2" data-testid="review-acts-skeleton">
+          {#each [0, 1, 2, 3] as i (i)}
+            <div class="h-8 w-28 max-md:h-11"><Skeleton block /></div>
+          {/each}
+        </div>
+      </div>
       <Skeleton lines={4} />
     </div>
   {:else if suggestions.status === 'failed'}
@@ -214,7 +226,7 @@
           class="aspect-square w-full max-w-md rounded-card max-md:max-w-72"
         />
         <a
-          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline"
+          class="mt-2 inline-flex min-h-6 items-center gap-1 text-body text-accent-text hover:underline max-md:min-h-11"
           href={resolve(
             libraryHref(`/library/photo/${encodeURIComponent(current.image_id)}`) as '/',
           )}
@@ -320,12 +332,14 @@
         onact={(id) => void judgeChosen(id)}
       />
     {/if}
-    <FaceGrid
-      list={suggestions}
-      selected={chosen}
-      failedTitle="The suggestions did not load"
-    >
-      {#snippet empty()}<span></span>{/snippet}
-    </FaceGrid>
+    <div style:padding-bottom={clearPadding('0px')}>
+      <FaceGrid
+        list={suggestions}
+        selected={chosen}
+        failedTitle="The suggestions did not load"
+      >
+        {#snippet empty()}<span></span>{/snippet}
+      </FaceGrid>
+    </div>
   {/if}
 </PageShell>

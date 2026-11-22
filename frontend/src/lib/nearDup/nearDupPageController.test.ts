@@ -105,6 +105,21 @@ describe('createNearDupPageController', () => {
     c.dispose();
   });
 
+  it('leaves a group read that fails after the page was left without throwing', async () => {
+    let fail: (e: Error) => void = () => undefined;
+    vi.mocked(listNearDupGroups).mockReturnValue(
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+    );
+    const c = createNearDupPageController();
+    const reading = c.showGroups('image', 'dedup');
+    c.dispose();
+    fail(new Error('aborted'));
+    await expect(reading).resolves.toBeUndefined();
+    expect(c.groupsError).toBeNull();
+  });
+
   it('keeps the served refusal of a run start, such as a 409', async () => {
     vi.mocked(startNearDupRun).mockRejectedValue(
       new ApiError(409, '/x', {

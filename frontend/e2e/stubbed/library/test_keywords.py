@@ -55,6 +55,17 @@ def test_a_keyword_with_keywords_inside_collapses_and_opens_again(stub, page, ap
     expect(page.get_by_test_id('keyword-row')).to_have_count(5)
 
 
+def test_create_keyword_says_why_it_is_off_while_the_name_is_empty(stub, page, app_url):
+    serve_collections(stub)
+    _open(page, app_url)
+    page.get_by_test_id('new-keyword').click()
+    save = page.get_by_role('dialog', name='New keyword').get_by_test_id('keyword-save')
+    expect(save).to_be_disabled()
+    expect(save).to_have_attribute('title', 'Type a keyword first')
+    page.get_by_test_id('keyword-name').fill('Food')
+    expect(save).not_to_have_attribute('title', 'Type a keyword first')
+
+
 def test_new_keywords_are_made_at_the_top_and_inside_another(stub, page, app_url):
     c = serve_collections(stub)
     _open(page, app_url)

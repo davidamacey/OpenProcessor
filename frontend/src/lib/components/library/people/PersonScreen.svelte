@@ -50,6 +50,8 @@
   );
   let renaming = $state(false);
   let forgetting = $state(false);
+  /** The shown tab is empty: its card carries the one primary act, the header acts are plain. */
+  let tabEmpty = $state(false);
 
   const UNDO_TTL_MS = 8000;
 
@@ -87,7 +89,7 @@
 <div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
   <PageShell width="full" class="pb-0">
     {#if store.status === 'loading'}
-      <PageHeader title="Person">
+      <PageHeader title="Loading the person" titleLoading describing>
         {#snippet meta()}
           <div class="size-10 shrink-0" data-testid="person-avatar-skeleton">
             <Skeleton block class="rounded-full" />
@@ -132,7 +134,7 @@
           </a>
           {#if !person.name}
             <Button
-              variant="primary"
+              variant={tabEmpty ? 'secondary' : 'primary'}
               icon="pencil"
               class="max-md:min-h-11"
               data-testid="person-name"
@@ -141,7 +143,7 @@
           {/if}
           {#if person.suggested_count > 0}
             <a
-              class="btn max-md:min-h-11 {person.name ? 'btn-primary' : ''}"
+              class="btn max-md:min-h-11 {person.name && !tabEmpty ? 'btn-primary' : ''}"
               href={resolve(libraryHref(`${base}/review`) as '/')}
               data-testid="person-review"
             >
@@ -188,11 +190,13 @@
         name={person.name}
         suggested={person.suggested_count}
         faces={person.face_count}
+        bind:empty={tabEmpty}
       />
     {:else}
       <div class="min-h-0 flex-1 overflow-y-auto pt-4">
         <PersonFaces
           {person}
+          bind:empty={tabEmpty}
           onchanged={() => void store.load(true)}
           oncover={setCover}
         />

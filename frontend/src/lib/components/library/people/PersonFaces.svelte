@@ -20,6 +20,7 @@
   } from '$lib/components/library/people/SelectionBar.svelte';
   import SplitFacesDialog from '$lib/components/library/people/SplitFacesDialog.svelte';
   import { plural } from '$lib/format/plural';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
@@ -28,9 +29,11 @@
     onchanged: () => void;
     /** A face was chosen as the cover. */
     oncover: (faceId: string) => Promise<void>;
-    /** The person has no faces left: the screen leaves for the People list. */
+    /** Set while this tab shows its empty state, so the header keeps the card's act as the only
+     *  primary one. */
+    empty?: boolean;
   }
-  let { person, onchanged, oncover }: Props = $props();
+  let { person, onchanged, oncover, empty = $bindable(false) }: Props = $props();
 
   let shown = $state('all');
   const list = new CursorList<FaceCard>((cursor, signal) =>
@@ -48,6 +51,10 @@
     });
   });
   $effect(() => () => list.dispose());
+  $effect(() => {
+    empty = list.status === 'ready' && list.items.length === 0;
+    return () => (empty = false);
+  });
 
   const chosen = new SvelteSet<string>();
   let busy = $state<string | null>(null);
@@ -114,7 +121,8 @@
 </script>
 
 <div
-  class="px-4 md:px-gutter {chosen.size > 0 ? 'pb-24' : 'pb-6'}"
+  class="px-4 pb-6 md:px-gutter"
+  style:padding-bottom={clearPadding()}
   data-testid="person-faces"
 >
   <div class="mb-4 flex flex-wrap items-center gap-3">

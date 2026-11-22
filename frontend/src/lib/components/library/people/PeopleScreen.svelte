@@ -31,6 +31,7 @@
     type PeopleFilter,
   } from '$lib/components/library/people/peopleFilter';
   import { formatTotal } from '$lib/format/count';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
   let filter = $state<PeopleFilter>(DEFAULT_PEOPLE_FILTER);
@@ -213,9 +214,8 @@
     </EmptyState>
   {:else}
     <ul
-      class="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4 lg:grid-cols-6 {selecting
-        ? 'max-md:pb-20'
-        : ''}"
+      class="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4 lg:grid-cols-6"
+      style:padding-bottom={selecting ? clearPadding('0px') : undefined}
       data-testid="people-grid"
     >
       {#each list.items as person (person.person_id)}

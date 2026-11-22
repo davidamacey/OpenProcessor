@@ -13,6 +13,7 @@
   import type { LibrarySelection as WireSelection } from '$contracts/ts/libraryWire';
   import type { LibrarySelection } from '$lib/library/librarySelection.svelte';
   import { plural } from '$lib/format/plural';
+  import { reserveBarSpace } from '$lib/library/barClearance.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
 
   interface Props {
@@ -44,6 +45,7 @@
     role="toolbar"
     aria-label="Acts on the selected photos"
     data-testid="library-bulk-bar"
+    use:reserveBarSpace
   >
     <Button
       variant="ghost"

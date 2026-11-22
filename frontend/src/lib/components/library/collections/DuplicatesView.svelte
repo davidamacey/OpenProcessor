@@ -35,6 +35,7 @@
 <PageShell width="full" data-testid="duplicates-page">
   <PageHeader
     title="Duplicates"
+    describing={!ctl.groupsLoaded && !ctl.groupsError}
     description={ctl.groupsLoaded && ctl.groups.length > 0
       ? `${plural(ctl.groups.length, 'group')}${ctl.hasMore ? ' or more' : ''} of photos that are the same picture.`
       : undefined}
@@ -47,6 +48,12 @@
           onclick={() => void findDuplicates()}
           data-testid="find-duplicates">Find duplicates again</Button
         >
+      {:else if !ctl.groupsLoaded && !ctl.groupsError}
+        <span
+          class="h-8 w-44 animate-pulse rounded-control bg-surface-2 max-md:h-11"
+          aria-hidden="true"
+          data-testid="action-skeleton"
+        ></span>
       {/if}
     {/snippet}
   </PageHeader>
@@ -68,7 +75,7 @@
     />
   {:else if !ctl.groupsLoaded}
     <div data-testid="duplicates-loading">
-      <PhotoGridSkeleton sections={1} headings={false} />
+      <PhotoGridSkeleton sections={1} headings={false} layout="cards" />
     </div>
   {:else if ctl.groups.length === 0}
     <EmptyState

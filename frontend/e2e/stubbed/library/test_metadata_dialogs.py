@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled
+from held_reads import HeldReads
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL, photo_id
 from viewer_stub import serve_viewer
@@ -274,6 +275,19 @@ def test_gpx_apply_uses_the_act_words_and_says_why_it_is_off(stub, page, app_url
     expect(apply).to_be_disabled()
     expect(apply).to_have_attribute('title', 'Upload or choose a track first')
     expect(page.get_by_test_id('edit-gpx')).to_contain_text('Geotag')
+
+
+def test_gpx_apply_says_why_it_is_off_while_the_tracks_load_and_after_they_fail(
+    stub, page, app_url
+):
+    _open(stub, page, app_url)
+    held = HeldReads(stub, r'/library/tracks(\?|$)')
+    dialog = _gpx_dialog(page)
+    apply = dialog.get_by_test_id('edit-apply')
+    expect(apply).to_have_attribute('title', 'The tracks are still loading')
+    held.fail(500, '{"detail":"down"}')
+    expect(dialog.get_by_test_id('error-state')).to_be_visible()
+    expect(apply).to_have_attribute('title', 'Load the tracks again first')
 
 
 def test_gpx_track_cards_show_their_times_in_the_locale(stub, page, app_url):

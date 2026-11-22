@@ -14,6 +14,7 @@
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
+  import { barClearance } from '$lib/library/barClearance.svelte';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
@@ -27,8 +28,11 @@
     /** The served counts that decide the empty state's one next step. */
     suggested: number;
     faces: number;
+    /** Set while this tab shows its empty state, so the header keeps the card's act as the only
+     *  primary one. */
+    empty?: boolean;
   }
-  let { personId, name, suggested, faces }: Props = $props();
+  let { personId, name, suggested, faces, empty = $bindable(false) }: Props = $props();
 
   const filter = $derived({ ...NO_FILTER, person: [personId] });
   const base = $derived<`/library/people/${string}`>(
@@ -41,6 +45,10 @@
     void store.show(filter);
   });
   $effect(() => () => store.dispose());
+  $effect(() => {
+    empty = store.status === 'ready' && store.buckets.length === 0;
+    return () => (empty = false);
+  });
 
   let busy = $state<string | null>(null);
 
@@ -125,7 +133,7 @@
       </EmptyState>
     </div>
   {:else}
-    <PhotoGrid {store} endSpace={selection.empty ? 0 : 72}>
+    <PhotoGrid {store} endSpace={barClearance.height}>
       {#snippet tile(photo, box, month)}
         <PhotoTile
           {photo}

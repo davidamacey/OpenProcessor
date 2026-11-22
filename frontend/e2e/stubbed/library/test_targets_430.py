@@ -137,3 +137,27 @@ def test_a_held_timeline_shows_no_targets_it_cannot_serve(stub, page, app_url):
     page.goto(f'{app_url}{LIBRARY_URL}')
     expect(page.get_by_test_id('timeline-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     assert page.evaluate(SHORT, [TARGETS, MIN_HEIGHT]) == []
+
+
+# The shell's and the people screens' own targets: the About button, the project switcher, the
+# person's tabs and the review's "Open the photo" link.
+CHROME = (
+    '[aria-label^="About "], [data-testid=project-switcher-trigger], [data-tab], '
+    '[data-testid=review-open-photo]'
+)
+
+
+@pytest.mark.parametrize('where', ['person', 'review'])
+def test_the_shell_and_person_targets_are_44px_high_at_430(stub, page, app_url, where):
+    data = serve_people(stub)
+    ana = data.person('Ana').id
+    path = f'{LIBRARY_URL}/people/{ana}' + ('/review' if where == 'review' else '')
+    page.set_viewport_size(NARROW)
+    page.goto(f'{app_url}{path}')
+    ready = 'review-open-photo' if where == 'review' else 'tabs'
+    expect(page.get_by_test_id(ready).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_load_state('networkidle')
+    assert page.locator(CHROME).count() >= 3
+    assert page.evaluate(SHORT, [CHROME, MIN_HEIGHT]) == []
+    for about in page.locator('[aria-label^="About "]').all():
+        assert about.bounding_box()['width'] >= 43.5

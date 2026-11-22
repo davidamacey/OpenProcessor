@@ -27,6 +27,7 @@
   let phase = $state<'loading' | 'ready' | 'failed'>('loading');
   let reason = $state('');
   let busy = $state(false);
+  let failure = $state('');
 
   async function count(): Promise<void> {
     phase = 'loading';
@@ -43,6 +44,7 @@
   async function forget(): Promise<void> {
     if (!counts) return;
     busy = true;
+    failure = '';
     try {
       const res = await forgetPerson(personId, {
         dry_run: false,
@@ -54,7 +56,7 @@
       onforgotten();
       onclose();
     } catch (e) {
-      toastStore.error(apiErrorText(e));
+      failure = apiErrorText(e);
     } finally {
       busy = false;
     }
@@ -106,5 +108,8 @@
     {#if counts.kept_for_models.n_photos > 0}
       <p class="text-fg-1" data-testid="forget-kept">{counts.kept_for_models.sentence}</p>
     {/if}
+  {/if}
+  {#if failure}
+    <p class="text-danger-text" role="alert" data-testid="forget-failure">{failure}</p>
   {/if}
 </ConfirmDialog>
