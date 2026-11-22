@@ -66,7 +66,6 @@ from curation.cross_project_leak._pg_rows import record_rows
 from curation.cross_project_leak._record_routes import FOREIGN_REFUSED, OWN_SERVES
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
-    CROP_FOR,
     EXPECTED_5XX,
     NO_WRITE,
     PG_ROW_IDS,
@@ -130,8 +129,6 @@ def _fill(
     params = route_params(slug)
     for param, row in PG_ROW_IDS.get(key, {}).items():
         params[param] = (pg_ids or {})[row]
-    if key in CROP_FOR:
-        params['crop_id'] = f'{slug}-{CROP_FOR[key]}'
     if key in RECORD_CROP_FOR:
         params['crop_id'] = crop_wire_id(slug, RECORD_CROP_FOR[key])
     if key in READ_IMAGE_FOR:
@@ -427,7 +424,6 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     async def item_space(_target: object) -> object:  # the sweep has no embedding-space rows
         return type('Space', (), {'vector_field': 'pe_embedding'})()
 
-    monkeypatch.setattr('src.services.curation.embedding_viz_read.embedding_space', item_space)
     monkeypatch.setattr('src.routers.curation.cluster_partitions.embedding_space', item_space)
     app = leak_env.app
     routes = _scoped_routes(app)
@@ -436,7 +432,7 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     assert not streaming_unmapped, f'unmapped streaming route(s): {streaming_unmapped}'
     mutating = {(m, p[len(SCOPED) :]) for m, p in routes if m != 'GET'}
     every = {(m, p[len(SCOPED) :]) for m, p in routes}
-    mapped = set(NO_WRITE) | set(route_bodies('x')) | set(CROP_FOR)
+    mapped = set(NO_WRITE) | set(route_bodies('x'))
     stale = sorted(
         (mapped - mutating)
         | (set(UNSEEDED_WRITES) - every)
