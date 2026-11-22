@@ -76,7 +76,9 @@ async def _scenario(pg, project) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
         await store_states(session, project, capture=capture)
     rng = random.Random(7)
-    first_bulk = None
+    # the newest bulk operation: the bulk cap (200 kept) has pruned the early ones, and a pruned
+    # operation can no longer be undone
+    last_bulk = None
     for _ in range(ACTS):
         op_kind, kind, payload = _act(rng)
         build = builder_for(kind, payload)
@@ -93,9 +95,9 @@ async def _scenario(pg, project) -> None:
             result = await human.run_gallery_act(
                 project, kind=op_kind, params={}, photo_keys=chosen, build_for=build
             )
-            first_bulk = first_bulk or result.op_id
-    assert first_bulk is not None
-    await human.undo_gallery_operation(project, first_bulk)
+            last_bulk = result.op_id
+    assert last_bulk is not None
+    await human.undo_gallery_operation(project, last_bulk)
 
 
 def test_the_month_counts_equal_a_group_by_of_photo_state_after_acts_undo_and_rebuild(pg) -> None:

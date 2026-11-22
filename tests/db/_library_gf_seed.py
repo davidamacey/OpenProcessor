@@ -20,25 +20,31 @@ __all__ = ['ALBUM_MEMBERS', 'GF_ROWS', 'Gallery', 'seed_gallery']
 
 GF_ROWS = 200_000
 ALBUM_MEMBERS = 100_000
-OP = uuid.UUID('00000000-0000-4000-8000-00000000ab01')
+ALBUM_OP = uuid.UUID('00000000-0000-4000-8000-00000000ab01')
+"""The operation of the album's 100,000 member claims; every block of 1,000 photos has its own
+favourite operation, so an operation is a small part of the log, as in a library."""
 
 
 class Gallery:
     """What the plan tests read from the seeded library."""
 
-    def __init__(self, project: uuid.UUID, album: int, photo_keys: list[int]) -> None:
+    def __init__(
+        self, project: uuid.UUID, album: int, photo_keys: list[int], op: uuid.UUID
+    ) -> None:
         self.project = project
         self.album = album
         self.photo_keys = photo_keys
+        self.op = op
+        """A favourite operation of 1,000 photos: the size of a bulk act's chunk."""
 
 
 def _favourites(conn: Any, project: uuid.UUID, every: int = 1) -> None:
     conn.execute(
         'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, photo_key, payload) '
-        "SELECT project_id, 'human', 'api', %s, 'favourite_set', 'photo', photo_key, "
-        """'{"value": true}'::jsonb FROM photos WHERE project_id = %s AND photo_key %% %s = 0 """
-        'ORDER BY photo_key',
-        (OP, project, every),
+        "SELECT project_id, 'human', 'api', md5(project_id::text || (photo_key / 1000))::uuid, "
+        """'favourite_set', 'photo', photo_key, '{"value": true}'::jsonb FROM photos """
+        'WHERE project_id = %s AND photo_key %% %s = 0 ORDER BY photo_key',
+        (project, every),
     )
 
 
@@ -71,7 +77,7 @@ def _claims(conn: Any, project: uuid.UUID, album: int) -> None:
         """jsonb_build_object('subject_kind', 'photo', 'subject_id', replace(p.image_id::text, '-', ''), """
         "'position', null) FROM (SELECT * FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s) p "
         'ORDER BY p.photo_key',
-        (OP, album, project, ALBUM_MEMBERS),
+        (ALBUM_OP, album, project, ALBUM_MEMBERS),
     )
     conn.execute(
         'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
@@ -108,7 +114,12 @@ def seed_gallery(conn: Any) -> Gallery:
             (project,),
         )
     ]
-    return Gallery(project, album, keys)
+    op = conn.execute(
+        "SELECT op_id FROM claims WHERE project_id = %s AND kind = 'favourite_set' "
+        'ORDER BY claim_id LIMIT 1',
+        (project,),
+    ).fetchone()[0]
+    return Gallery(project, album, keys, op)
 
 
 # --- small libraries the act tests write through the services --------------------------------------
