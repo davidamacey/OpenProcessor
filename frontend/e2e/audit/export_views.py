@@ -238,6 +238,12 @@ def build() -> list[Any]:
         states.View(
             'clusters-needs-review',
             f'{base}/workspace?view=clusters&needs_review=true',
-            (states.State('full', clusters_to_review, '[data-testid=workspace-view] li button'),),
+            (
+                states.State('full', clusters_to_review, CARD),
+                states.State('refine', clusters_to_review, CARD, open_refine),
+                states.State('empty', nothing_to_review, '[data-testid=empty-state]'),
+                states.State('loading', states.degraded(clusters_to_review, fail=False)),
+                states.State('failed', states.degraded(clusters_to_review, fail=True)),
+            ),
         ),
     ]
