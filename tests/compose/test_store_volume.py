@@ -65,10 +65,12 @@ def test_the_store_is_a_named_volume() -> None:
 
 
 def test_the_state_volume_mounters_are_exactly_the_twelve() -> None:
+    # volumes-init, the one-shot that populates the volume, is tested in test_first_mount_race.py
     mounting = {
         name
         for name, svc in _services().items()
-        if '/var/lib/openprocessor' in mounts(svc)
+        if name != 'volumes-init'
+        and '/var/lib/openprocessor' in mounts(svc)
         and mounts(svc)['/var/lib/openprocessor']['source'] == 'openprocessor-state'
     }
     assert mounting == set(PYTHON_SERVICES)

@@ -49,7 +49,11 @@ def test_the_front_forwards_to_the_python_api_on_its_internal_port() -> None:
 
 def test_the_front_starts_after_the_python_api_is_healthy() -> None:
     depends_on = _services()['api']['depends_on']
-    assert depends_on == {'api-py': {'condition': 'service_healthy'}}
+    assert depends_on == {
+        'api-py': {'condition': 'service_healthy'},
+        # its `projects` subpath mount needs the folder to exist (tests/compose/test_first_mount_race.py)
+        'volumes-init': {'condition': 'service_completed_successfully'},
+    }
 
 
 def test_the_front_is_healthy_when_the_python_api_answers_through_it() -> None:

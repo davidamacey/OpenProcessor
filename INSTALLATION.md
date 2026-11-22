@@ -183,6 +183,7 @@ OpenSearch, and `/ready` answers 503 naming the one that is down.
 |---|---|
 | `postgres` | PostgreSQL 18: projects, classes, configs, jobs, events, spaces, partitions. Internal only (no published port) |
 | `valkey` | The Celery broker and event wake-ups. Internal only, password required |
+| `volumes-init` | One-shot: creates the folders in the state and store volumes before any service mounts them (a fresh install's parallel first mounts raced on the copy into an empty volume); every service that mounts either volume waits for it |
 | `db-migrate` | One-shot: applies the Alembic revisions and migrates the OpenSearch indexes; the API and the workers wait for it and exit at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Celery workers and the beat scheduler (one beat replica) |
 | `cluster-worker` and the stream and auto-label workers | profile `curation` |
@@ -613,8 +614,9 @@ backs up or stops anything. Export the datasets of the old install and import th
 A move between two 0.6.x releases and a re-run of the same version are not affected.
 
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
-different version (release files and `.env`; it does not restore data). Take
-`./openprocessor db backup` before an upgrade you may want to undo.
+different version (release files and `.env`; it does not restore data). The upgrade itself
+dumps the database first (`./openprocessor db backup`, into `db-backups/`; a stopped postgres is
+started alone for it and stopped again) and stops without changing anything when the dump fails.
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the

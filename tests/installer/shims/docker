@@ -20,6 +20,10 @@
 #                       (vlm_container: its `docker top` pids come from own_pids;
 #                       api_container: the running API container)
 #   device_mib          the number `compose exec ... psql` answers for a device_mib_measured query
+#   postgres_stopped_container   (any <service>_stopped_container) present -> `compose ps -a -q <service>`
+#                       prints a container id although `compose ps -q <service>` (running only) prints none
+#                       (`up postgres` then makes it run, `stop postgres` stops it again)
+#   pg_dump_fail        present -> `compose exec ... pg_dump` prints nothing and fails
 #   pg_dump / pg_restore / psql: `compose exec ... pg_dump` prints a fake custom-format header;
 #                       pg_restore and psql read stdin and need allow_mutations (they change data)
 #   compose_ps          the answer to `compose ps --format ...` (one line per service)
@@ -225,7 +229,9 @@ JSON
             elif [[ " ${args[*]:-} " == *" -q "* ]]; then
                 # `compose ps -q <service>`: the container id, only when <service>_container exists
                 for svc in "${args[@]}"; do
-                    [[ "$svc" != -* && -e "${state}/${svc}_container" ]] && echo "${svc}cid"
+                    [[ "$svc" == -* ]] && continue
+                    if [[ -e "${state}/${svc}_container" ]]; then echo "${svc}cid"
+                    elif [[ " ${args[*]} " == *" -a "* && -e "${state}/${svc}_stopped_container" ]]; then echo "${svc}cid"; fi
                 done
             fi
             ;;
@@ -248,6 +254,7 @@ JSON
                     rm -f "${state}/pause_sentinel"
                     ;;
                 *" pg_dump "*)
+                    [[ -e "${state}/pg_dump_fail" ]] && exit 1
                     printf 'PGDMP-shim-%s\n' "$(date -u +%s%N)"
                     ;;
                 *" psql "*"device_mib_measured"*)
@@ -264,10 +271,18 @@ JSON
             ;;
         up)
             refuse compose up
+            # `up postgres` of a stopped postgres container starts it: `ps -q` lists it from now on
+            if [[ " ${args[*]:-} " == *" postgres "* && -e "${state}/postgres_stopped_container" ]]; then
+                : > "${state}/postgres_container"
+            fi
             if [[ -e "${state}/up_hangs" ]]; then : > "${state}/up_started"; sleep 30; fi
             ;;
         run)
             refuse compose run
+            ;;
+        stop)
+            refuse compose stop
+            if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
             ;;
         images|ls|logs|port|top)
             ;;

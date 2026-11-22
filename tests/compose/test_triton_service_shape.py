@@ -119,3 +119,34 @@ def test_a_matrix_without_cpu_affinity_makes_no_overlay(tmp_path: Path) -> None:
     done = _generate('0,1', bare)
     assert done.returncode == 1
     assert done.stdout == ''
+
+
+# --- health is liveness; model readiness is waited for once, by scripts/lib/api_ready.sh -------
+
+
+def _triton_health_test() -> str:
+    healthcheck = _load_triton()['healthcheck']
+    return ' '.join(healthcheck['test'])
+
+
+def _load_triton() -> dict:
+    with (REPO_ROOT / 'docker-compose.yml').open() as fh:
+        return yaml.load(fh, Loader=ComposeLoader)['services']['triton-server']
+
+
+def test_triton_health_asks_liveness_not_model_readiness() -> None:
+    """In explicit model-control mode with --load-model, /v2/health/ready answers 200 only after
+    every startup model is loaded (a first start: about 27 minutes of TensorRT engines), so a
+    healthcheck on it holds `compose up --wait` and every service_healthy dependent for that long
+    and hides the n-of-m progress. /v2/health/live answers while the server runs.
+    Docs: Triton server HTTP/REST health endpoints (KServe v2 health/live, health/ready)."""
+    test = _triton_health_test()
+    assert '/v2/health/live' in test
+    assert '/v2/health/ready' not in test
+
+
+def test_the_image_healthcheck_agrees_with_the_compose_one() -> None:
+    text = (REPO_ROOT / 'Dockerfile.triton').read_text()
+    health = text[text.index('HEALTHCHECK') :].split('\n\n', 1)[0]
+    assert '/v2/health/live' in health
+    assert '/v2/health/ready' not in health

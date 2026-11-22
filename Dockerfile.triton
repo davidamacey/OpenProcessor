@@ -89,8 +89,12 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     && pip uninstall -y virtualenv tritonfrontend tritonserver \
     && python3 -m pip check
 
+# Liveness, not model readiness: /v2/health/ready answers only once every --load-model model is
+# loaded (TensorRT engines: tens of minutes on a first start), which would hold `compose up --wait`
+# and every service_healthy dependent. `./openprocessor start` waits for the models once, with
+# progress (scripts/lib/api_ready.sh). The same check is in docker-compose.yml.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
-    CMD ["sh", "-c", "curl -f http://localhost:8000/v2/health/ready || exit 1"]
+    CMD ["sh", "-c", "curl -f http://localhost:8000/v2/health/live || exit 1"]
 
 # Run as the unprivileged user shipped with the NGC image (uid 1000).
 # Triton's ports (8000-8002) are unprivileged and /models is a bind mount,
