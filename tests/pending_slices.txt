@@ -3,7 +3,6 @@
 # Each slice removes its own lines; the list is empty when the chapter ends (lane S9a deletes it).
 frontend/e2e/live/test_map_renders.py::test_map_renders_a_canvas_when_photos_have_gps S1a-ii
 frontend/e2e/live/test_writes.py::test_ingest_lands_in_the_project_status S1a-ii
-tests/live/test_live_classes.py::test_merge_success_relabels_items S2a-ii
 tests/live/test_live_regions.py::test_training_candidate_cohorts_are_queryable S4a
 frontend/e2e/live/test_data_agreement.py::test_dashboard_cluster_count_agrees_with_stats_dataset S4a
 frontend/e2e/live/test_data_agreement.py::test_region_queue_total_agrees_with_review_regions S4a

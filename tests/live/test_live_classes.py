@@ -229,12 +229,11 @@ def test_merge_success_relabels_items(api_client: Any, class_ids: dict[str, int]
     assert job['status'] == 'completed', job
     assert job['result']['relabelled'] == on_source, job
 
+    # A merged class that holds no items any more is left out of the list (GET /classes) and is
+    # not served by id: every non-holdout item was relabelled onto the target.
     after = _classes(api_client)
-    assert after[source_id]['deprecated'] is True
-    assert after[source_id]['merged_into'] == target_id
-    assert after[source_id]['sample_count'] == 0, (
-        'every non-holdout item should have been relabeled'
-    )
+    assert source_id not in after, after.get(source_id)
+    assert api_client.get(f'/classes/{source_id}').status_code == 404
     assert after[target_id]['sample_count'] == expected
 
 
