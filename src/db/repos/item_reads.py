@@ -31,6 +31,7 @@ from src.db.queries.keyset import (
     SortSpec,
     ValueKind,
     before_clause,
+    before_segments,
     keyset_clause,
     order_terms,
     sort_spec,
@@ -586,16 +587,19 @@ async def locate_rows(
     )
     previous = None
     if rank.n or rank.unknown:
-        conditions = ['s.project_id = :flt_project', where.where, before.sql]
-        previous_statement = (
-            select(text('s.item_key, s.crop_id, ' + sort.spec.select_list()))
-            .select_from(text('item_state s ' + sort.joins))
-            .where(text(' AND '.join(c for c in conditions if c)))
-            .order_by(text(order_terms(sort.spec, 'v', reverse=True)))
-            .limit(1)
-        )
-        found = (await session.execute(previous_statement, {**base, **before.params})).first()
-        previous = None if found is None else dict(found._mapping)
+        for seg, keyset in before_segments(sort.spec, values):
+            conditions = ['s.project_id = :flt_project', where.where, keyset.sql]
+            previous_statement = (
+                select(text('s.item_key, s.crop_id, ' + sort.spec.select_list()))
+                .select_from(text('item_state s ' + sort.joins))
+                .where(text(' AND '.join(c for c in conditions if c)))
+                .order_by(text(order_terms(sort.spec, seg, reverse=True)))
+                .limit(1)
+            )
+            found = (await session.execute(previous_statement, {**base, **keyset.params})).first()
+            if found is not None:
+                previous = dict(found._mapping)
+                break
     return LocateRows(row, rank, previous, exists=True)
 
 
