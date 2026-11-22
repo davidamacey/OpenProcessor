@@ -14,6 +14,7 @@
 
   const totalTestCrops = $derived(holdout?.total ?? 0);
   const testFrozen = $derived(totalTestCrops > 0);
+  const classCount = $derived(holdout?.by_class?.length ?? 0);
   // Server-flagged deficient classes (`{API_PREFIX}/test_holdout/stats`'s
   // per-bucket `deficient`, falling back to the served `min_test_per_class`
   // when a bucket omits the flag) — never a hardcoded "< 5".
@@ -30,7 +31,7 @@
     </span>
     <span class="grow"></span>
     {#if !testFrozen}
-      <button class="btn btn-primary" type="button" onclick={() => onFreeze()}>
+      <button class="btn" type="button" onclick={() => onFreeze()}>
         Freeze test set
       </button>
     {:else}
@@ -54,7 +55,8 @@
     <div class="flex flex-wrap items-center gap-3 text-meta">
       <span class="text-fg-2">
         {totalTestCrops.toLocaleString()} test crops across
-        {(holdout?.by_class?.length ?? 0).toString()} classes.
+        {classCount}
+        {classCount === 1 ? 'class' : 'classes'}.
       </span>
       {#if deficientClassCount > 0}
         <span

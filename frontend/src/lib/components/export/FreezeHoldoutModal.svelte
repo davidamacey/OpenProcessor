@@ -27,14 +27,17 @@
         recorded as a new freeze, and runs trained before it were scored on the smaller
         set.
       {:else}
-        Freezes a per-class sample of the validated crops as the test set, never trained
-        on. Selection is deterministic (SHA1 of each crop id), so there's no seed to pick.
-        It can be refreshed later with Refreeze.
+        Sets aside a sample of the validated crops of each class as the test set. They are
+        never used for training. The same crops are picked every time, and you can add
+        newly validated crops to the set later.
       {/if}
     </div>
     <NearDupStalePanel refresh={freeze.nearDup} />
     <label class="mb-3 block text-body">
       <span class="mb-1 block text-fg-2">Percent of validated crops</span>
+      <span class="mb-1 block text-meta text-fg-3" data-testid="freeze-percent-help"
+        >The share of each class's validated crops to set aside, from 1 to 50 percent.</span
+      >
       <input
         type="number"
         min="1"

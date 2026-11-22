@@ -76,6 +76,9 @@
       class="btn btn-primary"
       onclick={() => void run.runExport()}
       disabled={run.exportRunning || run.exportBlocked}
+      title={run.exportBlocked && run.blockingReasons.length > 0
+        ? run.blockingReasons.join('. ')
+        : undefined}
     >
       {run.exportRunning
         ? 'Exporting…'
