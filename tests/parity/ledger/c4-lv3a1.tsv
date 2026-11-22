@@ -1,2 +1,3 @@
 # Lane L-V3a-1 (chapter 4): the writable store kinds are four, so the test that names them is renamed.
 tests/clients/storage/test_store_write_rule.py::test_the_writable_kinds_are_the_engines_three	python: tests/clients/storage/test_store_write_rule.py::test_the_writable_kinds_are_the_engines_four
+tests/test_release_build_and_publish.py::test_one_dockerfile_builds_three_targets_in_cache_friendly_order	python: tests/test_release_build_and_publish.py::test_one_dockerfile_builds_four_targets_in_cache_friendly_order
