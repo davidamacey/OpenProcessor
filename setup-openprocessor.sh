@@ -566,11 +566,30 @@ manifest_installed_files() {
 # _place_file SRC DEST -- replace by rename: a running bash script keeps its old inode
 _place_file() { cp -p "$1" "$2.op-new" && mv -f "$2.op-new" "$2"; }
 
-# backup_install -> copies the current release files, .env and state into
+# dump_database_before_upgrade -- the new release's `start` runs db-migrate, so the dump taken here
+# is the way back. A postgres that is running is dumped as it is. One that is stopped
+# (`openprocessor stop`, then upgrade) is started alone from the current files, dumped and stopped
+# again; `compose ps -q` lists running containers only, `-a` also the stopped ones. An install whose
+# postgres container never existed has no database. A failed dump fails the upgrade.
+dump_database_before_upgrade() {
+    [[ "${OP_DRY_RUN:-0}" == 1 ]] && return 0
+    local started=0 rc=0
+    if [[ -z "$(dc ps -q postgres 2>/dev/null)" ]]; then
+        [[ -n "$(dc ps -a -q postgres 2>/dev/null)" ]] || return 0
+        log_info "postgres is stopped: starting it alone for the dump taken before the upgrade"
+        dc up -d --wait postgres >&2 || return 1
+        started=1
+    fi
+    "${OP_DIR}/openprocessor" db backup >&2 || rc=1
+    if (( started )); then dc stop postgres >&2 || rc=1; fi
+    return "$rc"
+}
+
+# backup_install -> dumps the database, copies the current release files, .env and state into
 # backups/<UTC timestamp>/ and prints that directory
 backup_install() {
     local ts dest rel
-    [[ "${OP_DRY_RUN:-0}" == 1 || -z "$(dc ps -q postgres 2>/dev/null)" ]] || "${OP_DIR}/openprocessor" db backup >&2 || return 1
+    dump_database_before_upgrade || return 1
     ts="$(date -u +%Y%m%dT%H%M%SZ)"
     dest="${OP_DIR}/backups/${ts}"
     mkdir -p "$dest"

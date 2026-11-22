@@ -614,8 +614,9 @@ backs up or stops anything. Export the datasets of the old install and import th
 A move between two 0.6.x releases and a re-run of the same version are not affected.
 
 **Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
-different version (release files and `.env`; it does not restore data). Take
-`./openprocessor db backup` before an upgrade you may want to undo.
+different version (release files and `.env`; it does not restore data). The upgrade itself
+dumps the database first (`./openprocessor db backup`, into `db-backups/`; a stopped postgres is
+started alone for it and stopped again) and stops without changing anything when the dump fails.
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the
