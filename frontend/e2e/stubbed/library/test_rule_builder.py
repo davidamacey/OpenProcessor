@@ -28,6 +28,15 @@ def _editor(page, app_url, viewport=DESKTOP):
     return page.get_by_test_id('smart-album-editor')
 
 
+def test_the_new_smart_album_explains_its_kind_and_pinning(stub, page, app_url):
+    serve_collections(stub)
+    editor = _editor(page, app_url)
+    expect(editor.get_by_test_id('smart-album-kind-help')).to_contain_text('smart album')
+    expect(editor.get_by_test_id('smart-album-pinned-help')).to_have_text(
+        'A pinned album comes first in the list.'
+    )
+
+
 def test_the_list_shows_live_counts_and_a_capped_count(stub, page, app_url):
     serve_collections(stub)
     _open(page, app_url, LIST, 'collections-grid')
