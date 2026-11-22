@@ -1233,7 +1233,9 @@ The status machine stays (`TRANSITIONS`, `src/domain/embedding_spaces.py:60-67`)
 | `failed` → `building` | the job truncates the table and drops any invalid index; the fill starts again |
 
 `embedding_spaces` change: drop `index_role`, `vector_field`, `state_field`, `nested_path`,
-`knn_method` and their two `CHECK`s; add `vector_table text NOT NULL UNIQUE` and
+`knn_method` and their two `CHECK`s (as built, migration `0018a` drops `index_role`, `state_field`
+and `nested_path`; `vector_field` stays as the space's identity in the cluster tables, unique per
+project); add `vector_table text NOT NULL UNIQUE` and
 `vector_index jsonb NOT NULL` (a `VectorIndexSpec` pydantic body: method, operator class,
 parameters; gate B owns its values). The `KnnMethodSpec` model and `physical_names` /
 `legacy_names` (`embedding_spaces.py:70-135`) are deleted in the vector lane.
