@@ -20,6 +20,9 @@ OUT=$ROOT/artifacts_local/live_shards
 BOUND=${LIVE_SHARD_BOUND_S:-3600}
 FILES=(-f docker/test/compose.yml)
 [[ -n "${OP_TEST_IMAGE_TAG:-}" ]] && FILES+=(-f docker/test/compose.built.yml)
+# the overlays of the stack, named once in VERIFY_COMPOSE_OVERLAYS (tests/live/conftest.py reads it too)
+IFS=, read -r -a OVERLAYS <<<"${VERIFY_COMPOSE_OVERLAYS:-}"
+for overlay in "${OVERLAYS[@]}"; do [[ -n "$overlay" ]] && FILES+=(-f "docker/test/$overlay"); done
 mkdir -p "$OUT"
 cd "$ROOT" || exit 2
 

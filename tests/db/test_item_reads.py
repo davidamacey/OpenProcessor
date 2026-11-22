@@ -399,6 +399,45 @@ def test_locate_agrees_with_the_page_that_follows(small_project) -> None:
     assert first_three == ordered[123:126]
 
 
+@pytest.mark.parametrize(
+    ('sort_id', 'column'),
+    [('confidence:desc', 'class_confidence'), ('detector_confidence:desc', 'detector_confidence')],
+)
+def test_locate_cursor_starts_the_page_at_the_item_in_the_missing_segment_too(
+    small_project, sort_id: str, column: str
+) -> None:
+    """An item whose sort key is missing sits in the second segment; the row before it is the
+    previous missing row (or the last present one at the seam), not the first row read backwards."""
+    conn, project = small_project
+    ordered = asyncio.run(_walk(project, sort_id, limit=40))
+    present = conn.execute(
+        f'SELECT count(*) FROM item_state WHERE project_id = %s AND {column} IS NOT NULL '  # nosec B608
+        'AND NOT holdout AND NOT excluded',
+        (project,),
+    ).fetchone()[0]
+    assert 0 < present < len(ordered) - 5
+    positions = [present - 1, present, present + 1, present + 2, len(ordered) - 2, len(ordered) - 1]
+
+    async def pages():
+        out = {}
+        async with async_session_factory()() as session:
+            for position in positions:
+                found = await crop_locate(
+                    session, project, ItemFilter(), sort_id=sort_id, include_test=False,
+                    include_excluded=False, crop_id=uuid.UUID(hex=ordered[position]),
+                )  # fmt: skip
+                assert isinstance(found.where, ListLocation)
+                page = await crop_page(
+                    session, project, ItemFilter(), sort_id=sort_id, include_test=False,
+                    include_excluded=False, cursor=found.where.cursor_before, limit=3,
+                )  # fmt: skip
+                out[position] = [r.crop_id.hex for r in page.records]
+        return out
+
+    for position, ids in asyncio.run(pages()).items():
+        assert ids == ordered[position : position + 3], position
+
+
 def test_hidden_counts_follow_the_filter_and_leave_out_what_the_page_shows(small_project) -> None:
     conn, project = small_project
     for flag, offset in (('holdout', 0), ('excluded', 300)):

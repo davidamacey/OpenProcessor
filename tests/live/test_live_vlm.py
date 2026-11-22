@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from ._record import cohort_crop_ids, history, item_doc
+from ._record import cohort_crop_ids, history, item_doc, newest_vlm_raw_label
 from .conftest import API_URL, VERIFY_DATA_DIR, compose, wait_job, wait_until
 
 
@@ -73,9 +73,12 @@ def test_vlm_label_batch_persists_the_exact_fake_answer(api_client: Any, fake_vl
         # A VLM answer is a machine opinion, not a claim: it names its source, not a label source.
         assert src['label_source'] == ''
         assert src['vlm_confidence'] == 'high'
-        # The raw answer is captured verbatim on every branch so a terms
-        # agg can quantify what the model actually said.
-        assert src['vlm_raw_class'] == FAKE_CLASS
+        # The raw answer is kept verbatim on every branch so the terms
+        # aggregation can quantify what the model actually said. It is served as
+        # ``vlm_raw_class`` only when it names no registry class, so a matched answer
+        # is read from the opinion row.
+        assert src['vlm_raw_class'] is None
+        assert newest_vlm_raw_label(crop_id) == FAKE_CLASS
         # The history lists claims only: a machine opinion is no entry of it.
         assert all(e['label_source'] != 'vlm' for e in history(api_client, crop_id)), crop_id
         # A VLM write must never claim human validation.
