@@ -1842,8 +1842,11 @@ writes a cluster field.
 - `levels`: per level `nodes`, `passed`, `split`, `review_leaf`, `review_small`, `stale`,
   `unvisited`, `items_propagated`, `items_direct` (sampled items the VLM labeled) and
   `crops_spent`. `totals`: `items_propagated`, `items_direct`, `clusters_left_for_review`,
-  `items_left_for_review` and `skipped` (`dissent`, `drifted`, `locked`, `token_changed`,
-  `conflicts`, `holdout`, `excluded`).
+  `items_left_for_review` and `skipped` (`dissent`, `drifted`, `locked`, `outranked`,
+  `holdout`, `excluded`). `outranked` counts members the propagation left alone because its
+  label would not show on them: the item's own VLM answer, an import suggestion or an
+  open-vocabulary target ranks above a propagated label, or a person's clear hid the loop's
+  labels. `items_propagated` counts only the items that show the propagated class.
 - `audit`: `status` (`off`, `pending`, `ok`, `fail`, `budget_exhausted`), `sampled`, `agreed`,
   `agreement`, `lower_bound`, `crops_spent`.
 
