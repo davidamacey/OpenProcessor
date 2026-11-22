@@ -1,7 +1,7 @@
 """The region cluster cards equal a hand count of the serving region-box partition (lane S6c; pending
 the wave run: needs PostgreSQL 18).
 
-``search_world`` gives every item one accepted box. The test seeds a region-box partition over the
+``scratch_world`` gives every item one accepted box. The test seeds a region-box partition over the
 first eight items: cluster A holds the boxes of items 1 to 4 and a second box of item 1, and item 4
 is a held-out item; cluster B holds the boxes of items 5 to 7, and item 7's box is rejected; item 8
 sits in no cluster. So A counts 3 items and 4 boxes, B counts 2 items and 2 boxes.
@@ -26,7 +26,7 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 GOOD = ('proposed', 'accepted')
 
@@ -124,26 +124,26 @@ def _read(world: World, **kw: Any) -> tuple[list[reads.RegionCard], dict[Any, li
 
 
 def test_the_cards_count_items_and_boxes_of_the_live_good_members(
-    pg: PgDatabase, search_world: World
+    pg: PgDatabase, scratch_world: World
 ) -> None:
-    uid_a, uid_b = _seed(pg, search_world)
-    cards, _reps = _read(search_world)
+    uid_a, uid_b = _seed(pg, scratch_world)
+    cards, _reps = _read(scratch_world)
     got = {c.cluster_uid: (c.size, c.box_count, c.validated) for c in cards}
     assert got == {uid_a: (3, 4, 1), uid_b: (2, 2, 0)}
     assert [c.cluster_uid for c in cards] == [uid_a, uid_b]  # largest first
 
 
 def test_the_representatives_are_the_best_scored_boxes_unscored_last(
-    pg: PgDatabase, search_world: World
+    pg: PgDatabase, scratch_world: World
 ) -> None:
-    uid_a, uid_b = _seed(pg, search_world)
-    _cards, reps = _read(search_world)
+    uid_a, uid_b = _seed(pg, scratch_world)
+    _cards, reps = _read(scratch_world)
     assert [box for _crop, box in reps[uid_a]] == ['b2', 'b1', 'b1']
     assert len(reps[uid_b]) == 2
 
 
 def test_a_project_with_no_served_region_partition_has_no_cards(
-    pg: PgDatabase, search_world: World
+    pg: PgDatabase, scratch_world: World
 ) -> None:
-    cards, reps = _read(search_world)
+    cards, reps = _read(scratch_world)
     assert (cards, reps) == ([], {})

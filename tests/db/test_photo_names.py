@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
 def _names(keys: list[int], project: uuid.UUID) -> dict[int, tuple[str | None, str]]:
@@ -30,13 +30,13 @@ def _names(keys: list[int], project: uuid.UUID) -> dict[int, tuple[str | None, s
 
 
 def test_a_photo_is_named_by_its_client_identifier_and_its_storage_key(
-    pg: PgDatabase, search_world: World
+    pg: PgDatabase, scratch_world: World
 ) -> None:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         rows = conn.execute(
             'SELECT photo_key, source_identifier, storage_key FROM photos '
             'WHERE project_id = %s ORDER BY photo_key LIMIT 3',
-            (search_world.project,),
+            (scratch_world.project,),
         ).fetchall()
         assert len(rows) == 3
         conn.execute(
@@ -46,17 +46,17 @@ def test_a_photo_is_named_by_its_client_identifier_and_its_storage_key(
         conn.execute(
             'UPDATE photos SET source_identifier = NULL WHERE photo_key = %s', (rows[1][0],)
         )
-    got = _names([r[0] for r in rows] + [10**12], search_world.project)
+    got = _names([r[0] for r in rows] + [10**12], scratch_world.project)
     assert got[rows[0][0]] == ('/d/named.jpg', rows[0][2])
     assert got[rows[1][0]] == (None, rows[1][2])
     assert 10**12 not in got
     assert sorted(got) == sorted(r[0] for r in rows)
 
 
-def test_another_projects_photos_are_not_named(pg: PgDatabase, search_world: World) -> None:
+def test_another_projects_photos_are_not_named(pg: PgDatabase, scratch_world: World) -> None:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         key = conn.execute(
-            'SELECT photo_key FROM photos WHERE project_id = %s LIMIT 1', (search_world.project,)
+            'SELECT photo_key FROM photos WHERE project_id = %s LIMIT 1', (scratch_world.project,)
         ).fetchone()
     assert key is not None
     assert _names([key[0]], uuid.uuid4()) == {}
