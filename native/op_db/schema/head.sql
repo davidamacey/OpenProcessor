@@ -1,4 +1,4 @@
--- alembic revision: 0018a_embedding_space_columns
+-- alembic revision: 0018b_adoptable_index
 --
 -- PostgreSQL database dump
 --
@@ -5640,6 +5640,13 @@ CREATE INDEX ix_item_scores_project_id ON public.item_scores USING btree (projec
 --
 
 CREATE INDEX ix_item_scores_score ON public.item_scores USING btree (project_id, kind, score DESC, item_key DESC);
+
+
+--
+-- Name: ix_item_state_adoptable; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_adoptable ON public.item_state USING btree (project_id, detector_class_name) WHERE ((detector_class_name IS NOT NULL) AND (class_id IS NULL) AND (NOT class_validated) AND (NOT excluded) AND (NOT holdout));
 
 
 --
