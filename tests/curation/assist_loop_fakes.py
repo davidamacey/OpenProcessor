@@ -87,6 +87,12 @@ ITEMS = 'items'
 CLASSES = ('car', 'truck', 'bus', 'van', 'tractor')
 CREATED_AT = '2026-10-28T00:00:00+00:00'
 BOXES = [{'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.5, 0.5], 'state': 'proposed'}]
+OUTRANKING_SOURCES = frozenset(
+    {'vlm', 'vlm_reclassified', 'vlm_unmatched', 'vlm_new_class_pending', 'open_vocab_target'}
+    | {LABEL_IMPORT_CLASS_SOURCE}
+)
+"""Wire class sources of the opinions ranked above ``assist_propagated`` (15a section 4.2): the
+double's stand-in for ``opinion_decides``, which the builder's own tests run on the real fold."""
 
 
 def unit(*parts: object) -> float:
@@ -443,7 +449,7 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
 
     async def written(ids: list[str], label: Any, _job_id: Any) -> Any:
         landed: list[str] = []
-        locked = 0
+        refused = propagate.Refused()
         for crop_id in ids:
             doc = world.doc(crop_id)
             if (
@@ -452,7 +458,10 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
                 or doc.get('class_excluded')
                 or str(doc.get('class_source') or '').startswith('human')
             ):
-                locked += 1
+                refused.locked.add(crop_id)
+                continue
+            if doc.get('class_source') in OUTRANKING_SOURCES:
+                refused.outranked.add(crop_id)
                 continue
             doc.update(
                 class_id=label.class_id,
@@ -472,7 +481,7 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
                 created_by=label.writer,
                 params={'selected': len(ids)},
             )
-        return propagate._Written(landed, locked, str(op_id))
+        return propagate._Written(landed, refused, str(op_id))
 
     async def written_by(ids: Any, writer: str) -> set[str]:
         run_id = writer.partition(':')[2]

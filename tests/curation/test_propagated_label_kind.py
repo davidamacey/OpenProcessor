@@ -124,13 +124,13 @@ def test_a_propagated_write_is_an_opinion_row_tagged_with_its_operation() -> Non
     (so the fold ranks what was below them again); the write is never a claim."""
     import uuid
 
-    from curation.seen_fakes import seen
-    from src.services.curation.assist_loop.propagate import _propagation_builder
+    from curation.seen_fakes import REGISTRY, SETTINGS, seen
+    from src.services.curation.assist_loop.propagate import Refused, _propagation_builder
 
     op = '01a1b00f-8d37-77d2-a545-50e87fe15f52'
-    locked: set[str] = set()
-    build = _propagation_builder(_label(), op, 9, locked)
-    act = build(seen(class_id=7, class_name='gadget', class_source='vlm'))
+    refused = Refused()
+    build = _propagation_builder(_label(), op, 9, refused, registry=REGISTRY, settings=SETTINGS)
+    act = build(seen(class_id=7, class_name='gadget', class_source='primary_model'))
     assert list(act.claims) == []
     [write] = act.results
     [row] = write.rows
@@ -141,7 +141,7 @@ def test_a_propagated_write_is_an_opinion_row_tagged_with_its_operation() -> Non
     )
     assert act.classified is not None
     assert act.classified['class_source'] == 'assist_propagated'
-    assert locked == set()
+    assert refused == Refused()
 
 
 @pytest.mark.parametrize(
@@ -149,12 +149,17 @@ def test_a_propagated_write_is_an_opinion_row_tagged_with_its_operation() -> Non
     [{'class_validated': True}, {'holdout': True}, {'excluded': True}, {'class_source': 'human'}],
 )
 def test_a_propagated_write_leaves_a_member_a_person_owns_alone(owned: dict[str, Any]) -> None:
-    from curation.seen_fakes import seen
-    from src.services.curation.assist_loop.propagate import _propagation_builder
+    from curation.seen_fakes import REGISTRY, SETTINGS, seen
+    from src.services.curation.assist_loop.propagate import Refused, _propagation_builder
 
-    locked: set[str] = set()
-    act = _propagation_builder(_label(), '01a1b00f-8d37-77d2-a545-50e87fe15f52', 9, locked)(
-        seen(class_id=7, class_name='gadget', **owned)
-    )
+    refused = Refused()
+    act = _propagation_builder(
+        _label(),
+        '01a1b00f-8d37-77d2-a545-50e87fe15f52',
+        9,
+        refused,
+        registry=REGISTRY,
+        settings=SETTINGS,
+    )(seen(class_id=7, class_name='gadget', **owned))
     assert act.empty
-    assert locked == {seen(**owned).view.crop_id}
+    assert refused.locked == {seen(**owned).view.crop_id}

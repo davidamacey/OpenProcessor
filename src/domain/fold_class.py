@@ -337,3 +337,17 @@ def freeze_machine_class(
     return MachineClass(
         class_name=pick.ref.name, source=pick.class_source, confidence=pick.confidence
     )
+
+
+def opinion_decides(
+    inp: ItemInputs, opinion: ClassOpinion, registry: RegistrySnapshot, settings: FoldSettings
+) -> bool:
+    """Whether ``opinion``, written in place of the item's row of its source, would give the item
+    its class: no deciding claim, holdout freeze, clear that hides its (source, analyser) pair or
+    present opinion of a source ranked above it keeps the class. A writer that counts what it
+    labeled asks this first, so an opinion nobody would see is neither written nor counted."""
+    trial = replace(
+        inp, opinions=(*(o for o in inp.opinions if o.source != opinion.source), opinion)
+    )
+    decision = decide_class(trial, split_claims(trial.claims), registry, settings)
+    return decision.opinion_source == opinion.source
