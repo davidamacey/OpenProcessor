@@ -9,12 +9,11 @@ with another worker and replica count.
 from __future__ import annotations
 
 import os
-import subprocess  # nosec B404 - drives the harness's own compose project
 from typing import Any
 
 import httpx
 
-from tests.live.conftest import COMPOSE_FILE, COMPOSE_FILE_ARGS, COMPOSE_PROJECT, REPO_ROOT
+from tests.live.conftest import COMPOSE_FILE, COMPOSE_PROJECT, compose
 
 
 SCALE_FILE = COMPOSE_FILE.parent / 'compose.scale.yml'
@@ -23,6 +22,11 @@ REPLICA2_URL = os.environ.get('VERIFY_REPLICA2_URL', 'http://localhost:14726')
 # `front` is re-created with the others: the overlay drops its published port, and a running
 # front keeps holding VERIFY_API_PORT, so the proxy cannot bind it.
 SCALED_SERVICES = ('api', 'jobs-worker', 'front', 'proxy')
+# What the wait covers: two api replicas (30 s start period, then the health probe), the jobs
+# worker (60 s start period) and the proxy, on a host that may be loaded. A full 13-test scale run
+# took 441 s for all of its re-creations together.
+WAIT_TIMEOUT_S = 360
+PROCESS_MARGIN_S = 40
 
 
 def require_replicas() -> None:
@@ -38,20 +42,27 @@ def require_replicas() -> None:
             ) from exc
 
 
+def _scale_env(**extra: str) -> dict[str, str]:
+    return {**os.environ, 'VERIFY_COMPOSE_PROJECT': COMPOSE_PROJECT, **extra}
+
+
 def reconfigure(*, workers: int, api_replicas: int, jobs_replicas: int) -> None:
-    """Re-create the ``SCALED_SERVICES`` with the given counts and wait until healthy."""
-    env = {
-        **os.environ,
-        'VERIFY_COMPOSE_PROJECT': COMPOSE_PROJECT,
-        'API_WORKERS': str(workers),
-        'OP_API_REPLICAS': str(api_replicas),
-        'OP_JOBS_REPLICAS': str(jobs_replicas),
-    }
-    base = ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS]
-    subprocess.run(  # nosec B603 - fixed argv, no shell
-        [*base, '-f', str(SCALE_FILE), 'up', '-d', '--wait', '--no-build', '--no-deps',
-         '--force-recreate', *SCALED_SERVICES],
-        check=True, capture_output=True, text=True, timeout=400, cwd=str(REPO_ROOT), env=env,
+    """Re-create the ``SCALED_SERVICES`` with the given counts and wait until healthy.
+
+    Compose itself gives up at ``WAIT_TIMEOUT_S`` and says which container it was waiting for
+    (``up --wait-timeout``); the process bound is a little above it, so a slow start ends in
+    compose's message, not in a killed process with no output.
+    """
+    compose(
+        'up', '-d', '--wait', '--wait-timeout', str(WAIT_TIMEOUT_S), '--no-build', '--no-deps',
+        '--force-recreate', *SCALED_SERVICES,
+        extra_files=(SCALE_FILE,),
+        env=_scale_env(
+            API_WORKERS=str(workers),
+            OP_API_REPLICAS=str(api_replicas),
+            OP_JOBS_REPLICAS=str(jobs_replicas),
+        ),
+        timeout=WAIT_TIMEOUT_S + PROCESS_MARGIN_S,
     )  # fmt: skip
 
 
@@ -62,37 +73,23 @@ def restore_base_stack() -> None:
     restart check in test_live_vlm.py) cannot bind it while the overlay's proxy is still there.
     ``front`` is re-created too, so it publishes the port again.
     """
-    env = {**os.environ, 'VERIFY_COMPOSE_PROJECT': COMPOSE_PROJECT}
-    base = ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS]
-    proxy = subprocess.run(  # nosec B603 - fixed argv, no shell
-        [*base, '-f', str(SCALE_FILE), 'ps', '-q', 'proxy'],
-        check=True, capture_output=True, text=True, timeout=60, cwd=str(REPO_ROOT), env=env,
-    )  # fmt: skip
+    env = _scale_env()
+    proxy = compose('ps', '-q', 'proxy', extra_files=(SCALE_FILE,), env=env, timeout=60)
     if not proxy.stdout.strip():
         return
-    for argv in (
-        [*base, '-f', str(SCALE_FILE), 'rm', '-sf', 'proxy'],
-        [*base, 'up', '-d', '--wait', '--no-build', '--no-deps', '--force-recreate',
-         '--scale', 'api=1', '--scale', 'jobs-worker=1', 'api', 'jobs-worker', 'front'],
-    ):  # fmt: skip
-        subprocess.run(  # nosec B603 - fixed argv, no shell
-            argv,
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=400,
-            cwd=str(REPO_ROOT),
-            env=env,
-        )
+    compose('rm', '-sf', 'proxy', extra_files=(SCALE_FILE,), env=env, timeout=WAIT_TIMEOUT_S)
+    compose(
+        'up', '-d', '--wait', '--wait-timeout', str(WAIT_TIMEOUT_S), '--no-build', '--no-deps',
+        '--force-recreate', '--scale', 'api=1', '--scale', 'jobs-worker=1',
+        'api', 'jobs-worker', 'front',
+        env=env,
+        timeout=WAIT_TIMEOUT_S + PROCESS_MARGIN_S,
+    )  # fmt: skip
 
 
 def exec_json(code: str, service: str = 'api', index: int = 1) -> Any:
     """Run ``code`` in replica ``index`` of ``service``; return the last stdout line parsed as JSON."""
     import json
 
-    proc = subprocess.run(  # nosec B603 - fixed argv, no shell
-        ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS, 'exec', '-T',
-         '--index', str(index), service, 'python', '-c', code],
-        check=True, capture_output=True, text=True, timeout=120, cwd=str(REPO_ROOT),
-    )  # fmt: skip
+    proc = compose('exec', '-T', '--index', str(index), service, 'python', '-c', code)
     return json.loads(proc.stdout.strip().splitlines()[-1])

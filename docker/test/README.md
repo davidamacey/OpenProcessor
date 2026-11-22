@@ -29,6 +29,12 @@ through `tests/live/_compose.py:psql` (`psql` as the superuser inside the `postg
 container: no published port, no password to read). See "Reading the record" in
 [tests/live/README.md](../../tests/live/README.md).
 
+The harness database has no volume, but `docker/test/verify-data/store` is a bind mount, so a new
+database can meet the project folders of an old one (a project's folder is `store/projects/<lock_key>`
+and the key restarts at 1). The seed refuses that: it exits with the stale folder names when
+`store/projects` holds files of a project this database does not know. Move `verify-data` aside (or
+the named folders) and bring the stack up again; start every harness run on an empty `verify-data`.
+
 `tests/live` is marked `live` and deselected by the default `addopts`, so an
 ordinary `pytest tests/` never touches any of this.
 

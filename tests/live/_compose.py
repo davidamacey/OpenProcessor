@@ -8,10 +8,14 @@ disposable stack. Docs: https://docs.docker.com/reference/cli/docker/compose/
 from __future__ import annotations
 
 import json
-import subprocess  # nosec B404 - drives the harness's own compose project
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from tests.live.conftest import COMPOSE_FILE_ARGS, COMPOSE_PROJECT, REPO_ROOT
+from tests.live import conftest
+from tests.live._run import run_logged
+
+
+if TYPE_CHECKING:
+    import subprocess
 
 
 DEFAULT_TIMEOUT_S = 120
@@ -26,15 +30,7 @@ def compose(
     timeout: int = DEFAULT_TIMEOUT_S,
 ) -> subprocess.CompletedProcess[str]:
     """``docker compose -p NAME -f docker/test/compose.yml ARGS``; raises on a non-zero exit."""
-    return subprocess.run(  # nosec B603 - fixed argv, no shell
-        ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS, *args],
-        input=stdin,
-        check=check,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=str(REPO_ROOT),
-    )
+    return conftest.compose(*args, stdin=stdin, check=check, timeout=timeout)
 
 
 def service_states() -> dict[str, dict[str, Any]]:
@@ -49,10 +45,9 @@ def service_hostnames(service: str) -> set[str]:
     ids = compose('ps', '-q', service).stdout.split()
     if not ids:
         raise AssertionError(f'no running container for service {service}')
-    out = subprocess.run(  # nosec B603 B607 - fixed argv, no shell
-        ['docker', 'inspect', '--format', '{{.Config.Hostname}}', *ids],
-        check=True, capture_output=True, text=True, timeout=DEFAULT_TIMEOUT_S,
-    ).stdout  # fmt: skip
+    out = run_logged(
+        ['docker', 'inspect', '--format', '{{.Config.Hostname}}', *ids], timeout=DEFAULT_TIMEOUT_S
+    ).stdout
     return set(out.split())
 
 

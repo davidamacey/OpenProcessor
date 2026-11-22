@@ -17,16 +17,21 @@ from __future__ import annotations
 import fcntl
 import json
 import os
-import subprocess  # nosec B404 - drives the harness's own compose project
 import time
 import uuid
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import httpx
 import pytest
+
+from ._run import run_logged
+
+
+if TYPE_CHECKING:
+    import subprocess
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -99,24 +104,24 @@ MERGE_TARGET_CLASS = CLASS_NAMES[6]
 FROZEN_CLASS = CLASS_NAMES[2]
 
 
-def compose(*args: str, check: bool = True, timeout: int = 300) -> subprocess.CompletedProcess:
-    """Run a docker compose subcommand against the harness project."""
-    cmd = [
-        'docker',
-        'compose',
-        '-p',
-        COMPOSE_PROJECT,
-        *COMPOSE_FILE_ARGS,
-        *args,
-    ]
-    return subprocess.run(  # nosec B603 - fixed argv, no shell
-        cmd,
-        check=check,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        cwd=str(REPO_ROOT),
-    )
+def compose(
+    *args: str,
+    stdin: str | None = None,
+    check: bool = True,
+    timeout: int = 300,
+    extra_files: Sequence[Path] = (),
+    env: Mapping[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run a docker compose subcommand against the harness project.
+
+    ``extra_files`` are overlays added after the harness's own files (the scale overlay of
+    ``_scale.py``). A failure raises an error whose message carries the command and its stderr.
+    """
+    files = [arg for f in extra_files for arg in ('-f', str(f))]
+    return run_logged(
+        ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS, *files, *args],
+        stdin=stdin, check=check, timeout=timeout, cwd=REPO_ROOT, env=env,
+    )  # fmt: skip
 
 
 def docker_ps_snapshot() -> str:
@@ -125,7 +130,7 @@ def docker_ps_snapshot() -> str:
     Scoped to the compose project: other stacks on a shared host start and stop containers at any
     time, which is not the arbiter's doing.
     """
-    proc = subprocess.run(  # nosec B603 - fixed argv, no shell
+    proc = run_logged(
         [
             'docker',
             'ps',
@@ -134,9 +139,6 @@ def docker_ps_snapshot() -> str:
             '--format',
             '{{.Names}}\t{{.Status}}\t{{.Image}}',
         ],
-        check=True,
-        capture_output=True,
-        text=True,
         timeout=60,
     )
     # Status carries an uptime counter ("Up 3 minutes") which ticks on its

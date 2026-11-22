@@ -53,6 +53,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.curation.harness_store_guard import refusal_message, stale_project_folders
 from src.clients.photo_path import file_key
 from src.config.project_context import current_project_key
 from src.config.region_state import RegionStatus
@@ -76,6 +77,7 @@ from src.domain.decode_route import GPU
 from src.domain.embedding_spaces import Role, Target
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.region_class import ensure_region_class
+from src.services.projects.registry import PostgresProjectSource
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 from src.services.record.apply import apply
 from src.services.record.attach import FoundObject, attach
@@ -194,6 +196,16 @@ async def require_harness_database(session: Any) -> None:
             f'{HARNESS_CLUSTER_NAME!r}): the seed writes the bound project, so it runs only '
             'against docker/test/compose.yml'
         )
+
+
+async def require_store_matches_database(store_projects: Path) -> None:
+    """Refuse a store that holds files of projects this database does not know (see the guard)."""
+    records, _retired = await asyncio.to_thread(PostgresProjectSource().read_all)
+    stale = stale_project_folders(
+        store_projects, {r.lock_key for r in records if r.lock_key is not None}
+    )
+    if stale:
+        _fail(refusal_message(stale, store_projects))
 
 
 def _unit_vectors(rng: Any, count: int, dim: int) -> Any:
@@ -702,6 +714,7 @@ async def _seed(args: argparse.Namespace) -> int:
 
     async with async_session_factory()() as session:
         await require_harness_database(session)
+    await require_store_matches_database(Path(args.data_root) / 'store' / 'projects')
     cfg = get_curation_config()
     if args.wipe:
         for sub in ('projects', 'state'):
