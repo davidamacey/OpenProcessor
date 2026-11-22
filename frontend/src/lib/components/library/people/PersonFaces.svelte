@@ -20,6 +20,7 @@
   } from '$lib/components/library/people/SelectionBar.svelte';
   import SplitFacesDialog from '$lib/components/library/people/SplitFacesDialog.svelte';
   import { plural } from '$lib/format/plural';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
@@ -28,7 +29,6 @@
     onchanged: () => void;
     /** A face was chosen as the cover. */
     oncover: (faceId: string) => Promise<void>;
-    /** The person has no faces left: the screen leaves for the People list. */
   }
   let { person, onchanged, oncover }: Props = $props();
 
@@ -114,7 +114,8 @@
 </script>
 
 <div
-  class="px-4 md:px-gutter {chosen.size > 0 ? 'pb-24' : 'pb-6'}"
+  class="px-4 pb-6 md:px-gutter"
+  style:padding-bottom={clearPadding()}
   data-testid="person-faces"
 >
   <div class="mb-4 flex flex-wrap items-center gap-3">

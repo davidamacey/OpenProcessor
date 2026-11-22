@@ -14,6 +14,7 @@
   import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
+  import { barClearance } from '$lib/library/barClearance.svelte';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { LibrarySelection } from '$lib/library/librarySelection.svelte';
@@ -125,7 +126,7 @@
       </EmptyState>
     </div>
   {:else}
-    <PhotoGrid {store} endSpace={selection.empty ? 0 : 72}>
+    <PhotoGrid {store} endSpace={barClearance.height}>
       {#snippet tile(photo, box, month)}
         <PhotoTile
           {photo}

@@ -32,6 +32,7 @@
   } from '$lib/components/library/people/SelectionBar.svelte';
   import { SuggestionQueue } from '$lib/components/library/people/suggestionQueue.svelte';
   import { formatTotal } from '$lib/format/count';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { keyboardStore } from '$stores/keyboard.svelte';
@@ -320,12 +321,14 @@
         onact={(id) => void judgeChosen(id)}
       />
     {/if}
-    <FaceGrid
-      list={suggestions}
-      selected={chosen}
-      failedTitle="The suggestions did not load"
-    >
-      {#snippet empty()}<span></span>{/snippet}
-    </FaceGrid>
+    <div style:padding-bottom={clearPadding('0px')}>
+      <FaceGrid
+        list={suggestions}
+        selected={chosen}
+        failedTitle="The suggestions did not load"
+      >
+        {#snippet empty()}<span></span>{/snippet}
+      </FaceGrid>
+    </div>
   {/if}
 </PageShell>

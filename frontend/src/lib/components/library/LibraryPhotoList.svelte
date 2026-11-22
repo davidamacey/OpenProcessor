@@ -30,6 +30,7 @@
   } from '$contracts/ts/libraryWire';
   import type { TimelineOrder } from '$lib/api_library';
   import { pluralTotal } from '$lib/format/count';
+  import { barClearance } from '$lib/library/barClearance.svelte';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
@@ -226,7 +227,7 @@
         bind:scrollTop
         bind:viewport
         onextend={extend}
-        endSpace={selection.empty ? 0 : 72}
+        endSpace={barClearance.height}
       >
         {#snippet tile(photo, box, month)}
           <PhotoTile
