@@ -185,14 +185,22 @@ def order_terms(
     sort: SortSpec, seg: Segment = 'v', *, reverse: bool = False, labelled: bool = False
 ) -> str:
     """The ordering of segment ``seg`` without its keyword; ``reverse`` reads it backwards (the
-    row before another); ``labelled`` orders by the page's ``k0, k1, ...`` columns."""
+    row before another); ``labelled`` orders by the page's ``k0, k1, ...`` columns.
+
+    Read backwards across both segments, the missing rows come first (forward, ``n`` follows the
+    present rows of ``v``), whichever way the key runs: a plain ``ASC`` or ``DESC`` puts NULLs
+    last or first by the direction alone, so the reverse of ``v`` leads with ``key IS NULL DESC``."""
     nullable = sort.nullable_index
     flip = {'asc': 'DESC', 'desc': 'ASC'} if reverse else {'asc': 'ASC', 'desc': 'DESC'}
-    return ', '.join(
+    terms = [
         f'{column_label(i) if labelled else k.expr} {flip[k.direction]}'
         for i, k in enumerate(sort.keys)
         if not (seg == 'n' and i == nullable)
-    )
+    ]
+    if reverse and seg == 'v' and nullable is not None:
+        key = column_label(nullable) if labelled else sort.keys[nullable].expr
+        terms.insert(0, f'({key} IS NULL) DESC')
+    return ', '.join(terms)
 
 
 def order_by(sort: SortSpec, seg: Segment = 'v', *, reverse: bool = False) -> str:

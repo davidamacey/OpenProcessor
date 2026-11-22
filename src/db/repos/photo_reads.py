@@ -298,15 +298,12 @@ async def locate_photo(
     rank = Total.not_counted() if n is None else Total.of_count(int(n), cap)
     previous = None
     if rank.n or rank.unknown:
-        nulls_first = ''
-        if (index := sort.nullable_index) is not None:
-            nulls_first = f'({sort.keys[index].expr} IS NULL) DESC, '
         found = (
             await session.execute(
                 text(
                     head
                     + ' AND '.join(ahead)  # nosec B608
-                    + f' ORDER BY {nulls_first}{order_terms(sort, "v", reverse=True)} LIMIT 1'
+                    + f' ORDER BY {order_terms(sort, "v", reverse=True)} LIMIT 1'
                 ),
                 params,
             )
