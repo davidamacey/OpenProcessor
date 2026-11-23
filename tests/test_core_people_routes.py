@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -9,8 +12,11 @@ from fastapi.testclient import TestClient
 
 from src.config.faces import require_faces
 from src.core.db_session import get_db
+from src.db.repos import library_people_reads as library_reads
 from src.routers.core_binding import bind_core
-from src.services import core_people
+from src.services import core_face_thumbs, core_people
+from src.services.curation import derived_files
+from src.services.library.people import faces as library_faces
 
 
 PID = '0192f0a0-0000-7000-8000-000000000001'
@@ -139,9 +145,47 @@ def test_the_rename_answer_carries_the_face_count(
     assert (body['person_name'], body['faces_updated']) == ('Ana', 9)
 
 
-def test_the_core_image_id_is_the_client_string_else_the_content_id() -> None:
-    import uuid
+BOX = (0.3, 0.1, 0.5, 0.4)
+IMAGE = uuid.UUID(int=5).hex
 
-    content = uuid.UUID(int=5)
-    assert core_people.core_image_id('mine-1', content) == 'mine-1'
-    assert core_people.core_image_id(None, content) == content.hex
+
+@pytest.fixture
+def project_key(monkeypatch: pytest.MonkeyPatch) -> int:
+    monkeypatch.setattr(core_face_thumbs, 'current_project_key', lambda: 7)
+    monkeypatch.setattr(derived_files, 'current_project_key', lambda: 7)
+    return 7
+
+
+def test_the_thumbnail_key_is_the_one_the_library_face_route_stores_under(
+    project_key: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(derived_files, '_exists_all', lambda keys: [True] * len(keys))
+    asked: list[str] = []
+
+    def read(key: str) -> bytes:
+        asked.append(key)
+        return b'jpeg'
+
+    monkeypatch.setattr(core_face_thumbs, 'derived_bytes', read)
+    found = asyncio.run(core_face_thumbs.stored_thumbnails([('f1', IMAGE, BOX)]))
+    photo = derived_files.DerivedPhoto(IMAGE, '/x')
+    route_key = asyncio.run(
+        library_faces.crop_key(
+            photo,
+            library_reads.FaceForCrop(1, BOX, uuid.UUID(hex=IMAGE), 100, 100),
+            core_face_thumbs.FACE_THUMBNAIL_SIDE,
+        )
+    )
+    assert asked == [route_key]
+    assert found == {'f1': base64.b64encode(b'jpeg').decode()}
+
+
+def test_a_face_without_a_stored_crop_has_no_thumbnail_and_no_engine_call(
+    project_key: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def missing(_key: str) -> bytes:
+        raise FileNotFoundError
+
+    monkeypatch.setattr(core_face_thumbs, 'derived_bytes', missing)
+    assert asyncio.run(core_face_thumbs.stored_thumbnails([('f1', IMAGE, BOX)])) == {}
+    assert asyncio.run(core_face_thumbs.stored_thumbnails([])) == {}

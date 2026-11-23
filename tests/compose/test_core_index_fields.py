@@ -12,7 +12,7 @@ import pytest
 
 from src.clients.opensearch.indexes import FACE_DIM, IndexesMixin
 from src.config.settings import TritonModelConfig
-from src.routers.search.models import OCRSearchResult
+from src.schemas.search import OCRSearchResult
 from src.services.core_encoder import core_index_spec
 from tests.live.test_live_core_ingest import OCR_RESULT_KEYS, QUERIED_FIELDS, VECTOR_FIELD
 

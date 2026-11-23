@@ -77,7 +77,10 @@ class PersonFace(BaseModel):
         default=None, description='Whether this is the reference face for the person'
     )
     thumbnail_b64: str | None = Field(
-        default=None, description='Always null: see the library face thumbnail route'
+        default=None,
+        description='The stored crop of the face as base64 JPEG; null only when no crop of the '
+        'face has been stored yet (the library face thumbnail route writes it on its first '
+        'request). Read from the store, never made by this route',
     )
     indexed_at: str | None = Field(default=None, description='When face was indexed')
 
@@ -91,8 +94,8 @@ class PersonSummary(BaseModel):
     reference_face_id: str | None = Field(default=None, description='ID of the reference face')
     reference_thumbnail: str | None = Field(
         default=None,
-        description='Always null: face crops are served by the library face thumbnail route, '
-        'not embedded',
+        description='The stored crop of the reference face as base64 JPEG; null only when no '
+        'crop of that face has been stored yet',
     )
 
 
@@ -230,6 +233,7 @@ async def list_persons(
                 person_name=p.name,
                 face_count=p.face_count,
                 reference_face_id=p.reference_face_id,
+                reference_thumbnail=p.reference_thumbnail,
             )
             for p in persons
         ],
@@ -262,6 +266,7 @@ async def get_person(
                 confidence=f.confidence,
                 quality_score=f.quality,
                 is_reference=f.is_reference,
+                thumbnail_b64=f.thumbnail_b64,
                 indexed_at=f.indexed_at,
             )
             for f in found.faces

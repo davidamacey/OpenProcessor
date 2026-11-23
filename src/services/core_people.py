@@ -16,11 +16,17 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.config.project_context import current_project_id
-from src.db.repos import core_people_reads as reads, library_people_reads as library_reads
+from src.db.repos import (
+    core_people_reads as reads,
+    core_reads as photo_reads,
+    library_people_reads as library_reads,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import GroupingRunRequest, PeopleMergeRequest, PersonPatch
+from src.services.core_face_thumbs import stored_thumbnails
+from src.services.core_search import image_path_of, wire_image_id
 from src.services.jobs.service import start_job
 from src.services.library.people import edits, grouping, listing
 from src.services.rejections import rejection
@@ -43,6 +49,7 @@ class PersonSummaryRow:
     name: str | None
     face_count: int
     reference_face_id: str | None
+    reference_thumbnail: str | None
 
 
 @dataclass(frozen=True)
@@ -54,6 +61,7 @@ class PersonFaceView:
     confidence: float
     quality: float | None
     is_reference: bool
+    thumbnail_b64: str | None
     indexed_at: str
 
 
@@ -84,13 +92,9 @@ class GroupingResult:
     created_at: str
 
 
-def core_image_id(source_identifier: str | None, image_id: uuid.UUID) -> str:
-    """The id a core client knows a photo by: the string it sent, else the content id (ruling M3)."""
-    return source_identifier if source_identifier else to_wire(image_id)
-
-
 async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryRow]:
-    """The persons with a photo, most photos first, each with its true face count."""
+    """The persons with a photo, most photos first, each with its true face count and the stored
+    crop of its cover face (``None`` while that crop was never written)."""
     project = current_project_id()
     sort = library_reads.PEOPLE_SORTS['photos']
     async with project_tx(session, project):
@@ -100,19 +104,36 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
         counts = await reads.face_counts_of_persons(
             session, project, [r['entity_key'] for r in rows]
         )
+        covers = await reads.faces_by_ids(
+            session, project, [r['cover_face_id'] for r in rows if r['cover_face_id'] is not None]
+        )
+        photos = await photo_reads.photos_by_keys(
+            session, project, [c.photo_key for c in covers.values()]
+        )
+    thumbs = await stored_thumbnails(
+        [
+            (to_wire(c.face_id), to_wire(photos[c.photo_key].image_id), c.bbox)
+            for c in covers.values()
+            if c.photo_key in photos
+        ]
+    )
     return [
         PersonSummaryRow(
             person_id=listing.person_wire(r['entity_id']),
             name=r['name'],
             face_count=counts.get(r['entity_key'], 0),
             reference_face_id=None if r['cover_face_id'] is None else to_wire(r['cover_face_id']),
+            reference_thumbnail=(
+                None if r['cover_face_id'] is None else thumbs.get(to_wire(r['cover_face_id']))
+            ),
         )
         for r in rows
     ]
 
 
 async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
-    """One person with at most :data:`DETAIL_FACE_LIMIT` of its faces and the true face count."""
+    """One person with at most :data:`DETAIL_FACE_LIMIT` of its faces and the true face count; each
+    face carries its stored crop when one exists."""
     project = current_project_id()
     async with project_tx(session, project):
         person = await listing.require_person(session, project, person_id)
@@ -120,6 +141,11 @@ async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
         faces = await reads.faces_of_person_page(
             session, project, person.entity_key, DETAIL_FACE_LIMIT
         )
+        photos = await photo_reads.photos_by_keys(session, project, [f.photo_key for f in faces])
+    shown = [f for f in faces if f.photo_key in photos]
+    thumbs = await stored_thumbnails(
+        [(to_wire(f.face_id), to_wire(photos[f.photo_key].image_id), f.bbox) for f in shown]
+    )
     return PersonDetail(
         person_id=listing.person_wire(person.person_id),
         name=person.name,
@@ -127,15 +153,16 @@ async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
         faces=[
             PersonFaceView(
                 face_id=to_wire(f.face_id),
-                image_id=core_image_id(f.source_identifier, f.image_id),
-                image_path=f.storage_key,
+                image_id=wire_image_id(photos[f.photo_key]),
+                image_path=image_path_of(photos[f.photo_key]),
                 box=list(f.bbox),
                 confidence=f.det_score,
                 quality=f.quality,
                 is_reference=person.cover_face_id == f.face_id,
-                indexed_at=f.indexed_at.isoformat(),
+                thumbnail_b64=thumbs.get(to_wire(f.face_id)),
+                indexed_at=photos[f.photo_key].created_at.isoformat(),
             )
-            for f in faces
+            for f in shown
         ],
     )
 
