@@ -2829,8 +2829,8 @@ operations).
 | POST | `{L}/photos/annotations` | `AnnotationsRequest` (`selection`, `set` with `favourite`, `pick`, `archived`, `hidden`; a field sent as null is not asked; `dry_run`) | `LibraryOpResponse` (`n_photos` changed, `changes` per field, `op_id`, `job_id`) | `400`, `422` (an empty `set`) |
 | POST | `{L}/photos/trash` | `TrashRequest` (`selection`, `dry_run`) | `LibraryOpResponse` | `400` |
 | POST | `{L}/photos/restore` | `TrashRequest` | `LibraryOpResponse` | `400` |
-| GET | `{L}/trash` | `PageQuery` | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30) | `400` (a cursor this list did not serve) |
-| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces` of the trash up to a watermark on the database clock, `kept_for_models`, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: N photos are in it now.`: re-count and ask again) |
+| GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default), `video` or `track`) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30; only the asked kind's list is filled; `n_videos` and `n_tracks` count the other tabs) | `400` (a cursor this list did not serve) |
+| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos plus the videos plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos`, `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
 | GET | `{L}/operations` | `PageQuery` | `LibraryOperations` (newest first; each row's `label` is a served sentence) | `400` |
 | POST | `{L}/operations/{op_id}/undo` | | `MetadataOpResponse` (`n_media` photos changed back; `0` for an operation already undone; `job_id` above 200 photos) | `404` (another kind or project), `409` (the operation is still being written) |
 
@@ -2932,3 +2932,16 @@ edits and geotags, with the library filter (the families and the visibility list
 under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
 `409 project_not_library`.
 
+### Trash of videos and GPS tracks (lane L-V4)
+
+A video and a GPX track have the photo's safety net: one trash, 30 days, restore, erase when the trash is emptied or the days run out.
+`POST {L}/videos/trash`, `POST {L}/videos/restore`, `POST {L}/tracks/trash` and `POST {L}/tracks/restore` take `MediaTrashRequest`
+(`ids`: wire ids, 1 to 5,000; `dry_run`) and answer `MediaTrashResponse` (`n_changed`, `dry_run`, `op_id`). An id of another project, an unknown
+id and a row already in the asked state are skipped and not counted. A real call records an operation (`media_trash` or `media_restore`) that
+`POST {L}/operations/{op_id}/undo` takes back by the opposite move. A track read from a video follows its video: asking for it alone answers
+`422 embedded_track`. A trashed video answers `404` on every video route; a trashed track is absent from the lists, the detail, the
+covering-track read and the geotag. `POST {L}/trash/empty` erases the three kinds in one job; erasing a video also removes its embedded tracks
+and points and its prepared playback files (the video cache job removes the folders at its next run), and a source folder is never touched.
+The original of a source-folder photo, video or GPX file leaves a tombstone (its SHA-256 and size, nothing else): the folder walk and the source
+scan skip it, so an erased item does not return by itself, and an upload of the same file clears it. A photo keeps the position a geotag from an
+erased track gave it.
