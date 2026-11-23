@@ -122,18 +122,26 @@ export class LibrarySelection {
     this.#anchor = null;
   }
 
-  /** The selection as the wire's `LibrarySelection`s: the single photos (in requests of at most
-   *  5,000 ids) and, apart, the chosen months narrowing `filter`. */
+  /** The selection as the wire's `LibrarySelection`s: one request for the single photos and the
+   *  chosen months together (the months narrow `filter`), so a mixed selection is one write, one
+   *  operation and one undo. Above 5,000 single photos the months ride with the first 5,000 ids
+   *  and each further 5,000 ids is its own part. */
   parts(filter: LibraryFilter): WireSelection[] {
-    const out: WireSelection[] = [];
     const ids = [...this.#photos.ids];
-    for (let i = 0; i < ids.length; i += MAX_IDS) {
-      out.push({ image_ids: ids.slice(i, i + MAX_IDS), filter: null, buckets: null });
-    }
     const months = this.#source.buckets
       .map((b) => b.key)
       .filter((k) => this.months.has(k));
-    if (months.length > 0) out.push({ image_ids: null, filter, buckets: months });
+    const out: WireSelection[] = [];
+    for (let i = 0; i === 0 || i < ids.length; i += MAX_IDS) {
+      const chunk = ids.slice(i, i + MAX_IDS);
+      const withMonths = i === 0 && months.length > 0;
+      if (chunk.length === 0 && !withMonths) break;
+      out.push({
+        image_ids: chunk.length > 0 ? chunk : null,
+        filter: withMonths ? filter : null,
+        buckets: withMonths ? months : null,
+      });
+    }
     return out;
   }
 
