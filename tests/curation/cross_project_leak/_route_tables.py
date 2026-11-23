@@ -25,7 +25,8 @@ if TYPE_CHECKING:
 # tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404). The library's
 # track and video routes (the detail, file, track and videos-along routes of lane L-V1 included) are proven
 # in tests/library/test_tracks_routes.py and tests/library/test_video_*.py: another project's track or video
-# is a 404 and another project's rows are in no list.
+# is a 404 and another project's rows are in no list. The people routes (lane L-P2) are proven in
+# tests/library/test_people_routes.py: another project's person or face is a 404 and its people are in no list.
 POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/cluster_profiles',
     '/assist_loop_presets',
@@ -35,6 +36,8 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/library/media',
     '/library/tracks',
     '/library/videos',
+    '/library/people',
+    '/library/faces',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

@@ -2893,3 +2893,7 @@ container, never for ProRes, and its strings read `hvc1` and AAC; `transcode` is
 be above 0; a bad value refuses the start).
 
 A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (default `workspace`) and `ProjectSummary.kind`. It is fixed at create (`PatchProjectRequest` refuses unknown fields, so a `kind` on `PATCH` is a 422). A library route on a workspace project answers `409 project_not_library`.
+
+## Library routes: people
+
+`GET {L}/people` lists the people with at least one photo (most photos first, or `sort=name`, or `recent`; hidden people only with `include_hidden`); `GET {L}/people/{person_id}` is one person with its face counts and the `revision` a write is checked against; `.../faces` lists the faces the person owns (`assigned` and `confirmed`, or the one `state` asked for) and `.../suggestions` the faces that may be the person, highest score first; `GET {L}/faces/{face_id}/thumbnail` serves a face crop written once by the image engine (`size` 32 to 512). A person's `photo_count` is the number of distinct photos holding one of its faces; a person left with no photo is not listed but stays readable by id. A `person_id` of a person merged into another answers as the person at the end of the chain; a deleted (forgotten) or unknown one is `404 not_found`. The routes are for library projects (`409 project_not_library`).
