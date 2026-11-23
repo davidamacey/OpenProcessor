@@ -1,0 +1,2 @@
+# Lane L-M2 (chapter 4): metadata edits, keywords, geotagging, the report.
+tests/library/test_keywords.py::test_a_merge_moves_the_photos_to_the_target	gone: no wire route merges keywords (INTERFACE names none), so merge_keyword was deleted

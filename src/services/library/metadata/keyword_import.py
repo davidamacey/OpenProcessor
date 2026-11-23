@@ -4,7 +4,8 @@ The capture reader stores each photo's keywords as paths (``Travel/Portugal``) i
 ``photo_capture.keywords_read``. This walks the photos by key, above a mark, a page at a time: an
 unknown path becomes a machine keyword (``create_machine_entity``, its hierarchy from the path), the
 file's keywords of the page become photo edges of the capture reader, and the memberships of the
-pairs are refolded (``store_memberships``), so a person's ``member_removed`` still beats the file. A
+pairs are refolded (``store_memberships``, which also refreshes the photos' search copy), so a
+person's ``member_removed`` still beats the file. A
 keyword a person deleted stays deleted, a merged one follows its merge. An edge a re-read no longer
 supports is removed. Each page is one transaction and re-running a page changes nothing.
 """
@@ -20,7 +21,6 @@ from src.db.repos.gallery_state import create_machine_entity, store_memberships
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
 from src.domain.fold_entity import entity_name_key
-from src.services.library.metadata.keywords import refresh_search
 from src.services.source_backfill.capture import capture_analyser
 
 
@@ -90,9 +90,9 @@ class _Resolver:
 
 async def import_page(
     session: AsyncSession, project: uuid.UUID, after: int, limit: int = PAGE
-) -> tuple[ImportResult, list[int]] | None:
-    """One page in the caller's transaction (``project_tx``); the result and its photos, or ``None``
-    past the last photo that carries keywords."""
+) -> ImportResult | None:
+    """One page in the caller's transaction (``project_tx``); the result, or ``None`` past the last
+    photo that carries keywords."""
     rows = await repo.read_keywords_page(session, project, after, limit)
     if not rows:
         return None
@@ -128,21 +128,19 @@ async def import_page(
         ],
     )
     await store_memberships(session, project, sorted(wanted | set(stale)))
-    return ImportResult(rows[-1][0], len(rows), resolver.created, len(wanted)), photos
+    return ImportResult(rows[-1][0], len(rows), resolver.created, len(wanted))
 
 
 async def import_read_keywords(project: uuid.UUID, *, after: int = 0) -> ImportResult:
     """Walk every photo above ``after`` page by page; the totals of the run and the mark to resume
-    from. The search copy of each page's photos is refreshed after its transaction commits."""
+    from."""
     mark, photos, created, edges = after, 0, 0, 0
     while True:
         async with async_session_factory()() as session, project_tx(session, project):
             page = await import_page(session, project, mark)
         if page is None:
             return ImportResult(mark, photos, created, edges)
-        result, page_photos = page
-        await refresh_search(project, page_photos)
-        mark = result.mark
-        photos += result.photos
-        created += result.keywords_created
-        edges += result.edges
+        mark = page.mark
+        photos += page.photos
+        created += page.keywords_created
+        edges += page.edges

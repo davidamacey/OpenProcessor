@@ -274,7 +274,6 @@ _.run_gallery_one  # src/services/record/human.py one-subject library act: first
 _.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.create_entity  # src/db/repos/entities.py identity row of a new entity: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_keys_by_id  # src/db/repos/entities.py entity wire ids to keys: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.refresh_membership  # src/db/repos/gallery_state.py refold after machine edges: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_created  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_named  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.member_added  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
@@ -289,6 +288,5 @@ _.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane 
 _.edit_capture_time  # src/services/library/metadata/edits.py: first caller the capture_time route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.edit_location  # src/services/library/metadata/edits.py: first caller the location route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.edit_text  # src/services/library/metadata/text.py: first caller the text route, lane L-M2 step 2 (chapter 4); entry removed by that step
-_.merge_keyword  # src/services/library/metadata/keywords.py: no wire route yet (KeywordPatch has no merge field), question to the coordinator, lane L-M2 (chapter 4); entry removed by the lane that adds the route
 _.import_read_keywords  # src/services/library/metadata/keyword_import.py: first caller the library_keyword_import job, lane L-M2 (chapter 4); entry removed by that step
 _.tag_photos  # src/services/library/metadata/keywords.py: first caller the media/keywords route, lane L-M2 step 2 (chapter 4); entry removed by that step

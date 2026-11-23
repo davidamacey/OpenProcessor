@@ -4,17 +4,16 @@ A keyword is an entity (lane GF); tagging a photo is a ``member_added`` claim an
 ``member_removed``, so a person's removal beats the machine membership a file's keyword gave. Every
 write is one operation of lane GF's act path and undone by withdrawing its claims. A keyword is
 created, renamed or moved by one transaction (``run_gallery_one``: ``keyword_exists`` when the name is
-taken under that parent); a merge, a delete and a tagging touch many photos and are written in
-chunks. The word-search copy of the photos whose keyword names changed is refreshed after the act,
-in chunks of 1,000 photos (the keywords are not photo claims, so the ``photo_state`` writer does not
-refresh them).
+taken under that parent); a delete and a tagging touch many photos and are written in chunks. The
+word-search copy follows in the act's own transactions: the membership and entity writers of lane GF
+refresh the photos whose keywords or keyword names changed.
 """
 
 from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.db.repos import library_keywords as repo
 from src.db.repos.entities import (
@@ -24,12 +23,11 @@ from src.db.repos.entities import (
     keyword_subtree,
 )
 from src.db.repos.photo_reads import pin_image_ids
-from src.db.repos.search_copy import CHUNK, refresh as refresh_search_copy
+from src.db.repos.search_copy import CHUNK
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_entity import (
     entity_created,
     entity_hidden,
-    entity_merged,
     entity_named,
     member_added,
     member_removed,
@@ -42,7 +40,7 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -120,14 +118,6 @@ async def keyword_page(
         None if last is None else encode_cursor('keywords', [last.parent_key, last.name_key])
     )
     return [_wire(r, counts) for r in page], next_cursor, min(total, TREE_CAP), total > TREE_CAP
-
-
-async def refresh_search(project: uuid.UUID, photo_keys: Sequence[int]) -> None:
-    """Rebuild the search copy of the photos, :data:`~src.db.repos.search_copy.CHUNK` per transaction."""
-    keys = sorted(set(photo_keys))
-    for start in range(0, len(keys), CHUNK):
-        async with async_session_factory()() as session, project_tx(session, project):
-            await refresh_search_copy(session, keys[start : start + CHUNK])
 
 
 # --- create, rename, move ---------------------------------------------------------------------
@@ -254,9 +244,6 @@ async def patch_keyword(
         subjects=human.GallerySubjects(entity_keys=tuple(subtree)),
         build_for=make,
     )
-    async with async_session_factory()() as session, project_tx(session, project):
-        photos = await _all_photos(session, [row.entity_key])
-    await refresh_search(project, photos)
     return await read_keyword(project, row.entity_key)
 
 
@@ -267,79 +254,11 @@ async def _all_photos(session: AsyncSession, keys: Sequence[int]) -> list[int]:
     return found
 
 
-# --- merge and delete -------------------------------------------------------------------------
-
-
-async def _move_photos(
-    project: uuid.UUID,
-    source: repo.KeywordRow,
-    target: repo.KeywordRow | None,
-    *,
-    kind: str,
-    params: dict[str, Any],
-    keyword_claim: Callable[[str], ClaimDraft],
-) -> int:
-    """One operation: the keyword's own claim, then every photo of ``source`` un-tagged and, for a
-    merge, tagged with ``target``. The photo list is read once; the claims are idempotent per chunk
-    (the claims' unique key holds the operation), so a killed run resumes. Returns the photos moved."""
-    async with async_session_factory()() as session, project_tx(session, project):
-        photos = await _all_photos(session, [source.entity_key])
-
-    def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
-        drafts = [keyword_claim(op_id)]
-        for key in page:
-            if key in ids:
-                drafts.append(
-                    member_removed(source.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id)
-                )
-                if target is not None:
-                    drafts.append(
-                        member_added(
-                            target.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id
-                        )
-                    )
-        return drafts
-
-    await human.run_gallery_act(
-        project,
-        kind=kind,
-        params=params,
-        photo_keys=photos,
-        entity_keys=[source.entity_key]
-        if target is None
-        else [source.entity_key, target.entity_key],
-        build_for=paged_builder_for(photos, _image_ids, claims),
-    )
-    await refresh_search(project, photos)
-    return len(photos)
+# --- delete -------------------------------------------------------------------------
 
 
 async def _image_ids(session: AsyncSession, page: list[int]) -> dict[int, str]:
     return await pin_image_ids(session, page)
-
-
-async def merge_keyword(project: uuid.UUID, keyword_id: str, into_id: str) -> Keyword:
-    """Fold ``keyword_id`` into ``into_id``: its photos move to the target and the keyword is merged
-    away. A keyword with children is refused (``keyword_has_children``): move them first."""
-    async with async_session_factory()() as session, project_tx(session, project):
-        source = await _row(session, project, keyword_id)
-        target = await _row(session, project, into_id)
-        children = await repo.has_active_children(session, project, source.entity_key)
-    if source.entity_key == target.entity_key:
-        raise rejection(422, 'validation_failed', 'a keyword cannot merge into itself')
-    if children:
-        raise rejection(409, 'keyword_has_children', f'keyword {source.path} has children')
-    await _move_photos(
-        project,
-        source,
-        target,
-        kind='keyword_edit',
-        params={'keyword': keyword_id, 'merge_into': into_id},
-        keyword_claim=lambda op: entity_merged(
-            source.entity_key, into_entity_id=uuid.UUID(target.entity_id), op_id=op
-        ),
-    )
-    return await read_keyword(project, target.entity_key)
 
 
 async def delete_keyword(project: uuid.UUID, keyword_id: str) -> Keyword:
@@ -351,13 +270,26 @@ async def delete_keyword(project: uuid.UUID, keyword_id: str) -> Keyword:
         was = _wire(source, await repo.subtree_counts(session, [source.entity_key]))
     if children:
         raise rejection(409, 'keyword_has_children', f'keyword {source.path} has children')
-    await _move_photos(
+    async with async_session_factory()() as session, project_tx(session, project):
+        photos = await _all_photos(session, [source.entity_key])
+
+    def claims(ids: dict[int, str], page: Sequence[int], op_id: str) -> list[ClaimDraft]:
+        return [
+            entity_hidden(source.entity_key, hidden=True, op_id=op_id),
+            *(
+                member_removed(source.entity_key, photo_key=key, photo_id=ids[key], op_id=op_id)
+                for key in page
+                if key in ids
+            ),
+        ]
+
+    await human.run_gallery_act(
         project,
-        source,
-        None,
         kind='keyword_edit',
         params={'keyword': keyword_id, 'delete': True},
-        keyword_claim=lambda op: entity_hidden(source.entity_key, hidden=True, op_id=op),
+        photo_keys=photos,
+        entity_keys=[source.entity_key],
+        build_for=paged_builder_for(photos, _image_ids, claims),
     )
     return was
 
@@ -407,7 +339,6 @@ async def tag_photos(
         entity_keys=entity_keys,
         build_for=paged_builder_for(keys, _image_ids, claims),
     )
-    await refresh_search(project, keys)
     return TagOutcome(str(act.op_id), act.written, len(act.missing.photo_keys))
 
 

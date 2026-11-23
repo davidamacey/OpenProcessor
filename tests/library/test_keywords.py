@@ -123,24 +123,6 @@ def test_delete_with_children_is_refused_and_a_delete_is_undone_by_its_operation
     assert again.keyword_id == pizza.keyword_id
 
 
-def test_a_merge_moves_the_photos_to_the_target(pg) -> None:
-    async def scenario() -> Any:
-        w = await world(pg, 'merge', [Shot(), Shot()])
-        await keywords.tag_photos(w.project, w.keys[:1], add=['Pizza'], remove=[])
-        await keywords.tag_photos(w.project, w.keys, add=['Food'], remove=[])
-        tree = {k.path: k for k in await _tree(w.project)}
-        merged = await keywords.merge_keyword(
-            w.project, tree['Pizza'].keyword_id, tree['Food'].keyword_id
-        )
-        return w, merged, [k.path for k in await _tree(w.project)]
-
-    w, merged, paths = asyncio.run(scenario())
-    assert merged.path == 'Food'
-    assert merged.count == 2
-    assert paths == ['Food']
-    assert [_members(pg, k) for k in w.keys] == [{'Food': 'human'}, {'Food': 'human'}]
-
-
 def test_tagging_removes_a_keyword_and_the_search_copy_follows(pg) -> None:
     async def scenario() -> Any:
         w = await world(pg, 'tag', [Shot()])
@@ -156,6 +138,21 @@ def test_tagging_removes_a_keyword_and_the_search_copy_follows(pg) -> None:
     assert tagged is not None
     assert 'nata' in tagged
     assert _members(pg, w.keys[0]) == {}
+    after = search_doc(pg, w.keys[0])
+    assert after is None or 'nata' not in after
+
+
+def test_undoing_a_tagging_refreshes_the_search_copy_in_the_undo_itself(pg) -> None:
+    async def scenario() -> Any:
+        w = await world(pg, 'undotag', [Shot()])
+        tagged = await keywords.tag_photos(w.project, w.keys, add=['Pastel de nata'], remove=[])
+        during = search_doc(pg, w.keys[0])
+        await human.undo_gallery_operation(w.project, uuid.UUID(tagged.op_id))
+        return w, during
+
+    w, during = asyncio.run(scenario())
+    assert during is not None
+    assert 'nata' in during
     after = search_doc(pg, w.keys[0])
     assert after is None or 'nata' not in after
 
