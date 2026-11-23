@@ -102,6 +102,8 @@ class CorePhoto(BaseModel):
     imohash: str | None = None
     error: str | None = None
     existing_image_id: str | None = None
+    existing_image_path: str | None = None
+    """The stored photo's client path, else its client id, else its content id."""
     num_detections: int = 0
     num_faces: int = 0
     vehicles: int = 0

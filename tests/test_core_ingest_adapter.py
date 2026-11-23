@@ -64,30 +64,42 @@ def test_defer_heavy_ops_drops_only_the_candidate_lookup() -> None:
     assert recipe.plan.runs('embed_frame')
 
 
-@pytest.mark.parametrize(
-    ('options', 'code'),
-    [
-        ({'metadata': '{"a": 1}'}, 'core_field_not_stored'),
-        ({'image_paths': [None, '/x.jpg']}, 'core_field_not_stored'),
-        ({'skip_duplicates': False}, 'core_duplicates_not_reingested'),
-        (
-            {
-                'enable_ocr': False,
-                'enable_detection': False,
-                'enable_faces': False,
-                'enable_clip': False,
-            },
-            'plan_empty',
-        ),
-    ],
-)
-def test_a_field_the_library_cannot_honour_is_refused_not_ignored(
-    options: dict[str, Any], code: str
-) -> None:
+def test_skip_duplicates_false_is_refused_not_ignored() -> None:
     with pytest.raises(RequestRejectedError) as refused:
-        adapter.recipe_of(CoreOptions(**options))
+        adapter.recipe_of(CoreOptions(skip_duplicates=False))
     assert refused.value.status_code == 422
-    assert _code(refused) == code
+    assert _code(refused) == 'core_duplicates_not_reingested'
+
+
+def test_a_request_with_every_switch_off_is_a_bare_store() -> None:
+    recipe = adapter.recipe_of(
+        CoreOptions(enable_ocr=False, enable_detection=False, enable_faces=False, enable_clip=False)
+    )
+    assert recipe.plan is not None
+    assert recipe.plan.branches == ()
+
+
+def test_metadata_and_the_photos_path_are_kept_under_the_keys_the_reads_use() -> None:
+    request = _request(
+        [None, None, None],
+        metadata='{"camera": "x", "image_path": "ignored"}',
+        image_paths=['/a/1.jpg', None, ''],
+    )
+    kept = adapter.client_metadata_of(request)
+    assert kept[0] == {'camera': 'x', 'image_path': '/a/1.jpg'}
+    assert kept[1] == {'camera': 'x', 'image_path': 'ignored'}
+    assert kept[2] == kept[1]
+
+
+def test_a_photo_sent_with_neither_keeps_no_metadata() -> None:
+    assert adapter.client_metadata_of(_request([None, None])) == [None, None]
+
+
+@pytest.mark.parametrize('metadata', ['{not json', '[1, 2]', '"text"'])
+def test_metadata_that_is_not_a_json_object_is_a_400(metadata: str) -> None:
+    with pytest.raises(RequestRejectedError) as refused:
+        adapter.client_metadata_of(_request([None], metadata=metadata))
+    assert refused.value.status_code == 400
 
 
 def test_the_clients_ids_follow_the_photos_index_and_blank_means_none() -> None:
@@ -114,7 +126,7 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     world: dict[str, Any] = {
         'names': {
             NEW: reads.PhotoName(10, NEW, 'client-new'),
-            OLD: reads.PhotoName(3, OLD, 'client-old'),
+            OLD: reads.PhotoName(3, OLD, 'client-old', '/old/photo.jpg'),
         },
         'classes': {10: {'car': 2, 'person': 1, 'dog': 1, None: 1}},
         'faces': {10: 3},
@@ -176,6 +188,7 @@ async def test_a_stored_photo_gets_its_counts_by_category_and_its_clients_id(
     assert (new.ocr_texts, new.ocr_text, new.frame_vector) == (2, 'STOP 30', True)
     assert new.errors == ['m2: boom']
     assert (dup.status, dup.image_id, dup.existing_image_id) == ('duplicate', OLD, 'client-old')
+    assert dup.existing_image_path == '/old/photo.jpg'
     assert (failed.status, failed.image_id, failed.error) == ('failed', 'f2.jpg', 'decode failed')
 
 
@@ -216,3 +229,9 @@ async def test_a_client_id_that_names_other_bytes_is_refused_before_anything_is_
 
 def test_the_workspace_recipe_is_not_the_core_one() -> None:
     assert curation_recipe().route == 'curation_ingest'
+
+
+def test_a_stored_photo_is_called_by_its_path_then_its_id_then_its_content() -> None:
+    assert reads.PhotoName(1, NEW, 'mine', '/p.jpg').image_path == '/p.jpg'
+    assert reads.PhotoName(1, NEW, 'mine').image_path == 'mine'
+    assert reads.PhotoName(1, NEW, None).image_path == NEW

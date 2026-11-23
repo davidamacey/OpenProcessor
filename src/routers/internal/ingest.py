@@ -81,6 +81,7 @@ async def uploaded(body: UploadedRequest, registry: RegistryDep) -> UploadedAnsw
         registry=registry,
         recipe=recipe,
         identifiers_of=core.client_ids(body),
+        client_metadata_of=core.client_metadata_of(body),
         refused=await core.refuse_taken_ids(body),
     )
     return UploadedAnswer(

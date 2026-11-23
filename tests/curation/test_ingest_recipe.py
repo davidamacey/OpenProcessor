@@ -3,16 +3,17 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
-
-import pytest
+from typing import TYPE_CHECKING, Any
 
 from src.config import DetectionProfile
 from src.config.settings import TritonModelConfig
-from src.domain.processing_plan import PlanError
 from src.services.curation.ingest_gpu_decode import ingest_engine_plan
 from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.ingest_recipe import CoreFlags, core_recipe, curation_recipe
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def _service(recipe: Any) -> Any:
@@ -72,11 +73,14 @@ def test_detection_off_runs_no_detector_and_no_crop_encoder() -> None:
     assert plan.crops == 'none'
 
 
-def test_every_flag_off_is_an_empty_plan() -> None:
+def test_every_flag_off_stores_the_photo_with_no_analysis() -> None:
     flags = CoreFlags(detection=False, clip=False, faces=False, ocr=False)
-    with pytest.raises(PlanError) as refused:
-        core_recipe(flags)
-    assert refused.value.reason == 'empty_plan'
+    plan = ingest_engine_plan(_service(core_recipe(flags)), library=True)
+    assert plan.branches == ()
+    assert plan.detector is None
+    assert plan.embed is None
+    assert plan.faces is None
+    assert plan.ocr is None
 
 
 def test_a_face_flag_is_dropped_when_the_deployment_has_faces_off(

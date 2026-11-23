@@ -152,6 +152,7 @@ async def stage_engine(
         capture=capture,
         source_identifier=job.source_identifier,
         ingest_run_id=job.ingest_run_id,
+        client_metadata=job.client_metadata,
     )
     detected = await service.filter_detections(
         produced.items, ctx.width, ctx.height, produced.detector_errors, resolve=False

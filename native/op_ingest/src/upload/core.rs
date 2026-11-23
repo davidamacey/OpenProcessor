@@ -242,6 +242,9 @@ pub struct CorePhoto {
     /// The stored photo a duplicate repeats.
     #[serde(default)]
     pub existing_image_id: Option<String>,
+    /// The stored photo's client path, else its client id, else its content id.
+    #[serde(default)]
+    pub existing_image_path: Option<String>,
     /// Objects stored.
     #[serde(default)]
     pub num_detections: u64,
@@ -358,6 +361,10 @@ pub fn single_answer(
             let mut m = base("duplicate", &photo.image_id);
             m.insert("imohash".into(), json!(photo.imohash));
             m.insert("existing_image_id".into(), json!(photo.existing_image_id));
+            m.insert(
+                "existing_image_path".into(),
+                json!(photo.existing_image_path),
+            );
             m.insert("message".into(), json!("Image already exists in index"));
             Ok(CoreAnswer {
                 status: StatusCode::OK,

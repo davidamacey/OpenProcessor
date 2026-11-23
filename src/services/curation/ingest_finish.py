@@ -60,7 +60,7 @@ from __future__ import annotations
 import asyncio
 import math
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
@@ -108,6 +108,7 @@ class PhotoJob:
     source: str = 'unknown'
     source_identifier: str | None = None
     ingest_run_id: str | None = None
+    client_metadata: dict[str, Any] | None = None
     resolved: Resolved | None = None
     """The photo's content looked up against the stored contents (the request's one lookup); a
     photo without it is looked up on its own."""

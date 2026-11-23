@@ -72,6 +72,7 @@
             "error": null,
             "errors": [],
             "existing_image_id": "older",
+            "existing_image_path": "/older/photo.jpg",
             "frame_vector": false,
             "image_id": "client-2",
             "imohash": "cccccccccccccccccccccccccccccccc",
@@ -171,6 +172,7 @@
     "expected": {
       "embedding_norm": 0.0,
       "existing_image_id": "older",
+      "existing_image_path": "/older/photo.jpg",
       "faces_enabled": true,
       "image_id": "client-2",
       "imohash": "cccccccccccccccccccccccccccccccc",
@@ -189,6 +191,7 @@
             "error": null,
             "errors": [],
             "existing_image_id": "older",
+            "existing_image_path": "/older/photo.jpg",
             "frame_vector": false,
             "image_id": "client-2",
             "imohash": "cccccccccccccccccccccccccccccccc",

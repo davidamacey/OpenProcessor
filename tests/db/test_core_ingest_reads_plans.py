@@ -33,7 +33,7 @@ CASES = [
         {'ids': [uuid.UUID(int=1)]},
         'uq_photos_image_id',
     ),
-    ('photos_by_key', reads.PHOTOS_BY_KEY, {'keys': KEYS}, 'photos_pkey'),
+    ('photos_by_key', reads.PHOTOS_BY_KEY, {'keys': KEYS}, 'pk_photos'),
     ('item_classes', reads.ITEM_CLASSES, {'keys': KEYS}, 'item_state'),
     ('face_counts', reads.FACE_COUNTS, {'keys': KEYS}, 'faces'),
     ('whole_photo_text', reads.WHOLE_PHOTO_TEXT, {'keys': KEYS, 'chars': 200}, 'text_lines'),

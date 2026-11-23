@@ -10,16 +10,17 @@ commit to give each its core counts, its client id and its near-duplicate candid
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import json
+from typing import TYPE_CHECKING, Any
 
 from src.config.faces import faces_enabled
 from src.core.exceptions import RequestRejectedError
-from src.db.queries.item_filter import FilterSql
-from src.db.repos import core_ingest_reads as reads, photos as photos_repo, vector_search
+from src.db.repos import core_ingest_reads as reads, photos as photos_repo
+from src.db.repos.vector_search import knn_by_keys
 from src.db.session import async_session_factory, project_tx
 from src.domain.core_image_id import core_image_id
 from src.domain.detection_categories import category_of
-from src.domain.processing_plan import PlanError
+from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import to_uuid
 from src.schemas.curation.internal_ingest import CoreBatch, CoreCandidate, CorePhoto
 from src.services.config_store.bound_project import bound_project_id
@@ -27,7 +28,6 @@ from src.services.curation.ingest_models import IngestResult
 from src.services.curation.ingest_recipe import CoreFlags, IngestRecipe, core_recipe
 from src.services.library.search import frame_space
 from src.services.near_duplicates import profiles
-from src.services.vector_index.search import search_space
 
 
 if TYPE_CHECKING:
@@ -41,10 +41,6 @@ if TYPE_CHECKING:
 
 #: Neighbours read per photo; a request lists at most this many candidates.
 CANDIDATE_K = 10
-_NOT_STORED = (
-    '{what} is not stored by the core library; send the photo without it '
-    '(the client id goes in image_id)'
-)
 
 
 def _refusal(code: str, detail: str) -> RequestRejectedError:
@@ -54,32 +50,55 @@ def _refusal(code: str, detail: str) -> RequestRejectedError:
 def recipe_of(options: CoreOptions) -> IngestRecipe:
     """The recipe a core request ingests with.
 
+    A request with every ``enable_*`` switch off is valid: the photo is stored with no analysis.
+
     Raises:
-        RequestRejectedError: 422 for a field the library has no place for (``metadata``,
-            ``image_path``), for ``skip_duplicates=false`` (a photo is stored once per content: erase
-            it first to send it again), and for a request with every switch off.
+        RequestRejectedError: 422 for ``skip_duplicates=false`` (the library stores one copy per
+            content, so a repeat is answered as a duplicate; erase the photo first to send it again).
     """
-    if options.metadata:
-        raise _refusal('core_field_not_stored', _NOT_STORED.format(what='metadata'))
-    if any(options.image_paths):
-        raise _refusal('core_field_not_stored', _NOT_STORED.format(what='image_path'))
     if not options.skip_duplicates:
         raise _refusal(
             'core_duplicates_not_reingested',
             'skip_duplicates=false is not supported: a photo is stored once per content; '
             'erase it first (DELETE /query/image/{image_id}) to send it again',
         )
-    flags = CoreFlags(
-        detection=options.enable_detection,
-        clip=options.enable_clip,
-        faces=options.enable_faces,
-        ocr=options.enable_ocr,
-        near_duplicates=options.detect_near_duplicates and not options.defer_heavy_ops,
+    return core_recipe(
+        CoreFlags(
+            detection=options.enable_detection,
+            clip=options.enable_clip,
+            faces=options.enable_faces,
+            ocr=options.enable_ocr,
+            near_duplicates=options.detect_near_duplicates and not options.defer_heavy_ops,
+        )
     )
-    try:
-        return core_recipe(flags)
-    except PlanError as exc:
-        raise _refusal('plan_empty', f'every enable_* switch is off: {exc}') from exc
+
+
+def client_metadata_of(request: UploadedRequest) -> list[dict[str, Any] | None]:
+    """What the client sent with each photo, as stored in ``photos.client_metadata``: the
+    ``metadata`` object and the photo's ``image_path`` (read back by ``/query/image`` and the
+    searches under that key); ``None`` for a photo that came with neither.
+
+    Raises:
+        RequestRejectedError: 400 for a ``metadata`` that is not a JSON object.
+    """
+    assert request.options is not None
+    options = request.options
+    base: dict[str, Any] = {}
+    if options.metadata:
+        try:
+            parsed = json.loads(options.metadata)
+        except json.JSONDecodeError as exc:
+            raise RequestRejectedError(400, f'Invalid metadata JSON: {exc}') from exc
+        if not isinstance(parsed, dict):
+            raise RequestRejectedError(400, 'Metadata must be a JSON object')
+        base = parsed
+    paths = options.image_paths
+    found: list[dict[str, Any] | None] = []
+    for photo in request.photos:
+        path = paths[photo.index] if photo.index < len(paths) else None
+        meta = {**base, **({'image_path': path} if path else {})}
+        found.append(meta or None)
+    return found
 
 
 def client_ids(request: UploadedRequest) -> list[str | None]:
@@ -133,21 +152,17 @@ async def _candidates(
     space: ResolvedSpace,
     keys: list[int],
 ) -> dict[int, list[tuple[int, float]]]:
-    """Per new photo, the photos at or above the project's image dedup cut (closest first)."""
+    """Per new photo, the photos at or above the project's image dedup cut (closest first): one
+    lateral nearest-neighbour statement per chunk of photos, served by the frame space's HNSW index."""
     cut = (await profiles.active_profile(session, project)).body.image.dedup_cosine
     found: dict[int, list[tuple[int, float]]] = {}
-    where = FilterSql('s.trashed_at IS NULL', {})
-    for key in keys:
-        vector = await vector_search.stored_vector(session, space.vector_table, key)
-        if vector is None:
-            continue
-        hits = await search_space(
-            session, project, space, vector, where, depth=CANDIDATE_K, excluded_key=key,
-            count_missing=False,
-        )  # fmt: skip
-        near = [(h.item_key, h.score) for h in hits.hits if h.score >= cut]
-        if near:
-            found[key] = near
+    neighbours = await knn_by_keys(
+        session, project, table=space.vector_table, keys=keys, k=CANDIDATE_K, target=Target.FRAME
+    )
+    for n in neighbours:
+        score = 1.0 - n.distance
+        if score >= cut:
+            found.setdefault(n.key, []).append((n.other_key, score))
     return found
 
 
@@ -173,6 +188,7 @@ def _photo(
             existing_image_id=core_image_id(
                 stored.source_identifier if stored else None, result.image_id
             ),
+            existing_image_path=stored.image_path if stored else None,
         )
     key = stored.photo_key if stored else -1
     total, vehicles, people = _counts(stats.classes.get(key, {}))

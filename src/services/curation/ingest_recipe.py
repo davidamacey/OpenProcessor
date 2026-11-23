@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.config.faces import faces_enabled
-from src.domain.processing_plan import PlanRequest, resolve
+from src.domain.processing_plan import PlanRequest, ResolvedPlan, resolve
 from src.services.curation.ingest_gpu_decode import (
     crop_embed_spec as pe_crop_embed_spec,
     embed_spec as pe_embed_spec,
@@ -24,7 +24,7 @@ from src.services.engine_inference import crop_embed_spec, frame_embed_spec
 
 if TYPE_CHECKING:
     from src.domain import frame_engine_wire as wire
-    from src.domain.processing_plan import Branch, ResolvedPlan, RouteKey
+    from src.domain.processing_plan import Branch, RouteKey
 
 
 @dataclass(frozen=True)
@@ -68,10 +68,9 @@ def core_recipe(flags: CoreFlags) -> IngestRecipe:
     """The recipe of a core ingest request: the deployment's encoder and the branches ``flags`` leave on.
 
     A face flag is dropped when the deployment has faces off (the route's documented behaviour);
-    the candidate lookup needs the frame vector, so it is dropped with ``clip``.
-
-    Raises:
-        PlanError: every branch is off (``empty_plan``): there is nothing to compute.
+    the candidate lookup needs the frame vector, so it is dropped with ``clip``. Every branch off is
+    a valid recipe: the photo is stored (decoded, thumbnailed) with no analysis, as a library stores
+    any photo.
     """
     wanted: list[Branch] = []
     if flags.detection:
@@ -84,5 +83,11 @@ def core_recipe(flags: CoreFlags) -> IngestRecipe:
         wanted.append('ocr')
     if flags.near_duplicates and flags.clip:
         wanted.append('near_duplicates')
-    plan = resolve('ingest_core', PlanRequest(tuple(wanted)), faces_enabled=faces_enabled())
+    plan = (
+        resolve('ingest_core', PlanRequest(tuple(wanted)), faces_enabled=faces_enabled())
+        if wanted
+        else ResolvedPlan(
+            'ingest_core', ()
+        )  # resolve() refuses an empty plan; a bare store is valid
+    )
     return IngestRecipe('ingest_core', frame_embed_spec(), crop_embed_spec(), plan)
