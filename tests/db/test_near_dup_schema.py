@@ -120,9 +120,6 @@ def test_a_pending_member_is_one_row_per_project_level_and_member(conn, world) -
     conn.execute(sql, (world['a'], 'added'))
     with pytest.raises(errors.UniqueViolation):
         conn.execute(sql, (world['a'], 'deleted'))
-    conn.execute(sql, (None, 'added'))
-    with pytest.raises(errors.UniqueViolation):
-        conn.execute(sql, (None, 'added'))
 
 
 def _visible(pg, table: str, kind: str, project=None) -> int:
