@@ -191,12 +191,18 @@ def seed_library(conn: Any) -> uuid.UUID:
     of the library under test."""
     from _research_seed import make_project
 
-    project = make_project(conn, f'lib-{uuid.uuid4().hex[:8]}')
-    library(conn, project)
-    library_state(conn, project)
-    other = neighbour(conn)
-    photos_only(conn, other, NEIGHBOUR_PHOTOS)
-    library_state(conn, other, 40_000)
-    geo_places(conn)
-    analyse(conn, 'photos', 'items', 'item_state')
+    # The rows are generated consistent, so the foreign-key and guard triggers have nothing to
+    # check: a superuser session in replica mode skips them, which seeded 2.5 times faster.
+    conn.execute('SET session_replication_role = replica')
+    try:
+        project = make_project(conn, f'lib-{uuid.uuid4().hex[:8]}')
+        library(conn, project)
+        library_state(conn, project)
+        other = neighbour(conn)
+        photos_only(conn, other, NEIGHBOUR_PHOTOS)
+        library_state(conn, other, 40_000)
+        geo_places(conn)
+        analyse(conn, 'photos', 'items', 'item_state')
+    finally:
+        conn.execute('RESET session_replication_role')
     return project
