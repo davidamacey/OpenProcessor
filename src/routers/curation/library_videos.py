@@ -12,19 +12,18 @@
 from __future__ import annotations
 
 import asyncio
-import uuid
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, Query, Response
+from fastapi import Depends, Query, Response
 
 from src.config.media import MediaSettings
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import async_session_factory, project_tx
-from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import source_missing
+from src.routers.curation._library_ids import missing, wire_uuid
 from src.routers.curation._range_send import SingleRangeFileResponse
 from src.schemas.curation.library_video import (
     TrackVideos,
@@ -42,17 +41,6 @@ from src.services.library.video.track import read_track_videos, read_video_track
 _LIBRARY = [Depends(require_library)]
 
 
-def _wanted(kind: str, wire_id: str) -> uuid.UUID:
-    try:
-        return uuid.UUID(wire_id)
-    except ValueError:
-        raise api_error(404, 'not_found', f'no {kind} {wire_id!r} in this library') from None
-
-
-def _missing(kind: str, wire_id: str) -> HTTPException:
-    return api_error(404, 'not_found', f'no {kind} {wire_id!r} in this library')
-
-
 @router.get(
     '/library/videos/{video_id}',
     response_model=VideoDetail,
@@ -67,11 +55,11 @@ async def get_video_route(video_id: str, session: DbSessionDep) -> VideoDetail:
         found = await read_video_detail(
             session,
             project,
-            _wanted('video', video_id),
+            wire_uuid('video', video_id),
             transcode_on=MediaSettings.from_env().transcode == 'nvenc',
         )
     if found is None:
-        raise _missing('video', video_id)
+        raise missing('video', video_id)
     return found
 
 
@@ -87,11 +75,11 @@ async def get_video_file_route(video_id: str) -> Response:
     without downloading the whole file. No database session is open while the file streams. 404 for an id
     this library does not hold, the typed `source_missing` 404 when the file is gone."""
     project = current_project_id()
-    wanted = _wanted('video', video_id)
+    wanted = wire_uuid('video', video_id)
     async with async_session_factory()() as session, project_tx(session, project):
         found = await find_video_file(session, project, wanted)
     if found is None:
-        raise _missing('video', video_id)
+        raise missing('video', video_id)
     if not found.present or not await asyncio.to_thread(found.path.is_file):
         raise source_missing(str(found.path))
     return SingleRangeFileResponse(
@@ -115,9 +103,9 @@ async def get_video_track_route(video_id: str, session: DbSessionDep) -> VideoTr
     The track is the video's own, else the GPX track that covers its time the most."""
     project = current_project_id()
     async with project_tx(session, project):
-        found = await read_video_track(session, project, _wanted('video', video_id))
+        found = await read_video_track(session, project, wire_uuid('video', video_id))
     if found is None:
-        raise _missing('video', video_id)
+        raise missing('video', video_id)
     return found
 
 
@@ -133,12 +121,12 @@ async def get_track_videos_route(
     """The videos that ran over a track's time, by start time, each with its offset from the track's
     start. A video that started more than a day before the track is not listed."""
     project = current_project_id()
-    wanted = _wanted('track', track_id)
+    wanted = wire_uuid('track', track_id)
     try:
         async with project_tx(session, project):
             found = await read_track_videos(session, project, wanted, query)
     except CursorError as exc:
         raise cursor_refused(exc) from exc
     if found is None:
-        raise _missing('track', track_id)
+        raise missing('track', track_id)
     return found
