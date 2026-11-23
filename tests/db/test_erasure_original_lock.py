@@ -169,3 +169,164 @@ def test_an_erase_first_lets_the_recorder_keep_the_object_again(
     assert store.forgotten == [[key]]
     assert _named(pg, project, sha) == 1
     assert key in store.keys  # the row names an object that exists
+
+
+# ---------------------------------------------------------------- the ingest recorder itself
+#
+# The real recorder, ``store_new_photos`` (``commit_group`` and the combine page call it): the
+# original is kept in the store BEFORE the row transaction (``uploaded_ingest``, combine's
+# ``place_files``), and the transaction takes the original's lock just before the insert. The store
+# here is a real ``file://`` directory: the erase's ``forget_originals`` removes the file.
+
+_HOLD_S = 0.5
+
+
+class FileStore:
+    """``forget_originals`` of the front over a ``file://`` store directory."""
+
+    def __init__(self, root: Path, on_forget: Any = None) -> None:
+        self.root = root
+        self.on_forget = on_forget
+        self.forgotten: list[list[str]] = []
+
+    def path(self, key: str) -> Path:
+        return self.root.joinpath(*key.split('/')[1:])
+
+    def keep(self, key: str) -> None:
+        self.path(key).parent.mkdir(parents=True, exist_ok=True)
+        self.path(key).write_bytes(b'kept')
+
+    async def forget_originals(self, _project_key: int, keys: list[str]) -> int:
+        if self.on_forget is not None:
+            await self.on_forget()
+        self.forgotten.append(list(keys))
+        for key in keys:
+            self.path(key).unlink(missing_ok=True)
+        return len(keys)
+
+
+def _new_photo(sha: bytes, key: str) -> Any:
+    import os
+
+    from src.db.repos.photos import NewPhoto
+
+    return NewPhoto(uuid.uuid4().hex, os.urandom(16), sha, key, 10, 4, 3, 1, 'gpu', 'upload')
+
+
+def _ingest_world(
+    pg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[uuid.UUID, int, bytes, str]:
+    import psycopg
+    from _library_gf_seed import library_project
+
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{tmp_path}')
+    project = library_project(pg, 'orig-ingest')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        ((lock_key,),) = conn.execute(
+            'SELECT lock_key FROM projects WHERE id = %s', (project,)
+        ).fetchall()
+    sha = hashlib.sha256(uuid.uuid4().bytes).digest()
+    key = f'store/projects/{lock_key}/originals/{sha.hex()[:2]}/{sha.hex()}'
+    return project, lock_key, sha, key
+
+
+async def _ingest(
+    project: uuid.UUID, lock_key: int, sha: bytes, key: str, before_commit: Any = None
+) -> Any:
+    from src.db.session import async_session_factory, project_tx
+    from src.services.curation.ingest_index import store_new_photos
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        answer = await store_new_photos(session, project, lock_key, [_new_photo(sha, key)])
+        if before_commit is not None:
+            await before_commit()
+    return answer
+
+
+async def _erase_files(pg: Any, project: uuid.UUID, key: str, store: FileStore) -> None:
+    from src.db.repos import erasure as repo
+    from src.db.session import async_session_factory, deployment_tx
+
+    row = await runner._open(_job(pg, project), project, 'photo')
+    async with async_session_factory()() as session, deployment_tx(session, 'test'):
+        await repo.finish_chunk(session, project, row.id, {}, [f'original:{key}'])
+    row = repo.JobRow(row.id, project, row.state, {}, (f'original:{key}',))
+    await files.remove_pending(await runner._project(project), row)
+
+
+def _front(monkeypatch: pytest.MonkeyPatch, store: FileStore) -> None:
+    client = MagicMock()
+    client.forget_originals = store.forget_originals
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
+
+
+def _rows_name_only_present_originals(pg: Any, project: uuid.UUID, store: FileStore) -> int:
+    """The rows of the project naming a kept original; every one of them names a file present."""
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        keys = [
+            k
+            for (k,) in conn.execute(
+                "SELECT storage_key FROM photos WHERE project_id = %s AND storage_key LIKE 'store/%%'",
+                (project,),
+            ).fetchall()
+        ]
+    assert [k for k in keys if not store.path(k).is_file()] == []
+    return len(keys)
+
+
+def test_an_erase_between_the_keep_and_the_ingest_row_leaves_no_row_naming_a_removed_original(
+    pg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, lock_key, sha, key = _ingest_world(pg, tmp_path, monkeypatch)
+    ingest: list[asyncio.Task[Any]] = []
+
+    async def ingest_arrives() -> None:
+        # The ingest kept the original before this erase began; its row transaction reaches the
+        # original's lock while the erase holds it and waits.
+        ingest.append(asyncio.create_task(_ingest(project, lock_key, sha, key)))
+        done, _ = await asyncio.wait(ingest, timeout=_HOLD_S)
+        assert not done
+
+    store = FileStore(tmp_path, on_forget=ingest_arrives)
+    store.keep(key)
+    _front(monkeypatch, store)
+
+    async def scenario() -> Any:
+        async with asyncio.timeout(TIMEOUT_S):
+            await _erase_files(pg, project, key, store)
+            return await ingest[0]
+
+    answer = asyncio.run(scenario())
+
+    assert store.forgotten == [[key]]
+    assert answer.stored == {}
+    assert _rows_name_only_present_originals(pg, project, store) == 0
+
+
+def test_an_ingest_row_holding_the_lock_first_keeps_the_original(
+    pg: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project, lock_key, sha, key = _ingest_world(pg, tmp_path, monkeypatch)
+    store = FileStore(tmp_path)
+    store.keep(key)
+    _front(monkeypatch, store)
+    erase: list[asyncio.Task[None]] = []
+
+    async def erase_arrives() -> None:
+        erase.append(asyncio.create_task(_erase_files(pg, project, key, store)))
+        done, _ = await asyncio.wait(erase, timeout=_HOLD_S)
+        assert not done  # the erase waits on the original's lock the row transaction holds
+
+    async def scenario() -> Any:
+        async with asyncio.timeout(TIMEOUT_S):
+            answer = await _ingest(project, lock_key, sha, key, before_commit=erase_arrives)
+            await erase[0]
+            return answer
+
+    answer = asyncio.run(scenario())
+
+    assert len(answer.stored) == 1
+    assert store.forgotten == []
+    assert _rows_name_only_present_originals(pg, project, store) == 1

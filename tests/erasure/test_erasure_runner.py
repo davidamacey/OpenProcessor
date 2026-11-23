@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.domain import storage_keys
 from src.services.erasure import files, kept, runner
 
 
@@ -56,10 +57,11 @@ def test_a_chunk_names_derived_files_sidecars_originals_and_upload_copies() -> N
 
 def test_an_original_of_another_project_is_not_ours() -> None:
     assert (
-        files.original_sha(f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}', PROJECT_KEY) == SHA
+        storage_keys.original_sha(f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}', PROJECT_KEY)
+        == SHA
     )
-    assert files.original_sha(f'store/projects/8/originals/ab/{SHA}', PROJECT_KEY) is None
-    assert files.original_sha('source/photos/a.jpg', PROJECT_KEY) is None
+    assert storage_keys.original_sha(f'store/projects/8/originals/ab/{SHA}', PROJECT_KEY) is None
+    assert storage_keys.original_sha('source/photos/a.jpg', PROJECT_KEY) is None
 
 
 def test_an_explicit_set_holds_at_most_one_chunk() -> None:

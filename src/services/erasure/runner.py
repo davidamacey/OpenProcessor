@@ -86,6 +86,18 @@ class PhotoKeys:
 
 
 @dataclass(frozen=True)
+class ImportPhotos(PhotoKeys):
+    """The photos an import undo picked in its page's transaction and erases after that commit.
+
+    A person may label one in between: the chunk checks again, under its photo locks (the lock a
+    human act takes first, ``photo_locks.lock_photos``), which of them the import still alone holds
+    (``import_photos_to_erase``: no other import, no combine, no live human claim) and keeps the
+    others."""
+
+    import_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class ErasureResult:
     """The served answer of a job, summed over its rows; ``TrashEmptyJobResult`` is built from it."""
 
@@ -128,7 +140,12 @@ async def _chunk_keys(
 ) -> tuple[list[int], bool]:
     """Lock the chunk's photos; the keys to erase and whether another chunk may follow."""
     if isinstance(subject, PhotoKeys):
-        return await repo.lock_photos_for_erase(session, project_id, subject.keys), False
+        locked = await repo.lock_photos_for_erase(session, project_id, subject.keys)
+        if isinstance(subject, ImportPhotos):
+            locked = await repo.import_photos_to_erase(
+                session, project_id, subject.import_id, locked
+            )
+        return locked, False
     page = await repo.trashed_page(session, project_id, subject.watermark, CHUNK)
     locked = await repo.lock_photos_for_erase(session, project_id, page)
     return await repo.still_trashed(session, project_id, locked, subject.watermark), bool(page)
@@ -220,6 +237,11 @@ async def _result(job_id: uuid.UUID) -> ErasureResult:
         rows = await repo.job_rows(session, job_id)
         answer = await kept.kept_of_rows(session, rows)
     return _answer(_sum(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer)
+
+
+async def photos_erased(job_id: uuid.UUID) -> int:
+    """The photos every pass of the job has erased so far."""
+    return (await _result(job_id)).n_photos
 
 
 def _answer(totals: Mapping[str, int], kept_for_models: KeptForModels) -> ErasureResult:

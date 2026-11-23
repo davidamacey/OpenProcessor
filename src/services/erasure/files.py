@@ -14,7 +14,6 @@ in place from a source folder has no entry: it is never touched.
 from __future__ import annotations
 
 import asyncio
-import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -26,6 +25,7 @@ from src.db.repos.erasure import JobRow
 from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, project_tx
 from src.domain.derived_keys import box_id
+from src.domain.storage_keys import original_sha
 
 
 if TYPE_CHECKING:
@@ -42,21 +42,10 @@ UPLOAD = 'upload'
 FACE = 'face'
 _SOURCE = 'source/'
 _SIDECARS = 'sidecars/'
-_ORIGINAL_KEY = re.compile(
-    r'store/projects/(?P<project>\d+)/originals/[0-9a-f]{2}/(?P<sha>[0-9a-f]{64})'
-)
 
 
 def upload_prefix(project_slug: str) -> str:
     return f'{_SOURCE}project_state/{project_slug}/uploads/'
-
-
-def original_sha(key: str, project_key: int) -> str | None:
-    """The SHA-256 (hex) of an uploaded original of ``project_key``; ``None`` for any other key."""
-    match = _ORIGINAL_KEY.fullmatch(key)
-    if match is None or int(match['project']) != project_key:
-        return None
-    return match['sha']
 
 
 def _owned(key: str, project_key: int, project_slug: str) -> list[str]:
