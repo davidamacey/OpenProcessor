@@ -18,10 +18,9 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import core_ingest_reads as reads, photos as photos_repo
 from src.db.repos.vector_search import knn_by_keys
 from src.db.session import async_session_factory, project_tx
-from src.domain.core_image_id import core_image_id
-from src.domain.detection_categories import category_of
 from src.domain.embedding_spaces import Target
-from src.domain.wire_ids import to_uuid
+from src.domain.object_classes import DetectionCategory, category_of_name
+from src.domain.wire_ids import public_image_id, to_uuid
 from src.schemas.curation.internal_ingest import CoreBatch, CoreCandidate, CorePhoto
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_models import IngestResult
@@ -141,8 +140,12 @@ async def refuse_taken_ids(request: UploadedRequest) -> dict[int, IngestResult]:
 
 def _counts(classes: dict[str | None, int]) -> tuple[int, int, int]:
     total = sum(classes.values())
-    vehicles = sum(n for name, n in classes.items() if category_of(name) == 'vehicle')
-    people = sum(n for name, n in classes.items() if category_of(name) == 'person')
+    vehicles = sum(
+        n for name, n in classes.items() if category_of_name(name) is DetectionCategory.VEHICLE
+    )
+    people = sum(
+        n for name, n in classes.items() if category_of_name(name) is DetectionCategory.PERSON
+    )
     return total, vehicles, people
 
 
@@ -185,7 +188,7 @@ def _photo(
             status='duplicate',
             image_id=client_id or result.image_id,
             imohash=result.imohash,
-            existing_image_id=core_image_id(
+            existing_image_id=public_image_id(
                 stored.source_identifier if stored else None, result.image_id
             ),
             existing_image_path=stored.image_path if stored else None,
@@ -205,7 +208,7 @@ def _photo(
         ocr_texts=(texts[0] if texts else 0) if stats.ocr_ran else None,
         ocr_text=texts[1] if texts else '',
         candidates=[
-            CoreCandidate(image_id=core_image_id(n.source_identifier, n.image_id), cosine=score)
+            CoreCandidate(image_id=public_image_id(n.source_identifier, n.image_id), cosine=score)
             for n, score in stats.near.get(key, [])
         ],
         errors=[f'{e.model}: {e.error}' for e in result.detector_errors],
