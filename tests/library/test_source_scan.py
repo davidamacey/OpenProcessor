@@ -170,6 +170,22 @@ class _Front:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.asked: list[str] = []
+        self.sidecars: set[str] = set()
+        """The sidecars kept under the derived folder, by path below it."""
+
+    async def sidecar(self, _project_key: int, items: list[Any]) -> list[Any]:
+        self.sidecars |= {i.destination.split('/derived/', 1)[1] for i in items}
+        return [object() for _ in items]
+
+    async def forget_derived(
+        self, _project_key: int, *_: Any, paths: list[str] | None = None
+    ) -> int:
+        gone = self.sidecars & set(paths or ())
+        self.sidecars -= gone
+        return len(gone)
+
+    async def forget_originals(self, *_: Any, **__: Any) -> int:
+        return 0
 
     async def fingerprint(self, keys: list[str]) -> list[Any]:
         self.asked.extend(keys)
@@ -224,6 +240,15 @@ class World:
         assert found is not None
         return tuple(found)
 
+    @property
+    def lock_key(self) -> int:
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            found = conn.execute(
+                'SELECT lock_key FROM projects WHERE id = %s', (self.project,)
+            ).fetchone()
+        assert found is not None
+        return int(found[0])
+
     def count(self, table: str = 'photos') -> int:
         with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
             found = conn.execute(
@@ -270,6 +295,17 @@ async def _world(pg: Any, files: Sequence[tuple[str, bytes, str | None]]) -> Wor
                 (project, photo, uuid.uuid4()),
             )
     return World(pg, project, keys)
+
+
+async def _apply(world: World, session: Any, moves: list[Move], front: _Front | None = None) -> int:
+    return await source_scan.apply_repoints(
+        session,
+        cast('Any', front or _Front(Path())),
+        world.project,
+        world.lock_key,
+        moves,
+        [PREFIX],
+    )
 
 
 async def _scan(world: World, front: _Front, root: Path, **kw: Any) -> dict[str, Any]:
@@ -460,7 +496,7 @@ def _locked_repoint(world: World, key: str, new: str) -> int:
     async def go() -> int:
         async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
             move = Move(key, new, (world.keys[key],))
-            return await source_scan.apply_repoints(session, world.project, [move], [PREFIX])
+            return await _apply(world, session, [move])
 
     return asyncio.run(go())
 
@@ -554,7 +590,7 @@ def test_a_repoint_holding_the_photo_makes_the_erase_wait_and_see_the_new_key(
         ctx = _Ctx(world.project)
         async with asyncio.timeout(TIMEOUT_S), ctx.session() as session:
             move = Move(old, PREFIX + 'new.jpg', (world.keys[old],))
-            assert await source_scan.apply_repoints(session, world.project, [move], [PREFIX]) == 1
+            assert await _apply(world, session, [move]) == 1
 
             async def erase_side() -> None:
                 async with ctx.session() as other:
@@ -581,10 +617,86 @@ def test_a_repoint_of_a_photo_that_holds_another_key_changes_nothing(pg: PgDatab
     async def go() -> int:
         async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
             move = Move(PREFIX + 'stale.jpg', PREFIX + 'new.jpg', (world.keys[key],))
-            return await source_scan.apply_repoints(session, world.project, [move], [PREFIX])
+            return await _apply(world, session, [move])
 
     assert asyncio.run(go()) == 0
     assert world.row(key)[0] == key
+
+
+def _sidecar_of(key: str) -> str:
+    from src.domain.sidecar_tags import sidecar_relative
+
+    return sidecar_relative(key)
+
+
+async def _export_sidecar(front: _Front, project_key: int, key: str) -> None:
+    from src.clients.photo_path import SidecarItem
+    from src.domain.sidecar_tags import sidecar_key
+
+    await front.sidecar(
+        project_key, [SidecarItem(key, sidecar_key(project_key, key), {'dc:description': 'Paris'})]
+    )
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_an_erase_after_the_file_moved_leaves_no_sidecar_at_the_old_or_new_path(
+    pg: PgDatabase, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.erasure import files, runner
+
+    old = _write(folder, 'a/x.jpg', b'x' * 13)
+    world = asyncio.run(_world(pg, [(old, b'x' * 13, None)]))
+    front = _Front(folder)
+    asyncio.run(_export_sidecar(front, world.lock_key, old))
+    assert front.sidecars == {_sidecar_of(old)}
+    (folder / 'b').mkdir()
+    (folder / 'a/x.jpg').rename(folder / 'b/x.jpg')
+
+    result = asyncio.run(_scan(world, front, folder))
+    assert result['repointed'] == 1
+    assert front.sidecars == set(), 'the repoint removed the sidecar of the key the photo left'
+    new = PREFIX + 'b/x.jpg'
+    asyncio.run(_export_sidecar(front, world.lock_key, new))
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: front)
+
+    async def erase() -> Any:
+        async with asyncio.timeout(TIMEOUT_S):
+            return await runner.erase_photos(
+                _erase_job(pg, world.project),
+                world.project,
+                runner.PhotoKeys((world.keys[old],)),
+                reach_copies=False,
+            )
+
+    assert asyncio.run(erase()).n_photos == 1
+    assert front.sidecars == set(), 'nothing of the photo is left at either path'
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'folder')
+def test_a_sidecar_stays_while_another_photo_still_holds_the_key(pg: PgDatabase) -> None:
+    old = PREFIX + 'two/frames.heic'
+    world = asyncio.run(_world(pg, [(old, b'f1' * 6, None), (old, b'f2' * 6, None)]))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        both = [
+            r[0]
+            for r in conn.execute(
+                'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key',
+                (world.project,),
+            )
+        ]
+    front = _Front(Path())
+    asyncio.run(_export_sidecar(front, world.lock_key, old))
+
+    async def go(moves: list[Move]) -> int:
+        async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
+            return await _apply(world, session, moves, front)
+
+    assert asyncio.run(go([Move(old, PREFIX + 'three.heic', (both[0],))])) == 1
+    assert front.sidecars == {_sidecar_of(old)}, 'the other frame still names the file'
+    assert asyncio.run(go([Move(old, PREFIX + 'three.heic', (both[1],))])) == 1
+    assert front.sidecars == set(), 'the last holder left: the sidecar goes'
 
 
 @pytest.mark.parametrize('bad', ['/abs/new.jpg', 'source/../escape.jpg', 'elsewhere/new.jpg'])
@@ -616,7 +728,7 @@ def test_a_folder_of_moved_photos_is_repointed_by_one_statement(pg: PgDatabase) 
 
     async def go() -> int:
         async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
-            return await source_scan.apply_repoints(session, world.project, moves, [PREFIX])
+            return await _apply(world, session, moves)
 
     event.listen(Engine, 'before_cursor_execute', capture)
     try:
@@ -640,7 +752,7 @@ def test_a_key_outside_every_source_root_is_never_repointed(pg: PgDatabase) -> N
     async def go() -> int:
         async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
             move = Move(key, PREFIX + 'new.jpg', (world.keys[key],))
-            return await source_scan.apply_repoints(session, world.project, [move], [PREFIX])
+            return await _apply(world, session, [move])
 
     assert asyncio.run(go()) == 0
     assert world.row(key)[0] == key

@@ -12,7 +12,8 @@ photo holds is an *unknown* one.
   SHA-256 as a gone photo means the file moved: the photo's ``storage_key`` and, when it names the old
   file, ``source_identifier`` are repointed together, under the photo lock and re-read under it, and
   only a key under a source root is touched. Two new files with one content repoint the photo to one
-  of them; no photo is ever created here.
+  of them; no photo is ever created here. The old key's exported sidecar is removed in the same
+  transaction (``apply_repoints``).
 * A gone photo no file took the place of is ``missing``. Its derived files, labels and rows stay.
 
 **The unmounted root (ruling K3).** A root that is unreachable (not a directory, or outside every
@@ -41,11 +42,14 @@ from src.db.repos.library_files import photos_after
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photos import (
     Repoint,
+    keys_still_held,
     load_photos,
     photos_by_sha256,
     repoint_photos,
     set_source_state,
 )
+from src.db.repos.projects import get_by_id
+from src.domain.sidecar_tags import sidecar_relative
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 from src.services.jobs.bound import bound_job_project
@@ -255,10 +259,24 @@ async def _locked_current(
 
 
 async def apply_repoints(
-    session: AsyncSession, project_id: uuid.UUID, moves: Sequence[Move], prefixes: Sequence[str]
+    session: AsyncSession,
+    client: PhotoPathClient,
+    project_id: uuid.UUID,
+    project_key: int,
+    moves: Sequence[Move],
+    prefixes: Sequence[str],
 ) -> int:
     """Repoint the photos of ``moves`` under their locks, in one statement; the number of photos
-    repointed."""
+    repointed.
+
+    An exported sidecar is named by the photo's key (``sidecars/<root>/<path>.xmp``), so a photo that
+    follows its file would leave the sidecar of its old key behind, with its caption, keywords and place,
+    for the next file at that path to inherit. The same transaction removes it, before the commit and
+    through the front (the one writer of derived files, so nothing is written to a source folder). A
+    failed call rolls the repoint back and the next scan retries it; a sidecar removed for a repoint
+    that then fails to commit is only made again by the next export, from the database. A key another
+    photo still holds (another frame of the file) keeps its sidecar.
+    """
     target = {pk: move for move in moves for pk in move.photo_keys}
     rows = await _locked_current(
         session, project_id, {pk: move.old_key for pk, move in target.items()}, prefixes
@@ -274,7 +292,12 @@ async def apply_repoints(
         for row in rows
         if _under(target[row.photo_key].new_key, prefixes)
     ]
-    return len(await repoint_photos(session, project_id, repoints))
+    done = await repoint_photos(session, project_id, repoints)
+    left = {r.old_key for r in repoints if r.photo_key in done}
+    left -= await keys_still_held(session, project_id, sorted(left))
+    if left:
+        await client.forget_derived(project_key, paths=[sidecar_relative(k) for k in sorted(left)])
+    return len(done)
 
 
 async def apply_state(
@@ -356,6 +379,12 @@ async def _repoint(
     for g in gone:
         by_key.setdefault(g.key, []).append(g)
     candidates = await _candidates(unknown, gone)
+    async with ctx.session() as session:
+        record = await get_by_id(session, project_id)
+    if record is None:
+        msg = f'project {project_id} is gone'
+        raise LookupError(msg)
+    project_key = record.lock_key
     for start in range(0, len(candidates), CHUNK):
         if ctx.cancelled():
             break
@@ -374,7 +403,9 @@ async def _repoint(
             fingerprints, {sha: pk for sha, (pk, _) in held.items()}, by_photo, by_key, claimed
         )
         async with ctx.session() as session:
-            tally.repointed += await apply_repoints(session, project_id, moves, prefixes)
+            tally.repointed += await apply_repoints(
+                session, client, project_id, project_key, moves, prefixes
+            )
         await ctx.progress(tally.repointed, len(candidates), STEP_REPOINT, tally.counters())
     return claimed
 
