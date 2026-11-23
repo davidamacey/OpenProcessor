@@ -141,10 +141,19 @@ def facet_sql(name: str, where: Sequence[str], *, limit_param: str) -> str:
 
 @dataclass(frozen=True)
 class Order:
-    """A library order: its keyset sort and the index that serves it."""
+    """A library order: its keyset sort and the index that serves it. ``join`` is the join term of
+    an order over another table (``{album}`` stands for the bound album key): it is also the
+    membership test, so a list in that order holds exactly the album's photos."""
 
     sort: SortSpec
     index: str
+    join: str | None = None
+
+
+ALBUM_MEMBERS_JOIN = (
+    "JOIN membership_state m ON m.entity_key = {album} AND m.subject_kind = 'photo' "
+    'AND m.subject_key = s.photo_key AND m.project_id = s.project_id'
+)
 
 
 _TAKEN = SortKey('s.taken_local', 'timestamp', 'desc', nullable=True)
@@ -167,6 +176,28 @@ ORDERS: dict[str, Order] = {
             tiebreak_kind='bigint',
         ),
         'ix_photo_state_trashed',
+    ),
+    # lane L-A5: an album's "oldest first", the timeline index read backwards (its missing times
+    # first, as the planner matches them)
+    'taken_asc': Order(
+        sort_spec(
+            'taken_asc',
+            [SortKey('s.taken_local', 'timestamp', 'asc', nullable=True, nulls_first=True)],
+            tiebreak='s.photo_key',
+            tiebreak_kind='bigint',
+        ),
+        'ix_photo_state_taken',
+    ),
+    # lane L-A5: an album's photos in the person's order; a member without a position comes last
+    'album_position': Order(
+        sort_spec(
+            'album_position',
+            [SortKey('m.position', 'numeric', 'asc', nullable=True)],
+            tiebreak='m.subject_key',
+            tiebreak_kind='bigint',
+        ),
+        'ix_membership_state_position',
+        ALBUM_MEMBERS_JOIN,
     ),
 }
 
@@ -299,15 +330,20 @@ def segment_order(sort: SortSpec, seg: Segment, *, reverse: bool = False) -> str
     terms = order_terms(sort, seg, reverse=reverse).split(', ')
     nullable = sort.nullable_index
     if nullable is not None and seg == 'v':
-        terms[nullable] += ' NULLS FIRST' if reverse else ' NULLS LAST'
+        first = sort.keys[nullable].nulls_first != reverse
+        terms[nullable] += ' NULLS FIRST' if first else ' NULLS LAST'
     return ', '.join(terms)
 
 
-def page_sql(where: Sequence[str], sort: SortSpec, seg: Segment, *, limit_param: str) -> str:
+def page_sql(
+    where: Sequence[str], sort: SortSpec, seg: Segment, *, limit_param: str, joins: str = ''
+) -> str:
     """One segment of a page: the keys of up to ``:limit_param`` photos in the order of ``sort``,
-    with the sort's columns ``k0..`` so the last row mints the next cursor."""
+    with the sort's columns ``k0..`` so the last row mints the next cursor. ``joins`` is the order's
+    join term (:attr:`Order.join`, bound)."""
+    joined = f' {joins}' if joins else ''
     return (
-        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s{joined} '  # nosec B608  constant fragments; values are bound
         f'WHERE {" AND ".join(where)} ORDER BY {segment_order(sort, seg)} LIMIT :{limit_param}'
     )
 
@@ -325,9 +361,11 @@ def row_sql(
     )
 
 
-def capped_count_sql(where: Sequence[str], *, cap_param: str) -> str:
-    """How many photos ``where`` keeps, stopping at ``:cap_param`` rows."""
-    inner = f'SELECT 1 FROM photo_state s WHERE {" AND ".join(where)} LIMIT :{cap_param}'  # nosec B608  constant fragments; values are bound
+def capped_count_sql(where: Sequence[str], *, cap_param: str, joins: str = '') -> str:
+    """How many photos ``where`` keeps (through the order's ``joins``), stopping at ``:cap_param``
+    rows."""
+    joined = f' {joins}' if joins else ''
+    inner = f'SELECT 1 FROM photo_state s{joined} WHERE {" AND ".join(where)} LIMIT :{cap_param}'  # nosec B608  constant fragments; values are bound
     return f'SELECT count(*) FROM ({inner}) t'  # nosec B608  constant fragments
 
 
@@ -353,6 +391,7 @@ def summary_buckets_sql(vis_param: str) -> str:
 
 
 __all__ = [
+    'ALBUM_MEMBERS_JOIN',
     'FACET_PENDING',
     'FAMILIES',
     'ORDERS',
