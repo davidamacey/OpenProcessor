@@ -15,16 +15,22 @@ from sqlalchemy import text
 
 from src.db.queries.library_filter import facet_sql, refuse_pending_facets
 from src.db.session import project_tx
+from src.domain.country_names import country_name
 from src.schemas.curation.library_organise import Facets, FacetValue
 from src.services.library import query, timeline
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Callable
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.schemas.curation.library_organise import FacetField, FacetsQuery
+
+
+# a facet whose label the database cannot spell (``geo_places`` holds towns, not country names)
+_NAMED: dict[str, Callable[[str], str]] = {'place_country': country_name}
 
 
 async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -> Facets:
@@ -47,7 +53,8 @@ async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -
             sql = facet_sql(field, built.where, limit_param='facet_lim')
             rows = (await session.execute(text(sql), params)).all()
             out[field] = [
-                FacetValue(value=str(v), label=str(lb), count=int(n)) for v, lb, n in rows
+                FacetValue(value=str(v), label=_NAMED.get(field, str)(str(lb)), count=int(n))
+                for v, lb, n in rows
             ]
     return Facets(fields=out)
 

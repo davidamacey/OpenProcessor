@@ -27,6 +27,8 @@ from src.db.queries.library_filter import (
     location,
     media,
     objects,
+    place,
+    text,
     time,
     visibility,
 )
@@ -85,6 +87,10 @@ FAMILIES: dict[str, LibraryFamily] = {
         objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
     ),
     'media': LibraryFamily(media.FIELDS, media.clauses, media.condition, media.RULE_FIELDS),
+    'place': LibraryFamily(
+        place.FIELDS, place.clauses, place.condition, place.RULE_FIELDS, place.FACETS
+    ),
+    'text': LibraryFamily(text.FIELDS, text.clauses, text.condition, text.RULE_FIELDS),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
@@ -93,16 +99,13 @@ REGISTRY_FIELDS = frozenset({'smart_album'})
 
 # family -> the filter fields it will answer; the lane named beside each fills it.
 PENDING: dict[str, tuple[str, ...]] = {
-    # lane L-A6
-    'place': ('place',),
-    'text': ('text',),
     # lane L-P2 (the people slot, INTERFACE section 5)
     'people': ('person', 'person_any'),
 }
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)
-FACET_PENDING: dict[str, str] = {'place_country': 'place', 'person': 'people'}
+FACET_PENDING: dict[str, str] = {'person': 'people'}
 
 
 def facet_fields() -> dict[str, FacetSpec]:
