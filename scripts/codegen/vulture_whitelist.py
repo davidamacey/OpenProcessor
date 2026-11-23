@@ -287,3 +287,5 @@ _.kept_preview  # src/services/erasure/kept.py read-only dry run of what an eras
 _.person_chain  # src/services/face_identity/persons.py a person and the persons merged into it: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.faces_of_person  # src/services/face_identity/persons.py the faces forget counts and erases: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.OPERATION_SENTENCES  # src/domain/library_operations.py the served line of each kind: first caller lane L-A1 (chapter 4), the operations list of its next commit; entry removed by that commit
+_.state_note  # src/domain/video_playback.py the served sentence of a mode and state: first caller lane L-V3b step 3 (chapter 4); entry removed by that commit
+_.unavailable_note  # src/domain/video_playback.py the served sentence of a video that cannot be played: first caller lane L-V3b step 3 (chapter 4); entry removed by that commit
