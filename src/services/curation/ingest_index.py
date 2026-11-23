@@ -31,7 +31,6 @@ the others. A pool timeout and a lost connection raise (the request answers 503)
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -39,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
-from src.clients.photo_path import key_path
+from src.clients.photo_path import PhotoPathCallError, PhotoPathError, get_photo_path_client
 from src.config.project_context import current_project, current_project_key
 from src.core.logging import get_logger
 from src.db.repos.analysers import LedgerEntry, record_ledger, renditions_analyser
@@ -409,16 +408,22 @@ class PhotoStore:
 async def _originals_gone(lock_key: int, rows: Sequence[NewPhoto]) -> set[str]:
     """The image ids of the rows naming a kept original of the project that is no longer in the
     store. Called under the originals' locks: an erase that forgot one has committed, and none can
-    forget one until this transaction ends. A store with no local directory raises
-    (``RootNotConfiguredError``): a kept original that cannot be looked up is not recorded."""
+    forget one until this transaction ends. The front looks the originals up in its store, a local
+    folder or an object store alike; a lookup it cannot answer raises, so a kept original that
+    cannot be looked up is not recorded."""
     kept = {r.image_id: r.storage_key for r in rows if original_sha(r.storage_key, lock_key)}
     if not kept:
         return set()
-
-    def gone() -> set[str]:
-        return {image_id for image_id, key in kept.items() if not key_path(key).is_file()}
-
-    return await asyncio.to_thread(gone)
+    answers = await get_photo_path_client().originals_present(lock_key, list(kept.values()))
+    gone: set[str] = set()
+    for image_id, answer in zip(kept, answers, strict=True):
+        if isinstance(answer, PhotoPathError):
+            raise PhotoPathCallError(
+                f'cannot look up the kept original {answer.key}: {answer.kind}: {answer.detail}'
+            )
+        if not answer:
+            gone.add(image_id)
+    return gone
 
 
 async def store_new_photos(

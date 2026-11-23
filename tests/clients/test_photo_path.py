@@ -199,6 +199,46 @@ async def test_keep_sends_rust_keys_and_answers_python_keys() -> None:
 
 
 @pytest.mark.asyncio
+async def test_originals_present_sends_rust_keys_and_maps_each_entry_in_order() -> None:
+    bodies: list[Any] = []
+    held, missing, foreign = (f'store/projects/{p}/originals/ab/{SHA}' for p in (12, 12, 9))
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'key': f'projects/12/originals/ab/{SHA}', 'present': True},
+                    {'key': f'projects/12/originals/ab/{SHA}', 'present': False},
+                    {
+                        'key': f'projects/9/originals/ab/{SHA}',
+                        'error': {'kind': 'not_allowed', 'detail': 'another project'},
+                    },
+                ]
+            },
+        )
+
+    got = await _client(handler).originals_present(12, [held, missing, foreign])
+
+    assert bodies == [
+        (
+            '/internal/photo-path/v1/originals_present',
+            {
+                'project_key': 12,
+                'keys': [f'projects/12/originals/ab/{SHA}'] * 2
+                + [f'projects/9/originals/ab/{SHA}'],
+            },
+        )
+    ]
+    assert got == [
+        True,
+        False,
+        PhotoPathError(key=foreign, kind='not_allowed', detail='another project'),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_forget_originals_forms() -> None:
     bodies: list[Any] = []
 

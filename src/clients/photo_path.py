@@ -542,6 +542,20 @@ class PhotoPathClient:
             for e, k in zip(entries, keys, strict=True)
         ]
 
+    async def originals_present(
+        self, project_key: int, keys: Sequence[str]
+    ) -> list[bool | PhotoPathError]:
+        """Whether each kept original of the project is in the durable store, in input order.
+
+        The front looks each key up in the store it holds (a ``head`` of the object), local folder
+        or object store alike. A key that is not an original of ``project_key`` is a
+        :class:`PhotoPathError` value, as is a lookup the store could not answer.
+        """
+        entries = await self._results(
+            'originals_present', {'project_key': project_key}, 'keys', [rust_key(k) for k in keys]
+        )
+        return [_error_of(e, k) or bool(e['present']) for e, k in zip(entries, keys, strict=True)]
+
     async def forget_originals(self, project_key: int, keys: Sequence[str] | None = None) -> int:
         """Remove kept originals; ``None`` removes every original of the project. Returns the count."""
         if keys is None:
