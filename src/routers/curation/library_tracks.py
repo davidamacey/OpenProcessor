@@ -56,10 +56,9 @@ async def get_track_route(
     track_id: str, session: DbSessionDep, query: Annotated[TrackQuery, Query()]
 ) -> Track:
     """One track: its card, its line, a page of points and the photos taken along it."""
+    wanted = wire_uuid('track', track_id)
     try:
-        found = await service.track_detail(
-            session, current_project_id(), wire_uuid('track', track_id), query
-        )
+        found = await service.track_detail(session, current_project_id(), wanted, query)
     except CursorError as exc:
         raise cursor_refused(exc) from exc
     if found is None:
