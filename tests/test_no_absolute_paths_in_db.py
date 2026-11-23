@@ -39,6 +39,13 @@ NOT_STORAGE_KEYS = frozenset(
         'model_prefix',
         # the compared datasets' ids joined by commas, never a path
         'eval_dataset_key',
+        # integer keys of a video, a track, an entity and its parent (claim, track and entity rows)
+        'video_key',
+        'track_key',
+        'entity_key',
+        'parent_key',
+        # the keyset cursor's integer photo key in a raw statement's bind parameters
+        'after_key',
     }
 )
 
@@ -127,6 +134,8 @@ def test_planted_violation_fails(tmp_path: Path, line: str) -> None:
         'artifact_storage_key: str | None',
         'row.idempotency_key = request_id',
         'stmt = insert(T).values(lock_key=k, name=n)',
+        'stmt = insert(T).values(video_key=k, track_key=t)',
+        'params.update(after_at=a[0], after_key=a[1])',
     ],
 )
 def test_builders_none_and_other_keys_pass(tmp_path: Path, line: str) -> None:
