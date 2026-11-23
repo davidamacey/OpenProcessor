@@ -1,0 +1,418 @@
+"""The ``library_source_scan`` job: a library's photos follow their files when a person moves, renames
+or deletes them in the source folders (chapter 4, N10). Nothing under a source folder is written.
+
+For each folder source the scan lists the file names under the root (names only; the walk of the
+ingest) and reads the stored photos whose key starts with the root's key prefix, by keyset on
+``photo_key``. A stored key with no file is a *gone* candidate, confirmed with one ``stat`` (a listing
+that missed a file, a permission error and a symlink never make a photo missing); a listed file no
+photo holds is an *unknown* one.
+
+* A photo whose file is back is ``present`` again.
+* A file with the size of a gone photo is fingerprinted by the Rust front (``fingerprint``); the same
+  SHA-256 as a gone photo means the file moved: the photo's ``storage_key`` and, when it names the old
+  file, ``source_identifier`` are repointed together, under the photo lock and re-read under it, and
+  only a key under a source root is touched. Two new files with one content repoint the photo to one
+  of them; no photo is ever created here.
+* A gone photo no file took the place of is ``missing``. Its derived files, labels and rows stay.
+
+**The unmounted root (ruling K3).** A root that is unreachable (not a directory, or outside every
+configured root), or that lists no file while photos of it are ``present``, is skipped with no change
+and named in the result's ``root_unmounted``. A source has no marker file (sources are read-only), so
+the signal is the listing itself; the scan never marks a whole root missing.
+
+Photos only: videos and members keep the ``source_state`` the metadata scan gives them.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+from src.clients.photo_path import (
+    PhotoPathError,
+    UnservablePathError,
+    file_key,
+    get_photo_path_client,
+    key_path,
+)
+from src.db.repos.library_files import photos_after
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.photos import load_photos, photos_by_sha256, repoint_photo, set_source_state
+from src.services.curation.bulk_ingest.sources import list_sources
+from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
+from src.services.jobs.bound import bound_job_project
+from src.tasks.runtime.context import JobResult
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Iterable, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.clients.photo_path import PhotoPathClient
+    from src.db.repos.photos import PhotoRow
+    from src.services.curation.bulk_ingest.sources import IngestSource
+    from src.tasks.runtime.context import JobContext
+
+CHUNK: Final = 500
+STAT_CHUNK: Final = 2000
+STEP_READ: Final = 'read'
+STEP_REPOINT: Final = 'repoint'
+PRESENT: Final = 'present'
+MISSING: Final = 'missing'
+
+
+@dataclass
+class Tally:
+    """What a scan did; ``failed`` files could not be fingerprinted and are tried again next scan."""
+
+    repointed: int = 0
+    missing: int = 0
+    present_again: int = 0
+    failed: int = 0
+    root_unmounted: list[str] = field(default_factory=list)
+
+    def counters(self) -> dict[str, Any]:
+        """The job's counters and result: what changed, and the roots that were left alone."""
+        return {
+            'repointed': self.repointed,
+            'missing': self.missing,
+            'present_again': self.present_again,
+            'failed': self.failed,
+            'root_unmounted': list(self.root_unmounted),
+        }
+
+
+@dataclass(frozen=True)
+class Root:
+    name: str
+    path: Path
+    prefix: str
+    extensions: frozenset[str]
+
+
+@dataclass(frozen=True)
+class Gone:
+    """A stored photo whose key names no listed file."""
+
+    photo_key: int
+    key: str
+    size: int
+    state: str
+
+
+@dataclass
+class Reading:
+    """One root read: ``unknown`` starts as the whole listing and loses every key a photo holds."""
+
+    listing: frozenset[str]
+    unknown: set[str] = field(init=False)
+    gone: list[Gone] = field(default_factory=list)
+    back: dict[int, str] = field(default_factory=dict)
+    holds_present: bool = False
+
+    def __post_init__(self) -> None:
+        self.unknown = set(self.listing)
+
+    def take(self, rows: Iterable[PhotoRow]) -> None:
+        for row in rows:
+            self.holds_present |= row.source_state == PRESENT
+            if row.storage_key in self.listing:
+                self.unknown.discard(row.storage_key)
+                if row.source_state != PRESENT:
+                    self.back[row.photo_key] = row.storage_key
+            else:
+                self.gone.append(
+                    Gone(row.photo_key, row.storage_key, row.size_bytes, row.source_state)
+                )
+
+
+@dataclass(frozen=True)
+class Move:
+    """Every photo that held ``old_key`` (the frames of one file) and the key their file has now."""
+
+    old_key: str
+    new_key: str
+    photo_keys: tuple[int, ...]
+
+
+def list_root(root: Root, should_stop: object) -> frozenset[str] | None:
+    """The keys of the files under ``root`` (blocking), or ``None`` when it is not a directory. A
+    directory the walk could not read lists less; every key it then misses is confirmed by ``stat``."""
+    if not root.path.is_dir():
+        return None
+    keys: set[str] = set()
+    for path in iter_image_paths(
+        root.path,
+        root.extensions,
+        stats=WalkStats(),
+        should_stop=should_stop,  # type: ignore[arg-type]
+    ):
+        try:
+            keys.add(file_key(str(path)))
+        except UnservablePathError:
+            continue
+    return frozenset(keys)
+
+
+def _stat_all(keys: Sequence[str]) -> dict[str, int | None]:
+    """Size of each file, ``None`` when it does not exist; a key whose state cannot be read (a
+    permission error) is left out, so the caller changes nothing for it."""
+    found: dict[str, int | None] = {}
+    for key in keys:
+        try:
+            found[key] = key_path(key).stat().st_size
+        except (FileNotFoundError, NotADirectoryError):
+            found[key] = None
+        except (OSError, UnservablePathError):
+            continue
+    return found
+
+
+def _under(key: str, prefixes: Sequence[str]) -> bool:
+    return any(key.startswith(prefix) for prefix in prefixes)
+
+
+def root_of(source: IngestSource) -> Root | None:
+    """The root of a folder source, ``None`` when its path is outside every configured root."""
+    try:
+        prefix = file_key(str(Path(source.path) / 'x')).removesuffix('x')
+    except UnservablePathError:
+        return None
+    return Root(
+        source.name, Path(source.path), prefix, frozenset(e.lower() for e in source.extensions)
+    )
+
+
+async def _read_root(
+    ctx: JobContext, project_id: uuid.UUID, root: Root, tally: Tally
+) -> Reading | None:
+    """The stored photos of ``root`` against its files, or ``None`` when the root is skipped."""
+    listing = await asyncio.to_thread(list_root, root, ctx.cancelled)
+    if listing is None:
+        tally.root_unmounted.append(root.name)
+        return None
+    reading = Reading(listing)
+    after = 0
+    while True:
+        async with ctx.session() as session:
+            page = await photos_after(session, project_id, after, key_prefix=root.prefix)
+            rows = await load_photos(session, project_id, [key for key, _ in page])
+        if not page:
+            break
+        after = page[-1][0]
+        reading.take(rows)
+    if not listing and reading.holds_present:
+        tally.root_unmounted.append(root.name)
+        return None
+    await _confirm_gone(reading)
+    return reading
+
+
+async def _confirm_gone(reading: Reading) -> None:
+    """Keep as gone only the photos whose file a ``stat`` cannot find; a file that is there after all
+    is present (``back`` when the photo held another state), an unreadable one changes nothing."""
+    keys = sorted({g.key for g in reading.gone})
+    sizes: dict[str, int | None] = {}
+    for start in range(0, len(keys), STAT_CHUNK):
+        sizes.update(await asyncio.to_thread(_stat_all, keys[start : start + STAT_CHUNK]))
+    gone = []
+    for g in reading.gone:
+        if g.key not in sizes:
+            continue
+        if sizes[g.key] is None:
+            gone.append(g)
+        elif g.state != PRESENT:
+            reading.back[g.photo_key] = g.key
+    reading.gone = gone
+
+
+async def _locked_current(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    expected: dict[int, str],
+    prefixes: Sequence[str],
+) -> list[PhotoRow]:
+    """Lock the photos (``FOR NO KEY UPDATE``, key order, rank 5) and read them again under the lock:
+    the rows that still hold the key we found them at, under a source root. An erased photo is gone
+    from the answer; a photo another writer repointed is left alone."""
+    locked = await lock_photos(session, expected)
+    rows = await load_photos(session, project_id, locked)
+    return [
+        r
+        for r in rows
+        if r.storage_key == expected[r.photo_key] and _under(r.storage_key, prefixes)
+    ]
+
+
+async def apply_repoints(
+    session: AsyncSession, project_id: uuid.UUID, moves: Sequence[Move], prefixes: Sequence[str]
+) -> int:
+    """Repoint the photos of ``moves`` under their locks; the number of photos repointed."""
+    target = {pk: move for move in moves for pk in move.photo_keys}
+    rows = await _locked_current(
+        session, project_id, {pk: move.old_key for pk, move in target.items()}, prefixes
+    )
+    done = 0
+    for row in rows:
+        move = target[row.photo_key]
+        if _under(move.new_key, prefixes) and await repoint_photo(
+            session,
+            project_id,
+            row.photo_key,
+            old_key=move.old_key,
+            new_key=move.new_key,
+            old_path=str(key_path(move.old_key)),
+            new_path=str(key_path(move.new_key)),
+        ):
+            done += 1
+    return done
+
+
+async def apply_state(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    expected: dict[int, str],
+    prefixes: Sequence[str],
+    state: str,
+) -> int:
+    """Set ``state`` on the photos that still hold their key, under their locks."""
+    rows = await _locked_current(session, project_id, expected, prefixes)
+    return await set_source_state(session, project_id, [r.photo_key for r in rows], state)
+
+
+async def _set_states(
+    ctx: JobContext,
+    project_id: uuid.UUID,
+    expected: dict[int, str],
+    prefixes: Sequence[str],
+    state: str,
+) -> int:
+    keys = sorted(expected)
+    changed = 0
+    for start in range(0, len(keys), CHUNK):
+        chunk = {k: expected[k] for k in keys[start : start + CHUNK]}
+        async with ctx.session() as session:
+            changed += await apply_state(session, project_id, chunk, prefixes, state)
+    return changed
+
+
+async def _candidates(unknown: set[str], gone: Sequence[Gone]) -> list[str]:
+    """The unknown files with the size of some gone photo (names and sizes only; the rest cannot be
+    the moved file and is never read)."""
+    wanted = {g.size for g in gone}
+    ordered = sorted(unknown)
+    found: list[str] = []
+    for start in range(0, len(ordered), STAT_CHUNK):
+        chunk = ordered[start : start + STAT_CHUNK]
+        sizes = await asyncio.to_thread(_stat_all, chunk)
+        found.extend(key for key in chunk if sizes.get(key) in wanted)
+    return found
+
+
+def _moves(
+    fingerprints: dict[str, str],
+    holders: dict[bytes, int],
+    by_photo: dict[int, Gone],
+    by_key: dict[str, list[Gone]],
+    claimed: set[str],
+) -> list[Move]:
+    """``fingerprints`` is ``{new key: sha256 hex}`` and ``holders`` ``{sha256: photo_key}``. A gone
+    photo takes the first (key order) file of its content; an old key is moved once."""
+    moves: list[Move] = []
+    for new_key, sha in sorted(fingerprints.items()):
+        holder = holders.get(bytes.fromhex(sha))
+        gone = by_photo.get(holder) if holder is not None else None
+        if gone is None or gone.key in claimed or gone.key == new_key:
+            continue
+        claimed.add(gone.key)
+        moves.append(Move(gone.key, new_key, tuple(sorted(g.photo_key for g in by_key[gone.key]))))
+    return moves
+
+
+async def _repoint(
+    ctx: JobContext,
+    client: PhotoPathClient,
+    project_id: uuid.UUID,
+    gone: Sequence[Gone],
+    unknown: set[str],
+    prefixes: Sequence[str],
+    tally: Tally,
+) -> set[str]:
+    """Find the files the gone photos moved to and repoint the photos; the old keys repointed."""
+    claimed: set[str] = set()
+    if not gone or not unknown:
+        return claimed
+    by_photo = {g.photo_key: g for g in gone}
+    by_key: dict[str, list[Gone]] = {}
+    for g in gone:
+        by_key.setdefault(g.key, []).append(g)
+    candidates = await _candidates(unknown, gone)
+    for start in range(0, len(candidates), CHUNK):
+        if ctx.cancelled():
+            break
+        keys = candidates[start : start + CHUNK]
+        fingerprints: dict[str, str] = {}
+        for key, found in zip(keys, await client.fingerprint(keys), strict=True):
+            if isinstance(found, PhotoPathError):
+                tally.failed += 1
+            else:
+                fingerprints[key] = found.sha256
+        async with ctx.session() as session:
+            held = await photos_by_sha256(
+                session, project_id, [bytes.fromhex(s) for s in fingerprints.values()]
+            )
+        moves = _moves(
+            fingerprints, {sha: pk for sha, (pk, _) in held.items()}, by_photo, by_key, claimed
+        )
+        async with ctx.session() as session:
+            tally.repointed += await apply_repoints(session, project_id, moves, prefixes)
+        await ctx.progress(tally.repointed, len(candidates), STEP_REPOINT, tally.counters())
+    return claimed
+
+
+async def scan_sources(
+    ctx: JobContext,
+    client: PhotoPathClient,
+    project_id: uuid.UUID,
+    sources: Sequence[IngestSource],
+) -> JobResult:
+    """The scan of the given folder sources of one library."""
+    tally = Tally()
+    roots: list[Root] = []
+    for source in sources:
+        if (root := root_of(source)) is None:
+            tally.root_unmounted.append(source.name)
+        else:
+            roots.append(root)
+    gone: list[Gone] = []
+    back: dict[int, str] = {}
+    unknown: set[str] = set()
+    prefixes: list[str] = []
+    for root in roots:
+        if ctx.cancelled():
+            return JobResult({'cancelled': True})
+        if (reading := await _read_root(ctx, project_id, root, tally)) is None:
+            continue
+        prefixes.append(root.prefix)
+        gone += reading.gone
+        back |= reading.back
+        unknown |= reading.unknown
+        await ctx.progress(len(gone), None, STEP_READ, tally.counters())
+    tally.present_again += await _set_states(ctx, project_id, back, prefixes, PRESENT)
+    moved = await _repoint(ctx, client, project_id, gone, unknown, prefixes, tally)
+    if ctx.cancelled():
+        return JobResult({'cancelled': True})
+    lost = {g.photo_key: g.key for g in gone if g.state != MISSING and g.key not in moved}
+    tally.missing += await _set_states(ctx, project_id, lost, prefixes, MISSING)
+    return JobResult(tally.counters(), with_errors=tally.failed > 0)
+
+
+async def run(ctx: JobContext) -> JobResult:
+    """``library_source_scan``: every folder source of the project."""
+    async with bound_job_project(ctx) as project_id:
+        sources = [s for s in await list_sources() if s.backend == 'folder']
+        return await scan_sources(ctx, get_photo_path_client(), project_id, sources)

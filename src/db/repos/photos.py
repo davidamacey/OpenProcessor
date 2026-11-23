@@ -20,6 +20,7 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Select,
+    case,
     column,
     exists,
     func,
@@ -70,7 +71,9 @@ __all__ = [
     'photo_page',
     'photos_by_sha256',
     'photos_by_sha256_statement',
+    'repoint_photo',
     'set_content_sha256',
+    'set_source_state',
 ]
 
 
@@ -451,3 +454,56 @@ async def known_source_identifiers(
         for row in rows:
             found.setdefault(row.source_identifier, to_wire(row.image_id))
     return found
+
+
+async def repoint_photo(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_key: int,
+    *,
+    old_key: str,
+    new_key: str,
+    old_path: str,
+    new_path: str,
+) -> bool:
+    """Point a photo at the file it moved to: ``storage_key`` and ``source_state`` ``present``, and
+    ``source_identifier`` too when it names the old file (by its path or its key), so the folder walk
+    does not take the new path for an unseen file. An identifier that names something else (a client
+    id, an object reference) is left. One statement on the primary key; it matches only while the
+    photo still holds ``old_key``, so a caller that locked the photo and re-read it cannot overwrite
+    a newer key."""
+    identifier = case(
+        (Photo.source_identifier == old_path, new_path),
+        (Photo.source_identifier == old_key, new_key),
+        else_=Photo.source_identifier,
+    )
+    result = await session.execute(
+        update(Photo)
+        .where(
+            Photo.project_id == project_id,
+            Photo.photo_key == photo_key,
+            Photo.storage_key == old_key,
+        )
+        .values(storage_key=new_key, source_identifier=identifier, source_state='present')
+    )
+    return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def set_source_state(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int], state: str
+) -> int:
+    """Set ``source_state`` on the photos among ``photo_keys`` that hold another state (the primary
+    key; a row already in ``state`` is not written). The number of rows changed."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return 0
+    result = await session.execute(
+        update(Photo)
+        .where(
+            Photo.project_id == project_id,
+            any_of(Photo.photo_key, wanted),
+            Photo.source_state != state,
+        )
+        .values(source_state=state)
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]
