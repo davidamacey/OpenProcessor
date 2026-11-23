@@ -232,7 +232,26 @@ def _person_groups(
     faces = {g: [world.faces[r].face_key for r in rows] for g, rows in groups.items()}
     gated_keys = set(keys_of)
     previous = {f: p for f, p in world.previous.items() if f in gated_keys}
-    return groups, rules.stable_person_keys(faces, previous, world.anchors)
+    keys = rules.stable_person_keys(faces, previous, world.anchors)
+    kept = _without_refusals(world, groups, keys)
+    return kept, {g: keys[g] for g in kept}
+
+
+def _without_refusals(
+    world: World, groups: dict[int, list[int]], keys: dict[int, int | None]
+) -> dict[int, list[int]]:
+    """The groups less each face that refused the group's person. The merge blocks a refusal only
+    against an anchored person, so a face can merge into the group of a machine person it refused
+    and the group keep that person's key by overlap; such a face is scored instead, where its
+    refusal holds. A group left below three faces with no anchor is no person."""
+    out: dict[int, list[int]] = {}
+    for g, rows in groups.items():
+        person = keys[g]
+        kept = [r for r in rows if person not in world.refused.get(world.faces[r].face_key, set())]
+        anchored = any(world.faces[r].face_key in world.anchors for r in kept)
+        if kept and (len(kept) >= rules.MIN_PERSON_FACES or anchored):
+            out[g] = kept
+    return out
 
 
 def plan_people(world: World, closed: set[int]) -> Plan:

@@ -29,6 +29,7 @@ TASK_FAMILIES = (
     'beat_schedule',
     'library_video',
     'library_people',
+    'library_scan',
     'clustering',
     'embedding_reindex',
     'near_dup',
