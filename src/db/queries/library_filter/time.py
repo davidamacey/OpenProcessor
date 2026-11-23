@@ -1,0 +1,129 @@
+"""The time family: when a photo was taken, on its effective wall-clock time ``s.taken_local``.
+
+Every condition starts with ``s.taken_local IS NOT NULL AND``: a photo with no date then tests
+FALSE, never NULL, so ``NOT`` keeps it (an AND with one FALSE operand is FALSE,
+https://www.postgresql.org/docs/18/functions-logical.html), and the range stays a plain comparison
+the timeline index ``ix_photo_state_taken`` serves.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from typing import TYPE_CHECKING, Any
+
+from src.domain.library_filter import parse_local
+from src.domain.library_rules_schema import RuleFieldSpecRow
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.db.queries.item_filter.scope import Binder, FilterScope
+    from src.domain.library_filter import BucketRange, LibraryFilterSpec
+
+FIELDS = frozenset({'taken_from', 'taken_to', 'on_this_day'})
+RULE_FIELDS = (
+    RuleFieldSpecRow('taken_at', 'Date taken', 'date_range', ('between',)),
+    RuleFieldSpecRow('taken_within_days', 'Taken in the last days', 'number', ('lte',)),
+    RuleFieldSpecRow('on_this_day', 'On this day', 'bool', ('is',)),
+    RuleFieldSpecRow('year', 'Year', 'string_list', ('in',), facet=True),
+)
+
+_DATED = 's.taken_local IS NOT NULL'
+
+
+def _bound(value: Any, *, field: str, end: bool, b: Binder) -> str | None:
+    if value is None or value == '':
+        return None
+    if not isinstance(value, str):
+        msg = f'{field}: a date bound is an ISO date or local date-time string'
+        raise ValueError(msg)
+    stamp, is_date = parse_local(value, field=field)
+    if end and is_date:
+        return f's.taken_local < {b.bind(stamp + dt.timedelta(days=1), cast="timestamp")}'
+    op = '<=' if end else '>='
+    return f's.taken_local {op} {b.bind(stamp, cast="timestamp")}'
+
+
+def taken_between(start: Any, end: Any, b: Binder, *, field: str = 'taken_at') -> str:
+    """The photos taken from ``start`` to ``end`` (either may be empty); a date as ``end`` means
+    the whole day, a local date-time is inclusive."""
+    parts = [
+        p
+        for p in (
+            _bound(start, field=field, end=False, b=b),
+            _bound(end, field=field, end=True, b=b),
+        )
+        if p is not None
+    ]
+    if not parts:
+        msg = f'{field}: give a start, an end or both'
+        raise ValueError(msg)
+    return ' AND '.join([_DATED, *parts])
+
+
+def _on_this_day() -> str:
+    return (
+        f"{_DATED} AND date_part('month', s.taken_local) = date_part('month', LOCALTIMESTAMP) "
+        "AND date_part('day', s.taken_local) = date_part('day', LOCALTIMESTAMP)"
+    )
+
+
+def _years(value: Any) -> list[int]:
+    if not isinstance(value, list) or not value:
+        msg = 'year: give a list of years'
+        raise ValueError(msg)
+    try:
+        return sorted({int(str(v)) for v in value})
+    except ValueError as exc:
+        msg = f'year: {value!r} is not a list of years'
+        raise ValueError(msg) from exc
+
+
+def condition(field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str:
+    """One null-free test of this family (``scope`` is unused: time needs no lookup)."""
+    del scope
+    if field == 'taken_at' and op == 'between':
+        if not isinstance(value, list) or len(value) != 2:
+            msg = 'taken_at: between takes [start, end]'
+            raise ValueError(msg)
+        return f'({taken_between(value[0], value[1], b)})'
+    if field == 'taken_within_days' and op == 'lte':
+        if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+            msg = 'taken_within_days: give a number of days, 0 or more'
+            raise ValueError(msg)
+        days = b.bind(int(value), cast='integer')
+        return f'({_DATED} AND s.taken_local >= LOCALTIMESTAMP - make_interval(days => {days}))'
+    if field == 'on_this_day' and op == 'is':
+        return f'({_on_this_day()})' if value is True else f'(NOT ({_on_this_day()}))'
+    if field == 'year' and op == 'in':
+        years = b.bind(_years(value), cast='integer[]')
+        return f"({_DATED} AND date_part('year', s.taken_local)::integer = ANY({years}))"
+    msg = f'{field}: the operator {op!r} is not served'
+    raise ValueError(msg)
+
+
+def buckets_clause(buckets: Sequence[BucketRange], b: Binder) -> str:
+    """The photos inside any of ``buckets`` (an OR of day ranges; ``undated`` is
+    ``s.taken_local IS NULL``). An empty list matches nothing."""
+    tests: list[str] = []
+    for bucket in buckets:
+        if bucket.start is None or bucket.end is None:
+            tests.append('s.taken_local IS NULL')
+            continue
+        start = b.bind(dt.datetime.combine(bucket.start, dt.time()), cast='timestamp')
+        end = b.bind(dt.datetime.combine(bucket.end, dt.time()), cast='timestamp')
+        tests.append(f'(s.taken_local >= {start} AND s.taken_local < {end})')
+    if not tests:
+        return 'FALSE'
+    return tests[0] if len(tests) == 1 else '(' + ' OR '.join(tests) + ')'
+
+
+def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
+    """The time fields of ``f``, through :func:`condition` (a filter and a rule run the same SQL)."""
+    out: list[str] = []
+    if f.taken_from is not None or f.taken_to is not None:
+        out.append(condition('taken_at', 'between', [f.taken_from, f.taken_to], scope, b))
+    if f.on_this_day is not None:
+        out.append(condition('on_this_day', 'is', f.on_this_day, scope, b))
+    return out

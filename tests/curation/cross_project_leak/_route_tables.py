@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from curation.cross_project_leak._constants import (
     GEOMETRY_ITEM,
@@ -437,3 +437,14 @@ STREAMING_ROUTES: frozenset[str] = frozenset({f'{SCOPED}/events', f'{SCOPED}/pip
 UUID_JOB_ID: frozenset[tuple[str, str]] = frozenset(
     {('POST', '/train/promote/{job_id}'), ('POST', '/train/cancel/{job_id}')}
 )
+
+
+# --- library routes ({L} = /library/...), swept against the library world (_library_world.py) ------
+# A workspace project answers every one of them 409 project_not_library. Each route lane adds the rows
+# of its own routes, keyed like the tables above.
+LIBRARY_PREFIX = '/library/'
+# The request a library route needs to get past validation (``params`` or ``json``), given the
+# world's path parameters (``LibraryWorld.params()``).
+LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {}
+# Mutating library routes that write no row, with the reason.
+LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {}

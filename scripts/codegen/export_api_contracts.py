@@ -74,6 +74,7 @@ LIBRARY_WIRE_TS = Path('ts/libraryWire.ts')
 # One module per gallery phase; each lists its models in ``WIRE_MODELS``.
 LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_organise',
+    'src.schemas.curation.library_rules',
     'src.schemas.curation.library_metadata',
     'src.schemas.curation.library_people',
     'src.schemas.curation.library_video',
@@ -149,6 +150,19 @@ _DEF_REF_PREFIX = '#/$defs/'
 _TS_IDENT = re.compile(r'^[A-Za-z_$][A-Za-z0-9_$]*$')
 
 
+def _ts_map(schema: dict[str, Any], refs: set[str] | None) -> str:
+    """An ``object`` node: a map typed by its ``additionalProperties`` schema (``Partial`` over the
+    key enum when ``propertyNames`` closes the keys), else ``Record<string, unknown>``."""
+    values = schema.get('additionalProperties')
+    if not isinstance(values, dict) or not values:
+        return 'Record<string, unknown>'
+    value = ts_type(values, refs)
+    keys = schema.get('propertyNames', {}).get('enum')
+    if keys:
+        return f'Partial<Record<{" | ".join(json.dumps(k) for k in keys)}, {value}>>'
+    return f'Record<string, {value}>'
+
+
 def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
     """TypeScript type for one JSON-schema node (the subset pydantic emits
     for ``ItemDoc``). Unknown shapes raise rather than guess.
@@ -187,7 +201,7 @@ def ts_type(schema: dict[str, Any], refs: set[str] | None = None) -> str:
         inner = ts_type(schema.get('items', {}), refs)
         return f'({inner})[]' if ' | ' in inner else f'{inner}[]'
     if kind == 'object':
-        return 'Record<string, unknown>'
+        return _ts_map(schema, refs)
     raise ValueError(f'unsupported JSON schema type for TS export: {kind!r}')
 
 

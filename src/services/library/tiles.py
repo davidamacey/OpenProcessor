@@ -1,0 +1,95 @@
+"""The one tile builder of every library grid: a page of photo keys to ``PhotoTile`` rows.
+
+One statement per page: ``photo_state`` by its primary key, joined to ``photos`` (the wire id),
+``photo_derivatives`` (aspect, ThumbHash), ``photo_places`` (the locality of the alt text) and one
+lateral aggregate over the photo's files (``photo_files`` primary key, led by ``photo_key``). Every
+grid route (timeline, trash, album, smart album, search, place, person) builds its rows here; a
+``TrashTile`` or ``SearchTile`` adds its own fields to the answer.
+"""
+
+from __future__ import annotations
+
+import base64
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.config.project_context import project_api_base
+from src.domain.photo_alt import photo_alt
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_organise import PhotoTile
+from src.services.curation.image_facts import thumbnail_url
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.engine import RowMapping
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter.scope import FilterScope
+
+TILES_SQL = (
+    'SELECT s.photo_key, p.image_id, s.taken_local, s.favourite, s.pick, s.hidden, s.archived, '
+    's.trashed_at IS NOT NULL AS trashed, s.lat IS NOT NULL AS located, '
+    'COALESCE(d.aspect, p.width::real / p.height) AS aspect, d.thumbhash, pl.locality, '
+    'COALESCE(f.edited, false) AS edited, COALESCE(f.live, false) AS live, '
+    'COALESCE(f.raw, false) AS raw '
+    'FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '
+    'LEFT JOIN photo_derivatives d ON d.photo_key = s.photo_key '
+    'LEFT JOIN photo_places pl ON pl.photo_key = s.photo_key '
+    "LEFT JOIN LATERAL (SELECT bool_or(pf.role = 'edited' OR pf.recipe IS NOT NULL) AS edited, "
+    "bool_or(pf.role = 'motion') AS live, bool_or(pf.role = 'raw') AS raw "
+    'FROM photo_files pf WHERE pf.photo_key = s.photo_key) f ON true '
+    'WHERE s.photo_key = ANY(:keys) AND s.project_id = :project'
+)
+
+
+def _badges(row: RowMapping, *, serves_positions: bool) -> list[Any]:
+    flags = (
+        ('archived', row['archived']),
+        ('hidden', row['hidden']),
+        ('trashed', row['trashed']),
+        ('location', row['located'] and serves_positions),
+        ('edited', row['edited']),
+        ('live', row['live']),
+        ('raw', row['raw']),
+    )
+    return [name for name, on in flags if on]
+
+
+def _tile(row: RowMapping, prefix: str, *, serves_positions: bool) -> PhotoTile:
+    image_id = to_wire(row['image_id'])
+    taken = row['taken_local']
+    thumbhash = row['thumbhash']
+    return PhotoTile(
+        image_id=image_id,
+        aspect=float(row['aspect']),
+        thumbhash=None if thumbhash is None else base64.b64encode(thumbhash).decode(),
+        thumbnail_url=thumbnail_url(prefix, image_id),
+        taken_local=None if taken is None else taken.isoformat(),
+        favourite=row['favourite'],
+        pick=row['pick'],
+        badges=_badges(row, serves_positions=serves_positions),
+        alt=photo_alt(taken, row['locality']),
+    )
+
+
+async def tiles_for(
+    session: AsyncSession, scope: FilterScope, photo_keys: Sequence[int]
+) -> list[PhotoTile]:
+    """The tiles of ``photo_keys`` in the input order (a key of another project or with no row is
+    left out), read in one statement. ``scope`` carries the project and its ``location_policy``:
+    the ``location`` badge is served only where the policy serves positions (not ``drop``)."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(
+        text(TILES_SQL), {'keys': sorted(set(photo_keys)), 'project': scope.project_id}
+    )
+    by_key = {r['photo_key']: r for r in rows.mappings()}
+    prefix = project_api_base()
+    serves = scope.location_policy != 'drop'
+    return [_tile(by_key[k], prefix, serves_positions=serves) for k in photo_keys if k in by_key]
+
+
+__all__ = ['TILES_SQL', 'tiles_for']
