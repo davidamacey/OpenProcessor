@@ -1799,7 +1799,9 @@ verify_image_digests() {
                 echo "DRY: verify ${repo}@${digest} after pull"
                 continue
             fi
-            if ! image_repo_digests "$ref" | grep -qxF "${repo}@${digest}"; then
+            local pulled_digests
+            pulled_digests="$(image_repo_digests "$ref")" || true
+            if ! grep -qxF "${repo}@${digest}" <<<"$pulled_digests"; then
                 die "image digest mismatch for ${ref}: the pulled image is not the one images.lock pins" "$EXIT_VERIFY"
             fi
             IMAGE_DIGESTS+=("${repo}@${digest}")
@@ -2062,7 +2064,8 @@ run_health() {
         p="$(read_env_var "$ENV_FILE" GRAFANA_PORT)"
         if ! wait_http "http://${h}:${p}/api/health" 120; then
             fails+=("grafana not healthy: ./openprocessor logs grafana")
-        elif dc logs --no-color --tail 500 grafana 2>/dev/null | grep -qiE 'permission denied|failed to provision|failed to read'; then
+        elif grafana_logs="$(dc logs --no-color --tail 500 grafana 2>/dev/null)" || true
+            grep -qiE 'permission denied|failed to provision|failed to read' <<<"$grafana_logs"; then
             fails+=("grafana could not load its provisioning files: ./openprocessor logs grafana")
         fi
     fi
