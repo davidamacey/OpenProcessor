@@ -11,7 +11,6 @@ from types import SimpleNamespace
 
 _ = SimpleNamespace()
 
-
 # Framework hooks and protocols (called by name from outside this repo)
 _.do_GET  # http.server.BaseHTTPRequestHandler dispatches do_<VERB> by name
 _.do_POST  # http.server.BaseHTTPRequestHandler dispatches do_<VERB> by name
@@ -52,14 +51,12 @@ _.write_abs  # public writer API used by examples/bakeoff/*/converters.py, which
 # Wire and job-file fields (dataclass or pydantic fields written in code, serialised by asdict or model_dump under the same name)
 _.error_detail  # serialised to the wire or the job file by asdict/model_dump
 _.skipped_known  # serialised to the wire or the job file by asdict/model_dump
-_.walked  # serialised to the wire or the job file by asdict/model_dump
 _.holdout_frozen  # serialised to the wire or the job file by asdict/model_dump
 _.items_created  # serialised to the wire or the job file by asdict/model_dump
 _.items_noop  # serialised to the wire or the job file by asdict/model_dump
 _.items_reconciled_removed  # serialised to the wire or the job file by asdict/model_dump
 _.items_updated  # serialised to the wire or the job file by asdict/model_dump
 _.label_conflicts_locked  # serialised to the wire or the job file by asdict/model_dump
-_.labels_written  # serialised to the wire or the job file by asdict/model_dump
 _.parents_detected  # serialised to the wire or the job file by asdict/model_dump
 _.proposals_created  # serialised to the wire or the job file by asdict/model_dump
 _.proposals_merged  # serialised to the wire or the job file by asdict/model_dump
@@ -71,17 +68,13 @@ _.computed_groups  # serialised to the wire or the job file by asdict/model_dump
 _.pinned_groups  # serialised to the wire or the job file by asdict/model_dump
 _.pinned_overridden_by_holdout  # serialised to the wire or the job file by asdict/model_dump
 _.pinned_split_conflicts  # serialised to the wire or the job file by asdict/model_dump
-_.detector_class_id  # serialised to the wire or the job file by asdict/model_dump
 _.updated_count  # serialised to the wire or the job file by asdict/model_dump
 _.registry_snapshot_path  # serialised to the wire or the job file by asdict/model_dump
 _.ocr_error  # serialised to the wire or the job file by asdict/model_dump
 
-# Test seams and oracles: production code whose only caller is the named test. Each has a
 # non-test reason to exist (state reset, a contract table the plan requires), so it stays.
 _._reset_registry_for_tests  # src/services/detection/profile_registry.py; called by tests/conftest.py and the profile-registry tests to clear the registry
 _.set_project_registry  # src/services/projects/registry.py; called by tests/conftest.py and the project tests to install the registry they need
-_.reset_reachability_cache  # src/services/resource_links.py; called by tests/curation/test_resource_links.py to clear the cache
-_.wait_for_inflight_refresh  # src/services/resource_links.py; awaited by tests/curation/test_resource_links.py for the background refresh
 _.cross_project_access_count  # src/services/projects/guard_errors.py; asserted on by tests/projects/test_worker_leak.py and test_opensearch_guard.py
 _.CHOICE_SOURCES  # src/routers/curation/config_vocabulary.py; read by tests/curation/test_config_vocabulary.py (contract check against the vocabulary)
 _.ALL_STEPS  # src/services/curation/next_steps.py; enumerated by tests/curation/test_next_steps_paths.py so a new builder must be covered
@@ -94,14 +87,7 @@ _.ProcessingPlan  # src/schemas/processing_plan.py; request model of the plan-aw
 _.to_request  # ProcessingPlan.to_request; the route that parses the plan, docs/design/processing_plans_plan.md phase P2
 _.replace_groups  # src/db/repos/region_text.py; the consensus job of docs/design/v070_rebuild/06e_w5e_plate_text.md lane w5e/region-text-jobs; only tests/db/test_region_text_repo.py calls it today
 _.groups_for_boxes  # src/db/repos/region_text.py; the region-text wire and review lanes of 06e_w5e_plate_text.md; only tests/db/test_region_text_repo.py calls it today
-_.get_or_create_analyser  # src/db/repos/analysers.py; wired by storage steps 2 to 4; entry removed by that lane
-_.record_ledger  # src/db/repos/analysers.py; wired by storage steps 2 to 4; entry removed by that lane
-_.photos_needing  # src/db/repos/analysers.py; wired by storage steps 2 to 4; entry removed by that lane
-_.live_claims_of_operation  # src/db/repos/claims.py; wired by storage steps 2 to 4; entry removed by that lane
-_.insert_items  # src/db/repos/items.py; wired by storage steps 2 to 4; entry removed by that lane
-_.item_keys_by_crop_id  # src/db/repos/items.py; wired by storage steps 2 to 4; entry removed by that lane
 _.cascade_tables  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
-_.vector_delete_statement  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
 _.NOT_ERASED  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
 _.DOCUMENT_REFERENCES  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
 _.RANK_NEUTRAL_TABLES  # src/db/repos/results.py; read by tests/storage/test_apply_offline.py: with RANK_CHANGING_TABLES it must cover every result table, so a new table cannot go unclassified
@@ -126,59 +112,19 @@ _.RepositoryModelLoad  # docker/test/fake_triton.py; called by gRPC by Triton's 
 _.ModelInfer  # docker/test/fake_triton.py; called by gRPC by Triton's method name
 _.__qualname__  # src/tasks/runtime/register.py; assigned so Celery names the task by it
 _.registry_sha  # src/services/training/jobs.py; stored in training_runs.spec, read by name in docker/trainer/job_manifest.py
-_.tb  # src/utils/stage_timing.py; the __exit__ signature of the context manager protocol
 
-# Storage redesign, step 1 (plan 15 section 10): pure domain code whose only callers are its tests
-# until the lanes that wire it land
-_.fold_item  # the fold and its readers: wired by storage steps 2 to 4; entry removed by that lane
-_.moved_placement  # the fold and its readers: wired by storage steps 2 to 4; entry removed by that lane
-_.rank_items  # the fold and its readers: wired by storage steps 2 to 4; entry removed by that lane
-_.freeze_machine_class  # the fold and its readers: wired by storage steps 2 to 4; entry removed by that lane
-_.present_opinions  # the fold and its readers: the class_cleared payload the clear route writes; wired by storage steps 2 to 4; entry removed by that lane
-_.match_items  # claim matching: wired by storage steps 2 to 4; entry removed by that lane
-_.parse_payload  # claim payload and replay helpers: wired by storage steps 2 to 4; entry removed by that lane
-_.payload_json  # claim payload and replay helpers: wired by storage steps 2 to 4; entry removed by that lane
-_.without_replays  # claim payload and replay helpers: wired by storage steps 2 to 4; entry removed by that lane
-_.accept_machine  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.accept_machine_eligible  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.duplicate_verdict  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.move_to_cluster  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.probe_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.unlabel  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.vlm_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.carry_item_claims  # src/domain/claim_builders_combine.py, a source item's claims for the target: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.carry_class_onto  # src/domain/claim_builders_combine.py, a source class claim onto a merged item: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.combine_merge_record  # src/domain/claim_builders_combine.py, the record of a merge: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.combine_holdout_freeze  # src/domain/claim_builders_combine.py, a freeze the combine writes itself: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.combine_region_box  # src/domain/claim_builders_combine.py, a box claim of the combine: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.combine_standalone_item  # src/domain/claim_builders_combine.py, a standalone item of the combine: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.import_box  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
-_.import_item  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
-_.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
+# Called by tests only, or generated: still without a production caller
+_.moved_placement  # src/domain/fold.py: the cluster a moved item counts under (M21); called only by tests/domain/test_fold_properties.py until the cluster-move reader lands
+_.without_replays  # src/domain/claims.py: drops the drafts a stored log already holds (replay safety); called only by tests/domain until a writer uses it
+_.import_item  # src/domain/claim_builders_import.py: the import item claim; called only by tests/domain until the import writers (storage step 4) use it
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 
-# Lane S1b-ii (chapter 2)
 _.members_of  # src/db/repos/region_text.py: the vote-table reader; chapter 5 lane B0a deletes it with the vote tables, no caller until then
-_.FILES  # src/services/erasure/catalogue.py: the files an erased photo leaves; first caller lane ER-a (chapter 4); entry removed by that lane
 _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager protocol (__exit__)
-_.wait_for_writers  # the wait for in-flight writers of 15b section 6.7 (src/db/repos/sum_compact.py): first caller lane S6a (chapter 2); entry removed by that lane
 _.scroll_ids  # src/clients/opensearch/scroll.py: no caller since the class merge job left it; deleted with the module in phase 3 (INTERFACE section 8), its test is tests/test_scroll_cleanup.py
 _._compile_explain  # src/db/queries/totals.py: the SQLAlchemy @compiles hook of the Explain construct; SQLAlchemy calls it by registration
-_.fold_context  # the fold's context built from the project's active profile: first caller lane S1c step 2 / S1a-ii (chapter 2); entry removed by that lane
-_.renditions_analyser  # src/db/repos/analysers.py, the analyser of a photo_derivatives row: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
-_.insert_vectors  # src/db/repos/vectors.py, the vectors of a commit group: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
-_.record_gaps  # src/db/repos/vectors.py, why a subject has no vector: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
-_.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original's hash: first caller lane S1a-ii step 3 commit_group (chapter 2), ER-a and L-M1b (chapter 4); entry removed by that step
-_.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
-_.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
-_.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
-_.combined_origins  # src/db/repos/photo_provenance.py, the combine copy's duplicate check by source: first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.frozen_crop_ids  # src/db/repos/combine_reads.py, the crop ids a combine's operations froze (R10): first caller lane S7a-3c (chapter 2); entry removed by that lane
-_.target_revisions  # src/db/repos/combine_reads.py, the target's own revisions after a page's fold (R11): first caller lane S7a-3b (chapter 2); entry removed by that lane
-_.source_pin  # src/db/repos/combine_reads.py, what preview_sha pins of a source (P3): first caller lane S7a-3c (chapter 2); entry removed by that lane
-_.read_page  # src/services/projects/combine/source.py, one keyset page of a source: first caller lane S7a-3c (chapter 2); entry removed by that lane
-_.read_vector_rows_by_keys  # src/db/repos/vector_stream.py, vectors with their input_rev: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.disagreement_reason  # src/services/curation/review_reasons.py, why an item sits in the disagreements queue: no production caller yet (tests/curation only); the queue wiring that calls it is not built, so keep it or delete it with that decision
 _.items_restored  # serialised to the wire or the job file by asdict/model_dump
 _.items_deleted  # serialised to the wire or the job file by asdict/model_dump
 _.class_labels_removed  # serialised to the wire or the job file by asdict/model_dump
@@ -186,73 +132,6 @@ _.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
 _.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump
 
-# Lane S6c (chapter 2)
-_.same_text_key  # region_text_search.py, the text of the box a same_text_as names: its consumer is `same_text_as` in S4a's boxes filter (chapter 5 lane PT1, plan 15b row `same_text_as`, X33); its db tests prove the project scope; entry removed when that consumer calls it
-_.new_export_id  # src/db/repos/dataset_exports.py, an export's id before its row exists: first caller lane S7b-ii (chapter 2); entry removed by that lane
-_.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo list: first caller lane S7b-ii (chapter 2); entry removed by that lane
-
-# Lane S8c (chapter 2)
-# Lane S9d-a (chapter 2)
 _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_cat/indices` exemption: its only caller was the storage gauges S9d-a removed; it and its guard tests go with the search guard in S9a / S9d-b (chapter 2)
-# Lane S8a-i (chapter 2)
-_.AnnotationsRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.LibraryOpResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.TrashRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.TrashEmptyRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.TrashEmptyResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.TrashEmptyJobResult  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.TrashPage  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.ByContentResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A2 (chapter 4); entry removed by that lane
-_.LibrarySummary  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.Places  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
-_.PlacesQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
-_.LibrarySearch  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
-_.SearchQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
-_.SearchSuggest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
-_.SuggestQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
-_.Albums  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.AlbumCreate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.AlbumPatch  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.AlbumReorderRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.CaptureTimeRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.GeotagRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.KeywordCreate  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.KeywordPatch  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.KeywordTree  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.KeywordsRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.LocationRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.TextRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.LibraryOperations  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.MetadataErrorDetail  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.MetadataOpResponse  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.MetadataReport  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.MediaMetadata  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.SidecarExportRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M3 (chapter 4); entry removed by that lane
+_.MetadataErrorDetail  # src/schemas/curation/library_metadata.py: frozen wire model of the metadata error body; no route raises it yet (audit 23 Nov), so it is listed rather than dropped from the frozen wire
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
-_.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
-_.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state write: first caller lane GF (chapter 4); entry removed by that lane
-_.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane
-_.run_gallery_act  # src/services/record/human.py bulk library act: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.run_gallery_one  # src/services/record/human.py one-subject library act: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.create_entity  # src/db/repos/entities.py identity row of a new entity: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.entity_keys_by_id  # src/db/repos/entities.py entity wire ids to keys: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.refresh_membership  # src/db/repos/gallery_state.py refold after machine edges: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.entity_created  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.entity_named  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.member_added  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.member_removed  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.entity_described  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.entity_cover_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.entity_sort_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
-_.edit_capture_time  # src/services/library/metadata/edits.py: first caller the capture_time route, lane L-M2 step 2 (chapter 4); entry removed by that step
-_.edit_location  # src/services/library/metadata/edits.py: first caller the location route, lane L-M2 step 2 (chapter 4); entry removed by that step
-_.edit_text  # src/services/library/metadata/text.py: first caller the text route, lane L-M2 step 2 (chapter 4); entry removed by that step
-_.import_read_keywords  # src/services/library/metadata/keyword_import.py: first caller the library_keyword_import job, lane L-M2 (chapter 4); entry removed by that step
-_.tag_photos  # src/services/library/metadata/keywords.py: first caller the media/keywords route, lane L-M2 step 2 (chapter 4); entry removed by that step
-_.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.kept_preview  # src/services/erasure/kept.py read-only dry run of what an erase keeps for models: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.OPERATION_SENTENCES  # src/domain/library_operations.py the served line of each kind: first caller lane L-A1 (chapter 4), the operations list of its next commit; entry removed by that commit
-_.phrase_floor  # src/domain/search_floor.py the phrase floor of a model: first caller lane L-C7b (chapter 5); entry removed by that lane
