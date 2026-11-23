@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from src.clients.storage.base import BlobStat, BlobStore, ReadOnlyRootError
 from src.clients.storage.local import LocalFsStore
+from src.config.storage import PROJECT_STATE_ROOT
 from src.domain.storage_keys import is_store_writable, make_key, parse_key
 
 
@@ -23,6 +24,8 @@ _ROOT_SETTINGS = {'store': 'OP_STORAGE_URL (a file:// URL)'}
 BAKEOFF_RESULTS_LAYOUT = ('bakeoff_jobs', 'out')
 # Uploaded weights live on their own mount, not under the Triton model repository.
 PYTORCH_MODELS_PART = 'pytorch_models'
+# A project's dataset-import and combine copies: ``source/project_state/<slug>/uploads/...``.
+UPLOADS_PART = 'uploads'
 
 
 class RootNotConfiguredError(RuntimeError):
@@ -121,6 +124,26 @@ class RootedStore:
         prefix = prefix.removesuffix('/')
         store, rel = self._route(prefix, write=True)
         return store.delete_prefix(rel)
+
+    def delete_upload(self, key: str, project_slug: str) -> bool:
+        """Remove one dataset-import or combine copy of the project being erased: exactly
+        ``source/project_state/<project_slug>/uploads/<relative path>``. The one write the read-only
+        ``source`` root takes; any other root (``store`` included: an uploaded original goes only
+        through the front), another slug, a folder or a ``..`` part is refused. ``False`` when the
+        file is already gone."""
+        parsed = parse_key(key)
+        head = (PROJECT_STATE_ROOT, project_slug, UPLOADS_PART)
+        if parsed.root != 'source' or parsed.parts[:3] != head or len(parsed.parts) < 4:
+            msg = f'not an upload copy of project {project_slug!r}: {key!r}'
+            raise ValueError(msg)
+        store, rel = self._source_route(key, parsed.parts)
+        path = store.local_path(rel)
+        if path.is_dir():
+            raise IsADirectoryError(f'an upload copy is one file, not a folder: {key!r}')
+        if not path.exists():
+            return False
+        path.unlink()
+        return True
 
     def local_path_for(self, key: str, *, write: bool = False) -> Path:
         """The local path of ``key`` on the local backend: the one hand-out of a path, for code

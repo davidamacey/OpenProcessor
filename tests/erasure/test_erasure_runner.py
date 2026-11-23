@@ -14,6 +14,7 @@ import sys
 import uuid
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
@@ -101,6 +102,16 @@ def test_the_job_result_is_the_trash_dialog_answer() -> None:
 # --- database --------------------------------------------------------------------------------------
 
 
+@pytest.fixture
+def front(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The Rust front's forget calls, answering a count."""
+    client = MagicMock()
+    client.forget_derived = AsyncMock(return_value=1)
+    client.forget_originals = AsyncMock(return_value=1)
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
+    return client
+
+
 def _job(pg: Any, project: uuid.UUID) -> uuid.UUID:
     import psycopg
 
@@ -162,23 +173,27 @@ def _rows(pg: Any, sql: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.parametrize('kill', ['chunk', 'files'])
 def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
-    pg: Any, monkeypatch: pytest.MonkeyPatch
+    pg: Any, monkeypatch: pytest.MonkeyPatch, front: MagicMock, kill: str
 ) -> None:
     from _library_gf_seed import TIMELINE_NOW, library_photos, library_project, timeline_of_rows
 
     project = library_project(pg, 'erase-trash')
     job = _job(pg, project)
+    purges_before = _rows(pg, "SELECT count(*) FROM privacy_purges WHERE kind = 'photos'", ())
     monkeypatch.setattr(runner, 'CHUNK', 2)
-    real_chunk = runner._photo_chunk
+    # killed in the second chunk, or between the first chunk's commit and its files
+    target, step = (runner, '_photo_chunk') if kill == 'chunk' else (runner.files, 'remove_pending')
+    real = getattr(target, step)
     calls = 0
 
-    async def killed_after_one(*args: Any) -> Any:
+    async def killed(*args: Any, **kwargs: Any) -> Any:
         nonlocal calls
         calls += 1
         if calls == 2:
             raise RuntimeError('worker killed')
-        return await real_chunk(*args)
+        return await real(*args, **kwargs)
 
     async def scenario() -> tuple[list[int], int, runner.ErasureResult]:
         keys = await library_photos(project, 6)
@@ -186,10 +201,10 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
         await _trash(project, keys[:5])
         watermark = dt.datetime.now(dt.UTC)
         subject = runner.TrashedBefore(watermark)
-        monkeypatch.setattr(runner, '_photo_chunk', killed_after_one)
+        monkeypatch.setattr(target, step, killed)
         with pytest.raises(RuntimeError, match='killed'):
             await runner.erase_photos(job, project, subject, reach_copies=True)
-        monkeypatch.setattr(runner, '_photo_chunk', real_chunk)
+        monkeypatch.setattr(target, step, real)
         async with asyncio.timeout(TIMEOUT_S):
             result = await runner.erase_photos(job, project, subject, reach_copies=True)
             again = await runner.erase_photos(job, project, subject, reach_copies=True)
@@ -210,10 +225,17 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
     state, photo_keys, entity_key, counts, pending = jobs[0]
     assert (state, photo_keys, entity_key) == ('done', None, None)
     assert (counts['photos'], counts['items'], counts['faces']) == (5, 5, 5)
-    assert sum(e.startswith('derived:') for e in pending) == 5
-    assert 'upload:source/project_state/x/uploads/a.jpg' not in pending  # another project's folder
-    purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos'", ())
-    assert [p[0]['photos'] for p in purges] == [5]
+    assert pending == []
+    assert (result.n_files, counts['files']) == (6, 6)  # five photos' derived files, one sidecar
+    sent = [i for c in front.forget_derived.await_args_list if len(c.args) > 1 for i in c.args[1]]
+    assert len(sent) == 5
+    sidecars = [
+        c.kwargs['paths'] for c in front.forget_derived.await_args_list if 'paths' in c.kwargs
+    ]
+    assert sidecars == [['sidecars/project_state/x/uploads/a.jpg.xmp']]
+    purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at", ())
+    assert len(purges) == purges_before[0][0] + 1
+    assert purges[-1][0] == {'photos': 5, 'items': 5, 'faces': 5, 'files': 6}
     import psycopg
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -223,6 +245,7 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
 def test_an_explicit_set_erases_only_those_photos_and_keeps_the_others(pg: Any) -> None:
     from _library_gf_seed import library_photos, library_project
 

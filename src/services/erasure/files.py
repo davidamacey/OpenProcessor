@@ -11,13 +11,26 @@ place from a source folder has no entry: it is never touched.
 
 from __future__ import annotations
 
+import asyncio
 import re
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
+
+from src.clients.photo_path import get_photo_path_client
+from src.clients.storage.roots import build_rooted_store
+from src.config.storage import storage_root_paths
+from src.db.repos import erasure as repo
+from src.db.repos.erasure import JobRow
+from src.db.repos.photos import lock_original_hashes
+from src.db.session import async_session_factory, project_tx
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable
+
+    from src.clients.storage.roots import RootedStore
+    from src.db.repos.projects import ProjectRow
 
 DERIVED = 'derived'
 SIDECAR = 'sidecar'
@@ -74,3 +87,98 @@ def chunk_entries(
     for key in file_keys:
         entries += _owned(key, project_key, project_slug)
     return list(dict.fromkeys(entries))
+
+
+GROUP = 512
+"""Original entries per locked transaction: the front client's batch (``photo_path.MAX_ITEMS``)."""
+
+
+@dataclass(frozen=True)
+class Pending:
+    """A row's pending entries by kind; each kind keeps its entries' text to clear them."""
+
+    derived: dict[str, str] = field(default_factory=dict)
+    """entry -> image id"""
+    sidecars: dict[str, str] = field(default_factory=dict)
+    """entry -> path under the derived folder"""
+    originals: dict[str, tuple[str, str]] = field(default_factory=dict)
+    """entry -> (key, SHA-256 hex)"""
+    uploads: dict[str, str] = field(default_factory=dict)
+    """entry -> key"""
+
+
+def split_entries(entries: Iterable[str], project_key: int) -> Pending:
+    """Sort the entries by kind; an entry of an unknown kind or a foreign original is refused."""
+    pending = Pending()
+    for entry in entries:
+        kind, _, value = entry.partition(':')
+        if kind == DERIVED:
+            pending.derived[entry] = value
+        elif kind == SIDECAR:
+            pending.sidecars[entry] = value
+        elif kind == UPLOAD:
+            pending.uploads[entry] = value
+        elif kind == ORIGINAL and (sha := original_sha(value, project_key)) is not None:
+            pending.originals[entry] = (value, sha)
+        else:
+            msg = f'not a pending file entry of project key {project_key}: {entry!r}'
+            raise ValueError(msg)
+    return pending
+
+
+async def _clear(project: ProjectRow, row: JobRow, done: Iterable[str], removed: int) -> JobRow:
+    async with async_session_factory()() as session, project_tx(session, project.id):
+        pending, counts = await repo.clear_pending(session, project.id, row.id, list(done), removed)
+    return JobRow(row.id, row.project_id, row.state, counts, pending)
+
+
+async def _remove_originals(
+    project: ProjectRow, row: JobRow, originals: dict[str, tuple[str, str]]
+) -> JobRow:
+    """Per :data:`GROUP` entries, one short transaction that holds only the advisory locks of the
+    hashes (and the job's own row at the clear): lock, count the rows that still name each original,
+    send the unnamed ones to the front, clear the group. A recorder of the same bytes takes the lock
+    first, so it either recorded its row before (the count sees it) or waits and then finds no
+    object and keeps the file again; no row is ever left naming a removed object."""
+    client = get_photo_path_client()
+    entries = sorted(originals)
+    for start in range(0, len(entries), GROUP):
+        group = entries[start : start + GROUP]
+        hexes = [originals[e][1] for e in group]
+        async with async_session_factory()() as session, project_tx(session, project.id):
+            await lock_original_hashes(session, project.lock_key, hexes)
+            named = await repo.count_rows_naming_original(session, project.id, hexes)
+            unnamed = [originals[e][0] for e in group if named.get(originals[e][1], 0) == 0]
+            if unnamed:
+                await client.forget_originals(project.lock_key, unnamed)
+            pending, counts = await repo.clear_pending(
+                session, project.id, row.id, group, len(unnamed)
+            )
+        row = JobRow(row.id, row.project_id, row.state, counts, pending)
+    return row
+
+
+async def remove_pending(
+    project: ProjectRow, row: JobRow, *, store: RootedStore | None = None
+) -> JobRow:
+    """Remove the files of the row's pending list, after the rows that named them were committed,
+    and clear each kind when it is done; the row after. Repeating it is safe: a file already gone
+    counts as done."""
+    if not row.pending_files:
+        return row
+    pending = split_entries(row.pending_files, project.lock_key)
+    client = get_photo_path_client()
+    if pending.derived:
+        await client.forget_derived(project.lock_key, sorted(set(pending.derived.values())))
+        row = await _clear(project, row, pending.derived, len(pending.derived))
+    if pending.sidecars:
+        await client.forget_derived(project.lock_key, paths=sorted(set(pending.sidecars.values())))
+        row = await _clear(project, row, pending.sidecars, len(pending.sidecars))
+    if pending.uploads:
+        rooted = store if store is not None else build_rooted_store(storage_root_paths())
+        for key in sorted(pending.uploads.values()):
+            await asyncio.to_thread(rooted.delete_upload, key, project.slug)
+        row = await _clear(project, row, pending.uploads, len(pending.uploads))
+    if pending.originals:
+        row = await _remove_originals(project, row, pending.originals)
+    return row

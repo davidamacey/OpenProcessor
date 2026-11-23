@@ -216,9 +216,11 @@ async def erase_photos(
     keys = list(subject.keys) if isinstance(subject, PhotoKeys) else None
     row = await _open(job_id, project_id, 'photo', photo_keys=keys)
     if row.state == repo.RUNNING:
+        row = await files.remove_pending(project, row)
         more = True
         while more:
             row, more = await _photo_chunk(project, row, subject)
+            row = await files.remove_pending(project, row)
         await _finish(job_id, 'photos')
     return await _result(job_id)
 

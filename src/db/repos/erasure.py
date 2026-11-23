@@ -397,3 +397,54 @@ WHERE job_id = :job AND state = 'running'"""
 async def finish_job(session: AsyncSession, job_id: uuid.UUID) -> None:
     """Every row of the job to ``done``, its subject columns nulled (the catalogue's comment)."""
     await session.execute(_FINISH_JOB, {'job': job_id})
+
+
+# Entries done leave the list in its order; the row's file count grows by the files removed.
+_CLEAR_PENDING = text(
+    """UPDATE erasure_jobs SET
+  pending_files = ARRAY(SELECT e FROM unnest(pending_files) WITH ORDINALITY AS u(e, o)
+                        WHERE e <> ALL(:done) ORDER BY o),
+  counts = counts || jsonb_build_object('files', coalesce((counts->>'files')::bigint, 0) + :removed)
+WHERE id = :row AND project_id = :p
+RETURNING pending_files, counts"""
+).bindparams(bindparam('done', type_=_TEXTS))
+
+
+async def clear_pending(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    row_id: uuid.UUID,
+    done: Sequence[str],
+    removed: int,
+) -> tuple[tuple[str, ...], dict[str, int]]:
+    """Drop ``done`` from the row's pending list and add ``removed`` files to its count; the list
+    and the numbers after."""
+    r = (
+        await session.execute(
+            _CLEAR_PENDING,
+            {'row': row_id, 'p': project_id, 'done': list(done), 'removed': removed},
+        )
+    ).one()
+    return tuple(r.pending_files), dict(r.counts)
+
+
+# Rows of the project that still name each original by its SHA-256: uq_photos_sha256 and
+# ix_photo_files_sha256 (both on (project_id, content_sha256), bytea); hex text in, hex keys out.
+_ROWS_NAMING_ORIGINAL = text(
+    """SELECT h AS sha,
+  (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = decode(h, 'hex'))
+  + (SELECT count(*) FROM photo_files f
+     WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex')) AS n
+FROM unnest(:hexes) AS h"""
+).bindparams(bindparam('hexes', type_=_TEXTS))
+
+
+async def count_rows_naming_original(
+    session: AsyncSession, project_id: uuid.UUID, sha256_hexes: Sequence[str]
+) -> dict[str, int]:
+    """How many ``photos`` and ``photo_files`` rows of the project name each original (hex)."""
+    wanted = sorted(set(sha256_hexes))
+    if not wanted:
+        return {}
+    rows = await session.execute(_ROWS_NAMING_ORIGINAL, {'p': project_id, 'hexes': wanted})
+    return {r.sha: int(r.n) for r in rows}
