@@ -5,23 +5,20 @@ November): a copy of an erased photo that a trained model of its own project saw
 files and labels, and only loses the link that names the erased photo. The answer lists how many stay
 and in which projects; the sentence is written here, in the order a person reads it.
 
-``plan_kept_copies`` is the one decision, used by the run (``copies.py``) and by ``kept_preview``, the
-read-only dry run of the empty-trash dialog.
+``plan_kept_copies`` is the run's decision (``copies.py``); ``kept_preview``, the read-only dry run of the
+empty-trash dialog, answers the same question with one set-based statement (``repo.kept_counts_of_trash``).
 """
 
 from __future__ import annotations
 
-import datetime as dt
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import erasure as repo
-from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.projects import get_by_id
 from src.db.repos.training_protection import models_protecting
 from src.db.session import async_session_factory, deployment_tx
-from src.domain.wire_ids import to_uuid
 from src.schemas.curation.library_organise import KeptForModels, KeptProject
 from src.services.curation.training_protection import MAX_PROTECTION_IDS
 
@@ -36,7 +33,6 @@ if TYPE_CHECKING:
 
 _NAMED = 3
 _REASON = 'kept_preview reads the copies of a library subject in every project'
-_START = (dt.datetime.min.replace(tzinfo=dt.UTC), 0)
 
 
 @dataclass(frozen=True)
@@ -127,43 +123,14 @@ async def kept_of_rows(session: AsyncSession, rows: Iterable[repo.JobRow]) -> Ke
     return kept_answer(kept_by_slug)
 
 
-async def _next_keys(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    subject: TrashedBefore | PhotoKeys,
-    cursor: tuple[dt.datetime, int],
-    limit: int,
-) -> tuple[list[int], tuple[dt.datetime, int] | None]:
-    """The next chunk of the subject's photo keys and the cursor after it; ``None`` at the end."""
+async def kept_preview(project_id: uuid.UUID, subject: TrashedBefore | PhotoKeys) -> KeptForModels:
+    """What the run would keep, without writing: one set-based read in a deployment-wide read
+    transaction (the subject may be 500,000 photos), so the request never walks the trash."""
     from src.services.erasure.runner import PhotoKeys  # runner imports this module
 
-    if isinstance(subject, PhotoKeys):
-        return list(subject.keys), None
-    page = await repo.trashed_after(session, project_id, subject.watermark, cursor, limit)
-    if not page:
-        return [], None
-    return [k for k, _ in page], (page[-1][1], page[-1][0])
-
-
-async def kept_preview(project_id: uuid.UUID, subject: TrashedBefore | PhotoKeys) -> KeptForModels:
-    """What the run would keep, without writing: the subject is walked in chunks as the run does,
-    each chunk in its own deployment-wide read transaction (the subject may be 500,000 photos)."""
-    from src.services.erasure import copies as copies_module  # copies imports this module
-    from src.services.erasure.runner import CHUNK  # runner imports this module
-
-    kept_by_slug: dict[str, int] = {}
-    cursor: tuple[dt.datetime, int] | None = _START
-    while cursor is not None:
-        async with async_session_factory()() as session, deployment_tx(session, _REASON):
-            project = await get_by_id(session, project_id)
-            if project is None:
-                msg = f'project {project_id} does not exist'
-                raise LookupError(msg)
-            keys, cursor = await _next_keys(session, project_id, subject, cursor, CHUNK)
-            if not keys:
-                break
-            ids = [to_uuid(i) for i in (await pin_image_ids(session, keys)).values()]
-            for layer in await copies_module.plan_copies(session, project, ids):
-                for p in layer.plan.answer.projects:
-                    kept_by_slug[p.project] = kept_by_slug.get(p.project, 0) + p.n_photos
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        if isinstance(subject, PhotoKeys):
+            kept_by_slug = await repo.kept_counts_of_keys(session, project_id, subject.keys)
+        else:
+            kept_by_slug = await repo.kept_counts_of_trash(session, project_id, subject.watermark)
     return kept_answer(kept_by_slug)

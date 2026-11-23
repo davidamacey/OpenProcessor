@@ -170,7 +170,7 @@ def test_the_score_is_one_minus_the_cosine_distance() -> None:
     assert Hit(1, 0.25).score == pytest.approx(0.75)
 
 
-@pytest.mark.parametrize('name', ['items', 'vec.v7_i_x; DROP TABLE items', 'vec.v7_x_pe_item_v1'])
+@pytest.mark.parametrize('name', ['items', 'vec.v7_i_x; DROP TABLE items', 'vec.v7_z_pe_item_v1'])
 def test_a_table_name_outside_the_form_never_reaches_a_statement(name: str) -> None:
     session = _Session(counts=[1])
     with pytest.raises(VectorDdlError):
