@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.detector_class_map import ensure_detector_classes
@@ -15,8 +15,14 @@ from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.location_policy_store import get_location_policy
 
 
-async def get_ingest_service(registry: Any) -> CurationIngestService:
-    """Refuses with 503 until the app has started and a detector is configured."""
+if TYPE_CHECKING:
+    from src.services.curation.ingest_recipe import IngestRecipe
+
+
+async def get_ingest_service(
+    registry: Any, recipe: IngestRecipe | None = None
+) -> CurationIngestService:
+    """The ingest service for ``recipe`` (the workspace recipe when none). Refuses with 503 until the app has started and a detector is configured."""
     from src.app.resources import get_async_triton_pool, get_frame_engine_pool
     from src.main import app
 
@@ -52,4 +58,5 @@ async def get_ingest_service(registry: Any) -> CurationIngestService:
         location_policy=get_location_policy,
         class_ensurer=ensure_detector_classes,
         frame_engine=get_frame_engine_pool(),
+        recipe=recipe,
     )

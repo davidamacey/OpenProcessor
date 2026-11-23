@@ -31,6 +31,7 @@ from src.services.curation.ingest_index import (
     commit_group,
 )
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.item_doc import DetectedItem
 from src.services.near_duplicates.content_key import content_image_id
 
@@ -66,6 +67,7 @@ def _service(*, later: tuple[DetectionProfile, ...] = (), mode: str = 'all') -> 
         profile=_profile(A, 'primary'),
         later_profiles=later,
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode=mode)),
+        recipe=curation_recipe(),
         location_policy=location_policy,
     )
 

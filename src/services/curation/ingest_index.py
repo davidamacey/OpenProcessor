@@ -782,7 +782,10 @@ async def _store_group(
     )
     await _write_vectors(
         session, project, lock_key, spaces, group, attached, before,
-        frame_mode_none=service.policy.embedding.mode == 'none',
+        frame_mode_none=(
+            service.policy.embedding.mode == 'none'
+            or not service.recipe.runs('embed_frame', default=True)
+        ),
     )  # fmt: skip
     await _place_created(session, project, group, attached)
     await seed_region_stage(session, project, _new_items(prepared, group, attached), context)

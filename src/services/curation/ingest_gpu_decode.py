@@ -109,7 +109,8 @@ class GpuDecodeFrame:
 
     width: int
     height: int
-    whole_embedding: np.ndarray
+    whole_embedding: np.ndarray | None
+    """The frame vector; ``None`` when the recipe runs no ``embed_frame``."""
     crop_embeddings: np.ndarray | None
     blur_sums: np.ndarray
     det_of: dict[int, int] = field(default_factory=dict)
@@ -295,7 +296,7 @@ async def engine_ready(service: CurationIngestService) -> bool:
         _READY.pop(key, None)
         return False
     try:
-        for model in (*(model for model, _size, _fill in key), PE_IMAGE_MODEL, PE_CROP_MODEL):
+        for model in (*(model for model, _size, _fill in key), *service.recipe.models):
             if not await service.triton_pool.is_model_ready(model):
                 await service.triton_pool.load_model(model)
     except _PROBE_ERRORS as exc:
@@ -391,34 +392,48 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
     """The one plan every photo of an ingest carries: detect, the whole-frame vector, and the crop
     vectors unless the policy defers them (``lazy``, ``none``) or no class can be embedded. A
     ``library`` adds the faces with their vectors (unless faces are off) and the whole-photo text,
-    each with the spec the public routes run it at."""
+    each with the spec the public routes run it at. The service's recipe decides which of these
+    run (a workspace project runs them all) and with which encoders."""
     det = detector_spec(service)
     if det is None:
         raise RuntimeError('the engine plan needs a one-grey letterbox fill (engine_stage_applies)')
-    branches: list[wire.EngineBranch] = ['detect', 'embed_frame']
+    recipe = service.recipe
+    branches: list[wire.EngineBranch] = []
+    detect = recipe.runs('detect', default=True)
+    if detect:
+        branches.append('detect')
+    if recipe.runs('embed_frame', default=True):
+        branches.append('embed_frame')
     embed_classes = None
     crop_embed = None
-    if service.policy.embedding.mode not in ('lazy', 'none'):
+    if (
+        detect
+        and recipe.runs('embed_crops', default=True)
+        and service.policy.embedding.mode not in ('lazy', 'none')
+    ):
         branches.append('embed_crops')
-        crop_embed = crop_embed_spec()
+        crop_embed = recipe.crop_embed
         embed_classes = _embed_class_ids(service, service.profile)
     faces = ocr = None
     if library:
-        if faces_enabled():
+        if faces_enabled() and recipe.runs('faces', default=True):
             branches += ['faces', 'face_embed']
             faces = face_spec(FACE_CONFIDENCE)
-        branches.append('ocr')
-        ocr = ocr_spec()
+        if recipe.runs('ocr', default=True):
+            branches.append('ocr')
+            ocr = ocr_spec()
     return wire.EnginePlan(
         branches=tuple(branches),
-        detector=det,
-        embed=embed_spec(),
+        detector=det if detect else None,
+        embed=recipe.embed if 'embed_frame' in branches else None,
         crop_embed=crop_embed,
         embed_classes=embed_classes,
-        crops='inline',
+        crops='inline' if detect else 'none',
         faces=faces,
         ocr=ocr,
-        more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None),
+        more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None)
+        if detect
+        else (),
     )
 
 
@@ -474,24 +489,31 @@ async def run_engine_stage(
     frame_code = answered_frame(out)
     if frame_code is None:
         return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
-    n = out[wire.DET_BOXES].reshape(-1, 4).shape[0]
+    detect = 'detect' in answer.branches
+    n = out[wire.DET_BOXES].reshape(-1, 4).shape[0] if detect else 0
     detectors = (service.detector, *service.later_detectors)
-    items, errors = decode_detector_answer(out, detectors)
-    whole = out[wire.WHOLE_EMBEDDING].astype(np.float32)
+    items, errors = decode_detector_answer(out, detectors) if detect else ([], [])
+    whole = out.get(wire.WHOLE_EMBEDDING)
     crops, embedded = _crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
         width=width,
         height=height,
-        whole_embedding=_l2_normalize(whole),
+        whole_embedding=None if whole is None else _l2_normalize(whole.astype(np.float32)),
         crop_embeddings=crops,
-        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3),
+        blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3) if detect else np.zeros((1, 3), np.int64),
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
         frame=frame_code,
         storage_key=photo.key,
         grid_key=_grid_name(out),
         thumbhash=_thumbhash(out),
-        library=library_answer(answer, width, height, faces_on=faces_enabled())
+        library=library_answer(
+            answer,
+            width,
+            height,
+            faces_on=faces_enabled() and service.recipe.runs('faces', default=True),
+            text_on=service.recipe.runs('ocr', default=True),
+        )
         if library
         else None,
     )

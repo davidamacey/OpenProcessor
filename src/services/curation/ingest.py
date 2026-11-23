@@ -67,6 +67,7 @@ from src.services.curation.ingest_models import (
     IngestSummary,
 )
 from src.services.curation.ingest_policy import IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
 from src.services.near_duplicates.content_key import content_image_id
 
@@ -82,6 +83,7 @@ if TYPE_CHECKING:
     from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_items import ClassEnsurer
+    from src.services.curation.ingest_recipe import IngestRecipe
     from src.services.curation.item_doc import DetectedItem
 
 
@@ -123,8 +125,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         location_policy: Callable[[], Awaitable[str]] | None = None,
         class_ensurer: ClassEnsurer | None = None,
         frame_engine: AsyncTritonPool | Any | None = None,
+        recipe: IngestRecipe | None = None,
     ) -> None:
         self.triton_pool = triton_pool
+        # Which branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).
+        self.recipe = recipe or curation_recipe()
         # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.
         self.frame_engine = frame_engine
         self.registry = registry
