@@ -16,6 +16,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.config.faces import FACE_SPACE_ENCODER
 from src.domain.fold_face import face_decisions
 
 
@@ -164,7 +165,7 @@ def assign_person_ids(
 # Every number is the one run R1 registered and scored on held-out identities
 # (docs/research/face_identity_eval.md, decision at lines 6 and 183-185).
 
-FACE_MODEL = 'arcface_w600k_r50'  # the model kept (note lines 6, 184)
+FACE_MODEL = FACE_SPACE_ENCODER[0]  # the model kept (note lines 6, 184): the catalogue's face space
 AUTO_COSINE = 0.45  # automatic assignment at or above (note lines 16, 184)
 REVIEW_COSINE = 0.30  # a "same person?" question from here up to AUTO_COSINE (note lines 16-17)
 GROUPING_FLOOR = 0.45  # the merge floor of the batch grouping (note lines 15, 37)
