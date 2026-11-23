@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
-from src.db.queries.keyset import SortKey, SortSpec, order_terms, sort_spec
+from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.library_filter import capture, collections, location, objects, time, visibility
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import set_fields
@@ -72,10 +72,12 @@ FAMILIES: dict[str, LibraryFamily] = {
     ),
 }
 
+# filter fields the registry answers itself: a smart album inlines its stored rule, compiled
+# through every family (one level: no rule field names a smart album)
+REGISTRY_FIELDS = frozenset({'smart_album'})
+
 # family -> the filter fields it will answer; the lane named beside each fills it.
 PENDING: dict[str, tuple[str, ...]] = {
-    # this lane (L-A3), steps 4 and 5: a smart album inlines its stored rule
-    'smart_album': ('smart_album',),
     # lane L-A6
     'place': ('place',),
     'text': ('text',),
@@ -120,7 +122,7 @@ def known_fields() -> frozenset[str]:
     """Every filter field a family answers or a pending entry names."""
     answered = [f.fields for f in FAMILIES.values()]
     pending = [frozenset(fields) for fields in PENDING.values()]
-    return frozenset().union(*answered, *pending)
+    return frozenset().union(REGISTRY_FIELDS, *answered, *pending)
 
 
 def refuse_pending(set_names: frozenset[str]) -> None:
@@ -192,7 +194,46 @@ def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> lis
     ]
     for family in FAMILIES.values():
         parts.extend(family.clauses(f, scope, b))
+    if f.smart_album is not None:
+        parts.append(smart_album_clause(f.smart_album, scope, b))
     return parts
+
+
+def smart_album_clause(smart_album_id: str, scope: FilterScope, b: Binder) -> str:
+    """The photos the stored rule of ``smart_album_id`` keeps (an unknown smart album keeps none);
+    the rule was read into ``scope`` for this request.
+
+    Raises:
+        ValueError: the smart album was not resolved for this request, or its rule no longer
+            compiles.
+    """
+    rules = scope.smart_album_rules if isinstance(scope, LibraryScope) else {}
+    if smart_album_id not in rules:
+        msg = f'smart_album: {smart_album_id!r} was not resolved for this request'
+        raise ValueError(msg)
+    rule = rules[smart_album_id]
+    return 'FALSE' if rule is None else compile_rule(rule, scope, b)
+
+
+def smart_album_page_sql(
+    branches: Sequence[Sequence[str]], sort: SortSpec, *, cap_param: str
+) -> str:
+    """The count (to ``:cap_param`` rows) and the cover ``image_id`` of each smart album of a page in
+    ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album ``i`` (its conjuncts
+    ``branches[i]``), the cover being the album's first photo in the taken order (dated first, then
+    undated), each probe a walk of the timeline index."""
+    rows = []
+    for i, where in enumerate(branches):
+        cond = ' AND '.join(where)
+        counted = f'(SELECT count(*) FROM (SELECT 1 FROM photo_state s WHERE {cond} LIMIT :{cap_param}) t)'  # nosec B608  constant fragments; values are bound
+        covers = [
+            '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
+            f'WHERE {cond} AND {keyset_clause(sort, None, seg).sql} '
+            f'ORDER BY {segment_order(sort, seg)} LIMIT 1)'
+            for seg in ('v', 'n')
+        ]
+        rows.append(f'SELECT {i} AS i, {counted} AS n, COALESCE({", ".join(covers)}) AS cover')
+    return ' UNION ALL '.join(rows)
 
 
 def segment_order(sort: SortSpec, seg: Segment, *, reverse: bool = False) -> str:
@@ -262,6 +303,7 @@ __all__ = [
     'FAMILIES',
     'ORDERS',
     'PENDING',
+    'REGISTRY_FIELDS',
     'FilterNotMovedError',
     'LibraryFamily',
     'LibraryScope',
@@ -277,6 +319,8 @@ __all__ = [
     'row_sql',
     'rule_fields',
     'segment_order',
+    'smart_album_clause',
+    'smart_album_page_sql',
     'summary_buckets_sql',
     'summary_count_sql',
 ]

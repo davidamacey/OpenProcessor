@@ -1,4 +1,5 @@
-"""The collections family: albums and keywords a photo belongs to (``membership_state``).
+"""The collections family: albums and keywords a photo belongs to (``membership_state``), and the
+statements of the stored smart albums whose rules a filter inlines.
 
 Each test is an ``EXISTS`` probe of the photo's memberships on ``ix_membership_state_subject``
 ``(project_id, subject_kind, subject_key)``, so it is TRUE or FALSE, never NULL. An album id is
@@ -20,6 +21,7 @@ if TYPE_CHECKING:
     from src.domain.library_filter import LibraryFilterSpec
 
 FIELDS = frozenset({'album', 'not_in_album', 'keyword'})
+# the stored rule of a smart album is compiled by the registry (``smart_album_clause``)
 RULE_FIELDS = (
     RuleFieldSpecRow(
         'keyword',
@@ -108,3 +110,44 @@ def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     if f.keyword:
         out.append(condition('keyword', 'contains_all', list(f.keyword), scope, b))
     return out
+
+
+# --- smart albums and saved searches: rows of ``smart_albums``, read and written by their key
+# ``uq_smart_albums_smart_album_id (project_id, smart_album_id)``; a page walks that index (the ids
+# are UUIDv7, so the page is oldest first) -------------------------------------------------------
+_SMART_COLUMNS = 'smart_album_id, title, kind, rule, pinned, revision'
+SMART_ALBUM_RULES_SQL = (
+    'SELECT smart_album_id, rule FROM smart_albums '
+    'WHERE project_id = :project AND smart_album_id = ANY(CAST(:ids AS uuid[]))'
+)
+SMART_ALBUM_SQL = (
+    f'SELECT {_SMART_COLUMNS} FROM smart_albums '  # nosec B608  constant fragments; values are bound
+    'WHERE project_id = :project AND smart_album_id = CAST(:smart_album_id AS uuid)'
+)
+SMART_ALBUM_COUNT_SQL = 'SELECT count(*) FROM smart_albums WHERE project_id = :project'
+SMART_ALBUM_INSERT_SQL = (
+    'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, pinned, revision) '  # nosec B608  constant fragments; values are bound
+    'VALUES (:project, :title, :kind, CAST(:rule AS jsonb), :rule_version, :pinned, 1) '
+    f'RETURNING {_SMART_COLUMNS}'
+)
+SMART_ALBUM_UPDATE_SQL = (
+    'UPDATE smart_albums SET title = :title, kind = :kind, rule = CAST(:rule AS jsonb), '  # nosec B608  constant fragments; values are bound
+    'rule_version = :rule_version, pinned = :pinned, revision = revision + 1, updated_at = now() '
+    'WHERE project_id = :project AND smart_album_id = CAST(:smart_album_id AS uuid) '
+    f'RETURNING {_SMART_COLUMNS}'
+)
+SMART_ALBUM_DELETE_SQL = (
+    'DELETE FROM smart_albums '
+    'WHERE project_id = :project AND smart_album_id = CAST(:smart_album_id AS uuid) '
+    'RETURNING smart_album_id'
+)
+
+
+def smart_albums_page_sql(*, after: bool) -> str:
+    """Up to ``:lim`` smart albums of the project in id order, after the id ``:after`` when
+    ``after``."""
+    keyset = ' AND smart_album_id > CAST(:after AS uuid)' if after else ''
+    return (
+        f'SELECT {_SMART_COLUMNS} FROM smart_albums WHERE project_id = :project{keyset} '  # nosec B608  constant fragments; values are bound
+        'ORDER BY smart_album_id LIMIT :lim'
+    )

@@ -21,10 +21,12 @@ import pytest
 
 from src.db.queries.keyset import before_clause, before_segments
 from src.db.queries.library_filter import (
+    ORDERS,
     LibraryScope,
     capped_count_sql,
     exact_count_sql,
     row_sql,
+    smart_album_page_sql,
     summary_buckets_sql,
 )
 from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
@@ -115,6 +117,25 @@ def _summary(p: Any) -> Statement:
     return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
 
 
+# the rules of a page of smart albums: a favourite one, a summer, a keyword with no photo
+SMART_RULES = (
+    {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]},
+    {'match': 'all', 'rules': [{'field': 'taken_at', 'op': 'between', 'value': ['2022-06-01', '2022-08-31']}]},
+    {'match': 'any', 'rules': [{'field': 'keyword', 'op': 'contains_any', 'value': ['nowhere']}]},
+)  # fmt: skip
+
+
+def _smart_page(p: Any) -> Statement:
+    scope = LibraryScope(project_id=p, location_policy='store')
+    branches, params = [], {'cap': 10_001}
+    for i, rule in enumerate(SMART_RULES):
+        spec = query.ListSpec(LibraryFilterSpec(), rule=rule)
+        built = query.build(scope, spec, prefix=f'sa{i}p')
+        branches.append(built.where)
+        params.update(built.params)
+    return smart_album_page_sql(branches, ORDERS['taken'].sort, cap_param='cap'), params
+
+
 def _tiles(keys: list[int]) -> Callable[[Any], Statement]:
     return lambda p: (TILES_SQL, {'keys': keys, 'project': p})
 
@@ -138,6 +159,7 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('grouped buckets', 'ix_photo_state_favourite', _grouped),
     ('bucket bounds at 600 months', 'ix_photo_state_taken', _bounds),
     ('summary buckets', 'sum_timeline', _summary),
+    ('smart album page counts and covers', 'ix_photo_state_taken', _smart_page),
 )  # fmt: skip
 
 

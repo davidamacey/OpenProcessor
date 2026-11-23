@@ -738,6 +738,7 @@ export interface RuleInvalidDetail {
 export interface RulePreview {
   count: number;
   count_capped: boolean;
+  count_unknown: boolean;
   photos: PhotoTile[];
 }
 

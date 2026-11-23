@@ -16,6 +16,7 @@ https://www.postgresql.org/docs/18/functions-comparisons.html#ROW-WISE-COMPARISO
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -27,11 +28,13 @@ from src.db.queries.library_filter import (
     ORDERS,
     LibraryScope,
     capped_count_sql,
+    compile_rule,
     exact_count_sql,
     filter_conjuncts,
     page_sql,
     summary_count_sql,
 )
+from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
 from src.db.queries.totals import scalar_in_budget
@@ -46,6 +49,7 @@ from src.domain.library_filter import (
     parse_bucket,
     set_fields,
 )
+from src.domain.library_rules import values_of
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.wire_ids import WireIdError, to_uuid
@@ -60,7 +64,6 @@ from src.services.curation.list_cursor import (
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import AsyncIterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -81,12 +84,14 @@ _TUPLE_FIELDS = (
 @dataclass(frozen=True)
 class ListSpec:
     """What one list reads: its filter, its order (a key of ``ORDERS``), the timeline buckets it is
-    narrowed to (``None``: all) and the largest photo key it may hold (``None``: no bound)."""
+    narrowed to (``None``: all), the largest photo key it may hold (``None``: no bound) and a valid
+    ``library_rule/1`` it also applies (an unsaved rule's preview, a smart album's own rule)."""
 
     filter: LibraryFilterSpec
     order: str = 'taken'
     buckets: tuple[BucketRange, ...] | None = None
     max_key: int | None = None
+    rule: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -156,21 +161,56 @@ async def library_scope(
     *,
     positions: bool = True,
     class_names: Sequence[str] = (),
+    smart_albums: Sequence[str] = (),
+    rules: Sequence[Mapping[str, Any]] = (),
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
-    a tile's badge), its ``location_policy``; and the family of each of ``class_names`` (the names a
-    filter or a rule asks), resolved by the item filter's own rule
+    a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
+    for all; ``None`` for an id the library does not hold); and the family of each class name that
+    ``class_names``, those stored rules and ``rules`` ask, resolved by the item filter's own rule
     (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name. The session is
     inside ``project_tx``."""
     policy = None
     if positions:
         row = await settings_repo.get_settings(session, project_id)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
+    stored = await _stored_rules(session, project_id, smart_albums)
+    names = set(class_names)
+    for rule in (*rules, *(r for r in stored.values() if r is not None)):
+        names.update(values_of(rule, 'class_name'))
     families: dict[str, tuple[int, ...]] = {}
-    for name in sorted(set(class_names)):
+    for name in sorted(names):
         resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
         families[name] = resolved.class_family
-    return LibraryScope(location_policy=policy, project_id=project_id, class_families=families)
+    return LibraryScope(
+        location_policy=policy,
+        project_id=project_id,
+        class_families=families,
+        smart_album_rules=stored,
+    )
+
+
+async def _stored_rules(
+    session: AsyncSession, project_id: uuid.UUID, smart_albums: Sequence[str]
+) -> dict[str, Mapping[str, Any] | None]:
+    """The stored rule of each smart album id, read in one statement (a malformed id names none)."""
+    wanted = sorted(set(smart_albums))
+    if not wanted:
+        return {}
+    ids = {}
+    for given in wanted:
+        try:
+            ids[str(uuid.UUID(given))] = given
+        except ValueError:
+            continue
+    found: dict[str, Mapping[str, Any] | None] = dict.fromkeys(wanted)
+    if ids:
+        rows = await session.execute(
+            text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': sorted(ids)}
+        )
+        for smart_album_id, rule in rows.all():
+            found[ids[str(smart_album_id)]] = rule
+    return found
 
 
 def _segments(spec: ListSpec, sort: SortSpec) -> tuple[Segment, ...]:
@@ -183,8 +223,9 @@ def _segments(spec: ListSpec, sort: SortSpec) -> tuple[Segment, ...]:
     return (*(('v',) if dated else ()), *(('n',) if undated else ()))
 
 
-def build(scope: FilterScope, spec: ListSpec) -> BuiltList:
-    """The list ``spec`` over ``photo_state s``.
+def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltList:
+    """The list ``spec`` over ``photo_state s``; its bound values are named ``<prefix><n>`` (a
+    statement that joins several lists gives each its own prefix).
 
     Raises:
         FilterNotMovedError: a pending filter field is set (400).
@@ -194,8 +235,10 @@ def build(scope: FilterScope, spec: ListSpec) -> BuiltList:
     if order is None:
         msg = f'order: {spec.order!r} is not one of {", ".join(ORDERS)}'
         raise ValueError(msg)
-    b = Binder()
+    b = Binder(prefix=prefix)
     where = filter_conjuncts(spec.filter, scope, b)
+    if spec.rule is not None:
+        where.append(compile_rule(spec.rule, scope, b))
     where.extend(view_clauses())
     if spec.buckets is not None:
         where.append(buckets_clause(spec.buckets, b))
@@ -271,7 +314,12 @@ def _summary_buckets(buckets: Sequence[BucketRange] | None, b: Binder) -> list[s
 def summary_vis_of(spec: ListSpec) -> tuple[int, ...] | None:
     """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
     summary cannot: a filter beyond the visibility list, a key bound, a view, or ``favourites``."""
-    if spec.max_key is not None or set_fields(spec.filter) - {'visibility'} or view_clauses():
+    if (
+        spec.max_key is not None
+        or spec.rule is not None
+        or set_fields(spec.filter) - {'visibility'}
+        or view_clauses()
+    ):
         return None
     return summary_vis(spec.filter.visibility)
 

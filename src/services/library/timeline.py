@@ -14,6 +14,7 @@ and builds the library scope once.
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import hashlib
 import json
@@ -78,8 +79,14 @@ def filter_of(model: LibraryFilter) -> LibraryFilterSpec:
 async def scope_for(
     session: AsyncSession, project_id: uuid.UUID, f: LibraryFilterSpec
 ) -> FilterScope:
-    """The library scope a read of ``f`` needs (the class families its ``class_name`` asks)."""
-    return await query.library_scope(session, project_id, class_names=f.class_name or ())
+    """The library scope a read of ``f`` needs (the class families its ``class_name`` asks, the
+    stored rule of its ``smart_album``)."""
+    return await query.library_scope(
+        session,
+        project_id,
+        class_names=f.class_name or (),
+        smart_albums=() if f.smart_album is None else (f.smart_album,),
+    )
 
 
 def _timeline(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
@@ -89,8 +96,19 @@ def _timeline(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
     return query.ListSpec(f)
 
 
+def _smart_album(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
+    if arg is None:
+        msg = 'context: smart_album takes a smart_album_id'
+        raise ValueError(msg)
+    if f.smart_album not in (None, arg):
+        msg = 'context: the filter names another smart album'
+        raise ValueError(msg)
+    return query.ListSpec(dataclasses.replace(f, smart_album=arg))
+
+
 NEIGHBOUR_CONTEXTS: dict[str, Callable[[str | None, LibraryFilterSpec], query.ListSpec]] = {
     'timeline': _timeline,
+    'smart_album': _smart_album,
 }
 
 

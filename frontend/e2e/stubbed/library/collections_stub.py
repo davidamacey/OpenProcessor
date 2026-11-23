@@ -77,6 +77,7 @@ def smart_album(sid: str, title: str, count: int, **over: Any) -> dict[str, Any]
         'pinned': False,
         'count': count,
         'count_capped': False,
+        'count_unknown': False,
         'cover_url': None,
         'revision': 1,
         **over,
@@ -331,6 +332,7 @@ def serve_collections(
         return {
             'count': 52,
             'count_capped': False,
+            'count_unknown': False,
             'photos': [tile('2019-06', i, 'June 2019') for i in range(6)],
         }
 

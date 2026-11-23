@@ -6350,6 +6350,7 @@
           {
             "count": 52,
             "count_capped": false,
+            "count_unknown": false,
             "photos": [
               {
                 "alt": "Photo of 14 June 2019 in Lisbon",
@@ -6378,6 +6379,12 @@
             "title": "Count Capped",
             "type": "boolean"
           },
+          "count_unknown": {
+            "default": false,
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PhotoTile"
@@ -6389,6 +6396,7 @@
         "required": [
           "count",
           "count_capped",
+          "count_unknown",
           "photos"
         ],
         "title": "RulePreview",

@@ -164,10 +164,15 @@ class RulePreviewRequest(LibraryWire):
 class RulePreview(LibraryResponse):
     """Count and first page of an unsaved rule."""
 
-    model_config = example(count=52, count_capped=False, photos=[sample(PhotoTile)])
+    model_config = example(
+        count=52, count_capped=False, count_unknown=False, photos=[sample(PhotoTile)]
+    )
 
     count: int
     count_capped: bool = False
+    count_unknown: bool = Field(
+        default=False, description='The count timed out; `count` means nothing.'
+    )
     photos: list[PhotoTile]
 
 

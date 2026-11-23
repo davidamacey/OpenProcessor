@@ -2789,15 +2789,24 @@ project_not_library` on a workspace project. A list route takes `LibraryFilter` 
 (repeated keys for a list) and builds its photos through one builder (`src/services/library/query.py`);
 a filter field whose family has not landed answers `400`. Totals follow the totals rule: exact from
 the month summary when the filter is a visibility list only, else counted to 10,000
-(`total_capped`) or `total_unknown` when the count runs over its budget.
+(`total_capped`) or `total_unknown` when the count runs over its budget. A smart album is a stored
+`library_rule/1` (`all`, `any`, `none`) evaluated in the default list; `LibraryFilter.smart_album`
+inlines its rule.
 
 | Method | Path | Request | Response | Errors |
 |---|---|---|---|---|
 | GET | `{L}/timeline/buckets` | `TimelineBucketsQuery` (`granularity`, `LibraryFilter`) | `TimelineBuckets` (newest first; `undated` last when it holds a photo; `revision` changes exactly when a count does) | `400` |
 | GET | `{L}/timeline/photos` | `TimelinePhotosQuery` (`bucket`, `order`, `cursor`, `limit` at most 500, `LibraryFilter`) | `TimelinePhotos` | `400` (a cursor of another order) |
 | GET | `{L}/timeline/locate` | `TimelineLocateQuery` (`date` or `image_id`, `granularity`, `LibraryFilter`) | `TimelineLocate` | `404` (a photo the list leaves out), `400` |
-| GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<id>`, `LibraryFilter`) | `PhotoNeighbours` | `404`, `400` (an unknown context) |
+| GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<smart_album_id>`, `LibraryFilter`) | `PhotoNeighbours` | `404`, `400` (an unknown context) |
 | GET | `{L}/rules/schema` | | `RuleSchema` (`library_rule/1`, the served fields with `value_kind`, operators and `value_source_url`, `max_depth` 3, `max_conditions` 50) | |
+| GET | `{L}/smart_albums` | `PageQuery` | `SmartAlbums` (oldest first; each `count`, `count_capped`, `count_unknown` and `cover_url` from one statement per page; on a timeout every row is `count_unknown` with no cover) | `400` (a cursor this list did not serve) |
+| POST | `{L}/smart_albums` | `SmartAlbumWrite` | `201 SmartAlbum` (revision 1) | `422 rule_invalid` (`detail` is a `RuleInvalidDetail` with the JSON path) |
+| POST | `{L}/smart_albums/preview` | `RulePreviewRequest` | `RulePreview` (`count` by the totals rule, `count_unknown` on a timeout, the first page of tiles); a read (`x-op-read-only`) | `422 rule_invalid` |
+| GET | `{L}/smart_albums/{smart_album_id}` | | `SmartAlbum` | `404 not_found` |
+| GET | `{L}/smart_albums/{smart_album_id}/photos` | `TimelinePhotosQuery` | `TimelinePhotos` (the timeline with the album's `smart_album` filter) | `400` (the filter names another smart album) |
+| PUT | `{L}/smart_albums/{smart_album_id}` | `SmartAlbumWrite` | `SmartAlbum` (revision + 1) | `404 not_found`, `422 rule_invalid` |
+| DELETE | `{L}/smart_albums/{smart_album_id}` | | `204` (no undo; the screen asks once) | `404 not_found` |
 
 ## Video on the map (models)
 
