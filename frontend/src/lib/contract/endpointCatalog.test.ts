@@ -570,9 +570,6 @@ const FRONT_ROUTES = new Set<string>(
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
 const PENDING_LIBRARY_ROUTES = new Set<string>([
-  'POST /library/photos/annotations',
-  'POST /library/photos/trash',
-  'POST /library/operations/*/undo',
   'POST /library/send_to_project',
   'POST /library/sidecars/export',
   'GET /library/people',
@@ -590,12 +587,9 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'DELETE /library/albums/*',
   'GET /library/albums',
   'GET /library/albums/*',
-  'GET /library/trash',
   'PATCH /library/albums/*',
   'POST /library/albums',
   'POST /library/albums/*/photos/remove',
-  'POST /library/photos/restore',
-  'POST /library/trash/empty',
   'GET /library/places',
   'GET /library/search',
   'GET /library/search/suggest',
