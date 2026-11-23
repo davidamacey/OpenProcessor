@@ -448,7 +448,7 @@ def test_persons_cluster(client: TestClient, monkeypatch: pytest.MonkeyPatch) ->
 
 
 def _run() -> core_cluster_reads.ServingRun:
-    return core_cluster_reads.ServingRun(uuid.UUID(int=1), 3, _WHEN, _WHEN)
+    return core_cluster_reads.ServingRun(uuid.UUID(int=1), 3, _WHEN, _WHEN, False)
 
 
 def test_clusters_stats_balance_and_members(

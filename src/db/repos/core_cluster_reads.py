@@ -5,8 +5,12 @@ index it uses (planned by ``tests/db/test_core_people_plans.py``):
 - the serving run: ``uq_cluster_activations_served_key``, then ``cluster_partitions`` by primary key.
   A run is served only when its ``embedding_field`` is the field of the primary item space, so a run
   made in the space of the other encoder is never read;
-- clusters of a category: ``cluster_memberships`` by ``(partition_id, subject_key)``, each item by
-  ``pk_item_state``, grouped on ``display_no`` (``uq_partition_clusters_display_no``);
+- the size of each cluster for a category: the kept summary ``sum_cluster_class_now`` (a base row per
+  ``(partition, cluster, detector class, class)`` plus the deltas not yet compacted) read by its key
+  prefix ``partition_id`` and ``ix_sum_deltas_cluster``, never the memberships of the run. It counts the
+  live members: not excluded and not held out (the definition of every cluster card). The items of the
+  category are read from ``sum_items_now`` the same way (``pk_sum_items``). A run whose summaries are
+  still being written is ``ServingRun.filling`` and has no counts yet;
 - the members of one cluster: ``ix_cluster_memberships_cluster`` in its own order
   (``score DESC NULLS LAST, subject_key DESC``), which is the keyset order of the page; the scored
   members and the unscored tail are read by statements of their own, each an index range with a limit.
@@ -30,18 +34,22 @@ if TYPE_CHECKING:
 
 _CLASSES = bindparam('ids', type_=ARRAY(BigInteger()))
 _SERVING = text(
-    'SELECT p.id, p.n_clusters, p.finished_at, p.created_at FROM cluster_activations a '
+    'SELECT p.id, p.n_clusters, p.finished_at, p.created_at, '
+    'COALESCE(a.pending_partition_id = a.serving_partition_id, false) AS filling '
+    'FROM cluster_activations a '
     'JOIN cluster_partitions p ON p.id = a.serving_partition_id '
     "WHERE a.project_id = :p AND a.target = 'item' AND a.level = 'class' "
     'AND a.embedding_field = :field'
 )
 _COUNTS = text(
-    'SELECT pc.display_no, count(*) AS n FROM cluster_memberships m '
-    'JOIN item_state s ON s.item_key = m.subject_key '
-    'LEFT JOIN partition_clusters pc ON pc.partition_id = m.partition_id '
-    'AND pc.cluster_uid = m.cluster_uid '
-    'WHERE m.partition_id = :part AND s.class_id = ANY(:ids) AND NOT s.excluded '
-    'GROUP BY pc.display_no ORDER BY n DESC, pc.display_no LIMIT :cap'
+    'SELECT pc.display_no, sum(k.n)::bigint AS n FROM sum_cluster_class_now k '
+    'JOIN partition_clusters pc ON pc.partition_id = k.partition_id AND pc.cluster_uid = k.cluster_uid '
+    'WHERE k.partition_id = :part AND k.class_id = ANY(:ids) '
+    'GROUP BY pc.display_no HAVING sum(k.n) > 0 ORDER BY n DESC, pc.display_no LIMIT :cap'
+).bindparams(_CLASSES)
+_CATEGORY_ITEMS = text(
+    'SELECT coalesce(sum(n), 0)::bigint FROM sum_items_now WHERE project_id = :p '
+    'AND class_id = ANY(:ids) AND NOT excluded AND NOT holdout'
 ).bindparams(_CLASSES)
 _CLUSTER = text(
     'SELECT cluster_uid FROM partition_clusters WHERE partition_id = :part AND display_no = :no'
@@ -84,6 +92,9 @@ class ServingRun:
     n_clusters: int
     finished_at: dt.datetime | None
     created_at: dt.datetime
+    filling: bool
+    """The run's summaries are still being written (its first activation is serving and pending at
+    once): its counts are unknown, never partial."""
 
 
 @dataclass(frozen=True)
@@ -104,16 +115,26 @@ async def serving_run(session: AsyncSession, project: uuid.UUID, field: str) -> 
     row = (await session.execute(_SERVING, {'p': project, 'field': field})).first()
     if row is None:
         return None
-    return ServingRun(row.id, int(row.n_clusters or 0), row.finished_at, row.created_at)
+    return ServingRun(
+        row.id, int(row.n_clusters or 0), row.finished_at, row.created_at, bool(row.filling)
+    )
 
 
 async def category_counts(
     session: AsyncSession, partition: uuid.UUID, class_ids: Sequence[int], cap: int
-) -> dict[int | None, int]:
-    """Items of these classes per ``display_no`` of the run, largest first, at most ``cap`` groups;
-    the ``None`` key holds the items the run left without a cluster."""
+) -> dict[int, int]:
+    """Live items of these classes per ``display_no`` of the run, largest first, at most ``cap``
+    clusters; read from the kept summary, so the cost is the run's clusters, not its members."""
     rows = await session.execute(_COUNTS, {'part': partition, 'ids': list(class_ids), 'cap': cap})
-    return {None if r.display_no is None else int(r.display_no): int(r.n) for r in rows}
+    return {int(r.display_no): int(r.n) for r in rows}
+
+
+async def category_items(
+    session: AsyncSession, project: uuid.UUID, class_ids: Sequence[int]
+) -> int:
+    """Live items of these classes in the project (the base ``unplaced`` is measured against)."""
+    row = (await session.execute(_CATEGORY_ITEMS, {'p': project, 'ids': list(class_ids)})).first()
+    return 0 if row is None else int(row[0])
 
 
 async def cluster_uid_of(
