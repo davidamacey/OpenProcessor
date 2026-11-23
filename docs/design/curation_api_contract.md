@@ -2932,3 +2932,19 @@ edits and geotags, with the library filter (the families and the visibility list
 under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
 `409 project_not_library`.
 
+## The `core` library routes (lane K1a, chapter 4)
+
+`/search/{image,text,face,object,ocr}` and `/query/{image/{image_id},stats}` (also under `/v1`) keep their paths and wire models
+(`src/schemas/search.py`, `src/schemas/query.py`) and read the reserved library `core` (`bind_core`, `src/routers/core_binding.py`):
+the frame space for `/search/image` and `/search/text` (the text tower of `OP_CORE_ENCODER`), the face space for `/search/face`, the
+item space among the items of the query object's category for `/search/object` (`class_id` and `category` are derived from the stored
+class name by `src/domain/object_classes.py`; a class outside vehicles and people is 422 `object_class_not_indexed`), and the word
+search over each photo's search copy for `/search/ocr` (`score` is `ts_rank`; `page * top_k` stops at 10,000, then 400).
+A hit is a pure cosine cut by `min_score`; there is no search floor. `image_id` is `photos.source_identifier` when the client sent one,
+else the 32-hex content id (`ix_photos_source_identifier`, `uq_photos_image_id`). `GET /query/stats` keeps one entry per former index:
+counts from the summary views and key indexes, `size_bytes` from `pg_total_relation_size` of the vector tables (the item table is shared by
+`visual_search_vehicles` and `visual_search_people` in proportion to their items; `visual_search_ocr` is `core`'s share of `text_lines`).
+`DELETE /query/image/{image_id}` makes and claims the `library_erasure` job row in the request, runs the erasure runner's one chunk for
+that photo inline under a 20 s budget and finishes the row: `409 job_busy` while another erase of `core` runs, `504 erasure_in_progress`
+when the budget ended (the interrupted row is resumed by a worker); an id `core` does not hold answers `success` with nothing deleted.
+
