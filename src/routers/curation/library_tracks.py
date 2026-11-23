@@ -6,7 +6,6 @@ GPX files (a page of cards; one track with its line, a page of points and the ph
 videos the source scan found. Every route is for a library project (409 ``project_not_library``).
 """
 
-import uuid
 from typing import Annotated
 
 from fastapi import Depends, File, Query, UploadFile
@@ -18,6 +17,7 @@ from src.domain.gps_track import GpxRefusedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
+from src.routers.curation._library_ids import missing, wire_uuid
 from src.schemas.curation.library_metadata import Track, TrackQuery, Tracks, TracksQuery, Videos
 from src.schemas.curation.library_organise import PageQuery
 from src.services.curation.list_cursor import CursorError
@@ -56,16 +56,13 @@ async def get_track_route(
     track_id: str, session: DbSessionDep, query: Annotated[TrackQuery, Query()]
 ) -> Track:
     """One track: its card, its line, a page of points and the photos taken along it."""
-    try:
-        wanted = uuid.UUID(track_id)
-    except ValueError:
-        raise api_error(404, 'not_found', f'no track {track_id!r} in this library') from None
+    wanted = wire_uuid('track', track_id)
     try:
         found = await service.track_detail(session, current_project_id(), wanted, query)
     except CursorError as exc:
         raise cursor_refused(exc) from exc
     if found is None:
-        raise api_error(404, 'not_found', f'no track {track_id!r} in this library')
+        raise missing('track', track_id)
     return found
 
 

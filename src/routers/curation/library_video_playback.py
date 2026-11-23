@@ -21,9 +21,10 @@ from fastapi import Depends, HTTPException, Query, Response
 from src.config.project_context import current_project_id
 from src.db.session import async_session_factory
 from src.domain.video_codec import HLS_MIME
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.routers.curation._library_ids import missing, wire_uuid
 from src.routers.curation._range_send import SingleRangeFileResponse
-from src.routers.curation.library_videos import _missing, _wanted
 from src.schemas.curation.library_video import PlaybackPlan, PlaybackQuery, PlaybackRequest
 from src.services.library.scope import require_library
 from src.services.library.video import playback, prepared_files
@@ -54,10 +55,10 @@ async def get_playback_route(
     or an HLS version made on the server's graphics card, with the state of that version and a served
     sentence. Writes nothing. 404 for an id this library does not hold."""
     found = await playback.plan(
-        async_session_factory(), current_project_id(), _wanted('video', video_id), query
+        async_session_factory(), current_project_id(), wire_uuid('video', video_id), query
     )
     if found is None:
-        raise _missing('video', video_id)
+        raise missing('video', video_id)
     return found
 
 
@@ -72,20 +73,18 @@ async def post_playback_route(video_id: str, body: PlaybackRequest) -> PlaybackP
     starts nothing new), and record that the video is being played so the cache keeps it. A mode the
     rules refuse answers the `none` plan and starts nothing. 404 for an id this library does not hold."""
     found = await playback.prepare(
-        async_session_factory(), current_project_id(), _wanted('video', video_id), body
+        async_session_factory(), current_project_id(), wire_uuid('video', video_id), body
     )
     if found is None:
-        raise _missing('video', video_id)
+        raise missing('video', video_id)
     return found
 
 
 def _not_ready(status: int, message: str, **headers: str) -> HTTPException:
-    """The ``playable_not_ready`` answer: the body shape of ``error_body`` (``error`` and ``message``)."""
-    return HTTPException(
-        status_code=status,
-        detail={'error': 'playable_not_ready', 'message': message},
-        headers=headers or None,
-    )
+    """The ``playable_not_ready`` answer through the normal error path; ``headers`` ride on it."""
+    refusal = api_error(status, 'playable_not_ready', message)
+    refusal.headers = headers or None
+    return refusal
 
 
 async def _prepared_response(
@@ -93,7 +92,7 @@ async def _prepared_response(
 ) -> Response:
     """Send a prepared file, or the 503 a client retries, or the 404 it does not."""
     if found is None:
-        raise _missing('video', video_id)
+        raise missing('video', video_id)
     if found.path is None:
         if found.retry:
             raise _not_ready(
@@ -118,7 +117,7 @@ async def _prepared_response(
 async def get_video_remux_route(video_id: str) -> Response:
     """The remuxed MP4 (the video stream copied into a file a browser opens), with byte ranges as the
     original's file route. 404 until the version is ready."""
-    wanted = _wanted('video', video_id)
+    wanted = wire_uuid('video', video_id)
     found = await prepared_files.remux_answer(async_session_factory(), current_project_id(), wanted)
     return await _prepared_response(found, video_id, REMUX_MIME)
 
@@ -149,7 +148,7 @@ async def get_video_hls_file_route(video_id: str, name: str) -> Response:
 
 
 async def _hls(video_id: str, name: str) -> Response:
-    wanted: uuid.UUID = _wanted('video', video_id)
+    wanted: uuid.UUID = wire_uuid('video', video_id)
     found = await prepared_files.hls_answer(
         async_session_factory(), current_project_id(), wanted, name
     )

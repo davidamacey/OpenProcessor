@@ -18,8 +18,6 @@ the albums with the most photos, oldest first among equals.
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
-from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
@@ -48,7 +46,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, summary, timeline
+from src.services.library import album_order, query, summary
 from src.services.library.tiles import tiles_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -56,7 +54,6 @@ from src.services.rejections import rejection
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from decimal import Decimal
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -350,7 +347,7 @@ async def list_album_photos(
         row = None if favourites else await album_row(session, project, album_id)
         listed, counted = _spec(album_id, row, favourites=favourites)
         if total is None:
-            total = timeline._carried(cursor, query.build(scope, listed).sort.sort_id)
+            total = query.carried_total(cursor, query.build(scope, listed).sort.sort_id)
         if total is None:
             total = await query.count(session, scope, counted)
         page = await query.page_keys(
@@ -363,36 +360,6 @@ async def list_album_photos(
 # --- order by hand ----------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
-class Placement:
-    """Where the moved photos go: the open interval between two positions (``None``: no bound)."""
-
-    low: Decimal | None
-    high: Decimal | None
-
-
-def positions_between(placement: Placement, count: int) -> list[float]:
-    """``count`` increasing positions strictly inside the interval, evenly spaced.
-
-    Raises:
-        ValueError: the interval is too narrow for a float to tell the positions apart.
-    """
-    low, high = placement.low, placement.high
-    if low is None and high is None:
-        return [float(i + 1) for i in range(count)]
-    if high is None:
-        return [float(low + i + 1) for i in range(count)]  # type: ignore[operator]
-    if low is None:
-        return [float(high - count + i) for i in range(count)]
-    lo, hi = float(low), float(high)
-    step = (hi - lo) / (count + 1)
-    found = [lo + step * (i + 1) for i in range(count)]
-    if not lo < found[0] or not all(a < b for a, b in pairwise(found)) or not found[-1] < hi:
-        msg = 'the space between these photos is used up'
-        raise ValueError(msg)
-    return found
-
-
 async def reorder(
     project: uuid.UUID,
     album_id: str,
@@ -402,11 +369,13 @@ async def reorder(
 ) -> Album:
     """Move photos of the album to just after ``after_image_id`` (``None``: to the front), keeping
     their order among themselves. Each moved photo gets a position between its new neighbours: one
-    ``member_added`` claim per moved photo, nothing else is written.
+    ``member_added`` claim per moved photo. When the space between those neighbours is used up the
+    album is renumbered in the same operation (one more claim per member whose position changes),
+    so a reorder is never refused for lack of room and one undo reverts both.
 
     Raises:
         RequestRejectedError: the Favourites album (409 ``read_only``), no such album (404), a photo
-            that is not in the album or that is its own anchor (422), no room between two positions (422).
+            that is not in the album or that is its own anchor (422).
         RevisionConflictError: ``expected_revision`` is not the album's (409).
     """
     if is_favourites(project, album_id):
@@ -425,18 +394,24 @@ async def reorder(
         moved, anchor = await _resolve_move(
             session, project, row.entity_key, moved_ids, after_image_id
         )
-        placement = await _placement(session, row.entity_key, moved, anchor)
+        placement = await album_order.placement_of(session, row.entity_key, moved, anchor)
         try:
-            spots = positions_between(placement, len(moved))
-        except ValueError as exc:
-            raise rejection(422, 'validation_failed', str(exc)) from exc
+            spots = dict(
+                zip(moved, album_order.positions_between(placement, len(moved)), strict=True)
+            )
+        except ValueError:
+            # the gap is used up: give the whole album whole gaps again, in this operation
+            spots = await album_order.renumbering(
+                session, row.entity_key, list(moved), None if anchor is None else anchor[0]
+            )
+        wires = {**moved, **await pin_image_ids(session, [k for k in spots if k not in moved])}
 
         def build(_seen: human.GallerySeen) -> list[ClaimDraft]:
             return [
                 member_added(
-                    row.entity_key, photo_key=key, photo_id=wire, position=spot, op_id=op_id
+                    row.entity_key, photo_key=key, photo_id=wires[key], position=spot, op_id=op_id
                 )
-                for (key, wire), spot in zip(moved.items(), spots, strict=True)
+                for key, spot in spots.items()
             ]
 
         return build
@@ -482,18 +457,3 @@ async def _resolve_move(
         else (keys[_wire_id(after_image_id)], _wire_id(after_image_id))
     )
     return moved, anchor
-
-
-async def _placement(
-    session: AsyncSession, album: int, moved: dict[int, str], anchor: tuple[int, str] | None
-) -> Placement:
-    """The interval of positions the moved photos take: after the anchor and before the member that
-    follows it, or before the first member (the front)."""
-    others = list(moved)
-    if anchor is None:
-        return Placement(None, await repo.end_position(session, album, 'first', others))
-    positions = await repo.member_positions(session, album, [anchor[0]])
-    low = positions[anchor[0]]
-    if low is None:
-        return Placement(await repo.end_position(session, album, 'last', others), None)
-    return Placement(low, await repo.position_after(session, album, low, anchor[0], others))

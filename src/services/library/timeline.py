@@ -35,7 +35,7 @@ from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.library_filter import UNDATED, UNDATED_BUCKET, parse_bucket
-from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP
 from src.domain.wire_ids import WireIdError
 from src.schemas.curation.library_organise import (
     LibraryFilter,
@@ -45,7 +45,6 @@ from src.schemas.curation.library_organise import (
     TimelineLocate,
     TimelinePhotos,
 )
-from src.services.curation.list_cursor import cursor_carry
 from src.services.library import query
 from src.services.library.tiles import tiles_for
 
@@ -122,15 +121,6 @@ def context_spec(context: str, f: LibraryFilterSpec) -> query.ListSpec:
     return make(arg or None, f)
 
 
-def _carried(cursor: str | None, sort_id: str) -> Total | None:
-    if cursor is None:
-        return None
-    carry = cursor_carry(cursor, sort_id=sort_id)
-    if carry is None:
-        return None
-    return Total(int(carry['total']), bool(carry['total_capped']), bool(carry['total_unknown']))
-
-
 async def timeline_photos(
     session: AsyncSession, project_id: uuid.UUID, q: TimelinePhotosQuery
 ) -> TimelinePhotos:
@@ -145,7 +135,7 @@ async def timeline_photos(
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, f)
         built = query.build(scope, spec)
-        total = _carried(q.cursor, built.sort.sort_id)
+        total = query.carried_total(q.cursor, built.sort.sort_id)
         if total is None:
             total = await query.count(session, scope, spec)
         page = await query.page_keys(
