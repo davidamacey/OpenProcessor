@@ -16,7 +16,7 @@ from _copy_world import add_copy, job, library_world, rows, slug_of, trash, work
 from test_training_protection_record import _export, _run_and_model
 
 from src.schemas.curation.library_organise import KeptProject
-from src.services.erasure import kept, runner
+from src.services.erasure import copies, kept, runner
 
 
 pytest_plugins = ['_copy_world']
@@ -196,19 +196,22 @@ def test_a_job_killed_after_a_copy_project_chunk_reports_the_same_kept_answer_af
 ) -> None:
     world = _World(pg)
     real = runner._photo_chunk
-    killed = False
+    copy_chunks = 0
 
-    async def kill_library_chunk(project: Any, row: Any, subject: Any) -> Any:
-        nonlocal killed
-        if project.id == world.library and not killed:
-            killed = True
-            raise RuntimeError('worker killed')
-        return await real(project, row, subject)
+    async def kill_second_copy_chunk(
+        project: Any, row: Any, subject: Any, after_lock: Any = None
+    ) -> Any:
+        nonlocal copy_chunks
+        if project.id != world.library:
+            copy_chunks += 1
+            if copy_chunks == 2:
+                raise RuntimeError('worker killed')
+        return await real(project, row, subject, after_lock)
 
     async def go() -> tuple[runner.ErasureResult, runner.ErasureResult]:
         subject = runner.TrashedBefore(dt.datetime.now(dt.UTC))
         job_id = job(pg, world.library)
-        monkeypatch.setattr(runner, '_photo_chunk', kill_library_chunk)
+        monkeypatch.setattr(runner, '_photo_chunk', kill_second_copy_chunk)
         with pytest.raises(RuntimeError, match='killed'):
             await runner.erase_photos(job_id, world.library, subject, reach_copies=True)
         async with asyncio.timeout(TIMEOUT_S):
@@ -217,7 +220,134 @@ def test_a_job_killed_after_a_copy_project_chunk_reports_the_same_kept_answer_af
         return first, again
 
     first, again = asyncio.run(go())
-    assert killed
+    assert copy_chunks > 2  # the killed call, then the resumed ones
     assert first == again
     assert first.kept_for_models.n_photos == 1
     assert [p.project for p in first.kept_for_models.projects] == [world.sa]
+    left = rows(
+        pg,
+        'SELECT photo_key FROM photos WHERE photo_key = ANY(%s)',
+        ([world.a0, world.a1, world.a2, world.b1, world.c0],),
+    )
+    assert {r[0] for r in left} == {world.a0, world.c0}
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_a_model_recorded_after_the_plan_was_read_still_keeps_its_copy(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world = _World(pg)
+    real = copies.plan_copies
+
+    async def plan_then_train(*args: Any, **kwargs: Any) -> Any:
+        layers = await real(*args, **kwargs)
+        export = await _export(world.a, [world.a1])
+        await _run_and_model(pg, world.a, export, 'late_model')
+        return layers
+
+    monkeypatch.setattr(copies, 'plan_copies', plan_then_train)
+    result = world.run()
+
+    left = rows(
+        pg,
+        'SELECT photo_key FROM photos WHERE photo_key = ANY(%s)',
+        ([world.a0, world.a1, world.a2],),
+    )
+    assert {r[0] for r in left} == {world.a0, world.a1}
+    assert [(p.project, p.n_photos) for p in result.kept_for_models.projects] == [(world.sa, 2)]
+    assert rows(
+        pg,
+        'SELECT origin_project_slug FROM photo_provenance WHERE photo_key = %s',
+        (world.a1,),
+    ) == [(None,)]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_an_export_that_arrives_while_the_chunk_holds_its_photos_cannot_record_them(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other order: the chunk's lock on a photo comes first. The export's insert of the photo
+    waits on it through the foreign key and then fails on the missing photo, so no export (and no
+    model) can ever name a photo that was erased."""
+    import threading
+
+    import psycopg
+
+    world = _World(pg)
+    outcome: list[BaseException | None] = []
+
+    def export_a1() -> None:
+        try:
+            with psycopg.connect(pg.conninfo('super')) as conn:
+                export = conn.execute(
+                    'INSERT INTO dataset_exports (project_id, kind, class_names, manifest_sha256, '
+                    "artifact_prefix, split_seed) VALUES (%s, 'yolo', '{car}', 'x', 'exports/late', 1) "
+                    'RETURNING id',
+                    (world.a,),
+                ).fetchone()
+                assert export is not None
+                conn.execute(
+                    'INSERT INTO dataset_export_photos (export_id, project_id, photo_key) '
+                    'VALUES (%s, %s, %s)',
+                    (export[0], world.a, world.a1),
+                )
+            outcome.append(None)
+        except psycopg.errors.ForeignKeyViolation as exc:
+            outcome.append(exc)
+
+    exporter = threading.Thread(target=export_a1)
+    real = copies._late_protection
+
+    def start_export_when_locked(project_id: Any, layer: Any) -> Any:
+        step = real(project_id, layer)
+
+        async def locked(session: Any, project: Any, keys: list[int]) -> Any:
+            if world.a1 in keys and not exporter.is_alive() and not outcome:
+                exporter.start()
+            return await step(session, project, keys)
+
+        return locked
+
+    monkeypatch.setattr(copies, '_late_protection', start_export_when_locked)
+    world.run()
+    exporter.join(timeout=TIMEOUT_S)
+
+    assert not exporter.is_alive()
+    assert len(outcome) == 1
+    assert isinstance(outcome[0], psycopg.errors.ForeignKeyViolation)
+    assert rows(
+        pg, 'SELECT count(*) FROM dataset_export_photos WHERE photo_key = %s', (world.a1,)
+    ) == [(0,)]
+    assert rows(pg, 'SELECT count(*) FROM photos WHERE photo_key = %s', (world.a1,)) == [(0,)]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'front')
+def test_a_photo_taken_out_of_the_trash_keeps_its_copies(pg: Any) -> None:
+    """The library photos are deleted before their copies are looked for, so a photo restored from the
+    trash is never one whose copies go: a restored photo is not in the chunk and its copies stay."""
+    from _library_gf_seed import builder_for
+
+    from src.domain.claim_kinds import ClaimKind
+    from src.domain.claim_payloads import Empty
+    from src.services.record import human
+
+    world = _World(pg)
+    asyncio.run(
+        human.run_gallery_act(
+            world.library,
+            kind='restore',
+            params={},
+            photo_keys=[world.keys[1]],
+            build_for=builder_for(ClaimKind.UNTRASHED, Empty()),
+        )
+    )
+    world.run()
+
+    left = rows(
+        pg, 'SELECT photo_key FROM photos WHERE photo_key = ANY(%s)', ([world.a1, world.b1],)
+    )
+    assert {r[0] for r in left} == {world.a1, world.b1}
+    assert rows(pg, 'SELECT count(*) FROM photos WHERE photo_key = %s', (world.keys[1],)) == [(1,)]

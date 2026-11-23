@@ -20,27 +20,33 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from src.db.repos import erasure as repo
-from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.projects import ProjectRow, get_by_id
 from src.db.session import async_session_factory, deployment_tx
-from src.domain.wire_ids import to_uuid
-from src.services.erasure import kept
+from src.services.erasure import files, kept
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from sqlalchemy.ext.asyncio import AsyncSession
 
 LOOKUP = 1_000
 """Image ids per ``find_copies`` statement."""
 CHUNK = 1_000
 _REASON = 'the erasure runner erases the copies of an erased photo in other projects'
 
-EraseChunk = Callable[[ProjectRow, repo.JobRow, tuple[int, ...]], Awaitable[repo.JobRow]]
+LockedStep = Callable[[AsyncSession, ProjectRow, list[int]], Awaitable[tuple[list[int], int]]]
+"""A step run inside the chunk's transaction once its photos are locked: the keys to erase among
+those given, and the number it kept instead (a copy a trained model saw)."""
+
+EraseChunk = Callable[
+    [ProjectRow, repo.JobRow, tuple[int, ...], LockedStep | None], Awaitable[repo.JobRow]
+]
 """The runner's chunk and file steps in one project: remove the row's pending files, erase the photo
-keys (none: only the pending files), remove their files; the row after."""
+keys (none: only the pending files) with the step run once they are locked, remove their files; the row
+after."""
 
 
 @dataclass(frozen=True)
@@ -103,11 +109,10 @@ async def _projects(session: AsyncSession, ids: Iterable[uuid.UUID]) -> dict[uui
 
 
 async def plan_copies(
-    session: AsyncSession, library: ProjectRow, photo_keys: Sequence[int]
+    session: AsyncSession, library: ProjectRow, image_ids: Iterable[uuid.UUID]
 ) -> list[Layer]:
-    """Every level of copies of the library photos ``photo_keys``, shallowest first; reads only."""
-    ids = await pin_image_ids(session, photo_keys)
-    frontier: dict[str, set[uuid.UUID]] = {library.slug: {to_uuid(i) for i in ids.values()}}
+    """Every level of copies of the library photos with ``image_ids``, shallowest first; reads only."""
+    frontier: dict[str, set[uuid.UUID]] = {library.slug: set(image_ids)}
     seen: set[tuple[uuid.UUID, int]] = set()
     layers: list[Layer] = []
     while frontier:
@@ -173,6 +178,29 @@ async def _clear_links(
     return dataclasses.replace(row, counts=counts)
 
 
+def _late_protection(project_id: uuid.UUID, layer: Layer) -> LockedStep:
+    """The step of a copy project's chunk, run once its photos are locked: a model a training run
+    recorded since the plan was read still keeps its photos. Those stay whole, lose their link and are
+    counted as kept; the rest of the chunk goes. A training export takes ``FOR KEY SHARE`` on a photo
+    through its foreign key and the chunk's lock is ``FOR UPDATE``, so the two cannot interleave: an
+    export committed first is seen here, one that comes later waits and then fails on the missing
+    photo."""
+
+    async def step(
+        session: AsyncSession, project: ProjectRow, keys: list[int]
+    ) -> tuple[list[int], int]:
+        protected = await kept.protected_keys(session, project.id, keys)
+        by_slug: dict[str, set[int]] = {}
+        for c in layer.copies:
+            if c.project_id == project_id and c.photo_key in protected:
+                by_slug.setdefault(c.origin_slug, set()).add(c.photo_key)
+        for slug, held in by_slug.items():
+            await repo.clear_origin(session, sorted(held), slug, layer.sources[slug])
+        return [k for k in keys if k not in protected], len(protected)
+
+    return step
+
+
 async def _apply_layer(job_id: uuid.UUID, layer: Layer, erase: EraseChunk) -> None:
     erased = layer.erase_keys()
     links = layer.link_groups()
@@ -183,8 +211,9 @@ async def _apply_layer(job_id: uuid.UUID, layer: Layer, erase: EraseChunk) -> No
             kept_n = len(layer.plan.stay.get(project_id, ()))
             row = await _clear_links(row, mine, layer, kept_n)
         keys = erased.get(project_id, [])
+        gate = _late_protection(project_id, layer)
         for start in range(0, len(keys), CHUNK):
-            row = await erase(project, row, tuple(keys[start : start + CHUNK]))
+            row = await erase(project, row, tuple(keys[start : start + CHUNK]), gate)
 
 
 async def finish_pending(job_id: uuid.UUID, library_id: uuid.UUID, erase: EraseChunk) -> None:
@@ -198,18 +227,25 @@ async def finish_pending(job_id: uuid.UUID, library_id: uuid.UUID, erase: EraseC
         ]
         projects = await _projects(session, (r.project_id for r in rows))
     for row in rows:
-        await erase(projects[row.project_id], row, ())
+        await erase(projects[row.project_id], row, (), None)
+
+
+def pending_image_ids(entries: Iterable[str]) -> list[uuid.UUID]:
+    """The image ids of the ``derived:`` entries a library chunk left pending."""
+    prefix = f'{files.DERIVED}:'
+    return [uuid.UUID(e.removeprefix(prefix)) for e in entries if e.startswith(prefix)]
 
 
 async def erase_copies(
-    job_id: uuid.UUID, library: ProjectRow, photo_keys: Sequence[int], erase: EraseChunk
+    job_id: uuid.UUID, library: ProjectRow, image_ids: Sequence[uuid.UUID], erase: EraseChunk
 ) -> None:
-    """Erase, in every other project, the copies of the library photos ``photo_keys`` (the next
-    library chunk), except those a trained model saw. Call it before the library chunk: a kill between
-    them leaves the library photos, and the resumed chunk finds the copies that are left."""
-    if not photo_keys:
+    """Erase, in every other project, the copies of the erased library photos with ``image_ids``,
+    except those a trained model saw. The library photos are gone already (see the runner's
+    ``_settle``); a kill leaves the copies that are left for the resumed job to find again."""
+    if not image_ids:
         return
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        layers = await plan_copies(session, library, photo_keys)
-    for layer in reversed(layers):
-        await _apply_layer(job_id, layer, erase)
+    for start in range(0, len(image_ids), LOOKUP):
+        async with async_session_factory()() as session, deployment_tx(session, _REASON):
+            layers = await plan_copies(session, library, image_ids[start : start + LOOKUP])
+        for layer in reversed(layers):
+            await _apply_layer(job_id, layer, erase)

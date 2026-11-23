@@ -17,9 +17,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import erasure as repo
+from src.db.repos.photo_reads import pin_image_ids
 from src.db.repos.projects import get_by_id
 from src.db.repos.training_protection import models_protecting
 from src.db.session import async_session_factory, deployment_tx
+from src.domain.wire_ids import to_uuid
 from src.schemas.curation.library_organise import KeptForModels, KeptProject
 from src.services.curation.training_protection import MAX_PROTECTION_IDS
 
@@ -77,6 +79,19 @@ def kept_answer(kept_by_slug: Mapping[str, int]) -> KeptForModels:
     )
 
 
+async def protected_keys(
+    session: AsyncSession, project_id: uuid.UUID, keys: Sequence[int]
+) -> set[int]:
+    """The photos among ``keys`` that a trained model of the project saw: one ``models_protecting``
+    call per ``MAX_PROTECTION_IDS`` keys."""
+    protected: set[int] = set()
+    for start in range(0, len(keys), MAX_PROTECTION_IDS):
+        protected |= set(
+            await models_protecting(session, project_id, keys[start : start + MAX_PROTECTION_IDS])
+        )
+    return protected
+
+
 async def plan_kept_copies(session: AsyncSession, copies: Iterable[Copy]) -> KeptPlan:
     """Which of the copies a combine run made stay: those a trained model of their own project saw.
 
@@ -90,14 +105,7 @@ async def plan_kept_copies(session: AsyncSession, copies: Iterable[Copy]) -> Kep
     stay: dict[uuid.UUID, frozenset[int]] = {}
     kept_by_slug: dict[str, int] = {}
     for project_id, slugs in by_project.items():
-        keys = sorted(slugs)
-        protected: set[int] = set()
-        for start in range(0, len(keys), MAX_PROTECTION_IDS):
-            protected |= set(
-                await models_protecting(
-                    session, project_id, keys[start : start + MAX_PROTECTION_IDS]
-                )
-            )
+        protected = await protected_keys(session, project_id, sorted(slugs))
         if protected:
             stay[project_id] = frozenset(protected)
             slug = slugs[next(iter(protected))]
@@ -154,7 +162,8 @@ async def kept_preview(project_id: uuid.UUID, subject: TrashedBefore | PhotoKeys
             keys, cursor = await _next_keys(session, project_id, subject, cursor, CHUNK)
             if not keys:
                 break
-            for layer in await copies_module.plan_copies(session, project, keys):
+            ids = [to_uuid(i) for i in (await pin_image_ids(session, keys)).values()]
+            for layer in await copies_module.plan_copies(session, project, ids):
                 for p in layer.plan.answer.projects:
                     kept_by_slug[p.project] = kept_by_slug.get(p.project, 0) + p.n_photos
     return kept_answer(kept_by_slug)
