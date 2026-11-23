@@ -185,3 +185,17 @@ def test_a_reference_face_the_person_took_away_steers_no_new_face(
     _assign(w, [w.photo(1)])
     assert p not in {person for person, _ in _edges(w, new)}
     assert w.state(new) == (None, 'unassigned')
+
+
+def test_a_new_face_never_joins_a_person_already_asked_about_a_face_of_its_photo(
+    w: PeopleWorld,
+) -> None:
+    # confirming the question would put two faces of one photo in the person
+    p = _person(w, 0, 100)
+    (asked,) = put_faces(w, [(blend(look(0), look(5), 0.35), 1)])
+    w.assign(asked, p, state='suggested')
+    (new,) = put_faces(w, [(look(0), 1)])
+    _assign(w, [w.photo(1)])
+    assert w.state(asked) == (p, 'suggested')
+    assert w.state(new) == (None, 'unassigned')
+    assert p not in {person for person, _ in _edges(w, new)}

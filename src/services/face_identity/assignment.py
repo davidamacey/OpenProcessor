@@ -49,6 +49,9 @@ if TYPE_CHECKING:
 PHOTOS_PER_CALL = 1_000
 NEW = frozenset({'unassigned'})
 """The ``person_state`` of a face assignment places; any other face keeps its person."""
+HOLDING = frozenset({*repo.OWNING, 'suggested'})
+"""The states by which a face holds its photo in a person: a new face of that photo is not
+placed there (confirming the question would put two faces of one photo in the person)."""
 
 
 @dataclass(frozen=True)
@@ -90,11 +93,11 @@ async def assign_new_faces(
     faces = await repo.faces_of_photos(session, project, photos)
     states = await repo.people_of_faces(session, project, [f.face_key for f in faces])
     decisions = await read_decisions(session, project)
-    held = {
+    held = {  # a question holds its photo too, as in the batch grouping's choice
         (f.photo_key, chain_end(person, decisions.merged))
         for f in faces
         if (person := states.get(f.face_key, (None, ''))[0]) is not None
-        and states[f.face_key][1] in repo.OWNING
+        and states[f.face_key][1] in HOLDING
     }
     new = [f for f in faces if states.get(f.face_key, (None, 'unassigned'))[1] in NEW]
     vectors = await face_vectors(session, project, [f.face_key for f in new])
