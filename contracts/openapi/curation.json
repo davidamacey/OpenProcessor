@@ -681,6 +681,31 @@
         "title": "AdoptDetectorResponse",
         "type": "object"
       },
+      "AlbumRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "title": "Portugal 2019"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "title"
+        ],
+        "title": "AlbumRef",
+        "type": "object"
+      },
       "ApiErrorResponse": {
         "description": "The body of every error :func:`api_error` raises.",
         "properties": {
@@ -4916,6 +4941,423 @@
           "job_id"
         ],
         "title": "CancelResponse",
+        "type": "object"
+      },
+      "CaptureLocationWire": {
+        "additionalProperties": false,
+        "description": "A valid fix, signed decimal degrees (WGS 84).",
+        "examples": [
+          {
+            "accuracy_m": 5.0,
+            "altitude_m": 12.0,
+            "datum": "WGS-84",
+            "latitude": 38.7223,
+            "longitude": -9.1393,
+            "precision": "exact"
+          }
+        ],
+        "properties": {
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          },
+          "altitude_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Altitude M"
+          },
+          "datum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datum"
+          },
+          "direction_ref": {
+            "anyOf": [
+              {
+                "enum": [
+                  "T",
+                  "M"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "North of heading.",
+            "title": "Direction Ref"
+          },
+          "heading_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Deg"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "precision": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "coarse"
+            ],
+            "title": "Precision",
+            "type": "string"
+          },
+          "speed_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Mps"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
+          "altitude_m",
+          "accuracy_m",
+          "heading_deg",
+          "precision",
+          "speed_mps",
+          "direction_ref",
+          "datum"
+        ],
+        "title": "CaptureLocationWire",
+        "type": "object"
+      },
+      "CaptureWire": {
+        "additionalProperties": false,
+        "description": "The wire form of ``CaptureMetadata``: when, with what and where one photo was taken.",
+        "examples": [
+          {
+            "camera_make": "Fujifilm",
+            "camera_model": "X-T3",
+            "caption": "The first one of the trip.",
+            "exif_status": "ok",
+            "focal_length_35mm": 52.0,
+            "focal_length_mm": 35.0,
+            "has_location": true,
+            "keywords_read": [
+              "food",
+              "lisbon"
+            ],
+            "lens_model": "XF35mmF2",
+            "location": {
+              "accuracy_m": 5.0,
+              "altitude_m": 12.0,
+              "datum": "WGS-84",
+              "latitude": 38.7223,
+              "longitude": -9.1393,
+              "precision": "exact"
+            },
+            "offset_minutes": 60,
+            "offset_source": "exif_offset",
+            "orientation": 1,
+            "parser": "capture@2",
+            "serial_suffix": "4821",
+            "software": "X-T3 Ver.5.10",
+            "taken_local": "2019-06-14T18:22:05",
+            "taken_utc": "2019-06-14T17:22:05",
+            "time_precision": "second",
+            "time_source": "exif_original",
+            "title": "Pastel de nata"
+          }
+        ],
+        "properties": {
+          "camera_make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Make"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Model"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "exif_status": {
+            "enum": [
+              "ok",
+              "absent",
+              "malformed",
+              "unknown"
+            ],
+            "title": "Exif Status",
+            "type": "string"
+          },
+          "focal_length_35mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focal Length 35Mm"
+          },
+          "focal_length_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focal Length Mm"
+          },
+          "has_location": {
+            "default": false,
+            "title": "Has Location",
+            "type": "boolean"
+          },
+          "keywords_read": {
+            "description": "Keywords in the file.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords Read",
+            "type": "array"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Model"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureLocationWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out when the location policy forbids serving positions."
+          },
+          "offset_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset Minutes"
+          },
+          "offset_source": {
+            "default": "none",
+            "enum": [
+              "exif_offset",
+              "gps_utc_delta",
+              "container_offset",
+              "make_table",
+              "track_utc_delta",
+              "user",
+              "none"
+            ],
+            "title": "Offset Source",
+            "type": "string"
+          },
+          "orientation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orientation"
+          },
+          "parser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parser"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last four serial characters.",
+            "title": "Serial Suffix"
+          },
+          "software": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Software"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601, no zone: wall-clock time.",
+            "title": "Taken Local"
+          },
+          "taken_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when an offset is known.",
+            "title": "Taken Utc"
+          },
+          "time_precision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "subsecond",
+                  "second"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Precision"
+          },
+          "time_source": {
+            "default": "none",
+            "enum": [
+              "exif_original",
+              "exif_digitized",
+              "gps_utc",
+              "container",
+              "sidecar",
+              "user",
+              "none"
+            ],
+            "title": "Time Source",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "exif_status",
+          "parser",
+          "taken_local",
+          "taken_utc",
+          "offset_minutes",
+          "time_source",
+          "offset_source",
+          "time_precision",
+          "camera_make",
+          "camera_model",
+          "lens_model",
+          "focal_length_mm",
+          "focal_length_35mm",
+          "orientation",
+          "location",
+          "has_location",
+          "serial_suffix",
+          "software",
+          "title",
+          "caption",
+          "keywords_read"
+        ],
+        "title": "CaptureWire",
         "type": "object"
       },
       "ClassCount": {
@@ -24452,6 +24894,31 @@
         "title": "NotCoveredClass",
         "type": "object"
       },
+      "ObjectCount": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "class_name": "car",
+            "count": 2
+          }
+        ],
+        "properties": {
+          "class_name": {
+            "title": "Class Name",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "class_name",
+          "count"
+        ],
+        "title": "ObjectCount",
+        "type": "object"
+      },
       "ObjectItem": {
         "additionalProperties": false,
         "description": "One object version. ``etag`` and ``version_id`` pin the version when known;\n``size`` (bytes) saves a HEAD request.",
@@ -26345,6 +26812,564 @@
         "title": "PerClassRow",
         "type": "object"
       },
+      "PhotoAnnotations": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "archived": false,
+            "favourite": false,
+            "hidden": false,
+            "pick": "none"
+          }
+        ],
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "trashed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trashed At"
+          }
+        },
+        "required": [
+          "favourite",
+          "pick",
+          "archived",
+          "hidden",
+          "trashed_at"
+        ],
+        "title": "PhotoAnnotations",
+        "type": "object"
+      },
+      "PhotoDetail": {
+        "additionalProperties": false,
+        "description": "One photo with its provenance.",
+        "examples": [
+          {
+            "albums": [
+              {
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "title": "Portugal 2019"
+              }
+            ],
+            "annotations": {
+              "archived": false,
+              "favourite": false,
+              "hidden": false,
+              "pick": "none"
+            },
+            "capture": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
+            },
+            "faces": [
+              {
+                "box": [
+                  0.3,
+                  0.1,
+                  0.5,
+                  0.4
+                ],
+                "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+              }
+            ],
+            "file_name": "IMG_0042.JPG",
+            "file_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/file",
+            "files": [
+              {
+                "display_name": "IMG_0042.RAF",
+                "path": "/curation/files/raw",
+                "role": "raw"
+              }
+            ],
+            "folder": "Trips/2019",
+            "height": 3000,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "keywords": [
+              "Travel/Portugal"
+            ],
+            "objects": [
+              {
+                "class_name": "car",
+                "count": 2
+              }
+            ],
+            "people": [
+              {
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+              }
+            ],
+            "place": {
+              "admin1": {
+                "key": "admin1:PT.14",
+                "name": "Lisbon"
+              },
+              "country": {
+                "key": "country:PT",
+                "name": "Portugal"
+              },
+              "label": "Lisbon, Portugal",
+              "locality": {
+                "key": "locality:2267057",
+                "name": "Lisbon"
+              }
+            },
+            "preview_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview",
+            "signals": {
+              "sharpness": {
+                "model": "sharpness",
+                "value": 0.82,
+                "version": "1"
+              }
+            },
+            "source_state": "present",
+            "text": {
+              "available": true,
+              "ocr": "TAP Air Portugal"
+            },
+            "width": 4000
+          }
+        ],
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/AlbumRef"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "annotations": {
+            "$ref": "#/components/schemas/PhotoAnnotations"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "capture": {
+            "$ref": "#/components/schemas/CaptureWire",
+            "description": "Effective capture; its `*_source` fields say whence."
+          },
+          "faces": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoFaceWire"
+            },
+            "title": "Faces",
+            "type": "array"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "file_url": {
+            "title": "File Url",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoFileWire"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "keywords": {
+            "description": "Keyword paths.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "near_dup_group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Near Dup Group Id"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCount"
+            },
+            "title": "Objects",
+            "type": "array"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoPersonWire"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceWire"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preview_url": {
+            "title": "Preview Url",
+            "type": "string"
+          },
+          "signals": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PhotoSignalWire"
+            },
+            "title": "Signals",
+            "type": "object"
+          },
+          "source_state": {
+            "enum": [
+              "present",
+              "moved",
+              "missing"
+            ],
+            "title": "Source State",
+            "type": "string"
+          },
+          "text": {
+            "$ref": "#/components/schemas/PhotoText"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "file_name",
+          "folder",
+          "source_state",
+          "width",
+          "height",
+          "capture",
+          "place",
+          "objects",
+          "text",
+          "title",
+          "caption",
+          "keywords",
+          "albums",
+          "annotations",
+          "signals",
+          "track_id",
+          "near_dup_group_id",
+          "preview_url",
+          "file_url",
+          "people",
+          "files",
+          "faces"
+        ],
+        "title": "PhotoDetail",
+        "type": "object"
+      },
+      "PhotoFaceWire": {
+        "additionalProperties": false,
+        "description": "One face of a photo, for the viewer's face boxes.",
+        "examples": [
+          {
+            "box": [
+              0.3,
+              0.1,
+              0.5,
+              0.4
+            ],
+            "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "box": {
+            "description": "Normalized x1, y1, x2, y2.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Box",
+            "type": "array"
+          },
+          "face_id": {
+            "title": "Face Id",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id"
+          }
+        },
+        "required": [
+          "face_id",
+          "box",
+          "person_id",
+          "name"
+        ],
+        "title": "PhotoFaceWire",
+        "type": "object"
+      },
+      "PhotoFileWire": {
+        "additionalProperties": false,
+        "description": "One other file of a photo: motion clip, edited copy, recipe, raw file or sidecar.",
+        "examples": [
+          {
+            "display_name": "IMG_0042.RAF",
+            "path": "/curation/files/raw",
+            "role": "raw"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "path": {
+            "description": "The served path of the file.",
+            "title": "Path",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "motion",
+              "edited",
+              "recipe",
+              "raw",
+              "sidecar"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "display_name",
+          "path"
+        ],
+        "title": "PhotoFileWire",
+        "type": "object"
+      },
+      "PhotoPersonWire": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id",
+          "name"
+        ],
+        "title": "PhotoPersonWire",
+        "type": "object"
+      },
+      "PhotoSignalWire": {
+        "additionalProperties": false,
+        "description": "One scored signal of a photo, with the model that made it.",
+        "examples": [
+          {
+            "model": "sharpness",
+            "value": 0.82,
+            "version": "1"
+          }
+        ],
+        "properties": {
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "model",
+          "version"
+        ],
+        "title": "PhotoSignalWire",
+        "type": "object"
+      },
+      "PhotoText": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "available": true,
+            "ocr": "TAP Air Portugal"
+          }
+        ],
+        "properties": {
+          "available": {
+            "description": "False while the text has not been read yet.",
+            "title": "Available",
+            "type": "boolean"
+          },
+          "ocr": {
+            "description": "The text read in the photo; empty when none.",
+            "title": "Ocr",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ocr",
+          "available"
+        ],
+        "title": "PhotoText",
+        "type": "object"
+      },
       "PipelinePauseState": {
         "properties": {
           "paused": {
@@ -26380,6 +27405,97 @@
           "paused"
         ],
         "title": "PipelinePauseState",
+        "type": "object"
+      },
+      "PlaceRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "key": "country:PT",
+            "name": "Portugal"
+          }
+        ],
+        "properties": {
+          "key": {
+            "description": "The `place` filter value of this place.",
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "PlaceRef",
+        "type": "object"
+      },
+      "PlaceWire": {
+        "additionalProperties": false,
+        "description": "Where a photo was taken, level by level.",
+        "examples": [
+          {
+            "admin1": {
+              "key": "admin1:PT.14",
+              "name": "Lisbon"
+            },
+            "country": {
+              "key": "country:PT",
+              "name": "Portugal"
+            },
+            "label": "Lisbon, Portugal",
+            "locality": {
+              "key": "locality:2267057",
+              "name": "Lisbon"
+            }
+          }
+        ],
+        "properties": {
+          "admin1": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "locality": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "country",
+          "admin1",
+          "locality",
+          "label"
+        ],
+        "title": "PlaceWire",
         "type": "object"
       },
       "PolicyPreviewClass": {
@@ -61887,6 +63003,59 @@
           }
         },
         "summary": "Get Library Summary",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}": {
+      "get": {
+        "description": "One photo with everything the info panel shows: its file, the effective capture (each time and\noffset names its source), place, objects, text, keywords, albums, signals, people and faces, and\nthe other files of its bundle. A position is served only as the location policy allows. 404 for\nan id this library does not hold.",
+        "operationId": "get_photo_detail_curation_projects__project__library_photos__image_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Detail",
         "tags": [
           "Curation",
           "Library"
