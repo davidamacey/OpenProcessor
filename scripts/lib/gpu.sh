@@ -177,7 +177,11 @@ validate_docker_nvidia() {
     fi
 
     # Check if nvidia runtime is available
-    if ! docker info 2>/dev/null | grep -q "nvidia"; then
+    # Captured first: `docker info | grep -q` under pipefail reads a match as a non-match when grep exits
+    # before docker has written everything (SIGPIPE), about 1 run in 500.
+    local docker_info_out
+    docker_info_out="$(docker info 2>/dev/null)" || true
+    if ! grep -q "nvidia" <<<"$docker_info_out"; then
         log_warn "NVIDIA Docker runtime not detected."
         log_info "Install: https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/install-guide.html"
 

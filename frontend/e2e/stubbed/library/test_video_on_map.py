@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fixtures import video_pictures
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL
@@ -72,6 +73,16 @@ def test_play_moves_the_marker_and_the_direct_video_posts_nothing(stub, page, ap
     )
     assert [c for c in stub.calls if c[0] != 'GET'] == []
     assert any(path.endswith('/file') for path, _ in media.requests)
+
+
+def test_the_marker_is_within_a_second_of_the_video_at_start_middle_and_end(
+    stub, page, app_url, screenshots_dir
+):
+    _open(stub, page, app_url)
+    _loaded(page)
+    offsets = video_pictures.check_marker_follows_video(page, screenshots_dir, VIDEO_ID)
+    assert set(offsets) == {'start', 'middle', 'end'}
+    assert max(offsets.values()) <= video_pictures.MARKER_TOLERANCE_S
 
 
 def test_dragging_the_marker_seeks_and_the_marker_does_not_jump_back(stub, page, app_url):

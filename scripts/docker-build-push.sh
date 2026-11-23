@@ -71,7 +71,9 @@ check_docker() {
 }
 
 check_docker_login() {
-    if ! docker info | grep -q "Username"; then
+    local docker_info_out
+    docker_info_out="$(docker info)" || true
+    if ! grep -q "Username" <<<"$docker_info_out"; then
         print_warning "Not logged into Docker Hub. Attempting login..."
         docker login
     else

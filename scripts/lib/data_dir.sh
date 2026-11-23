@@ -60,7 +60,9 @@ _data_dir_check_owner() {
 # data_dir_volume_has_data VOLUME IMAGE: 0 when the named volume exists and is not empty.
 data_dir_volume_has_data() {
     local volume="$1" image="$2"
-    docker volume ls -q 2>/dev/null | grep -Fxq "$volume" || return 1
+    local volumes
+    volumes="$(docker volume ls -q 2>/dev/null)" || return 1
+    grep -Fxq "$volume" <<<"$volumes" || return 1
     [[ -n "$(docker run --rm --pull=never -v "${volume}:/v:ro" --entrypoint ls "$image" -A /v 2>/dev/null)" ]]
 }
 

@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from tests.live._gate import skip_unless_seeded
+
 
 pytestmark = pytest.mark.live
 
@@ -38,7 +40,7 @@ def test_viz_projection_distinguishes_not_built_from_unavailable(api_client: Any
     if r.status_code == 200:
         assert 'points' in r.json()
     elif r.status_code == 400:
-        pytest.skip('projection disabled (OP_VIZ_PROJECTION_ENABLED unset)')
+        skip_unless_seeded('projection disabled (OP_VIZ_PROJECTION_ENABLED unset)')
     else:
         assert (r.status_code, r.json()['error']) in {
             (404, 'projection_not_built'),

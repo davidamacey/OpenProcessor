@@ -6,7 +6,10 @@ Collects the page title, headings, labels, button and link text, help text (what
 nothing: the vision audit reads the file for tone and consistency, so it exits non-zero only
 for a view that would not open or a route with no view.
 
-    e2e/.venv/bin/python e2e/audit/collect_words.py OUT_DIR [--route TEXT] [--app-url URL]
+    e2e/.venv/bin/python e2e/audit/collect_words.py OUT_DIR [--route TEXT] [--app-url URL] [--live]
+
+`--live` reads a running deployment (see `collect_controls.py` and `live_views.py`) instead of the
+stub; it only looks, and every write the page tries is refused.
 
 Writes `OUT_DIR/words.json` and the pictures `collect_controls.py` takes.
 """

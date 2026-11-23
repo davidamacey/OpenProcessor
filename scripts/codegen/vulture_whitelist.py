@@ -153,3 +153,5 @@ _.claim_many_core  # src/services/near_duplicates/content_key.py: the global ing
 _.content_ref_of  # src/services/near_duplicates/content_key.py: same as claim_many_core
 _.find_candidates  # src/services/near_duplicates/core_candidates.py: same as claim_many_core
 _.resolve_holders  # src/services/near_duplicates/core_content.py: same as claim_many_core
+_.skip_unless_seeded  # scripts/dev/gate_pytest.py: loaded by path by the live conftests (tests/live/_gate.py, frontend/e2e/live/conftest.py); a gate helper, not imported
+_.skip_or_fail  # scripts/dev/gate_pytest.py: same, the tier-wide precondition of frontend/e2e/live/conftest.py

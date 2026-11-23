@@ -1428,11 +1428,7 @@ def _route_regex(route: str) -> re.Pattern[str]:
 
 def app_routes(routes_dir: Path = ROUTES_DIR) -> list[str]:
     """Every route of the app as `/p/[project]/classes`, read from the `+page.svelte` files."""
-    found = [
-        '/' + page.parent.relative_to(routes_dir).as_posix().removesuffix('.')
-        for page in sorted(routes_dir.rglob('+page.svelte'))
-    ]
-    return [r.removesuffix('/') or '/' for r in found]
+    return load('fixtures.live_routes').app_routes(routes_dir)  # type: ignore[no-any-return]
 
 
 def uncovered_routes(views: list[View], routes_dir: Path = ROUTES_DIR) -> list[str]:

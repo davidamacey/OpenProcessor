@@ -44,11 +44,32 @@ intercept in the browser, so a static build is enough — no dev server,
 no SSR.
 """
 
+from pathlib import Path
+
+import pytest
+
+
 pytest_plugins = [
     'harness.server',
     'harness.stub',
     'harness.page_log',
 ]
+
+
+def pytest_addoption(parser):
+    parser.addoption(
+        '--screenshots-dir',
+        default=None,
+        help='write the video-on-map pictures (start, middle, end) to this folder, named by video '
+        'id; for private clips, a folder nobody opens (`fixtures/video_pictures.py`)',
+    )
+
+
+@pytest.fixture(scope='session')
+def screenshots_dir(request):
+    """The folder of `--screenshots-dir`, or None when pictures were not asked for."""
+    chosen = request.config.getoption('--screenshots-dir')
+    return None if chosen is None else Path(chosen)
 
 
 def pytest_collection_modifyitems(items):

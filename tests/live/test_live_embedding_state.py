@@ -6,6 +6,8 @@ from typing import Any
 
 import pytest
 
+from tests.live._gate import skip_unless_seeded
+
 
 pytestmark = pytest.mark.live
 
@@ -32,7 +34,7 @@ def test_dataset_stats_break_down_embedding(api_client: Any) -> None:
 def test_ordered_page_reports_unembedded(api_client: Any) -> None:
     resp = api_client.get('/crops', params={'order': 'diverse', 'k': 5})
     if resp.status_code != 200 or resp.json().get('method') != 'diverse':
-        pytest.skip('diverse ordering is not enabled on this harness')
+        skip_unless_seeded('diverse ordering is not enabled on this harness')
     body = resp.json()
     assert body['n_unembedded'] is not None
     assert body['n_unembedded'] <= body['n_pool']

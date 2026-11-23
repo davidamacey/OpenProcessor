@@ -36,8 +36,9 @@ Chromium launch args: this tier overrides the stubbed tier's `--disable-gpu` (se
 
 from __future__ import annotations
 
-import base64
 import datetime as dt
+import importlib.util
+import json
 import os
 import re
 import urllib.error
@@ -47,10 +48,56 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fixtures import live_auth, live_routes
 from fixtures.read_only_posts import is_allowed_request, load_read_only_post_patterns
 
 
 API_PREFIX = '/curation'
+
+# Gate mode (OP_E2E_GATE=1): a skip for want of data or of a stack is a RED unless the written list
+# names it. The helper is the repository's one (`scripts/dev/gate_pytest.py`), loaded by path.
+_GATE_HELPER = Path(__file__).resolve().parents[3] / 'scripts' / 'dev' / 'gate_pytest.py'
+_gate_spec = importlib.util.spec_from_file_location('gate_pytest', _GATE_HELPER)
+assert _gate_spec is not None
+assert _gate_spec.loader is not None
+gate_pytest = importlib.util.module_from_spec(_gate_spec)
+_gate_spec.loader.exec_module(gate_pytest)
+skip_unless_seeded = gate_pytest.skip_unless_seeded
+skip_or_fail = gate_pytest.skip_or_fail
+
+# Before a browser run the stack must be steady over a window, not just answer once
+# (`scripts/validation/ch4_stack_steady.py`): in gate mode, or with OP_LIVE_STEADY=1. The compose
+# project whose containers must not restart is OP_LIVE_STEADY_PROJECT.
+_STEADY_SCRIPT = (
+    Path(__file__).resolve().parents[3] / 'scripts' / 'validation' / 'ch4_stack_steady.py'
+)
+# Failure evidence for the live tier: a trace and a picture of every failing test.
+FAILURE_EVIDENCE = {'tracing': 'retain-on-failure', 'screenshot': 'only-on-failure'}
+
+
+def apply_failure_evidence(option: Any) -> None:
+    """Turn tracing and screenshots on for this tier unless the run already chose (pytest-playwright
+    options `--tracing` and `--screenshot`, both `off` by default)."""
+    for name, value in FAILURE_EVIDENCE.items():
+        if getattr(option, name, None) in (None, 'off'):
+            setattr(option, name, value)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    apply_failure_evidence(config.option)
+
+
+def steady_problems(url: str) -> list[str]:
+    """Why the stack at `url` is not steady, from the shared preflight; empty when it is."""
+    spec = importlib.util.spec_from_file_location('ch4_stack_steady', _STEADY_SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    steady = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(steady)
+    return steady.run_checks(  # type: ignore[no-any-return]
+        steady.LiveApi(url), steady.LiveApi(url), os.environ.get('OP_LIVE_STEADY_PROJECT') or None
+    )
+
 
 # e2e/live/conftest.py -> e2e/live -> e2e -> repo root.
 ROOT = Path(__file__).resolve().parents[2]
@@ -73,36 +120,19 @@ def _env_live_url() -> str | None:
 
 
 def basic_auth() -> tuple[str, str] | None:
-    """Basic-auth credentials for a deployment behind the installer's login.
-
-    `OP_CROPWRIGHT_LIVE_USER` plus `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path;
-    the password itself is never an env var or argument). Neither set means no
-    auth. Only one set, or an unreadable/empty file, is an error rather than a
-    silent unauthenticated run.
-    """
-    user = os.environ.get('OP_CROPWRIGHT_LIVE_USER')
-    pw_file = os.environ.get('OP_CROPWRIGHT_LIVE_PASSWORD_FILE')
-    if not user and not pw_file:
-        return None
-    if not user or not pw_file:
-        raise pytest.UsageError(
-            'set both OP_CROPWRIGHT_LIVE_USER and OP_CROPWRIGHT_LIVE_PASSWORD_FILE, or neither'
-        )
+    """Basic-auth credentials for a deployment behind the installer's login (see
+    `fixtures.live_auth`); a half-set or unreadable login is a usage error, not an anonymous run."""
     try:
-        password = Path(pw_file).read_text(encoding='utf-8').rstrip('\r\n')
-    except OSError as exc:
-        raise pytest.UsageError(f'cannot read OP_CROPWRIGHT_LIVE_PASSWORD_FILE: {exc}') from exc
-    if not password:
-        raise pytest.UsageError('OP_CROPWRIGHT_LIVE_PASSWORD_FILE is empty')
-    return user, password
+        return live_auth.basic_auth()
+    except live_auth.LiveAuthError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
 def _auth_headers() -> dict[str, str]:
-    creds = basic_auth()
-    if creds is None:
-        return {}
-    token = base64.b64encode(f'{creds[0]}:{creds[1]}'.encode()).decode('ascii')
-    return {'Authorization': f'Basic {token}'}
+    try:
+        return live_auth.auth_headers()
+    except live_auth.LiveAuthError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
 @pytest.fixture(scope='session', autouse=True)
@@ -116,7 +146,7 @@ def _require_live_url() -> None:
     Playwright ever launches a browser.
     """
     if _env_live_url() is None:
-        pytest.skip(
+        skip_or_fail(
             'live tier skipped: set OP_CROPWRIGHT_LIVE_URL (e.g. '
             'http://localhost:5184) to run it against a real deployment — '
             "see CLAUDE.md's 'Live read-only tier' section. Never set in "
@@ -143,10 +173,14 @@ def live_url(_require_live_url: None) -> str:
         with urllib.request.urlopen(health_req, timeout=10) as resp:
             status = resp.status
     except (urllib.error.URLError, OSError) as exc:
-        pytest.skip(f'live tier skipped: preflight GET {health_url} failed: {exc}')
+        skip_or_fail(f'live tier skipped: preflight GET {health_url} failed: {exc}')
         return ''  # unreachable, keeps type-checkers happy
     if status != 200:
-        pytest.skip(f'live tier skipped: preflight GET {health_url} returned {status}, not 200')
+        skip_or_fail(f'live tier skipped: preflight GET {health_url} returned {status}, not 200')
+    if gate_pytest.gate_on() or os.environ.get('OP_LIVE_STEADY') == '1':
+        problems = steady_problems(url)
+        if problems:
+            skip_or_fail(f'live tier skipped: the stack is not steady: {problems}')
     return url
 
 
@@ -165,7 +199,7 @@ def live_project(live_url: str) -> dict[str, Any]:
     default_slug = os.environ.get('OP_CROPWRIGHT_LIVE_PROJECT') or payload['default_slug']
     match = next((p for p in payload['projects'] if p['slug'] == default_slug), None)
     if match is None:
-        pytest.skip(
+        skip_or_fail(
             f'live tier skipped: project {default_slug!r} not present in '
             f'GET {API_PREFIX}/projects response'
         )
@@ -244,13 +278,11 @@ def require_region_profile(live_region_profile: dict[str, Any] | None) -> dict[s
     deployment has none. Still strict when one IS served: the test body runs
     unchanged and fails on any disagreement."""
     if live_region_profile is None:
-        pytest.skip(NO_REGION_PROFILE_SKIP)
+        skip_unless_seeded(NO_REGION_PROFILE_SKIP)
     return live_region_profile
 
 
 def _http_get(url: str) -> Any:
-    import json
-
     req = urllib.request.Request(url, method='GET', headers=_auth_headers())
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.loads(resp.read())
@@ -410,3 +442,51 @@ def agrees_with_retry(
         return True, first, first
     second = int_field(api_get(live_url, live_project, path), *keys)
     return displayed == second, first, second
+
+
+@pytest.fixture(scope='session')
+def live_app_routes(live_url: str) -> dict[str, live_routes.LiveRoute]:
+    """Every route of the app (the `+page.svelte` files) with the ids a real deployment has, read
+    once through its own list routes (`fixtures/live_routes.py`), keyed by the route's pattern. A
+    deployment that cannot give the sweep its projects fails the run rather than sweeping nothing."""
+    try:
+        resolved = live_routes.resolve_live(live_url)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        live_auth.LiveAuthError,
+        live_routes.LiveRoutesError,
+    ) as exc:
+        pytest.fail(
+            f'cannot resolve the routes of the app against {live_url}: {exc}', pytrace=False
+        )
+    return {r.pattern: r for r in resolved}
+
+
+@pytest.fixture(scope='session')
+def axe_report(screenshot_run_dir: Path) -> Any:
+    """The axe findings of every route the sweep visits, written once at the end of the session to
+    `OP_LIVE_AXE_OUT` (else `axe.json` beside the sweep's pictures): the gate's evidence file, with
+    every finding of every level; only `serious` and `critical` fail a route."""
+    rows: list[dict[str, Any]] = []
+    yield rows
+    out = Path(os.environ.get('OP_LIVE_AXE_OUT') or screenshot_run_dir / 'axe.json')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({'results': rows}, indent=2))
+
+
+@pytest.fixture(scope='session')
+def live_library(live_url: str) -> dict[str, Any]:
+    """The library project the live tests that need photos or videos open: the one named by
+    `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT`, else the first served library (`fixtures/live_routes.py`).
+    `{slug, prefix}` as served."""
+    try:
+        row = live_routes.pick_project(
+            global_api_get(live_url, '/projects?limit=200'),
+            'library',
+            os.environ.get(live_routes.LIBRARY_ENV) or None,
+        )
+    except live_routes.LiveRoutesError as exc:
+        skip_or_fail(f'live tier skipped: {exc}')
+    return {'slug': row['slug'], 'prefix': row['prefix']}

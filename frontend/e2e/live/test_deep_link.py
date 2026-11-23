@@ -12,8 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-from conftest import api_get, page_path, wait_for_stable_text
+from conftest import api_get, page_path, skip_unless_seeded, wait_for_stable_text
 from fixtures.wire import REGION_TAB_URL_ID
 
 
@@ -28,7 +27,7 @@ def test_deep_link_lands_on_the_requested_crop(
     )
     items = rejected.get('items', [])
     if not items:
-        pytest.skip('no verify_rejected items in the live dataset right now')
+        skip_unless_seeded('no verify_rejected items in the live dataset right now')
     crop_id = items[0]['crop_id']
 
     page = guarded_page.page
