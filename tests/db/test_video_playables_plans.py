@@ -5,7 +5,7 @@ through its ``planner`` fixture; the statements are the repository's own text, n
 one (project, video, mode) and the touch use the unique index or the (video_key) index (the planner
 may take either: a video has at most two rows); the eviction's page uses
 ``ix_video_playables_lru`` and never scans the table. ``total_bytes`` and the dead-row read scan
-``video_playables`` on purpose: the table holds at most the cache's rows (a version is at least one
+``video_playables`` on purpose (and ``project_keys`` the small ``projects`` table): the table holds at most the cache's rows (a version is at least one
 file of the bound), so the test asserts its row count stays under 10,000 and prints the plans.
 """
 
@@ -53,6 +53,15 @@ def params(planner) -> dict[str, Any]:
         'after_at': dt.datetime(2000, 1, 1, tzinfo=dt.UTC),
         'after_key': 0,
         'limit': 100,
+        'project_key': conn.execute(
+            'SELECT lock_key FROM projects WHERE id = %s', (base['p'],)
+        ).fetchone()[0],
+        'video_ids': [
+            r[0]
+            for r in conn.execute(
+                'SELECT video_id FROM library_videos WHERE project_id = %s LIMIT 100', (base['p'],)
+            )
+        ],
     }
 
 
@@ -79,6 +88,13 @@ def test_each_playable_statement_uses_its_index_and_never_scans_the_table(
     assert 'Seq Scan on video_playables' not in plan, plan
 
 
+def test_the_orphan_check_reads_the_video_index_and_never_scans_the_videos(planner, params) -> None:
+    conn, _ = planner
+    plan = explain(conn, sql_of(repo._WITHOUT_ROW), params)
+    assert 'uq_library_videos_video_id' in plan, plan
+    assert 'Seq Scan on library_videos' not in plan, plan
+
+
 def test_the_two_statements_that_scan_by_design_read_a_bounded_table(
     planner,
     params,
@@ -88,5 +104,9 @@ def test_the_two_statements_that_scan_by_design_read_a_bounded_table(
     rows = conn.execute('SELECT count(*) FROM video_playables').fetchone()[0]
     assert rows < MAX_ROWS
     with capsys.disabled():
-        for name, statement in (('total_bytes', repo._TOTAL), ('dead_rows', repo._DEAD_ROWS)):
+        for name, statement in (
+            ('total_bytes', repo._TOTAL),
+            ('dead_rows', repo._DEAD_ROWS),
+            ('project_keys', repo._PROJECT_KEYS),
+        ):
             print(f'\n-- {name} ({rows} rows)\n{explain(conn, sql_of(statement), params)}')

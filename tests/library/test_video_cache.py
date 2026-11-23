@@ -244,6 +244,63 @@ def test_a_row_without_a_job_past_the_grace_is_reaped_but_a_completed_job_is_not
     assert playable_row(library.pg, fine)['state'] == 'preparing'
 
 
+# --- the folders of videos that are gone --------------------------------------------------------
+
+
+def reap_orphans(store: RootedStore) -> int:
+    return asyncio.run(cache.reap_orphans(async_session_factory(), store=store))
+
+
+@pytest.mark.db
+def test_the_folders_of_a_video_that_became_a_live_photo_clip_are_removed(library, store) -> None:
+    from src.db.repos.library_files import delete_videos
+    from src.db.session import project_tx
+
+    project = library.project()
+    clip = library.row(project, state='ready', size_bytes=700)
+    kept = library.row(project, state='ready', size_bytes=300)
+    clip_folder, kept_folder = library.folder_of(project, clip), library.folder_of(project, kept)
+    (clip_video_key, _), _ = library.videos[project]
+
+    async def adopt() -> None:  # what adopt_clips does with the rows of the clip
+        async with async_session_factory()() as session, project_tx(session, project):
+            await delete_videos(session, [clip_video_key])
+
+    asyncio.run(adopt())
+    assert playable_row(library.pg, clip) is None, 'the rows went with the video'
+    assert clip_folder.exists(), 'the library worker cannot touch the store'
+
+    assert reap_orphans(store) == 1
+    assert not clip_folder.parent.exists(), 'every version of the video is gone'
+    assert kept_folder.exists()
+    assert reap_orphans(store) == 0
+
+
+@pytest.mark.db
+def test_a_folder_that_is_not_a_video_id_and_another_projects_video_are_left(
+    library, store
+) -> None:
+    mine, other = library.project(), library.project()
+    row = library.row(other, state='ready', size_bytes=10)
+    stray = store.local_path_for(
+        video_keys.videos_root(library.keys[mine]) + '/not-a-video', write=True
+    )
+    stray.mkdir(parents=True)
+    (stray / 'x').write_bytes(b'x')
+    moved = library.folder_of(other, row).parent
+    # the same folder name under another project's key names no video of that project
+    foreign = store.local_path_for(
+        video_keys.video_folder(library.keys[mine], uuid.UUID(moved.name)), write=True
+    )
+    foreign.mkdir(parents=True)
+    (foreign / 'y').write_bytes(b'y')
+
+    assert reap_orphans(store) == 1
+    assert not foreign.exists()
+    assert moved.exists()
+    assert stray.exists()
+
+
 # --- the job and the tick ----------------------------------------------------------------------
 
 
@@ -262,7 +319,7 @@ def test_the_job_reaps_then_evicts_with_the_configured_bound(
     assert playable_row(library.pg, stray)['failure'] == 'job_lost'
     assert playable_row(library.pg, old) is None
     assert outcome == {
-        'reaped': 1, 'evicted': 1, 'kept_after_error': 0,
+        'reaped': 1, 'orphaned': 0, 'evicted': 1, 'kept_after_error': 0,
         'bytes_before': 1024**3 + 1000, 'bytes_after': 0,
     }  # fmt: skip
 

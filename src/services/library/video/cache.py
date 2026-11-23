@@ -2,7 +2,8 @@
 
 The bound is deployment-wide, so the tick reads every project's rows in a deployment transaction.
 Rows that prepare but whose job is gone are first failed (``job_lost``) and their folders removed,
-so the bytes of a dead attempt do not count for ever. Then, while ready plus preparing bytes are
+so the bytes of a dead attempt do not count for ever. The folders of videos that no longer have a row
+(a clip that became a Live Photo's motion member) are removed too (:func:`reap_orphans`). Then, while ready plus preparing bytes are
 above 90 percent of the bound, ``ready`` rows go least recently played first, files before rows. A
 row played in the last hour is kept (a browser may still hold one of its segments for an hour), and
 a ``preparing`` row is never evicted.
@@ -45,6 +46,8 @@ OP_MEDIA_CACHE_BYTES = Gauge(
 class _Store(Protocol):
     def delete_prefix(self, prefix: str) -> int: ...
 
+    def list_prefix(self, prefix: str) -> list[str]: ...
+
 
 @dataclass(frozen=True)
 class CacheReport:
@@ -82,6 +85,33 @@ async def reap_dead(
             ):
                 reaped += 1
     return reaped
+
+
+async def reap_orphans(session_factory: async_sessionmaker[AsyncSession], *, store: _Store) -> int:
+    """Remove the prepared folders of videos that no longer have a row; the number of videos cleared.
+
+    A video row can go while its prepared files stay (a clip that became a Live Photo's motion member
+    is deleted, and its playable rows with it, by the library worker, whose store is read-only), so the
+    rows cannot name those folders any more: they are found by listing each project's video folder.
+    A prepare job writes its folder only after its video row exists, so a folder without a video row
+    is never in use. Stops after :data:`MAX_REAPED` videos; the next tick goes on.
+    """
+    cleared = 0
+    async with session_factory() as session, deployment_tx(session, 'orphaned video folders'):
+        for project_key in await repo.project_keys(session):
+            files = await asyncio.to_thread(store.list_prefix, video_keys.videos_root(project_key))
+            ids = {v for k in files if (v := video_keys.video_id_of(k)) is not None}
+            for video_id in await repo.videos_without_row(session, project_key, sorted(ids)):
+                if cleared >= MAX_REAPED:
+                    return cleared
+                folder = video_keys.video_folder(project_key, video_id)
+                try:
+                    await asyncio.to_thread(store.delete_prefix, folder)
+                except OSError as exc:
+                    logger.warning('video_cache_orphan_failed folder=%s error=%s', folder, exc)
+                else:
+                    cleared += 1
+    return cleared
 
 
 async def _total(session_factory: async_sessionmaker[AsyncSession]) -> int:
