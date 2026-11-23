@@ -10257,8 +10257,11 @@
             ],
             "covered_from_s": 0.0,
             "covered_to_s": 245.0,
+            "empty_title": "",
             "gap_note": "No position was recorded at this moment.",
             "interpolate": true,
+            "no_map_note": "The video still plays.",
+            "no_map_title": "No map for this library",
             "note": "",
             "segments": [
               {
@@ -10282,7 +10285,9 @@
                 ]
               }
             ],
+            "source_caption": "From the video's own GPS",
             "source_kind": "video",
+            "source_label": "GPS from the video",
             "state": "ok",
             "thinned": false,
             "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
@@ -10338,6 +10343,11 @@
             ],
             "title": "Covered To S"
           },
+          "empty_title": {
+            "description": "The served title above `note` where the route is missing; empty when `ok`.",
+            "title": "Empty Title",
+            "type": "string"
+          },
           "gap_note": {
             "description": "The served sentence for a moment outside every segment.",
             "title": "Gap Note",
@@ -10347,6 +10357,16 @@
             "description": "False when positions are rounded: sit on the last fix.",
             "title": "Interpolate",
             "type": "boolean"
+          },
+          "no_map_note": {
+            "description": "The served sentence under `no_map_title`.",
+            "title": "No Map Note",
+            "type": "string"
+          },
+          "no_map_title": {
+            "description": "The served title where the library has no map to draw the route on.",
+            "title": "No Map Title",
+            "type": "string"
           },
           "note": {
             "description": "The served sentence for the state; empty when `ok`.",
@@ -10360,6 +10380,18 @@
             "title": "Segments",
             "type": "array"
           },
+          "source_caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same source as a caption line under the map; null unless `state` is `ok`.",
+            "title": "Source Caption"
+          },
           "source_kind": {
             "anyOf": [
               {
@@ -10371,6 +10403,18 @@
             ],
             "description": "`video` or `gpx`, as the track card says.",
             "title": "Source Kind"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served chip words for where the positions come from, e.g. `GPS from the video` or `GPS from lisbon_walk.gpx`; null unless `state` is `ok`.",
+            "title": "Source Label"
           },
           "state": {
             "enum": [
@@ -10411,6 +10455,11 @@
           "state",
           "alignment",
           "note",
+          "empty_title",
+          "no_map_title",
+          "no_map_note",
+          "source_label",
+          "source_caption",
           "gap_note",
           "interpolate",
           "covered_from_s",

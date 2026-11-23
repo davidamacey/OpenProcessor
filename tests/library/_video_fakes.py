@@ -1,0 +1,131 @@
+"""The rows a video's detail and track routes read, as fakes of ``library_video_reads``: one world, the calls
+it was asked for counted, no database."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    import pytest
+
+START = dt.datetime(2023, 10, 10, 12, 0, tzinfo=dt.UTC)
+VIDEO_ID = uuid.UUID('8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33')
+
+
+def video_row(**over: Any) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        'video_key': 1,
+        'video_id': VIDEO_ID,
+        'path': 'source/phone/IMG_0001.MOV',
+        'source_state': 'present',
+        'size_bytes': 450_000_000,
+        'duration_s': 100.0,
+        'start_utc': START,
+        'end_utc': START + dt.timedelta(seconds=100),
+        'container': 'mov',
+        'codec': 'hvc1',
+        'codec_string': 'hvc1.2.4.L153.B0',
+        'audio_codec': 'mp4a.40.2',
+        'bit_depth': 8,
+        'transfer': 'sdr',
+        'width': 3840,
+        'height': 2160,
+        'rotation_deg': 0,
+        'frame_rate': 29.97,
+        'taken_local': '2023-10-10T14:00:00',
+    }
+    return {**row, **over}
+
+
+def track_row(
+    key: int = 10,
+    *,
+    kind: str = 'video_embedded',
+    start: dt.datetime = START,
+    seconds: float = 100.0,
+    n_points: int = 101,
+    policy: str = 'store',
+    file_name: str = 'IMG_0001.MOV',
+) -> dict[str, Any]:
+    return {
+        'track_key': key,
+        'track_id': uuid.UUID(int=key),
+        'source_kind': kind,
+        'file_name': file_name,
+        'n_points': n_points,
+        'policy_applied': policy,
+        'start_utc': start,
+        'end_utc': start + dt.timedelta(seconds=seconds),
+    }
+
+
+def point_rows(
+    key: int, times: list[float], *, start: dt.datetime = START, sample: bool = True
+) -> list[dict[str, Any]]:
+    return [
+        {
+            'track_key': key,
+            'seq': i,
+            't_utc': start + dt.timedelta(seconds=t),
+            'lat': 38.7 + i * 1e-5,
+            'lon': -9.1,
+            'alt_m': 20.0,
+            'speed_mps': 2.0,
+            'heading_deg': None,
+            't_media_s': t if sample else None,
+        }
+        for i, t in enumerate(times)
+    ]
+
+
+@dataclass
+class World:
+    """What the fake reads answer, and which reads ran."""
+
+    video: dict[str, Any] | None = field(default_factory=video_row)
+    embedded: list[dict[str, Any]] = field(default_factory=list)
+    covering: list[dict[str, Any]] = field(default_factory=list)
+    points: list[dict[str, Any]] = field(default_factory=list)
+    policy: str = 'store'
+    calls: list[str] = field(default_factory=list)
+    point_args: dict[str, Any] = field(default_factory=dict)
+
+
+def install(monkeypatch: pytest.MonkeyPatch, world: World) -> World:
+    """Replace the reads of the detail and track services by ``world``."""
+    from src.db.repos import library_video_reads as reads
+    from src.services.library.video import detail, track
+
+    async def video_by_id(*_a: Any) -> dict[str, Any] | None:
+        world.calls.append('video')
+        return world.video
+
+    async def embedded_tracks(*_a: Any) -> list[dict[str, Any]]:
+        world.calls.append('embedded')
+        return world.embedded
+
+    async def covering_tracks(*_a: Any, **_k: Any) -> list[dict[str, Any]]:
+        world.calls.append('covering')
+        return world.covering
+
+    async def track_points(*_a: Any, **kwargs: Any) -> list[dict[str, Any]]:
+        world.calls.append('points')
+        world.point_args = kwargs
+        return world.points
+
+    async def library_scope(*_a: Any, **_k: Any) -> Any:
+        world.calls.append('scope')
+        return SimpleNamespace(location_policy=world.policy)
+
+    monkeypatch.setattr(reads, 'video_by_id', video_by_id)
+    monkeypatch.setattr(reads, 'embedded_tracks', embedded_tracks)
+    monkeypatch.setattr(reads, 'covering_tracks', covering_tracks)
+    monkeypatch.setattr(reads, 'track_points', track_points)
+    monkeypatch.setattr(track, 'library_scope', library_scope)
+    monkeypatch.setattr(detail, 'library_scope', library_scope)
+    return world

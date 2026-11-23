@@ -4,3 +4,4 @@ tests/db/test_gallery_load_plans.py
 tests/db/test_library_tracks_plans.py
 tests/db/test_library_timeline_plans.py
 tests/db/test_library_photos_plans.py
+tests/db/test_library_video_plans.py

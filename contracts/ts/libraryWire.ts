@@ -1156,6 +1156,11 @@ export interface VideoTrack {
   state: string;
   alignment: string;
   note: string;
+  empty_title: string;
+  no_map_title: string;
+  no_map_note: string;
+  source_label: string | null;
+  source_caption: string | null;
   gap_note: string;
   interpolate: boolean;
   covered_from_s: number | null;

@@ -245,19 +245,9 @@ _.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a
 _.SendToProjectResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectJobResult  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
-_.VideoDetail  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.VideoTrack  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.TrackVideos  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.TrackVideosQuery  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.PlaybackQuery  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.PlaybackRequest  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.PlaybackPlan  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.transcode  # src/config/media.py MediaSettings field: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.from_env  # src/config/media.py MediaSettings reader: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.probe_specs  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.display_size  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.MediaSettings  # src/config/media.py settings class: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane

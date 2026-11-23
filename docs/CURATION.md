@@ -83,6 +83,18 @@ A project is a `workspace` (labelling and training, the default) or a `library` 
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
 `PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`.
 
+## Videos on the map
+
+A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
+never downloads the whole file) beside the map of its GPS route, and the marker on the route moves with the
+video. The route is on the video's own timeline (seconds from its start): the positions the camera wrote
+into the file, else the GPX track that covers the video's time the most. A GPX track is looked for among
+those that started at most 7 days before the video, and the videos listed along a track are those that
+started at most one day before the track did (a single video file longer than a day is not listed). A
+route is split where the recording has holes and thinned to at most 7,200 points. A library that keeps no
+GPS tracks (its location setting) shows the video without a map, and the page says why in words the server
+sends.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM

@@ -1,0 +1,150 @@
+"""``GET {L}/videos/{video_id}``: the facts the player needs: display size, rotation, bitrate, codec words,
+the types it tests (the codec rules of ``video_codec`` mapped to the wire) and the track the map uses."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import pytest
+from _video_fakes import VIDEO_ID, World, install, track_row, video_row
+
+from src.domain.video_codec import probe_specs
+from src.schemas.curation.library_video import VideoDetail
+from src.services.library.video.detail import probe_type, read_video_detail, video_facts
+
+
+PROJECT = uuid.uuid4()
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch, bound_library: Any) -> World:
+    return install(monkeypatch, World())
+
+
+async def _detail(*, transcode_on: bool = True) -> VideoDetail:
+    found = await read_video_detail(None, PROJECT, VIDEO_ID, transcode_on=transcode_on)  # type: ignore[arg-type]
+    assert found is not None
+    VideoDetail.model_validate(found.model_dump())
+    return found
+
+
+async def test_the_plain_facts(world: World) -> None:
+    got = await _detail()
+    assert got.video_id == str(VIDEO_ID)
+    assert got.file_name == 'IMG_0001.MOV'
+    assert (got.width, got.height, got.rotation_deg) == (3840, 2160, 0)
+    assert got.frame_rate == 29.97
+    assert got.bitrate_bps == 36_000_000
+    assert got.start_utc == '2023-10-10T12:00:00Z'
+    assert got.taken_local == '2023-10-10T14:00:00'
+    assert got.codec_label == 'HEVC (H.265)'
+    assert got.file_path.endswith(f'/library/videos/{VIDEO_ID}/file')
+    assert got.file_path.startswith('/curation/projects/')
+
+
+async def test_a_ninety_degree_clip_is_taller_than_wide_and_says_so(world: World) -> None:
+    world.video = video_row(rotation_deg=90)
+    got = await _detail()
+    assert (got.width, got.height, got.rotation_deg) == (2160, 3840, 90)
+
+
+async def test_unknown_facts_are_null_and_rotation_is_zero(world: World) -> None:
+    world.video = video_row(
+        rotation_deg=None,
+        width=None,
+        height=None,
+        duration_s=None,
+        frame_rate=None,
+        codec=None,
+        start_utc=None,
+        end_utc=None,
+        taken_local=None,
+    )
+    got = await _detail()
+    assert (got.width, got.height, got.rotation_deg) == (None, None, 0)
+    assert (got.bitrate_bps, got.codec_label, got.start_utc, got.taken_local) == (
+        None,
+        None,
+        None,
+        None,
+    )
+
+
+async def test_probe_types_are_the_codec_rules_mapped(world: World) -> None:
+    got = await _detail()
+    expected = [probe_type(s) for s in probe_specs(video_facts(world.video or {}), True)]
+    assert got.probe_types == expected
+    assert [p.key for p in got.probe_types] == ['original', 'remux', 'transcode']
+    remux = got.probe_types[1]
+    assert remux.mime == 'video/mp4; codecs="hvc1.2.4.L153.B0, mp4a.40.2"'
+    assert remux.video is not None
+    assert remux.video.content_type == 'video/mp4; codecs="hvc1.2.4.L153.B0"'
+
+
+async def test_a_transcode_is_offered_only_when_the_server_does(world: World) -> None:
+    assert [p.key for p in (await _detail(transcode_on=False)).probe_types] == ['original', 'remux']
+
+
+async def test_a_file_with_no_codec_string_is_probed_by_container_alone(world: World) -> None:
+    world.video = video_row(codec_string=None)
+    got = await _detail(transcode_on=False)
+    assert [p.key for p in got.probe_types] == ['original']
+    original = got.probe_types[0]
+    assert original.mime == 'video/mp4'
+    assert original.video is None
+
+
+async def test_the_track_id_is_the_track_routes_choice_and_the_covering_read_is_skipped(
+    world: World,
+) -> None:
+    world.embedded = [track_row(10)]
+    got = await _detail()
+    assert (got.has_track, got.track_id) == (True, str(uuid.UUID(int=10)))
+    assert 'covering' not in world.calls
+    world.calls.clear()
+    world.embedded = []
+    world.covering = [track_row(20, kind='gpx_file')]
+    got = await _detail()
+    assert (got.has_track, got.track_id) == (True, str(uuid.UUID(int=20)))
+    assert world.calls.count('embedded') == 1
+
+
+async def test_no_track_and_a_drop_policy_have_no_track_id(world: World) -> None:
+    assert (await _detail()).has_track is False
+    world.policy = 'drop'
+    world.embedded = [track_row(10)]
+    got = await _detail()
+    assert (got.has_track, got.track_id) == (False, None)
+
+
+async def test_a_video_this_library_does_not_hold_is_none(world: World) -> None:
+    world.video = None
+    assert await read_video_detail(None, PROJECT, VIDEO_ID, transcode_on=True) is None  # type: ignore[arg-type]
+
+
+async def test_the_route_is_404_for_a_missing_video_and_a_bad_id(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from fastapi import HTTPException
+
+    from src.routers.curation import library_videos
+
+    @asynccontextmanager
+    async def tx(*_a: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(library_videos, 'project_tx', tx)
+    monkeypatch.setattr(library_videos, 'current_project_id', lambda: PROJECT)
+    monkeypatch.setenv('OP_MEDIA_TRANSCODE', 'off')
+    world.video = None
+    for wanted in (str(VIDEO_ID), 'nope'):
+        with pytest.raises(HTTPException) as caught:
+            await library_videos.get_video_route(wanted, None)  # type: ignore[arg-type]
+        assert caught.value.status_code == 404
+    world.video = video_row()
+    got = await library_videos.get_video_route(str(VIDEO_ID), None)  # type: ignore[arg-type]
+    assert [p.key for p in got.probe_types] == ['original', 'remux']
