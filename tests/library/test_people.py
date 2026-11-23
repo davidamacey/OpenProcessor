@@ -552,3 +552,24 @@ def test_a_merge_reverted_after_a_run_gives_the_person_its_faces_back(
     w.fold(of_ada)
     assert [w.state(f) for f in of_ada] == [(ada, 'assigned')] * 3
     assert [w.state(f) for f in of_bea] == [(bea, 'assigned')] * 3
+
+
+@pytest.mark.db
+def test_a_face_confirmed_after_the_read_keeps_its_edges_through_the_write(
+    people_world: PeopleWorld,
+) -> None:
+    # F is the machine's in X and planned into Y; a person confirms F into Z mid-run: the write
+    # must not move F's machine edge, so an undo of the confirm gives F back to X
+    w = people_world
+    x, y, z = w.person(), w.person(), w.person()
+    of_y = put_faces(w, [(look(0), n) for n in (1, 2, 3)])
+    for face in of_y:
+        w.assign(face, y)
+    (f,) = put_faces(w, [(look(0), 4)])
+    w.assign(f, x)
+    plan, analysers = w.run(lambda s: _plan(w, s))
+    assert any(e.face_key == f and plan.keys[e.slot] == y for e in plan.edges)
+    w.claim(f, z, 'face_confirmed')
+    _write(w, plan, analysers)
+    assert w.state(f) == (z, 'confirmed')
+    assert _edge_persons(w, f) == {x}

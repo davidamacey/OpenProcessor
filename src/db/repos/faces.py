@@ -24,7 +24,11 @@ if TYPE_CHECKING:
 
 
 async def lock_faces(session: AsyncSession, face_keys: Iterable[int]) -> list[int]:
-    """``FOR NO KEY UPDATE`` on the faces, in key order (rank 7); the keys still there."""
+    """``FOR NO KEY UPDATE`` on the faces, in key order (rank 7); the keys still there.
+
+    SQLAlchemy's ``with_for_update(key_share=True)`` without ``read`` renders ``FOR NO KEY
+    UPDATE``, which conflicts with itself: a person's act and a machine writer on one face run
+    one after the other."""
     wanted = sorted(set(face_keys))
     if not wanted:
         return []

@@ -7,8 +7,9 @@ by its best cosine to a person's reference faces (0.45 assigns, 0.30 asks).
 
 A person's decisions are read first and win: a confirmed face anchors its person; a face of a
 person a person named, merged into or rejected a face from anchors it too; a live
-``face_rejected`` refuses a person for good; merge chains are followed to their live end; a person whose forget is
-running is left alone (its faces are not touched and it gets no new face). ``face_state`` is
+``face_rejected`` refuses a person for good; merge chains are followed to their live end; a
+person whose forget is running is left alone (its faces are not touched and it gets no new
+face). ``face_state`` is
 written only by GF's :func:`~src.db.repos.gallery_state.store_face_states`, which folds the
 claims over the edges, so a person's confirm or reject beats every edge written here.
 
@@ -192,10 +193,10 @@ def place_decisions(
     skip: Collection[int],
 ) -> tuple[dict[int, int], dict[int, int], set[int]]:
     """Each face's previous person and anchor (``face key -> person``, at chain ends) and the
-    confirmed faces, faces in ``skip`` left out. A face anchors its person when it is confirmed, or assigned to a person a
-    person acted on: named, merged into, or refused a face of (a reject, a split's reject: ruling
-    22 Nov). So a run never undoes a split: the rest of the old person holds it and the merge
-    keeps it apart from the faces split off."""
+    confirmed faces, faces in ``skip`` left out. A face anchors its person when it is
+    confirmed, or assigned to a person a person acted on: named, merged into, or refused a face
+    of (a reject, a split's reject: ruling 22 Nov). So a run never undoes a split: the rest of
+    the old person holds it and the merge keeps it apart from the faces split off."""
     acted = set(anchored_persons) | {p for persons in refused.values() for p in persons}
     previous: dict[int, int] = {}
     anchors: dict[int, int] = {}
@@ -451,6 +452,13 @@ async def _now(session: AsyncSession, project: uuid.UUID) -> _Now:
     return _Now({p.entity_key for p in persons}, merged, {chain_end(k, merged) for k in forgetting})
 
 
+def _confirmed_person(state: tuple[int | None, str] | None) -> int | None:
+    """The person a face is confirmed in, from its ``face_state`` read under the faces' lock."""
+    if state is None or state[1] != 'confirmed':
+        return None
+    return state[0]
+
+
 async def write_chunk(
     session: AsyncSession,
     project: uuid.UUID,
@@ -491,7 +499,28 @@ async def write_chunk(
         )
         for e in planned
     ]
-    changed = await repo.replace_face_edges(session, project, faces, repo.OWNED, writes)
+    # A face a person confirmed (maybe after the read: the confirm writer takes the faces' lock,
+    # not the people lock) keeps its machine edges, so an undo of the confirm gives it back to
+    # the machine's person; only its reference-face edges follow the run, to its own person.
+    confirmed = {f: person for f in faces if (person := _confirmed_person(states.get(f)))}
+    prototype = analysers.by_name[repo.PROTOTYPE]
+    machine = [f for f in faces if f not in confirmed]
+    changed = await repo.replace_face_edges(
+        session, project, machine, repo.OWNED, [w for w in writes if w.face_key not in confirmed]
+    )
+    changed += await repo.replace_face_edges(
+        session,
+        project,
+        sorted(confirmed),
+        (repo.PROTOTYPE,),
+        [
+            w
+            for w in writes
+            if w.face_key in confirmed
+            and w.analyser_id == prototype
+            and chain_end(w.person_key, now.merged) == chain_end(confirmed[w.face_key], now.merged)
+        ],
+    )
     changed += await store_face_states(session, project, faces)
     grouping = analysers.by_name['face_grouping']
     photos = await repo.open_grouping_photos(session, project, sorted({f.photo_key for f in chunk}))

@@ -14,6 +14,7 @@ import pytest
 from db._library_people_seed import PeopleWorld, blend, look, new_people_world, put_faces
 
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
+from src.services.face_identity import assignment
 from src.services.face_identity.assignment import AssignOutcome, assign_new_faces
 
 
@@ -199,3 +200,25 @@ def test_a_new_face_never_joins_a_person_already_asked_about_a_face_of_its_photo
     assert w.state(asked) == (p, 'suggested')
     assert w.state(new) == (None, 'unassigned')
     assert p not in {person for person, _ in _edges(w, new)}
+
+
+def test_a_face_confirmed_between_the_read_and_the_lock_gets_no_machine_edge(
+    w: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a person's confirm takes no people lock: it can land after assignment read the face
+    p, z = _person(w, 0, 100), w.person()
+    (face,) = put_faces(w, [(look(0), 1)])
+    real_lock = assignment.lock_faces
+
+    async def confirm_then_lock(session, keys):
+        w.sql(
+            "UPDATE face_state SET person_entity_key = %s, person_state = 'confirmed' "
+            'WHERE face_key = %s',
+            z, face,
+        )  # fmt: skip
+        return await real_lock(session, keys)
+
+    monkeypatch.setattr(assignment, 'lock_faces', confirm_then_lock)
+    _assign(w, [w.photo(1)])
+    assert _edges(w, face) == []
+    assert p not in {person for person, _ in _edges(w, face)}

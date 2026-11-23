@@ -124,13 +124,17 @@ async def assign_new_faces(
     analysers = await people_analysers(session)
     names = {'accept': 'face_grouping', 'review': 'face_review'}
     locked = await lock_faces(session, [f.face_key for f in new])
-    still = set(locked)  # a face erased since the read gets no edge (edges carry no face key)
+    # Re-read under the faces' lock: a face erased since the read gets no edge (edges carry no
+    # face key), and a face a person confirmed meanwhile (the confirm takes the faces' lock, not
+    # the people lock) is left as it is.
+    now = await repo.people_of_faces(session, project, locked)
+    still = {f for f in locked if now.get(f, (None, 'unassigned'))[1] in NEW}
     writes = [
         repo.EdgeWrite(face, c.person, analysers.by_name[names[c.band]], c.score)
         for face, c in chosen.items()
         if face in still
     ]
-    await repo.replace_face_edges(session, project, locked, repo.PLACING, writes)
+    await repo.replace_face_edges(session, project, sorted(still), repo.PLACING, writes)
     await store_face_states(session, project, locked)
     grouping = analysers.by_name['face_grouping']
     await record_ledger(
