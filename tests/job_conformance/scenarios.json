@@ -71,14 +71,17 @@
     {
      "op": "insert",
      "job": "b",
-     "kind": "persons_cluster",
-     "expect": "created"
+     "kind": "project_delete",
+     "expect": "created",
+     "params": {
+      "slug": "people"
+     }
     },
     {
      "op": "claim",
      "runner": "r1",
      "kinds": [
-      "persons_cluster"
+      "project_delete"
      ],
      "limit": 5,
      "expect": [
@@ -693,15 +696,21 @@
     {
      "op": "insert",
      "job": "a",
-     "kind": "persons_cluster",
-     "expect": "created"
+     "kind": "project_delete",
+     "expect": "created",
+     "params": {
+      "slug": "people"
+     }
     },
     {
      "op": "insert",
      "job": "b",
-     "kind": "persons_cluster",
+     "kind": "project_delete",
      "expect": "busy",
-     "active": "a"
+     "active": "a",
+     "params": {
+      "slug": "people"
+     }
     },
     {
      "op": "insert",
@@ -761,8 +770,11 @@
     {
      "op": "insert",
      "job": "b2",
-     "kind": "persons_cluster",
-     "expect": "created"
+     "kind": "project_delete",
+     "expect": "created",
+     "params": {
+      "slug": "people"
+     }
     }
    ]
   },
@@ -773,14 +785,14 @@
     {
      "op": "insert",
      "job": "a",
-     "kind": "persons_cluster",
+     "kind": "library_video_cache",
      "expect": "created"
     },
     {
      "op": "claim",
      "runner": "r1",
      "kinds": [
-      "persons_cluster"
+      "library_video_cache"
      ],
      "limit": 1,
      "expect": [
@@ -808,7 +820,7 @@
     {
      "op": "insert",
      "job": "b",
-     "kind": "persons_cluster",
+     "kind": "library_video_cache",
      "expect": "created"
     },
     {
@@ -849,7 +861,7 @@
     {
      "op": "insert",
      "job": "b",
-     "kind": "persons_cluster",
+     "kind": "library_video_cache",
      "expect": "created"
     },
     {
@@ -857,7 +869,7 @@
      "runner": "r1",
      "kinds": [
       "project_delete",
-      "persons_cluster"
+      "library_video_cache"
      ],
      "limit": 2,
      "expect": [

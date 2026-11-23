@@ -32,6 +32,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 ### Removed
 
 - **The combine request's `dedup` field.** A byte-identical photo is always merged into the first source's copy; a request that sends `dedup` (`content_hash` or `none`) is refused with 422. `dedup_iou` stays.
+- **`POST /persons/cluster` no longer takes `similarity_threshold` and `min_faces_per_person`.** The thresholds are measured constants of the product and a client cannot tune them; the request queues the library's grouping run. `GET /persons/cluster` answers from the grouping status: `partition_id` is the id of the grouping job that finished last, `n_persons` the persons that hold a photo, the two thresholds the product's constants, `created_at` the job's finish time, and `404` before the first run.
 
 ### Fixed
 
@@ -72,6 +73,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - **Derived files are in the store.** Crops, thumbnails and renditions are written by the engine into
   the store and read from there; there is no crop cache.
 - **Detector failures are listed per detector**, not as one failure for the photo.
+- **The stored `/persons` routes are served from the built-in `core` library.** They keep their paths and fields, and read the library's own people: `person_id` is now the person's uuid (photos sent before are not carried over; send them again), `GET /persons` lists the persons that hold a photo, most photos first, with true face counts, `GET /persons/{person_id}` lists at most the first 1,000 faces with the true `face_count` (`quality_score`, `is_reference`, `indexed_at` and the box are real values; `image_path` is the stored file's key; `reference_thumbnail` and `thumbnail_b64` are always null, the face crop is the library route `GET {L}/faces/{face_id}/thumbnail`), `PUT /persons/{person_id}/name` and `POST /persons/merge` are the library's undoable operations and answer the face counts, and `DELETE /persons/{person_id}` queues an erasure job and answers `202` with the counts known before it and a `job_id` (`delete_faces=false` keeps the faces, which become unassigned). A person that is unknown, deleted or forgotten answers `404` (it used to answer `200` with `status: error`).
 
 ### Removed
 

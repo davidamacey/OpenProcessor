@@ -37,8 +37,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.main import app
 
     monkeypatch.setattr('src.services.engine_inference.detect_faces', _boom)
-    monkeypatch.setattr('src.services.face_identity.get_face_identity_service', _boom)
-    monkeypatch.setattr('src.routers.persons.get_face_identity_service', _boom)
     return TestClient(app, raise_server_exceptions=False)
 
 

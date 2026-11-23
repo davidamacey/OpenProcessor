@@ -6,7 +6,7 @@ subject kind ``face``), except the people service (``src/services/face_identity/
 grouping, assignment, persons, and its repository ``src/db/repos/person_faces.py``) and the pure
 rules (``src/domain/person_identity.py``, ``src/domain/face_merge.py``). Other edges (a keyword's
 photo edges) are not this rule's; erasure may delete the face edges of an erased face or person,
-never write one. The core persons' old modules are allowed by name until lane K2 deletes them;
+never write one.
 ``scripts/research/`` is outside ``src/`` and calls the product's merge rather than keeping its own
 copy. The people service never opens a core transaction.
 """
@@ -34,24 +34,9 @@ PEOPLE = {
     'src/services/face_identity/persons.py',
 }
 RULES = {'src/domain/person_identity.py', 'src/domain/face_merge.py'}
-DECIDERS = ('merge_average', 'assign_person_ids', 'similarity_components')
+DECIDERS = ('merge_average',)
 EDGE_WRITER = 'replace_face_edges'
 EDGE_REPO = 'src/db/repos/person_faces.py'
-
-# The core persons' old path: each line is deleted by lane K2 (a deleted file fails the test below,
-# so the line goes with it).
-K2_ALLOWED: dict[str, set[str]] = {
-    'src/services/face_identity/person_grouping.py': {
-        'similarity_components'
-    },  # deleted by lane K2
-    'src/services/face_identity/person_partition.py': set(DECIDERS),  # deleted by lane K2
-    'src/services/face_identity/person_management.py': {  # deleted by lane K2
-        'assign_person_ids',
-        'similarity_components',
-    },
-    'src/tasks/clustering.py': set(DECIDERS),  # persons_cluster; deleted by lane K2
-}
-"""The old section of ``src/domain/person_identity.py`` (also deleted by lane K2) is in ``RULES``."""
 
 ERASURE_ALLOWED = {
     # lanes ER-a and ER-b: erasing a photo, a face or a person deletes its face edges
@@ -156,7 +141,7 @@ def _allowed(rel: str) -> set[str]:
         return set(DECIDERS)
     if rel == EDGE_REPO:
         return {EDGE_WRITER, 'face edges sql', 'face edges delete', 'EntityEdge orm'}
-    return K2_ALLOWED.get(rel, set()) | ERASURE_ALLOWED.get(rel, set())
+    return ERASURE_ALLOWED.get(rel, set())
 
 
 def test_only_the_people_service_decides_who_is_the_same_person_or_writes_face_edges() -> None:
@@ -237,11 +222,6 @@ def test_orm_and_results_writes_of_the_edges_are_judged_by_their_kind() -> None:
     assert 'EntityEdge orm' not in _allowed('src/db/repos/erasure.py')
     assert 'face edges sql' not in _allowed('src/db/repos/erasure.py')
     assert 'face edges delete' in _allowed('src/db/repos/erasure.py')
-
-
-@pytest.mark.parametrize('rel', sorted(K2_ALLOWED))
-def test_each_k2_line_names_a_module_that_still_exists(rel: str) -> None:
-    assert (ROOT / rel).is_file(), f'{rel} is gone: delete its line from K2_ALLOWED'
 
 
 def test_the_research_script_calls_the_products_merge_and_keeps_no_copy() -> None:

@@ -65,7 +65,6 @@ src/services/curation/strategy_registry.py	1	GET /curation/methods must never fa
 src/services/curation/vlm_strategies.py	1	GET methods boundary: a failed VLM state refresh degrades to the cached endpoint state, logged
 src/services/curation/worker_liveness.py	1	heartbeat loop boundary: one failed write is logged and must not stop the worker
 src/services/detection/segmenter_gate.py	1	caller-supplied visibility probe: any failure means unknown so the segmenter call runs (an error is not a no), logged
-src/services/face_identity/person_management.py	4	service boundary: a failed OpenSearch operation is returned as status=error with the message and the persons routes pass it to the client
 src/services/labeling/vlm_factory.py	1	cleanup: a failing close of a retired labeler client is logged and must not mask the caller
 src/services/projects/bootstrap.py	3	startup boundary: a failed region-class seed or registry bootstrap is logged and retried with backoff
 src/services/projects/combine/execute.py	1	cleanup that must not mask the original error: a failed settle after a failed combine is logged

@@ -61,7 +61,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'cluster_calibrations': (
-        'cluster_run and persons_cluster through 4F (kind assign_bands)',
+        'cluster_run through 4F (kind assign_bands)',
         'assign.place_new of 4F-5 (incremental bands)',
         'W2.3a',
     ),
@@ -71,12 +71,12 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.3a',
     ),
     'cluster_memberships': (
-        'cluster_run and persons_cluster (record_partition, 4F)',
+        'cluster_run (record_partition, 4F)',
         'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
     ),
     'cluster_partitions': (
-        'cluster_run and persons_cluster (record_partition, 4F)',
+        'cluster_run (record_partition, 4F)',
         'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
     ),
@@ -101,7 +101,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'W2.2',
     ),
     'partition_clusters': (
-        'cluster_run and persons_cluster (record_partition, 4F)',
+        'cluster_run (record_partition, 4F)',
         'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
     ),

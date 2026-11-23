@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.config.project_context import set_bound_project
 from src.config.projects import CORE_SLUG
 from src.core.logging import get_logger
 from src.db.repos import (
@@ -28,7 +29,9 @@ from src.services.core_encoder import CoreEncoder, core_encoder
 from src.services.embedding_spaces import spaces as embedding_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
 from src.services.projects.records import new_project_for, record_from_row
+from src.services.projects.registry import get_project_registry
 from src.services.projects.store import create_with_default_spaces
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
@@ -217,4 +220,19 @@ async def ensure_core_library() -> ProjectRecord:
         # inside the lock and the transaction, so a second starter never races the DDL; the
         # tables also repair a crash between the row commit and their creation
         await create_space_tables(record.lock_key, live)
+    return record
+
+
+async def bind_core() -> ProjectRecord:
+    """FastAPI dependency of every stored core route: bind the ``core`` library for the request.
+
+    It must be ``async def``: a ContextVar set in a threadpool never reaches the handler.
+
+    Raises:
+        RequestRejectedError: 503 ``project_not_found`` when the start did not create ``core``.
+    """
+    record = await get_project_registry().lookup(CORE_SLUG)
+    if record is None or record.status != 'active':
+        raise rejection(503, 'project_not_found', 'the built-in core library is not available')
+    set_bound_project(record)
     return record

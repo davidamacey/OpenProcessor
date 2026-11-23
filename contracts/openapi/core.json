@@ -2460,9 +2460,10 @@
         "type": "object"
       },
       "ClusterResult": {
-        "description": "The serving face partition that the last grouping job recorded.",
+        "description": "The last grouping run of the library's faces.",
         "properties": {
           "created_at": {
+            "description": "When that job finished",
             "title": "Created At",
             "type": "string"
           },
@@ -2475,19 +2476,21 @@
                 "type": "null"
               }
             ],
+            "description": "The faces a group needs to be a person (fixed by the product)",
             "title": "Min Faces Per Person"
           },
           "n_faces": {
-            "description": "Faces in the partition",
+            "description": "Faces of the library, counted up to 10,000 (the library status cap)",
             "title": "N Faces",
             "type": "integer"
           },
           "n_persons": {
-            "description": "Persons (clusters) in the partition",
+            "description": "Persons that hold at least one photo",
             "title": "N Persons",
             "type": "integer"
           },
           "partition_id": {
+            "description": "The id of the grouping job that finished last",
             "title": "Partition Id",
             "type": "string"
           },
@@ -2500,6 +2503,7 @@
                 "type": "null"
               }
             ],
+            "description": "The cosine floor the grouping merges at (fixed by the product)",
             "title": "Similarity Threshold"
           }
         },
@@ -2655,6 +2659,18 @@
             ],
             "description": "Number of faces unassigned (if delete_faces=false)",
             "title": "Faces Unassigned"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The erasure job that does the work; the counts are those known before it. Poll GET /jobs/{job_id}",
+            "title": "Job Id"
           },
           "person_id": {
             "description": "Person identifier",
@@ -6074,7 +6090,7 @@
             "type": "integer"
           },
           "faces": {
-            "description": "All faces for person",
+            "description": "The first 1,000 faces of the person; `face_count` is the true number",
             "items": {
               "$ref": "#/components/schemas/PersonFace"
             },
@@ -6216,7 +6232,7 @@
                 "type": "null"
               }
             ],
-            "description": "Base64-encoded face thumbnail",
+            "description": "Always null: see the library face thumbnail route",
             "title": "Thumbnail B64"
           }
         },
@@ -6272,7 +6288,7 @@
                 "type": "null"
               }
             ],
-            "description": "Base64 thumbnail of reference face",
+            "description": "Always null: face crops are served by the library face thumbnail route, not embedded",
             "title": "Reference Thumbnail"
           }
         },
@@ -9415,7 +9431,7 @@
     },
     "/persons": {
       "get": {
-        "description": "List all persons with face counts.\n\nReturns a summary of each person including their ID, name (if assigned),\nface count, and reference face thumbnail for UI display.\n\nPersons are aggregated from the faces index by person_id.\n\nArgs:\n    limit: Maximum number of persons to return (default: 100)\n\nReturns:\n    List of person summaries sorted by face count (descending).",
+        "description": "List the persons that hold a photo, most photos first, with their face counts.\n\nHidden persons are left out. `reference_face_id` is the person's cover face.",
         "operationId": "list_persons_persons_get",
         "parameters": [
           {
@@ -9463,7 +9479,7 @@
     },
     "/persons/cluster": {
       "get": {
-        "description": "The face partition the last grouping run recorded; 404 before the first run.",
+        "description": "The last finished grouping run; 404 before the first run.",
         "operationId": "get_cluster_result_persons_cluster_get",
         "responses": {
           "200": {
@@ -9483,38 +9499,8 @@
         ]
       },
       "post": {
-        "description": "Queue the grouping of all indexed faces into person groups.\n\nFaces with ArcFace cosine similarity >= the threshold are linked (exact range search) and\neach connected component is a person. Every face gets a person_id: a component smaller than\n`min_faces_per_person` splits into one-face persons. Re-runs keep ids: a group keeps the\nstored id it shares the most faces with. A person that was named or merged is locked: its\nfaces are never rewritten, and new matching faces join it.\n\nThe work runs in a worker (about 4 minutes at 200k faces on 8 threads, O(n^2)); the answer is\n202 with the job id, and `GET /persons/cluster` reads the partition the run recorded.\nA second request while one is queued or running is 409 `job_busy`.",
+        "description": "Queue the grouping of every indexed face into persons.\n\nThe grouping thresholds are fixed by the product, so the request takes no parameters. A named\nor merged person keeps its faces and new matching faces join it. The work runs in a worker;\nthe answer is 202 with the job id, and `GET /persons/cluster` reads the run once it finished.\nA second request while one is queued or running is 409 `job_busy`.",
         "operationId": "cluster_faces_persons_cluster_post",
-        "parameters": [
-          {
-            "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-            "in": "query",
-            "name": "similarity_threshold",
-            "required": false,
-            "schema": {
-              "default": 0.7,
-              "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-              "maximum": 0.9,
-              "minimum": 0.5,
-              "title": "Similarity Threshold",
-              "type": "number"
-            }
-          },
-          {
-            "description": "Minimum faces to form a person group",
-            "in": "query",
-            "name": "min_faces_per_person",
-            "required": false,
-            "schema": {
-              "default": 2,
-              "description": "Minimum faces to form a person group",
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Min Faces Per Person",
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "202": {
             "content": {
@@ -9525,16 +9511,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Cluster Faces",
@@ -9545,7 +9521,7 @@
     },
     "/persons/merge": {
       "post": {
-        "description": "Merge two persons into one.\n\nMoves all faces from the source person to the target person.\nThe source person is effectively dissolved (no longer exists).\n\nUse cases:\n- Correct auto-clustering mistakes (same person split into two)\n- Manually consolidate duplicate persons\n\nArgs:\n    request: Request body with source and target person IDs\n\nReturns:\n    Merge result with number of faces moved.",
+        "description": "Merge the source person into the target person.\n\nThe target receives every face of the source and the source is dissolved; an undo of the\noperation in the library gives them back. `faces_merged` is the source's face count.",
         "operationId": "merge_persons_persons_merge_post",
         "requestBody": {
           "content": {
@@ -9587,7 +9563,7 @@
     },
     "/persons/{person_id}": {
       "delete": {
-        "description": "Delete a person.\n\nTwo modes:\n1. delete_faces=false (default): Dissolve the person group. Each face becomes\n   its own individual person with a unique person_id.\n2. delete_faces=true: Permanently delete all faces belonging to this person\n   from the index.\n\nUse cases:\n- Undo incorrect clustering (dissolve and re-cluster)\n- Remove unwanted person from library (delete faces)\n\nArgs:\n    person_id: The unique person identifier\n    delete_faces: Whether to delete faces or just unassign them\n\nReturns:\n    Deletion result with counts.",
+        "description": "Delete a person; the work is a queued erasure job (202).\n\n`delete_faces=false` (default) dissolves the person and keeps its faces, which become\nunassigned. `delete_faces=true` erases the faces with their vectors and files; the photos stay.\nThe answer carries the counts known before the job and the `job_id` to follow.",
         "operationId": "delete_person_persons__person_id__delete",
         "parameters": [
           {
@@ -9602,20 +9578,20 @@
             }
           },
           {
-            "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+            "description": "If true, erase the faces with the person. If false, they stay unassigned.",
             "in": "query",
             "name": "delete_faces",
             "required": false,
             "schema": {
               "default": false,
-              "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+              "description": "If true, erase the faces with the person. If false, they stay unassigned.",
               "title": "Delete Faces",
               "type": "boolean"
             }
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -9642,7 +9618,7 @@
         ]
       },
       "get": {
-        "description": "Get a single person with all their faces.\n\nRetrieves detailed information about a person including all associated\nfaces with their metadata, boxes, and thumbnails.\n\nArgs:\n    person_id: The unique person identifier\n\nReturns:\n    Person details with all associated faces.",
+        "description": "Get a single person with its faces (the first 1,000; `face_count` is the true number).\n\nA person merged into another answers as that one; 404 for an unknown, deleted or forgotten\nperson.",
         "operationId": "get_person_persons__person_id__get",
         "parameters": [
           {
@@ -9687,7 +9663,7 @@
     },
     "/persons/{person_id}/name": {
       "put": {
-        "description": "Assign or update a friendly name for a person.\n\nSets the person_name field on all faces belonging to this person.\nThis is useful for labeling people in a photo library (e.g., \"Mom\", \"John\").\n\nArgs:\n    person_id: The unique person identifier\n    request: Request body containing the new name\n\nReturns:\n    Rename result with number of faces updated.",
+        "description": "Assign or update the name of a person; `faces_updated` is the person's face count.",
         "operationId": "rename_person_persons__person_id__name_put",
         "parameters": [
           {
@@ -12830,7 +12806,7 @@
     },
     "/v1/persons": {
       "get": {
-        "description": "List all persons with face counts.\n\nReturns a summary of each person including their ID, name (if assigned),\nface count, and reference face thumbnail for UI display.\n\nPersons are aggregated from the faces index by person_id.\n\nArgs:\n    limit: Maximum number of persons to return (default: 100)\n\nReturns:\n    List of person summaries sorted by face count (descending).",
+        "description": "List the persons that hold a photo, most photos first, with their face counts.\n\nHidden persons are left out. `reference_face_id` is the person's cover face.",
         "operationId": "list_persons_v1_persons_get",
         "parameters": [
           {
@@ -12879,7 +12855,7 @@
     },
     "/v1/persons/cluster": {
       "get": {
-        "description": "The face partition the last grouping run recorded; 404 before the first run.",
+        "description": "The last finished grouping run; 404 before the first run.",
         "operationId": "get_cluster_result_v1_persons_cluster_get",
         "responses": {
           "200": {
@@ -12900,38 +12876,8 @@
         ]
       },
       "post": {
-        "description": "Queue the grouping of all indexed faces into person groups.\n\nFaces with ArcFace cosine similarity >= the threshold are linked (exact range search) and\neach connected component is a person. Every face gets a person_id: a component smaller than\n`min_faces_per_person` splits into one-face persons. Re-runs keep ids: a group keeps the\nstored id it shares the most faces with. A person that was named or merged is locked: its\nfaces are never rewritten, and new matching faces join it.\n\nThe work runs in a worker (about 4 minutes at 200k faces on 8 threads, O(n^2)); the answer is\n202 with the job id, and `GET /persons/cluster` reads the partition the run recorded.\nA second request while one is queued or running is 409 `job_busy`.",
+        "description": "Queue the grouping of every indexed face into persons.\n\nThe grouping thresholds are fixed by the product, so the request takes no parameters. A named\nor merged person keeps its faces and new matching faces join it. The work runs in a worker;\nthe answer is 202 with the job id, and `GET /persons/cluster` reads the run once it finished.\nA second request while one is queued or running is 409 `job_busy`.",
         "operationId": "cluster_faces_v1_persons_cluster_post",
-        "parameters": [
-          {
-            "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-            "in": "query",
-            "name": "similarity_threshold",
-            "required": false,
-            "schema": {
-              "default": 0.7,
-              "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-              "maximum": 0.9,
-              "minimum": 0.5,
-              "title": "Similarity Threshold",
-              "type": "number"
-            }
-          },
-          {
-            "description": "Minimum faces to form a person group",
-            "in": "query",
-            "name": "min_faces_per_person",
-            "required": false,
-            "schema": {
-              "default": 2,
-              "description": "Minimum faces to form a person group",
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Min Faces Per Person",
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "202": {
             "content": {
@@ -12942,16 +12888,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Cluster Faces",
@@ -12963,7 +12899,7 @@
     },
     "/v1/persons/merge": {
       "post": {
-        "description": "Merge two persons into one.\n\nMoves all faces from the source person to the target person.\nThe source person is effectively dissolved (no longer exists).\n\nUse cases:\n- Correct auto-clustering mistakes (same person split into two)\n- Manually consolidate duplicate persons\n\nArgs:\n    request: Request body with source and target person IDs\n\nReturns:\n    Merge result with number of faces moved.",
+        "description": "Merge the source person into the target person.\n\nThe target receives every face of the source and the source is dissolved; an undo of the\noperation in the library gives them back. `faces_merged` is the source's face count.",
         "operationId": "merge_persons_v1_persons_merge_post",
         "requestBody": {
           "content": {
@@ -13006,7 +12942,7 @@
     },
     "/v1/persons/{person_id}": {
       "delete": {
-        "description": "Delete a person.\n\nTwo modes:\n1. delete_faces=false (default): Dissolve the person group. Each face becomes\n   its own individual person with a unique person_id.\n2. delete_faces=true: Permanently delete all faces belonging to this person\n   from the index.\n\nUse cases:\n- Undo incorrect clustering (dissolve and re-cluster)\n- Remove unwanted person from library (delete faces)\n\nArgs:\n    person_id: The unique person identifier\n    delete_faces: Whether to delete faces or just unassign them\n\nReturns:\n    Deletion result with counts.",
+        "description": "Delete a person; the work is a queued erasure job (202).\n\n`delete_faces=false` (default) dissolves the person and keeps its faces, which become\nunassigned. `delete_faces=true` erases the faces with their vectors and files; the photos stay.\nThe answer carries the counts known before the job and the `job_id` to follow.",
         "operationId": "delete_person_v1_persons__person_id__delete",
         "parameters": [
           {
@@ -13021,20 +12957,20 @@
             }
           },
           {
-            "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+            "description": "If true, erase the faces with the person. If false, they stay unassigned.",
             "in": "query",
             "name": "delete_faces",
             "required": false,
             "schema": {
               "default": false,
-              "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+              "description": "If true, erase the faces with the person. If false, they stay unassigned.",
               "title": "Delete Faces",
               "type": "boolean"
             }
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -13062,7 +12998,7 @@
         ]
       },
       "get": {
-        "description": "Get a single person with all their faces.\n\nRetrieves detailed information about a person including all associated\nfaces with their metadata, boxes, and thumbnails.\n\nArgs:\n    person_id: The unique person identifier\n\nReturns:\n    Person details with all associated faces.",
+        "description": "Get a single person with its faces (the first 1,000; `face_count` is the true number).\n\nA person merged into another answers as that one; 404 for an unknown, deleted or forgotten\nperson.",
         "operationId": "get_person_v1_persons__person_id__get",
         "parameters": [
           {
@@ -13108,7 +13044,7 @@
     },
     "/v1/persons/{person_id}/name": {
       "put": {
-        "description": "Assign or update a friendly name for a person.\n\nSets the person_name field on all faces belonging to this person.\nThis is useful for labeling people in a photo library (e.g., \"Mom\", \"John\").\n\nArgs:\n    person_id: The unique person identifier\n    request: Request body containing the new name\n\nReturns:\n    Rename result with number of faces updated.",
+        "description": "Assign or update the name of a person; `faces_updated` is the person's face count.",
         "operationId": "rename_person_v1_persons__person_id__name_put",
         "parameters": [
           {
