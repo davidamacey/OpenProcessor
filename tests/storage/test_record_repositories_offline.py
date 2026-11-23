@@ -523,7 +523,7 @@ def test_a_keyword_rename_locks_the_children_before_it_reads_their_claims(
         return {}
 
     async def upsert(_s: Any, _t: Any, rows: Any, **_k: Any) -> list[Row]:
-        return [Row(k=r['entity_key'], moved=r['entity_key'] == 1) for r in rows]
+        return [Row(k=r['entity_key'], moved=r['entity_key'] == 1, renamed=False) for r in rows]
 
     async def lock(_s: Any, keys: Any) -> list[int]:
         events.append(('lock', sorted(keys)))
