@@ -234,7 +234,7 @@ def _check_gpx_bytes(data: bytes, max_bytes: int) -> str:
         raise GpxRefusedError(msg) from exc
 
 
-def _utc(moment: datetime) -> datetime:
+def as_utc(moment: datetime) -> datetime:
     return moment.replace(tzinfo=UTC) if moment.tzinfo is None else moment.astimezone(UTC)
 
 
@@ -264,7 +264,7 @@ def parse_gpx(data: bytes, *, max_bytes: int) -> tuple[str | None, list[tuple[Tr
         for part in track.segments:
             fixes = [
                 TrackFix(
-                    t_utc=_utc(p.time),
+                    t_utc=as_utc(p.time),
                     lat=p.latitude,
                     lon=p.longitude,
                     alt_m=p.elevation,

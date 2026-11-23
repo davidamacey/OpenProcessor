@@ -46,6 +46,11 @@ def remux_file(folder: str) -> str:
     return _in_folder(folder, REMUX_NAME)
 
 
+def remux_part_file(folder: str) -> str:
+    """The file ffmpeg writes a remux to; renamed to :func:`remux_file` when complete."""
+    return _in_folder(folder, REMUX_NAME + '.part')
+
+
 def hls_file(folder: str, name: str) -> str:
     """A file of a ``transcode`` folder: a servable HLS name or the internal ffmpeg playlist.
 

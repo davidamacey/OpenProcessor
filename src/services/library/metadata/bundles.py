@@ -130,7 +130,11 @@ def within_pair_window(member: str | None, photo: datetime | None) -> bool:
     if member is None or photo is None:
         return False
     return (
-        abs((datetime.fromisoformat(member) - photo.replace(tzinfo=None)).total_seconds())
+        abs(
+            (
+                datetime.fromisoformat(member) - datetime.combine(photo.date(), photo.time())
+            ).total_seconds()
+        )
         <= LIVE_PAIR_WINDOW_S
     )
 

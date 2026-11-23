@@ -40,7 +40,7 @@ from src.db.repos.library_tracks import (
 )
 from src.db.repos.library_videos import delete_embedded_tracks
 from src.db.session import project_tx
-from src.domain.gps_track import TrackFix, apply_track_policy, parse_gpx, summarise
+from src.domain.gps_track import TrackFix, apply_track_policy, as_utc, parse_gpx, summarise
 from src.domain.list_totals import Total
 from src.schemas.curation.library_metadata import (
     PhotoAlong,
@@ -194,7 +194,7 @@ GPX_UPLOAD_MAX_FILES: Final = 20
 
 
 def _iso_z(moment: dt.datetime) -> str:
-    return moment.astimezone(dt.UTC).isoformat().replace('+00:00', 'Z')
+    return moment.astimezone(dt.UTC).isoformat().removesuffix('+00:00') + 'Z'
 
 
 def parse_bound(text: str | None, *, end: bool) -> dt.datetime | None:
@@ -206,7 +206,7 @@ def parse_bound(text: str | None, *, end: bool) -> dt.datetime | None:
         day = dt.datetime.combine(dt.date.fromisoformat(text), dt.time(), tzinfo=dt.UTC)
         return day + dt.timedelta(days=1, microseconds=-1) if end else day
     moment = dt.datetime.fromisoformat(text)
-    return moment.replace(tzinfo=dt.UTC) if moment.tzinfo is None else moment.astimezone(dt.UTC)
+    return as_utc(moment)
 
 
 def _card(row: Mapping[str, Any]) -> TrackCard:
@@ -303,7 +303,7 @@ async def track_detail(
         photos_along=[
             PhotoAlong(
                 image_id=str(r['image_id']),
-                taken_utc=_iso_z(r['taken_utc'].replace(tzinfo=dt.UTC)),
+                taken_utc=_iso_z(as_utc(r['taken_utc'])),
                 lat=r['lat'],
                 lon=r['lon'],
             )

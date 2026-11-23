@@ -32,11 +32,11 @@ PICTURE_LIBRARIES = re.compile(r'from PIL|import PIL|import cv2|from cv2')
 CLOSED_REASONS = frozenset(
     {
         'client_bytes',  # receives a client's bytes and passes them on without decoding them
-        'not_a_picture_upload',  # model weights or a dataset archive
+        'not_a_picture_upload',  # model weights, a dataset archive or GPX track files
         'sidecar',  # runs only inside a model side-car image
         'export_metadata_writer',  # the ExifTool writer of export copies; no pixel is read
         'judge_sheet',  # pastes already-cut crops into one numbered sheet for the VLM judge
-        'not_a_picture_read',  # a label file, a manifest, run files for a hash
+        'not_a_picture_read',  # a label file, a manifest, run files for a hash, an iPhone edit sidecar (AAE)
         'test_fixture_maker',  # draws test pictures for the live harness
         'probe_on_cut_crop',  # the in-process probe model runs on a crop the engine already cut
     }
@@ -66,6 +66,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/core/upload_limits.py': 'client_bytes',
     'src/routers/analyze.py': 'client_bytes',
     'src/routers/curation/datasets.py': 'not_a_picture_upload',
+    'src/routers/curation/library_tracks.py': 'not_a_picture_upload',
     'src/routers/curation/search_image.py': 'client_bytes',
     'src/routers/detect.py': 'client_bytes',
     'src/routers/embed.py': 'client_bytes',
@@ -79,6 +80,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/search/image_text.py': 'client_bytes',
     'src/routers/search/objects.py': 'client_bytes',
     'src/services/curation/export_support.py': 'not_a_picture_read',
+    'src/services/library/metadata/scan.py': 'not_a_picture_read',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
 }
 
