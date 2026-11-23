@@ -110,7 +110,7 @@ pytestmark = pytest.mark.db
 
 def _is_library(key: tuple[str, str]) -> bool:
     """A library route (``{L}``): swept against the library world, refused by a workspace."""
-    return key[1].startswith(LIBRARY_PREFIX)
+    return key[1] == LIBRARY_PREFIX.rstrip('/') or key[1].startswith(LIBRARY_PREFIX)
 
 
 def _refused_as_workspace(response: Any, tag: str) -> list[str]:

@@ -8365,6 +8365,37 @@
         "title": "Coverage",
         "type": "object"
       },
+      "CoverageCount": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "done": 48000,
+            "failed": 10,
+            "pending": 200
+          }
+        ],
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "done",
+          "pending",
+          "failed"
+        ],
+        "title": "CoverageCount",
+        "type": "object"
+      },
       "CreateProjectRequest": {
         "description": "``POST /projects`` (P3).",
         "properties": {
@@ -20735,6 +20766,78 @@
           "p99"
         ],
         "title": "LatencyStats",
+        "type": "object"
+      },
+      "LibrarySummary": {
+        "additionalProperties": false,
+        "description": "``GET {L}``: counts and how far each signal has got.",
+        "examples": [
+          {
+            "albums": 9,
+            "coverage": {
+              "faces": {
+                "done": 48000,
+                "failed": 10,
+                "pending": 200
+              }
+            },
+            "favourites": 120,
+            "photos_total": 48210,
+            "photos_undated": 12,
+            "places_total": 87,
+            "tracks_total": 4,
+            "videos_total": 310
+          }
+        ],
+        "properties": {
+          "albums": {
+            "title": "Albums",
+            "type": "integer"
+          },
+          "coverage": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/CoverageCount"
+            },
+            "description": "Per signal: photos done, pending, failed.",
+            "title": "Coverage",
+            "type": "object"
+          },
+          "favourites": {
+            "title": "Favourites",
+            "type": "integer"
+          },
+          "photos_total": {
+            "title": "Photos Total",
+            "type": "integer"
+          },
+          "photos_undated": {
+            "title": "Photos Undated",
+            "type": "integer"
+          },
+          "places_total": {
+            "title": "Places Total",
+            "type": "integer"
+          },
+          "tracks_total": {
+            "title": "Tracks Total",
+            "type": "integer"
+          },
+          "videos_total": {
+            "title": "Videos Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "photos_total",
+          "videos_total",
+          "tracks_total",
+          "photos_undated",
+          "coverage",
+          "favourites",
+          "albums",
+          "places_total"
+        ],
+        "title": "LibrarySummary",
         "type": "object"
       },
       "LocationPolicyResponse": {
@@ -61743,6 +61846,50 @@
         "summary": "Undo Op",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library": {
+      "get": {
+        "description": "Photo, video, track, favourite, album and place counts of the library, and how far the face\nand people signals have got (pending and failed photos; a skipped one counts as done).",
+        "operationId": "get_library_summary_curation_projects__project__library_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Summary",
+        "tags": [
+          "Curation",
+          "Library"
         ]
       }
     },
