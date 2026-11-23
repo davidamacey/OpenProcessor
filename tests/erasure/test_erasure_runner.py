@@ -304,3 +304,76 @@ def test_the_guard_of_one_projects_row_lets_nothing_of_another_project_go(pg: An
             'SELECT count(*) FROM claims WHERE project_id = ANY(%s)', ([a, b],)
         ).fetchone()
     assert n == (0,)
+
+
+def _ready_partition(pg: Any, project: uuid.UUID, items: list[int]) -> uuid.UUID:
+    """A ready item partition with one cluster holding every item given."""
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        ((partition,),) = conn.execute(
+            'INSERT INTO cluster_partitions (project_id, target, level, embedding_field, '
+            'embedding_model, preprocess_id, method, method_version, params, pool_filter, '
+            'input_digest, seed, backend, backend_detail, status, created_by) '
+            "VALUES (%s, 'item', 'class', 'f', 'm', 'p', 'ivf', '1', '{}', '{}', 'd', 1, 'cpu', "
+            "'{}', 'building', 'test') RETURNING id",
+            (project,),
+        ).fetchall()
+        ((uid,),) = conn.execute(
+            'INSERT INTO cluster_identities (project_id, target, level) '
+            "VALUES (%s, 'item', 'class') RETURNING cluster_uid",
+            (project,),
+        ).fetchall()
+        conn.execute(
+            'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, transition, '
+            "size) VALUES (%s, %s, 1, 'new', %s)",
+            (partition, uid, len(items)),
+        )
+        for key in items:
+            conn.execute(
+                'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
+                "VALUES (%s, %s, %s, 'assigned')",
+                (partition, key, uid),
+            )
+        conn.execute("UPDATE cluster_partitions SET status = 'ready' WHERE id = %s", (partition,))
+    return partition
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
+def test_an_erase_removes_the_memberships_of_a_ready_partition_and_keeps_it_ready(
+    pg: Any,
+) -> None:
+    """Revision 0019b: the erasure guard lets the chunk delete a ready partition's rows of its
+    items; the partition stays ready with the other photo's membership."""
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'erase-ready')
+    job = _job(pg, project)
+
+    async def scenario() -> list[int]:
+        keys = await library_photos(project, 2)
+        _seed_children(pg, project, keys)
+        return keys
+
+    keys = asyncio.run(scenario())
+    items = [
+        r[0]
+        for r in _rows(
+            pg, 'SELECT item_key FROM items WHERE project_id = %s ORDER BY photo_key', (project,)
+        )
+    ]
+    partition = _ready_partition(pg, project, items)
+
+    async def erase() -> runner.ErasureResult:
+        async with asyncio.timeout(TIMEOUT_S):
+            return await runner.erase_photos(
+                job, project, runner.PhotoKeys((keys[0],)), reach_copies=False
+            )
+
+    assert asyncio.run(erase()).n_items == 1
+    left = 'SELECT subject_key FROM cluster_memberships WHERE partition_id = %s'
+    assert _rows(pg, left, (partition,)) == [(items[1],)]
+    status = 'SELECT status FROM cluster_partitions WHERE id = %s'
+    assert _rows(pg, status, (partition,)) == [('ready',)]

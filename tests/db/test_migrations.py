@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019a_entity_machine_name'
+HEAD = '0019b_erasure_allows'
 
 
 def test_there_is_exactly_one_head() -> None:
