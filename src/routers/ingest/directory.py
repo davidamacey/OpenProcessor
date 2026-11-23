@@ -12,16 +12,15 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from src.config.project_context import current_project_id
-from src.config.projects import CORE_SLUG
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
+from src.routers.core_binding import bind_core
 from src.routers.curation._common import RegistryDep
 from src.routers.curation._ingest_bulk_wire import open_run
-from src.routers.curation._project_deps import bind_path_project
 from src.routers.curation.ingest_sources import start_run_now
 from src.schemas.ingest import (
     BatchIndexedCounts,
@@ -54,11 +53,6 @@ _FINISHED = {
     'failed': 'error',
     'cancelled': 'partial',
 }
-
-
-async def bind_core(request: Request) -> None:
-    """Bind the built-in ``core`` library for the request (every directory route works on it)."""
-    await bind_path_project(request, CORE_SLUG)
 
 
 def _refuse(parameter: str, why: str) -> RequestRejectedError:
