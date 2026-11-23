@@ -2,14 +2,21 @@
 
 from __future__ import annotations
 
+import random
 import re
+import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from src.config.faces import FACE_SPACE_ENCODER
 from src.db.repos.analysers import FACE_GROUPING_PARAMS
-from src.domain import person_identity as pid
+from src.domain import claim_builders_face as b, person_identity as pid
+from src.domain.claim_builders import withdraw_claim
+from src.domain.claims import Claim, commit
+from src.domain.fold_face import chain_end, fold_face
+from src.domain.fold_gallery_state import EdgeView, FaceRef
 
 
 NOTE = Path(__file__).resolve().parents[2] / 'docs' / 'research' / 'face_identity_eval.md'
@@ -110,3 +117,49 @@ def test_a_key_an_anchor_holds_is_never_taken_by_overlap():
 
 def test_group_members_lists_rows_by_label():
     assert pid.group_members([2, 0, 2, 1]) == {2: [0, 2], 0: [1], 1: [3]}
+
+
+# --- the refusals the people service reads are the fold's -------------------------------------------
+
+_OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000bb'))
+_FACE = FaceRef('ab' * 16, photo_key=9)
+_PEOPLE = (3, 4, 5, 6)
+
+
+def _random_history(rng: random.Random) -> tuple[list[Claim], dict[int, int]]:
+    """Confirms, rejects and withdraws of random persons, and random merges (no cycle)."""
+    claims: list[Claim] = []
+    for n in range(1, rng.randint(1, 9) + 1):
+        person = rng.choice(_PEOPLE)
+        roll = rng.random()
+        if roll < 0.2 and claims:
+            draft = withdraw_claim(rng.randint(1, len(claims)), op_id=_OP)
+        else:
+            build = b.face_confirmed if roll < 0.55 else b.face_rejected
+            draft = build(
+                _FACE, person_key=person, person_entity_id=uuid.UUID(int=person), op_id=_OP
+            )
+        claims.append(
+            commit(draft, claim_id=n, at=datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=n))
+        )
+    merged = {p: q for p in _PEOPLE for q in _PEOPLE if p < q and rng.random() < 0.15}
+    merged = {p: max(q for q in _PEOPLE if (p, q) in merged.items()) for p in merged}
+    return claims, merged
+
+
+def test_the_refused_persons_are_the_persons_the_fold_will_not_place_the_face_in() -> None:
+    rng = random.Random(22)
+    for _ in range(2000):
+        claims, merged = _random_history(rng)
+        refused = pid.refused_persons(claims, merged)
+        state = fold_face(_FACE, claims, [], merged)
+        if state.person_state == 'confirmed':
+            assert state.person_entity_key not in refused, (claims, merged)
+            continue
+        not_placed = {
+            chain_end(p, merged)
+            for p in _PEOPLE
+            if fold_face(_FACE, claims, [EdgeView(p, 'face_grouping', 0.9)], merged).person_state
+            == 'unassigned'
+        }
+        assert refused == not_placed, (claims, merged)

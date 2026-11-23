@@ -41,6 +41,7 @@ from src.db.repos.vector_stream import read_vectors_by_keys
 from src.domain import person_identity as rules
 from src.domain.embedding_spaces import Target
 from src.domain.face_merge import merge_average, reference_rows
+from src.domain.fold_face import chain_end
 from src.domain.job_failure import JobFailedError
 from src.services.face_identity import graph
 from src.services.face_identity.graph import face_edges, reference_hits, within_face_bound
@@ -161,9 +162,9 @@ class Decisions:
 async def read_decisions(session: AsyncSession, project: uuid.UUID) -> Decisions:
     persons = await repo.persons(session, project)
     merged = {p.entity_key: p.merged_into for p in persons if p.merged_into is not None}
-    ends = {rules.chain_end(k, merged) for k in merged}
-    named = {rules.chain_end(p.entity_key, merged) for p in persons if p.named}
-    closed = {rules.chain_end(k, merged) for k in await repo.persons_under_forget(session, project)}
+    ends = {chain_end(k, merged) for k in merged}
+    named = {chain_end(p.entity_key, merged) for p in persons if p.named}
+    closed = {chain_end(k, merged) for k in await repo.persons_under_forget(session, project)}
     return Decisions(merged, named | ends, closed)
 
 
@@ -203,7 +204,7 @@ def place_decisions(
     for fp in people:
         if fp.face_key in skip:
             continue
-        person = rules.chain_end(fp.person_key, merged)
+        person = chain_end(fp.person_key, merged)
         if fp.state in repo.OWNING:
             previous[fp.face_key] = person
         if fp.state == 'confirmed':
@@ -219,7 +220,7 @@ async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decis
     face bound fails before a face row or vector is read."""
     within_face_bound(await repo.count_faces(session, project, cap=graph.MAX_GROUPING_FACES + 1))
     people = await repo.face_people(session, project)
-    end = {fp.face_key: rules.chain_end(fp.person_key, decisions.merged) for fp in people}
+    end = {fp.face_key: chain_end(fp.person_key, decisions.merged) for fp in people}
     owning = {fp.face_key for fp in people if fp.state in repo.OWNING}
     frozen = {f for f in owning if end[f] in decisions.closed}
     faces = [f for f in await repo.project_faces(session, project) if f.face_key not in frozen]
@@ -424,7 +425,7 @@ class _Now:
         """Whether a planned person may still get a face (``None``: a person this run makes)."""
         if person is None:
             return True
-        return person in self.alive and rules.chain_end(person, self.merged) not in self.closed
+        return person in self.alive and chain_end(person, self.merged) not in self.closed
 
     def on_stored(self, person: int, stored: set[int]) -> int:
         """The person to write a face's edge to: the person its stored edge names when that
@@ -432,7 +433,7 @@ class _Now:
         withdrawn later gives them back), else ``person``."""
         if person in stored:
             return person
-        same = sorted(k for k in stored if rules.chain_end(k, self.merged) == person)
+        same = sorted(k for k in stored if chain_end(k, self.merged) == person)
         return same[0] if same else person
 
     def frozen(self, person: int | None, state: str) -> bool:
@@ -440,7 +441,7 @@ class _Now:
         return (
             person is not None
             and state in repo.OWNING
-            and rules.chain_end(person, self.merged) in self.closed
+            and chain_end(person, self.merged) in self.closed
         )
 
 
@@ -448,9 +449,7 @@ async def _now(session: AsyncSession, project: uuid.UUID) -> _Now:
     persons = await repo.persons(session, project)
     merged = {p.entity_key: p.merged_into for p in persons if p.merged_into is not None}
     forgetting = await repo.persons_under_forget(session, project)
-    return _Now(
-        {p.entity_key for p in persons}, merged, {rules.chain_end(k, merged) for k in forgetting}
-    )
+    return _Now({p.entity_key for p in persons}, merged, {chain_end(k, merged) for k in forgetting})
 
 
 async def write_chunk(

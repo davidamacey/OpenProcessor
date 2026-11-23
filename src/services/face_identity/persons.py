@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import person_faces as repo
+from src.domain.fold_face import chain_end
 
 
 if TYPE_CHECKING:
@@ -29,22 +30,13 @@ class PersonFaces:
 
 
 async def person_chain(session: AsyncSession, project: uuid.UUID, person_key: int) -> list[int]:
-    """The person and every person merged into it, directly or through a chain, ascending."""
+    """The person (a live chain end) and every person whose merge chain ends at it, ascending."""
     merged = {
         p.entity_key: p.merged_into
         for p in await repo.persons(session, project)
         if p.merged_into is not None
     }
-    return sorted({person_key} | {k for k in merged if person_key in _path(k, merged)})
-
-
-def _path(person: int, merged: dict[int, int]) -> set[int]:
-    """The persons after ``person`` on its merge chain, up to the live end."""
-    seen: set[int] = set()
-    while person in merged and merged[person] not in seen:
-        person = merged[person]
-        seen.add(person)
-    return seen
+    return sorted({person_key} | {k for k in merged if chain_end(k, merged) == person_key})
 
 
 async def faces_of_person(

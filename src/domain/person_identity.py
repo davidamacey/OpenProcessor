@@ -16,8 +16,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.domain.claim_kinds import ClaimKind
-from src.domain.claim_layers import split_claims
+from src.domain.fold_face import face_decisions
 
 
 if TYPE_CHECKING:
@@ -246,29 +245,10 @@ def group_members(labels: Sequence[int]) -> dict[int, list[int]]:
     return dict(members)
 
 
-def chain_end(person: int, merged: Mapping[int, int]) -> int:
-    """The live end of a person's merge chain (``merged``: a person to the one it was merged
-    into); a cycle stops where it closes."""
-    seen = {person}
-    while person in merged and merged[person] not in seen:
-        person = merged[person]
-        seen.add(person)
-    return person
-
-
 def refused_persons(claims: Sequence[Claim], merged: Mapping[int, int]) -> set[int]:
-    """The persons (merge-chain ends) a face was rejected from: those whose newest live decision on
-    the face is a ``face_rejected``, the rule :func:`src.domain.fold_face.fold_face` folds by (a
-    later confirm of the same person lifts the refusal)."""
-    newest: dict[int, Claim] = {}
-    for claim in split_claims(claims).live:
-        person = claim.subject.entity_key
-        if claim.kind in (ClaimKind.FACE_CONFIRMED, ClaimKind.FACE_REJECTED) and person is not None:
-            end = chain_end(person, merged)
-            current = newest.get(end)
-            if current is None or claim.order > current.order:
-                newest[end] = claim
-    return {p for p, c in newest.items() if c.kind is ClaimKind.FACE_REJECTED}
+    """The persons (merge-chain ends) a face was rejected from, by the fold's own rule
+    (:func:`src.domain.fold_face.face_decisions`)."""
+    return set(face_decisions(claims, merged).rejected)
 
 
 @dataclass(frozen=True)

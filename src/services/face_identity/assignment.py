@@ -27,6 +27,7 @@ from src.db.repos.analysers import LedgerEntry, record_ledger
 from src.db.repos.faces import lock_faces
 from src.db.repos.gallery_state import store_face_states
 from src.domain import person_identity as rules
+from src.domain.fold_face import chain_end
 from src.services.face_identity.graph import reference_hits
 from src.services.face_identity.grouping import (
     face_vectors,
@@ -67,11 +68,11 @@ async def _references(
     person since the run that chose it takes it out at once (prototype edges change only at the
     next grouping run)."""
     pairs = [
-        (proto.face_key, rules.chain_end(proto.person_key, merged))
+        (proto.face_key, chain_end(proto.person_key, merged))
         for proto in await repo.prototypes(session, project)
         if proto.state in repo.OWNING
         and proto.state_person is not None
-        and rules.chain_end(proto.state_person, merged) == rules.chain_end(proto.person_key, merged)
+        and chain_end(proto.state_person, merged) == chain_end(proto.person_key, merged)
     ]
     pairs = [(f, p) for f, p in pairs if p not in closed]
     vectors = await face_vectors(session, project, [f for f, _ in pairs])
@@ -90,7 +91,7 @@ async def assign_new_faces(
     states = await repo.people_of_faces(session, project, [f.face_key for f in faces])
     decisions = await read_decisions(session, project)
     held = {
-        (f.photo_key, rules.chain_end(person, decisions.merged))
+        (f.photo_key, chain_end(person, decisions.merged))
         for f in faces
         if (person := states.get(f.face_key, (None, ''))[0]) is not None
         and states[f.face_key][1] in repo.OWNING
