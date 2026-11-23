@@ -1,0 +1,310 @@
+"""Every route of the app as an address a real deployment can open, ids read from its own API.
+
+The route sweep, the live axe check and the audit scripts in `--live` mode all visit "the whole app".
+For a route with an id in it (`/library/albums/[albumId]`) the id has to be one that exists, so
+this module reads it from the same list route the screen reads (`GET .../library/albums`, `/people`,
+`/tracks`, `/videos`, `/smart_albums`, the first month of `/timeline/photos`, and the config-store
+lists). Nothing is made up and nothing is written: every call is a GET.
+
+The routes themselves come from the `+page.svelte` files under `src/routes`, so a page added to the
+app is in the sweep without a list to keep. A route whose id cannot be read is returned with
+`path=None` and a reason; `required` says whether that is a failure (a library screen of a loaded
+library) or only a note (a combine job exists only after one has run).
+
+Scopes: `/p/[project]/library/...` opens on a `kind: library` project, every other
+`/p/[project]/...` on a `kind: workspace` project. The project is the one named by
+`OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` / `OP_CROPWRIGHT_LIVE_PROJECT`, else the first served project of
+that kind (the reserved `core` library only when no other library exists).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote
+
+from fixtures import live_auth
+
+
+API_PREFIX = '/curation'
+ROUTES_DIR = Path(__file__).resolve().parents[2] / 'src' / 'routes'
+HTTP_TIMEOUT_S = 15
+LIBRARY_ENV = 'OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT'
+WORKSPACE_ENV = 'OP_CROPWRIGHT_LIVE_PROJECT'
+RESERVED_LIBRARY = 'core'
+
+# What a redirect-only route is opened as, and where it must end up.
+LEGACY_PROBE = '/dashboard'
+NO_SUCH_SCREEN = '/library/no-such-screen'
+
+GetJson = Callable[[str], Any]
+
+
+class LiveRoutesError(Exception):
+    """The deployment cannot give the sweep what it needs (no project of a kind, a named project
+    that is not served)."""
+
+
+@dataclass(frozen=True)
+class LiveRoute:
+    """One route of the app as visited: `pattern` is the route as the files name it, `path` the
+    address to open (None when no id could be read, with `reason`), `redirects_to` the path prefix a
+    redirect-only route must land on."""
+
+    pattern: str
+    path: str | None
+    required: bool = True
+    reason: str = ''
+    redirects_to: str = ''
+    project: str = ''
+
+    @property
+    def resolved(self) -> bool:
+        return self.path is not None
+
+    @property
+    def slug(self) -> str:
+        """A folder-safe name of the route, the same for every run."""
+        if self.pattern == '/':
+            return 'root'
+        text = self.pattern.removeprefix('/p/[project]').strip('/') or 'project-root'
+        return re.sub(r'[^a-zA-Z0-9]+', '-', text).strip('-').lower()
+
+
+def app_routes(routes_dir: Path = ROUTES_DIR) -> list[str]:
+    """Every route of the app as `/p/[project]/classes`, read from the `+page.svelte` files."""
+    found = [
+        '/' + page.parent.relative_to(routes_dir).as_posix().removesuffix('.')
+        for page in sorted(routes_dir.rglob('+page.svelte'))
+    ]
+    return [r.removesuffix('/') or '/' for r in found]
+
+
+def http_get_json(base_url: str, path: str, environ: dict[str, str] | None = None) -> Any:
+    """A GET with the deployment's login; the answer parsed as JSON."""
+    request = urllib.request.Request(  # the URL is the operator's own deployment
+        f'{base_url.rstrip("/")}{path}',
+        method='GET',
+        headers=live_auth.auth_headers(environ),
+    )
+    with urllib.request.urlopen(request, timeout=HTTP_TIMEOUT_S) as response:  # same
+        return json.loads(response.read())
+
+
+def pick_project(payload: dict[str, Any], kind: str, wanted: str | None) -> dict[str, Any]:
+    """The served project the sweep opens for `kind`: `wanted` when named, else the first of that
+    kind (the reserved library last). A name that is not served, or is the wrong kind, is an error:
+    a sweep of the wrong project would pass for nothing."""
+    projects = payload['projects']
+    if wanted:
+        match = next((p for p in projects if p['slug'] == wanted), None)
+        if match is None:
+            raise LiveRoutesError(f'project {wanted!r} is not in GET {API_PREFIX}/projects')
+        if match['kind'] != kind:
+            raise LiveRoutesError(f'project {wanted!r} is a {match["kind"]}, not a {kind}')
+        return dict(match)
+    of_kind = [p for p in projects if p['kind'] == kind]
+    ordinary = [p for p in of_kind if p['slug'] != RESERVED_LIBRARY]
+    if not (ordinary or of_kind):
+        raise LiveRoutesError(f'GET {API_PREFIX}/projects serves no {kind} project')
+    return dict((ordinary or of_kind)[0])
+
+
+@dataclass(frozen=True)
+class _Scope:
+    """One project's reads: `get('/library/albums')` is a GET under its served prefix."""
+
+    slug: str
+    prefix: str
+    api: GetJson
+
+    def get(self, sub: str) -> Any:
+        return self.api(f'{self.prefix}{sub}')
+
+
+def _first(scope: _Scope, sub: str, key: str, field: str) -> str | None:
+    rows = scope.get(sub).get(key) or []
+    return str(rows[0][field]) if rows else None
+
+
+def _first_photo(scope: _Scope) -> str | None:
+    """The first photo of the first month that has one (the viewer opens by photo id)."""
+    buckets = scope.get('/library/timeline/buckets?granularity=month').get('buckets') or []
+    month = next((b['key'] for b in buckets if b.get('count', 0) > 0), None)
+    if month is None:
+        return None
+    sub = f'/library/timeline/photos?bucket={quote(str(month), safe="")}&limit=1'
+    return _first(scope, sub, 'photos', 'image_id')
+
+
+def _preset_name(scope: _Scope, api: GetJson) -> str | None:
+    for sub in ('/cluster_profiles', '/assist_loop_presets', '/near_dup_profiles'):
+        name = _first(scope, sub, 'items', 'name')
+        if name:
+            return name
+    items = api(f'{API_PREFIX}/serving_profiles').get('items') or []
+    return str(items[0]['name']) if items else None
+
+
+# route (below `/p/[project]`) -> (the id readers, in order of the brackets; whether a missing
+# id fails the sweep). Each reader gets the project scope.
+_LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
+    '/library/albums/[albumId]': lambda s: _first(
+        s, '/library/albums?limit=1', 'albums', 'album_id'
+    ),
+    '/library/people/[personId]': lambda s: _first(
+        s, '/library/people?limit=1', 'people', 'person_id'
+    ),
+    '/library/people/[personId]/review': lambda s: _first(
+        s, '/library/people?limit=1', 'people', 'person_id'
+    ),
+    '/library/photo/[photoId]': _first_photo,
+    '/library/smart-albums/[smartAlbumId]': lambda s: _first(
+        s, '/library/smart_albums?limit=1', 'smart_albums', 'smart_album_id'
+    ),
+    '/library/tracks/[trackId]': lambda s: _first(
+        s, '/library/tracks?limit=1', 'tracks', 'track_id'
+    ),
+    '/library/videos/[videoId]': lambda s: _first(
+        s, '/library/videos?limit=1', 'videos', 'video_id'
+    ),
+}
+
+_WORKSPACE_IDS: dict[str, Callable[[_Scope], str | None]] = {
+    '/images/[image_id]': lambda s: _first(s, '/crops?limit=1', 'crops', 'image_id'),
+    '/ingest/imports/[id]': lambda s: _first(
+        s, '/datasets/imports?page_size=1', 'items', 'import_id'
+    ),
+    '/settings/ingest-profiles/[name]': lambda s: _first(s, '/ingest_profiles', 'profiles', 'name'),
+    '/settings/open-vocab/[name]': lambda s: _first(s, '/open_vocab', 'sets', 'name'),
+    '/settings/prompt-packs/[name]': lambda s: _first(s, '/prompt_packs', 'packs', 'name'),
+    '/settings/region-profiles/[name]': lambda s: _first(s, '/region_profiles', 'profiles', 'name'),
+}
+
+# Ids that exist only after the user did something: a missing one is a note, not a failure.
+_OPTIONAL = frozenset(
+    {
+        '/ingest/imports/[id]',
+        '/images/[image_id]',
+        '/settings/presets/[kind]/[name]',
+        '/projects/combine/[job_id]',
+        '/settings/ingest-profiles/[name]',
+    }
+)
+# Reasons for a route no list route can name an id for.
+_NO_LIST_ROUTE = {
+    '/projects/combine/[job_id]': (
+        'no list route: a combine job id exists only after a combine has run '
+        '(set it by opening /projects/combine/<job_id> by hand)'
+    ),
+}
+# A preset kind the sweep opens its editor on.
+_PRESET_KIND = 'cluster-profiles'
+
+
+def resolve_routes(
+    routes: list[str],
+    api: GetJson,
+    projects: dict[str, Any],
+    *,
+    library: str | None = None,
+    workspace: str | None = None,
+) -> list[LiveRoute]:
+    """Every route in `routes` as an address to open. `api(path)` is a GET of the deployment
+    (`/curation/...`) returning parsed JSON. Reads happen once per route; a failed read leaves that
+    route unresolved with the reason, never aborting the others."""
+    library_row = pick_project(projects, 'library', library)
+    workspace_row = pick_project(projects, 'workspace', workspace)
+    lib = _Scope(library_row['slug'], library_row['prefix'], api)
+    ws = _Scope(workspace_row['slug'], workspace_row['prefix'], api)
+    return [_resolve_one(route, api, lib, ws) for route in routes]
+
+
+def _resolve_one(route: str, api: GetJson, lib: _Scope, ws: _Scope) -> LiveRoute:
+    if route == '/':
+        return LiveRoute(route, '/', redirects_to='/p/')
+    if route == '/[...legacy]':
+        return LiveRoute(route, LEGACY_PROBE, redirects_to='/p/')
+    if route == '/projects/combine/[job_id]':
+        return LiveRoute(route, None, False, _NO_LIST_ROUTE[route])
+    if not route.startswith('/p/[project]'):
+        return LiveRoute(route, route)
+    sub = route.removeprefix('/p/[project]')
+    scope = lib if sub.startswith('/library') else ws
+    base = f'/p/{scope.slug}'
+    if sub == '':
+        return LiveRoute(route, base, redirects_to=f'{base}/', project=scope.slug)
+    if sub == '/library/[...screen]':
+        return LiveRoute(route, f'{base}{NO_SUCH_SCREEN}', project=scope.slug)
+    if '[' not in sub:
+        return LiveRoute(route, f'{base}{sub}', project=scope.slug)
+    return _resolve_with_ids(route, sub, scope, api, base)
+
+
+def _resolve_with_ids(route: str, sub: str, scope: _Scope, api: GetJson, base: str) -> LiveRoute:
+    required = sub not in _OPTIONAL
+    try:
+        if sub == '/settings/presets/[kind]':
+            return LiveRoute(route, f'{base}/settings/presets/{_PRESET_KIND}', project=scope.slug)
+        if sub == '/settings/presets/[kind]/[name]':
+            name = _preset_name(scope, api)
+            path = None if name is None else f'{base}/settings/presets/{_PRESET_KIND}/{quote(name)}'
+            return _found(route, path, required, scope, 'no cluster profile is served')
+        if sub == '/settings/models/vlm/[name]':
+            rows = api(f'{API_PREFIX}/vlm/endpoints').get('endpoints') or []
+            path = f'{base}/settings/models/vlm/{quote(str(rows[0]["name"]))}' if rows else None
+            return _found(route, path, True, scope, 'GET /vlm/endpoints serves no endpoint')
+        reader = (_LIBRARY_IDS | _WORKSPACE_IDS).get(sub)
+        if reader is None:
+            return LiveRoute(
+                route, None, True, f'no id source is defined for {sub}', '', scope.slug
+            )
+        found = reader(scope)
+    except (OSError, ValueError, KeyError) as exc:
+        return LiveRoute(route, None, required, f'reading its id failed: {exc}', '', scope.slug)
+    path = None if found is None else _fill(base, sub, found)
+    return _found(route, path, required, scope, 'the list the screen reads is empty')
+
+
+def _fill(base: str, sub: str, value: str) -> str:
+    head, _, rest = sub.partition('[')
+    tail = rest.partition(']')[2]
+    return f'{base}{head}{quote(value, safe="")}{tail}'
+
+
+def _found(route: str, path: str | None, required: bool, scope: _Scope, empty: str) -> LiveRoute:
+    if path is None:
+        return LiveRoute(route, None, required, f'{empty} (project {scope.slug})', '', scope.slug)
+    return LiveRoute(route, path, required, '', '', scope.slug)
+
+
+def resolve_live(
+    base_url: str,
+    routes: list[str] | None = None,
+    environ: dict[str, str] | None = None,
+) -> list[LiveRoute]:
+    """All routes of the app, resolved against the deployment at `base_url` (its nginx, which
+    proxies the API prefix), with the project names and login of the environment."""
+    env = os.environ if environ is None else environ
+
+    def api(path: str) -> Any:
+        return http_get_json(base_url, path, env)
+
+    return resolve_routes(
+        app_routes() if routes is None else routes,
+        api,
+        api(f'{API_PREFIX}/projects?limit=200'),
+        library=env.get(LIBRARY_ENV) or None,
+        workspace=env.get(WORKSPACE_ENV) or None,
+    )
+
+
+def unresolved_failures(routes: list[LiveRoute]) -> list[str]:
+    """One line per route that is required and has no address: the sweep fails on these."""
+    return [f'{r.pattern}: {r.reason}' for r in routes if not r.resolved and r.required]

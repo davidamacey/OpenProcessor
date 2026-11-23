@@ -1,0 +1,97 @@
+"""Live mode of the UX audit scripts: the same three scripts against a running deployment.
+
+`collect_controls.py`, `press_controls.py` and `collect_words.py` take `--live --app-url URL`. No stub
+answers anything: the app is the deployment's own Cropwright, its login comes from
+`OP_CROPWRIGHT_LIVE_USER` and `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path, never the password), and
+the views are the app's routes with ids read from the deployment's own API
+(`fixtures/live_routes.py`: library routes on a library project, the rest on a workspace project; see
+there for `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` and `OP_CROPWRIGHT_LIVE_PROJECT`).
+
+Nothing is written to the deployment. Every request under the API prefix that is not a GET or HEAD
+(or a POST the generated contract marks `x-op-read-only`, a preview or a preflight) is refused
+in the browser before it leaves, and listed in the page's `blocked_writes`. So a destructive
+control is pressed only as far as its dialog: the press opens it, Escape cancels it, and a button that
+would act at once has its write refused and is recorded as `writes_blocked`, not as a failure.
+"""
+
+from __future__ import annotations
+
+import importlib
+import sys
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+live_auth = importlib.import_module('fixtures.live_auth')
+live_page = importlib.import_module('fixtures.live_page')
+live_routes = importlib.import_module('fixtures.live_routes')
+read_only_posts = importlib.import_module('fixtures.read_only_posts')
+states = importlib.import_module('states')
+
+API_PREFIX = live_routes.API_PREFIX
+# What reading the deployment can raise besides a network or parse error: a half-set login, a
+# project the sweep needs and the deployment does not serve.
+RESOLVE_ERRORS = (live_auth.LiveAuthError, live_routes.LiveRoutesError)
+BLOCKED = 'blockedbyclient'
+
+
+def no_stub(_stub: Any) -> None:
+    """The `serve` of a live state: there is nothing to serve, the deployment answers."""
+
+
+def views_of(routes: list[Any]) -> list[Any]:
+    """One view of one state for each route that has an address and shows a screen of its own (a
+    redirect has none; the sweep checks where it lands)."""
+    return [
+        states.View(r.slug, r.path, (states.State('full', no_stub),))
+        for r in routes
+        if r.resolved and not r.redirects_to
+    ]
+
+
+def credentials() -> tuple[str, str] | None:
+    return live_auth.basic_auth()  # type: ignore[no-any-return]
+
+
+def resolve(app_url: str) -> list[Any]:
+    """Every route of the app against the deployment at `app_url`."""
+    return live_routes.resolve_live(app_url)  # type: ignore[no-any-return]
+
+
+def failures_of(routes: list[Any]) -> list[str]:
+    """Routes that must be audited and have no address."""
+    return live_routes.unresolved_failures(routes)  # type: ignore[no-any-return]
+
+
+def install_write_guard(page: Any, log: Any) -> None:
+    """Refuse every write under the API prefix before it leaves the browser; each is listed in
+    `log.blocked_writes`. The same rule as the live tier's `guarded_page` (one list of read-only POSTs,
+    from the contract)."""
+    patterns = read_only_posts.load_read_only_post_patterns()
+
+    def guard(route: Any, request: Any) -> None:
+        path = urlsplit(request.url).path
+        if read_only_posts.is_allowed_request(request.method, path, patterns):
+            route.continue_()
+            return
+        log.blocked_writes.append(f'{request.method} {request.url}')
+        route.abort(BLOCKED)
+
+    page.route(f'**{API_PREFIX}/**', guard)
+
+
+def open_live(page: Any, app_url: str, view: Any, log: Any) -> None:
+    """Open `view` on the deployment: guard writes, navigate, wait for the screen to show its
+    content and, as far as it will, to finish loading. A screen that never mounts raises, which the
+    audit records as a view that would not open."""
+    install_write_guard(page, log)
+    page.goto(f'{app_url}{view.path}', wait_until='domcontentloaded')
+    live_page.wait_for_screen(page)
+
+
+def is_blocked_failure(failure: str | None) -> bool:
+    """Whether a request failure is the write guard's refusal rather than the network's."""
+    return 'ERR_BLOCKED_BY_CLIENT' in (failure or '')

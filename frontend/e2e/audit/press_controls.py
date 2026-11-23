@@ -1,14 +1,18 @@
-"""Press every control of every view state once, on stub data (UX audit, step A).
+"""Press every control of every view state once, on stub data or, with `--live`, on a deployment
+(UX audit, step A).
 
 For each enabled button, link, tab, switch, checkbox and menu item it records what changed within
 one second: the address, a dialog, a message (status or alert), a request, the control's own state
 or the page itself. It exits non-zero when a control does nothing visible, when a console error or
 a failed request follows a press, or when a dialog does not close on Escape or does not hand
 focus back to the control that opened it. Text fields and selects are not pressed. Links that
-leave the app are not followed. Pressing is safe only because every request here is answered by
-the stub; never point this at a real backend.
+leave the app are not followed. On the stub, pressing is safe because every request is answered by
+the stub. With `--live` it is safe because the browser refuses every write before it leaves
+(`live_views.install_write_guard`): a destructive control opens its dialog and Escape cancels it,
+a button that would act at once has its write refused and is recorded as `blocked_writes` (that
+counts as doing something, and the console error the app prints about the refusal is not a failure).
 
-    e2e/.venv/bin/python e2e/audit/press_controls.py OUT_DIR [--route TEXT] [--app-url URL]
+    e2e/.venv/bin/python e2e/audit/press_controls.py OUT_DIR [--route TEXT] [--app-url URL] [--live]
 
 Writes `OUT_DIR/presses.json` and the pictures `collect_controls.py` takes, at 1440 px only.
 """
@@ -184,6 +188,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         'message': '',
         'own_state_changed': False,
         'requests': 0,
+        'blocked_writes': [],
         'new_log_failures': [],
     }
     target = page.locator(f'[data-audit-id="{control["audit_id"]}"]')
@@ -210,6 +215,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     own_before = own_state(target)
     twin = target.evaluate(SIGNATURE_JS)
     log_before = len(log.failures())
+    blocked_before = len(log.blocked_writes)
     choosers: list[Any] = []  # a file field opens the browser's chooser, which is not on the page
 
     def on_chooser(chooser: Any) -> None:
@@ -239,6 +245,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
     record['requests'] = after['requests'] - before['requests']
     record['own_state_changed'] = own_state(target) != own_before
+    record['blocked_writes'] = log.blocked_writes[blocked_before:]
     record['changed'] = any(
         (
             after['mutations'] > before['mutations'],
@@ -247,13 +254,23 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
             record['dialog_opened'],
             record['message'],
             record['own_state_changed'],
+            record['blocked_writes'],
             choosers,
         )
     )
-    record['new_log_failures'] = log.failures()[log_before:]
+    record['new_log_failures'] = _failures_after(log, log_before, bool(record['blocked_writes']))
     if record['dialog_opened']:
         _close_with_escape(page, target, record, before['dialogs'], twin)
     return record
+
+
+def _failures_after(log: Any, before: int, write_refused: bool) -> list[str]:
+    """What the log gained since `before`. When the live guard refused a write, the app's own console
+    error about it is the guard's doing, not a finding."""
+    gained = log.failures()[before:]
+    if write_refused:
+        return [f for f in gained if not f.startswith('console:')]
+    return gained  # type: ignore[no-any-return]
 
 
 def own_state(target: Any) -> str | None:

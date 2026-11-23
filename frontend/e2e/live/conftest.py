@@ -36,8 +36,8 @@ Chromium launch args: this tier overrides the stubbed tier's `--disable-gpu` (se
 
 from __future__ import annotations
 
-import base64
 import datetime as dt
+import json
 import os
 import re
 import urllib.error
@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fixtures import live_auth, live_routes
 from fixtures.read_only_posts import is_allowed_request, load_read_only_post_patterns
 
 
@@ -73,36 +74,19 @@ def _env_live_url() -> str | None:
 
 
 def basic_auth() -> tuple[str, str] | None:
-    """Basic-auth credentials for a deployment behind the installer's login.
-
-    `OP_CROPWRIGHT_LIVE_USER` plus `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path;
-    the password itself is never an env var or argument). Neither set means no
-    auth. Only one set, or an unreadable/empty file, is an error rather than a
-    silent unauthenticated run.
-    """
-    user = os.environ.get('OP_CROPWRIGHT_LIVE_USER')
-    pw_file = os.environ.get('OP_CROPWRIGHT_LIVE_PASSWORD_FILE')
-    if not user and not pw_file:
-        return None
-    if not user or not pw_file:
-        raise pytest.UsageError(
-            'set both OP_CROPWRIGHT_LIVE_USER and OP_CROPWRIGHT_LIVE_PASSWORD_FILE, or neither'
-        )
+    """Basic-auth credentials for a deployment behind the installer's login (see
+    `fixtures.live_auth`); a half-set or unreadable login is a usage error, not an anonymous run."""
     try:
-        password = Path(pw_file).read_text(encoding='utf-8').rstrip('\r\n')
-    except OSError as exc:
-        raise pytest.UsageError(f'cannot read OP_CROPWRIGHT_LIVE_PASSWORD_FILE: {exc}') from exc
-    if not password:
-        raise pytest.UsageError('OP_CROPWRIGHT_LIVE_PASSWORD_FILE is empty')
-    return user, password
+        return live_auth.basic_auth()
+    except live_auth.LiveAuthError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
 def _auth_headers() -> dict[str, str]:
-    creds = basic_auth()
-    if creds is None:
-        return {}
-    token = base64.b64encode(f'{creds[0]}:{creds[1]}'.encode()).decode('ascii')
-    return {'Authorization': f'Basic {token}'}
+    try:
+        return live_auth.auth_headers()
+    except live_auth.LiveAuthError as exc:
+        raise pytest.UsageError(str(exc)) from exc
 
 
 @pytest.fixture(scope='session', autouse=True)
@@ -249,8 +233,6 @@ def require_region_profile(live_region_profile: dict[str, Any] | None) -> dict[s
 
 
 def _http_get(url: str) -> Any:
-    import json
-
     req = urllib.request.Request(url, method='GET', headers=_auth_headers())
     with urllib.request.urlopen(req, timeout=15) as resp:
         return json.loads(resp.read())
@@ -410,3 +392,51 @@ def agrees_with_retry(
         return True, first, first
     second = int_field(api_get(live_url, live_project, path), *keys)
     return displayed == second, first, second
+
+
+@pytest.fixture(scope='session')
+def live_app_routes(live_url: str) -> dict[str, live_routes.LiveRoute]:
+    """Every route of the app (the `+page.svelte` files) with the ids a real deployment has, read
+    once through its own list routes (`fixtures/live_routes.py`), keyed by the route's pattern. A
+    deployment that cannot give the sweep its projects fails the run rather than sweeping nothing."""
+    try:
+        resolved = live_routes.resolve_live(live_url)
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        live_auth.LiveAuthError,
+        live_routes.LiveRoutesError,
+    ) as exc:
+        pytest.fail(
+            f'cannot resolve the routes of the app against {live_url}: {exc}', pytrace=False
+        )
+    return {r.pattern: r for r in resolved}
+
+
+@pytest.fixture(scope='session')
+def axe_report(screenshot_run_dir: Path) -> Any:
+    """The axe findings of every route the sweep visits, written once at the end of the session to
+    `OP_LIVE_AXE_OUT` (else `axe.json` beside the sweep's pictures): the gate's evidence file, with
+    every finding of every level; only `serious` and `critical` fail a route."""
+    rows: list[dict[str, Any]] = []
+    yield rows
+    out = Path(os.environ.get('OP_LIVE_AXE_OUT') or screenshot_run_dir / 'axe.json')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps({'results': rows}, indent=2))
+
+
+@pytest.fixture(scope='session')
+def live_library(live_url: str) -> dict[str, Any]:
+    """The library project the live tests that need photos or videos open: the one named by
+    `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT`, else the first served library (`fixtures/live_routes.py`).
+    `{slug, prefix}` as served."""
+    try:
+        row = live_routes.pick_project(
+            global_api_get(live_url, '/projects?limit=200'),
+            'library',
+            os.environ.get(live_routes.LIBRARY_ENV) or None,
+        )
+    except live_routes.LiveRoutesError as exc:
+        pytest.skip(f'live tier skipped: {exc}')
+    return {'slug': row['slug'], 'prefix': row['prefix']}
