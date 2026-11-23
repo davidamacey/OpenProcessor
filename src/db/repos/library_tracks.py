@@ -40,6 +40,10 @@ class NewTrack:
     bbox: tuple[float, float, float, float]
     simplified: dict[str, Any]
     policy_applied: str
+    trashed_at: dt.datetime | None = None
+    """Carried over when a re-read replaces a trashed GPX segment: no scan puts a track in the trash or back."""
+    source_sha256: bytes | None = None
+    """SHA-256 of the GPX file the row was read from (what an erase tombstones); none for an embedded track."""
 
 
 @dataclass(frozen=True)
@@ -93,6 +97,8 @@ def _row_values(project_id: uuid.UUID, track: NewTrack) -> dict[str, Any]:
         'max_lon': east,
         'simplified': track.simplified,
         'policy_applied': track.policy_applied,
+        'trashed_at': track.trashed_at,
+        'source_sha256': track.source_sha256,
     }
 
 
@@ -130,19 +136,22 @@ async def delete_file_segments(
     source_kind: str,
     file_name: str,
     start_utcs: Sequence[dt.datetime],
-) -> int:
+) -> dict[dt.datetime, dt.datetime]:
     """The rows of earlier reads of the same GPX file (a segment is the same one when its file name and
     start are), so a second scan of a file replaces its segments instead of doubling them. Points
-    go with their row. Returns the rows removed."""
+    go with their row. Returns ``{start_utc: trashed_at}`` of the removed rows that were in the trash,
+    which the caller writes back: a re-read keeps the person's trash decision."""
     result = await session.execute(
-        delete(MediaTrack).where(
+        delete(MediaTrack)
+        .where(
             MediaTrack.project_id == project_id,
             MediaTrack.source_kind == source_kind,
             MediaTrack.file_name == file_name,
             any_of(MediaTrack.start_utc, start_utcs),
         )
+        .returning(MediaTrack.start_utc, MediaTrack.trashed_at)
     )
-    return int(result.rowcount)  # type: ignore[attr-defined]
+    return {r.start_utc: r.trashed_at for r in result if r.trashed_at is not None}
 
 
 async def delete_all_tracks(session: AsyncSession, project_id: uuid.UUID) -> int:

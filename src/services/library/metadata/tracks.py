@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import hashlib
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
 from src.core.upload_limits import GPX_MAX_BYTES
+from src.db.repos.erased_originals import clear as clear_tombstones
 from src.db.repos.library_track_reads import (
     TRACK_SORT,
     VIDEO_SORT,
@@ -113,6 +115,7 @@ class FileSegments:
     file_name: str
     device: str | None
     segments: Sequence[Sequence[TrackFix]]
+    source_sha256: bytes | None = None
 
 
 async def store_files(
@@ -129,15 +132,19 @@ async def store_files(
         msg = 'an embedded track belongs to a video'
         raise ValueError(msg)
     await delete_embedded_tracks(session, [k for k in embedded if k is not None])
+    trashed: list[dict[dt.datetime, dt.datetime]] = []
     for f, segments in zip(files, kept, strict=True):
-        if f.source_kind != 'video_embedded':
-            await delete_file_segments(
+        trashed.append(
+            {}
+            if f.source_kind == 'video_embedded'
+            else await delete_file_segments(
                 session,
                 project_id,
                 source_kind=f.source_kind,
                 file_name=f.file_name,
                 start_utcs=[segment[0].t_utc for segment in segments],
             )
+        )
     rows = [
         (
             replace(
@@ -146,10 +153,12 @@ async def store_files(
                 video_key=f.video_key,
                 file_name=f.file_name,
                 device=f.device,
+                trashed_at=was.get(segment[0].t_utc),
+                source_sha256=f.source_sha256,
             ),
             [_point(fix) for fix in segment],
         )
-        for f, segments in zip(files, kept, strict=True)
+        for f, segments, was in zip(files, kept, trashed, strict=True)
         for segment in segments
     ]
     keys = iter(await insert_tracks(session, project_id, rows))
@@ -166,9 +175,10 @@ async def store_segments(
     device: str | None,
     segments: Sequence[Sequence[TrackFix]],
     policy: str,
+    source_sha256: bytes | None = None,
 ) -> list[int]:
     """:func:`store_files` for one file; the keys of the rows written."""
-    file = FileSegments(source_kind, video_key, file_name, device, segments)
+    file = FileSegments(source_kind, video_key, file_name, device, segments, source_sha256)
     return (await store_files(session, project_id, [file], policy))[0]
 
 
@@ -393,6 +403,10 @@ async def upload_gpx(
     ]
     keys: list[int] = []
     async with project_tx(session, project_id):
+        # an upload is an explicit re-add: a GPX file erased from a source folder may come back
+        await clear_tombstones(
+            session, project_id, [hashlib.sha256(data).digest() for _name, data in files]
+        )
         for name, creator, segments in parsed:
             keys += await store_segments(
                 session,

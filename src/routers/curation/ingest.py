@@ -26,6 +26,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.clients import photo_path
+from src.config.project_context import current_project_id
 from src.config.storage import configured_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
@@ -63,6 +64,7 @@ from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, ERROR_
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.ingest_service_factory import get_ingest_service
+from src.services.library.erased_originals import erased_positions
 
 
 if TYPE_CHECKING:
@@ -163,6 +165,7 @@ async def curation_ingest_batch(
                 )
             )
     answers = await _fingerprints([i.path for i in servable]) if servable else []
+    erased_early: list[IngestImageResponse] = []
     for item, file in zip(servable, answers, strict=True):
         if isinstance(file, photo_path.PhotoPathError):
             failed_early.append(
@@ -177,6 +180,20 @@ async def curation_ingest_batch(
             files.append(file)
             paths.append(item.path)
 
+    # A file whose content was erased from its source folder stays erased (owner ruling M13).
+    erased = await erased_positions(current_project_id(), files)
+    if erased:
+        erased_early = [
+            IngestImageResponse(
+                status='duplicate',
+                image_path=paths[i],
+                error='the content was erased from this library; add it again by upload',
+            )
+            for i in sorted(erased)
+        ]
+        files = [f for i, f in enumerate(files) if i not in erased]
+        paths = [p for i, p in enumerate(paths) if i not in erased]
+
     # The service stamps one source per call; honour the per-item tag when
     # the batch agrees on one (the common case — a driver tags a whole run).
     sources = {item.source for item in body.items}
@@ -190,7 +207,7 @@ async def curation_ingest_batch(
         if files
         else None
     )
-    return batch_response(batch_result, failed_early)
+    return batch_response(batch_result, failed_early, erased_early)
 
 
 @router.get('/ingest/status', response_model=IngestStatusResponse)

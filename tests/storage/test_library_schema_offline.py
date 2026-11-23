@@ -82,7 +82,8 @@ def test_every_planned_table_is_created_once_with_its_columns_in_order() -> None
 
 def test_the_models_have_the_planned_tables_and_columns() -> None:
     for table, columns in plan.COLUMNS.items():
-        assert [c.name for c in Base.metadata.tables[table].columns] == list(columns), table
+        later = plan.COLUMNS_0019F.get(table, ())
+        assert [c.name for c in Base.metadata.tables[table].columns] == [*columns, *later], table
     for table, added in plan.ADDED_COLUMNS.items():
         names = [c.name for c in Base.metadata.tables[table].columns]
         assert names[-len(added) :] == list(added), table
@@ -416,3 +417,41 @@ def test_0019e_builds_the_operations_kind_index_concurrently_and_models_it() -> 
         if i.name == 'ix_label_operations_project_kind'
     )
     assert [c.name for c in modelled.columns] == ['project_id', 'kind']
+
+
+def test_0019f_adds_the_trash_columns_indexes_and_the_tombstone_table_and_models_them() -> None:
+    """Two trash columns with their partial indexes (built concurrently), the GPX file hash, and the
+    project-scoped tombstone table with its policy; the downgrade removes them in reverse."""
+    module = importlib.import_module('src.db.migrations.versions.0019f_media_trash')
+    assert (module.revision, module.down_revision) == (
+        '0019f_media_trash',
+        '0019e_operations_kind_index',
+    )
+    assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
+    rendered = {}
+    for step in ('upgrade', 'downgrade'):
+        buffer = io.StringIO()
+        context = MigrationContext.configure(
+            dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': buffer}
+        )
+        with Operations.context(context):
+            getattr(module, step)()
+        rendered[step] = ' '.join(buffer.getvalue().split())
+    up = rendered['upgrade']
+    assert 'ALTER TABLE library_videos ADD COLUMN trashed_at timestamptz NULL' in up
+    assert 'ALTER TABLE media_tracks ADD COLUMN source_sha256 bytea NULL' in up
+    assert 'CREATE TABLE erased_originals' in up
+    assert 'PRIMARY KEY (project_id, content_sha256)' in up
+    assert 'ALTER TABLE erased_originals FORCE ROW LEVEL SECURITY' in up
+    for name, table, key in (
+        ('ix_library_videos_trashed', 'library_videos', 'video_key'),
+        ('ix_media_tracks_trashed', 'media_tracks', 'track_key'),
+    ):
+        assert (
+            f'CREATE INDEX CONCURRENTLY {name} ON {table} '
+            f'(project_id, trashed_at DESC, {key} DESC) WHERE trashed_at IS NOT NULL'
+        ) in up
+        assert f'DROP INDEX CONCURRENTLY IF EXISTS {name};' in rendered['downgrade']
+        modelled = next(i for i in Base.metadata.tables[table].indexes if i.name == name)
+        assert str(modelled.dialect_options['postgresql']['where']) == 'trashed_at IS NOT NULL'
+    assert 'DROP TABLE erased_originals' in rendered['downgrade']

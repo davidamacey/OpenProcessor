@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.services.config_store.bound_project import bound_project_id
+from src.services.library.erased_originals import readd
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -29,7 +32,9 @@ async def ingest_landed(
 ) -> BatchIngestResult:
     """Ingest landed or kept files (one result per file, in order). ``image_paths`` are what each
     result echoes; ``identifiers`` are the caller's names for the photos, recorded as
-    ``source_identifier``."""
+    ``source_identifier``. A landed file is added on purpose, so its content's tombstone (an earlier
+    erase from a source folder, owner ruling M13) is cleared first."""
+    await readd(await bound_project_id(), [f.content.sha256 for f in files])
     return await service.ingest_batch(
         files,
         image_paths,
