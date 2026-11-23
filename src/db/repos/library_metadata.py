@@ -107,7 +107,7 @@ ORDER BY es.path"""
 # ix_media_tracks_start: the newest track that started at or before the time, when it still covers it
 _COVERING_TRACK = text(
     """SELECT t.track_id FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key
-WHERE t.project_id = :p AND t.start_utc <= :t AND t.source_kind = 'gpx' AND t.end_utc >= :t
+WHERE t.project_id = :p AND t.start_utc <= :t AND t.source_kind IN ('gpx_file', 'gpx_upload') AND t.end_utc >= :t
   AND t.trashed_at IS NULL AND v.trashed_at IS NULL
 ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1"""
 ).bindparams(bindparam('t', type_=TIMESTAMP(timezone=True)))
