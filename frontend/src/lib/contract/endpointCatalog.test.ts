@@ -508,6 +508,11 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
+  // A spread of an intersection type (`LibraryFilter & {...}`) the scanner does not expand.
+  'lib/api_library.ts GET /library/timeline/buckets',
+  'lib/api_library.ts GET /library/timeline/photos',
+  'lib/api_libraryMetadata.ts GET /library/photos/*/neighbours',
+  'lib/api_libraryPlaces.ts GET /library/facets',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -525,14 +530,9 @@ const FRONT_ROUTES = new Set<string>(
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
 const PENDING_LIBRARY_ROUTES = new Set<string>([
-  'GET /library',
-  'GET /library/timeline/buckets',
-  'GET /library/timeline/photos',
   'POST /library/photos/annotations',
   'POST /library/photos/trash',
   'POST /library/operations/*/undo',
-  'GET /library/photos/*',
-  'GET /library/photos/*/neighbours',
   'GET /library/media/*/metadata',
   'POST /library/media/capture_time',
   'POST /library/media/location',
@@ -557,12 +557,8 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/people/grouping/runs',
   'DELETE /library/albums/*',
   'DELETE /library/keywords/*',
-  'DELETE /library/smart_albums/*',
   'GET /library/albums',
   'GET /library/albums/*',
-  'GET /library/rules/schema',
-  'GET /library/smart_albums',
-  'GET /library/smart_albums/*',
   'GET /library/trash',
   'PATCH /library/albums/*',
   'PATCH /library/keywords/*',
@@ -570,14 +566,10 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/albums/*/photos/remove',
   'POST /library/keywords',
   'POST /library/photos/restore',
-  'POST /library/smart_albums',
-  'POST /library/smart_albums/preview',
   'POST /library/trash/empty',
-  'PUT /library/smart_albums/*',
   'GET /library/places',
   'GET /library/search',
   'GET /library/search/suggest',
-  'GET /library/facets',
   'GET /library/videos/*',
   'GET /library/videos/*/track',
   'GET /library/tracks/*/videos',
