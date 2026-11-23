@@ -24,7 +24,7 @@ from src.services.rejections import rejection
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Mapping, Sequence
     from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,17 +102,30 @@ def _time_claims(
     return drafts
 
 
-def time_builder_for(change: TimeChange, keys: Sequence[int]) -> human.GalleryBuilderFor:
-    """The act's builder. ``write_gallery_act`` calls it once per chunk, in ascending key order,
-    inside the chunk's transaction: each call reads (and locks) only its own chunk's times."""
+def paged_builder_for[T](
+    keys: Sequence[int],
+    load: Callable[[AsyncSession, list[int]], Awaitable[T]],
+    claims: Callable[[T, Sequence[int], str], list[ClaimDraft]],
+) -> human.GalleryBuilderFor:
+    """The act's builder, with what each chunk needs read once for the chunk. ``write_gallery_act``
+    calls the builder once per chunk, in ascending key order, inside the chunk's transaction, and a
+    resumed act builds a fresh one: each call here takes the next chunk of ``keys``, loads for it
+    (``load`` may lock the chunk's photos first) and makes the claims of the photos the act saw."""
     pages = iter(list(human.chunks(keys)))
 
     async def make(session: AsyncSession, op_id: str) -> human.GalleryBuilder:
-        page = next(pages, [])
-        times = await locked_effective_times(session, page)
-        return lambda seen: _time_claims(change, sorted(seen.photos), times, op_id)
+        loaded = await load(session, next(pages, []))
+        return lambda seen: claims(loaded, sorted(seen.photos), op_id)
 
     return make
+
+
+def time_builder_for(change: TimeChange, keys: Sequence[int]) -> human.GalleryBuilderFor:
+    return paged_builder_for(
+        keys,
+        locked_effective_times,
+        lambda times, page, op_id: _time_claims(change, page, times, op_id),
+    )
 
 
 def _one_outcome(one: human.GalleryOneResult) -> EditOutcome:
