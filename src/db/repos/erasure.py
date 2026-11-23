@@ -462,7 +462,7 @@ _ROWS_NAMING_ORIGINAL = text(
   (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = decode(h, 'hex'))
   + (SELECT count(*) FROM photo_files f
      WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex')) AS n
-FROM unnest(:hexes) AS h"""
+FROM unnest(CAST(:hexes AS text[])) AS h"""
 ).bindparams(bindparam('hexes', type_=_TEXTS))
 
 
