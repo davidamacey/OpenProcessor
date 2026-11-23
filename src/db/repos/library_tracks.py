@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, insert
+from sqlalchemy import delete, insert, select, tuple_, update
 
 from src.db.models.library import MediaTrack, MediaTrackPoint
 from src.db.repos.upserts import any_of
@@ -83,6 +83,13 @@ async def insert_track(
             .returning(MediaTrack.track_key)
         )
     ).scalar_one()
+    await _insert_points(session, project_id, int(track_key), points)
+    return int(track_key)
+
+
+async def _insert_points(
+    session: AsyncSession, project_id: uuid.UUID, track_key: int, points: Sequence[NewPoint]
+) -> None:
     for start in range(0, len(points), POINT_CHUNK):
         await session.execute(
             insert(MediaTrackPoint),
@@ -102,7 +109,6 @@ async def insert_track(
                 for offset, p in enumerate(points[start : start + POINT_CHUNK])
             ],
         )
-    return int(track_key)
 
 
 async def delete_file_segments(
@@ -125,3 +131,83 @@ async def delete_file_segments(
         )
     )
     return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def delete_all_tracks(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Every track of the project (their points go with them): the policy ``drop`` keeps none."""
+    result = await session.execute(delete(MediaTrack).where(MediaTrack.project_id == project_id))
+    return int(result.rowcount)  # type: ignore[attr-defined]
+
+
+async def tracks_to_coarsen(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[tuple[int, dt.datetime]]:
+    """The next tracks stored in full (``policy_applied = 'store'``) as ``(track_key, start_utc)``,
+    newest first after ``after``: ``ix_media_tracks_start`` in its own order."""
+    statement = select(MediaTrack.track_key, MediaTrack.start_utc).where(
+        MediaTrack.project_id == project_id, MediaTrack.policy_applied == 'store'
+    )
+    if after is not None:
+        statement = statement.where(
+            tuple_(MediaTrack.start_utc, MediaTrack.track_key) < tuple_(*after)
+        )
+    rows = await session.execute(
+        statement.order_by(MediaTrack.start_utc.desc(), MediaTrack.track_key.desc()).limit(limit)
+    )
+    return [(r.track_key, r.start_utc) for r in rows]
+
+
+async def points_of(session: AsyncSession, track_key: int) -> list[NewPoint]:
+    """A track's points in time order (the primary key ``(track_key, seq)``)."""
+    rows = await session.execute(
+        select(
+            MediaTrackPoint.t_utc,
+            MediaTrackPoint.lat,
+            MediaTrackPoint.lon,
+            MediaTrackPoint.alt_m,
+            MediaTrackPoint.speed_mps,
+            MediaTrackPoint.heading_deg,
+            MediaTrackPoint.t_media_s,
+        )
+        .where(MediaTrackPoint.track_key == track_key)
+        .order_by(MediaTrackPoint.seq)
+    )
+    return [NewPoint(*r) for r in rows]
+
+
+async def replace_points(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    track_key: int,
+    track: NewTrack,
+    points: Sequence[NewPoint],
+) -> None:
+    """Swap a track's points for ``points`` (numbered from 0) and its row's span, count, box and line
+    for the new ones, in the caller's transaction."""
+    west, south, east, north = track.bbox
+    await session.execute(delete(MediaTrackPoint).where(MediaTrackPoint.track_key == track_key))
+    await _insert_points(session, project_id, track_key, points)
+    await session.execute(
+        update(MediaTrack)
+        .where(MediaTrack.track_key == track_key)
+        .values(
+            start_utc=track.start_utc,
+            end_utc=track.end_utc,
+            n_points=track.n_points,
+            min_lat=south,
+            min_lon=west,
+            max_lat=north,
+            max_lon=east,
+            simplified=track.simplified,
+            policy_applied=track.policy_applied,
+        )
+    )
+
+
+async def delete_tracks(session: AsyncSession, track_keys: Sequence[int]) -> None:
+    """Tracks that keep no point under a policy (the primary key)."""
+    if track_keys:
+        await session.execute(delete(MediaTrack).where(any_of(MediaTrack.track_key, track_keys)))

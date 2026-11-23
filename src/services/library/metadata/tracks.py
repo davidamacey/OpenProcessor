@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from dataclasses import replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
@@ -26,10 +27,20 @@ from src.db.repos.library_track_reads import (
     video_total,
     videos_page,
 )
-from src.db.repos.library_tracks import NewPoint, NewTrack, delete_file_segments, insert_track
+from src.db.repos.library_tracks import (
+    NewPoint,
+    NewTrack,
+    delete_all_tracks,
+    delete_file_segments,
+    delete_tracks,
+    insert_track,
+    points_of,
+    replace_points,
+    tracks_to_coarsen,
+)
 from src.db.repos.library_videos import delete_embedded_tracks
 from src.db.session import project_tx
-from src.domain.gps_track import apply_track_policy, parse_gpx, summarise
+from src.domain.gps_track import TrackFix, apply_track_policy, parse_gpx, summarise
 from src.domain.list_totals import Total
 from src.schemas.curation.library_metadata import (
     PhotoAlong,
@@ -56,9 +67,35 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.domain.gps_track import TrackFix
     from src.schemas.curation.library_metadata import TrackQuery, TracksQuery
     from src.schemas.curation.library_organise import PageQuery
+
+
+COARSEN_PAGE: Final = 20
+
+
+def _point(fix: TrackFix) -> NewPoint:
+    return NewPoint(
+        fix.t_utc, fix.lat, fix.lon, fix.alt_m, fix.speed_mps, fix.heading_deg, fix.t_media_s
+    )
+
+
+def _track_row(segment: Sequence[TrackFix], policy: str) -> NewTrack:
+    """The row of a segment: span, count, box and line from :func:`summarise`; the file's own columns
+    are set by the caller that knows them."""
+    summary = summarise(segment)
+    return NewTrack(
+        source_kind='',
+        video_key=None,
+        file_name='',
+        device=None,
+        start_utc=summary.start_utc,
+        end_utc=summary.end_utc,
+        n_points=summary.n_points,
+        bbox=summary.bbox,
+        simplified=summary.simplified,
+        policy_applied=policy,
+    )
 
 
 def kept_segments(segments: Sequence[Sequence[TrackFix]], policy: str) -> list[list[TrackFix]]:
@@ -97,29 +134,51 @@ async def store_segments(
         )
     keys: list[int] = []
     for segment in kept:
-        summary = summarise(segment)
-        key = await insert_track(
-            session,
-            project_id,
-            NewTrack(
-                source_kind=source_kind,
-                video_key=video_key,
-                file_name=file_name,
-                device=device,
-                start_utc=summary.start_utc,
-                end_utc=summary.end_utc,
-                n_points=summary.n_points,
-                bbox=summary.bbox,
-                simplified=summary.simplified,
-                policy_applied=policy,
-            ),
-            [
-                NewPoint(f.t_utc, f.lat, f.lon, f.alt_m, f.speed_mps, f.heading_deg, f.t_media_s)
-                for f in segment
-            ],
+        row = _track_row(segment, policy)
+        row = replace(
+            row, source_kind=source_kind, video_key=video_key, file_name=file_name, device=device
         )
-        keys.append(key)
+        keys.append(await insert_track(session, project_id, row, [_point(f) for f in segment]))
     return keys
+
+
+async def coarsen_stored_tracks(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Bring every track stored in full within ``store_coarse``: one point per 30 seconds, rounded, no
+    altitude, speed or heading; the points are numbered again from 0 and the row's count, span, box and
+    line follow, in this transaction. A track the policy leaves with no point is removed. A track
+    already coarse is not touched, so a second run changes nothing. Returns the tracks changed."""
+    changed = 0
+    after: tuple[dt.datetime, int] | None = None
+    while page := await tracks_to_coarsen(session, project_id, after, COARSEN_PAGE):
+        for track_key, _start in page:
+            fixes = [
+                TrackFix(p.t_utc, p.lat, p.lon, p.t_media_s, p.alt_m, p.speed_mps, p.heading_deg)
+                for p in await points_of(session, track_key)
+            ]
+            kept = apply_track_policy(fixes, 'store_coarse')
+            if not kept:
+                await delete_tracks(session, [track_key])
+            else:
+                await replace_points(
+                    session,
+                    project_id,
+                    track_key,
+                    _track_row(kept, 'store_coarse'),
+                    [_point(f) for f in kept],
+                )
+            changed += 1
+        after = (page[-1][1], page[-1][0])
+    return changed
+
+
+async def purge_tracks(session: AsyncSession, project_id: uuid.UUID, policy: str) -> int:
+    """The tracks of the project within ``policy``: ``drop`` deletes every track, ``store_coarse``
+    thins and rounds the ones stored in full, ``store`` changes nothing. Returns the tracks changed."""
+    if policy == 'drop':
+        return await delete_all_tracks(session, project_id)
+    if policy == 'store_coarse':
+        return await coarsen_stored_tracks(session, project_id)
+    return 0
 
 
 # --- what the routes serve -------------------------------------------------------------------------
