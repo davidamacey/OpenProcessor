@@ -23,10 +23,10 @@ from src.db.repos import (
 )
 from src.db.session import async_session_factory, project_tx
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import public_image_id, to_wire
 from src.schemas.curation.library_people import GroupingRunRequest, PeopleMergeRequest, PersonPatch
 from src.services.core_face_thumbs import stored_thumbnails
-from src.services.core_search import image_path_of, wire_image_id
+from src.services.core_search import image_path_of
 from src.services.jobs.service import start_job
 from src.services.library.people import edits, grouping, listing
 from src.services.rejections import rejection
@@ -153,16 +153,16 @@ async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
         faces=[
             PersonFaceView(
                 face_id=to_wire(f.face_id),
-                image_id=wire_image_id(photos[f.photo_key]),
-                image_path=image_path_of(photos[f.photo_key]),
+                image_id=public_image_id(photo.source_identifier, photo.image_id),
+                image_path=image_path_of(photo),
                 box=list(f.bbox),
                 confidence=f.det_score,
                 quality=f.quality,
                 is_reference=person.cover_face_id == f.face_id,
                 thumbnail_b64=thumbs.get(to_wire(f.face_id)),
-                indexed_at=photos[f.photo_key].created_at.isoformat(),
+                indexed_at=photo.created_at.isoformat(),
             )
-            for f in shown
+            for f, photo in ((f, photos[f.photo_key]) for f in shown)
         ],
     )
 

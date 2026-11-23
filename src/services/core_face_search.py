@@ -3,7 +3,7 @@ photo against the face space of ``core`` (the face form of ``search_space``).
 
 The query vectors come from the engine before any session opens (LANE_RULES 3.10). A hit is a
 stored face with the person it is assigned to and its photo; a photo in the trash or hidden is
-never a hit. The ids and the path of a photo are K1a's (:func:`wire_image_id`, :func:`image_path_of`).
+never a hit. The ids and the path of a photo are K1a's (:func:`public_image_id`, :func:`image_path_of`).
 """
 
 from __future__ import annotations
@@ -18,9 +18,9 @@ from src.db.repos import core_reads as reads
 from src.db.repos.vectors import vector_literal
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import public_image_id, to_wire
 from src.services import engine_inference
-from src.services.core_search import image_path_of, wire_image_id
+from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.vector_index.search import search_space
 
@@ -73,22 +73,25 @@ async def _matches(
         hits = [h for h in found.hits if h.score >= min_score]
         faces = await reads.faces_by_keys(session, project, [h.item_key for h in hits])
         photos = await reads.photos_by_keys(session, project, [f.photo_key for f in faces.values()])
-    return [
-        FaceMatch(
-            face_id=to_wire(faces[h.item_key].face_id),
-            image_id=wire_image_id(photos[faces[h.item_key].photo_key]),
-            image_path=image_path_of(photos[faces[h.item_key].photo_key]),
-            score=max(0.0, min(1.0, h.score)),
-            person_id=None
-            if faces[h.item_key].person_id is None
-            else str(faces[h.item_key].person_id),
-            person_name=faces[h.item_key].person_name,
-            box=list(faces[h.item_key].bbox),
-            confidence=max(0.0, min(1.0, faces[h.item_key].det_score)),
+    matches = []
+    for h in hits:
+        face = faces.get(h.item_key)
+        photo = None if face is None else photos.get(face.photo_key)
+        if face is None or photo is None:
+            continue
+        matches.append(
+            FaceMatch(
+                face_id=to_wire(face.face_id),
+                image_id=public_image_id(photo.source_identifier, photo.image_id),
+                image_path=image_path_of(photo),
+                score=max(0.0, min(1.0, h.score)),
+                person_id=None if face.person_id is None else str(face.person_id),
+                person_name=face.person_name,
+                box=list(face.bbox),
+                confidence=max(0.0, min(1.0, face.det_score)),
+            )
         )
-        for h in hits
-        if h.item_key in faces and faces[h.item_key].photo_key in photos
-    ]
+    return matches
 
 
 async def search_by_face(

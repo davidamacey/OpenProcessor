@@ -8,11 +8,14 @@ contract (``contracts/openapi/core.json``) pins the types.
 
 from __future__ import annotations
 
+import datetime as dt
+import uuid
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
+from src.db.repos import core_cluster_reads
 from src.schemas.query import (
     AllIndexStatsResponse,
     DeleteImageResponse,
@@ -30,7 +33,14 @@ from src.schemas.search import (
     SearchResponse,
     SearchResult,
 )
-from src.services import core_query, core_search
+from src.services import (
+    core_clusters,
+    core_duplicates,
+    core_face_search,
+    core_people,
+    core_query,
+    core_search,
+)
 
 
 _HIT = {'image_id': 'a' * 32, 'image_path': 'p.jpg', 'score': 0.9, 'metadata': {'k': 1}}
@@ -301,3 +311,319 @@ def test_delete_image(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> No
         'error': None,
     }
     assert calls[0][0][1:] == ('client-7',)
+
+
+_PERSON = uuid.UUID(int=21).hex
+_WHEN = dt.datetime(2026, 11, 23, 10, 0, tzinfo=dt.UTC)
+
+
+def test_persons_list(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    row = core_people.PersonSummaryRow(_PERSON, 'Ana', 4, 'f' * 32, 'dGh1bWI=')
+    calls = _stub(monkeypatch, core_people, 'list_persons', [row])
+    response = client.get('/persons', params={'limit': 5})
+    assert response.status_code == 200
+    assert _body(response) == {
+        'status': 'success',
+        'total_persons': 1,
+        'error': None,
+        'persons': [
+            {
+                'person_id': _PERSON,
+                'person_name': 'Ana',
+                'face_count': 4,
+                'reference_face_id': 'f' * 32,
+                'reference_thumbnail': 'dGh1bWI=',
+            }
+        ],
+    }
+    assert calls[0][0][1:] == (5,)
+
+
+def test_persons_detail(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    face = core_people.PersonFaceView(
+        'f' * 32,
+        'client-1',
+        '/a/1.jpg',
+        [0.1, 0.1, 0.5, 0.5],
+        0.97,
+        0.8,
+        True,
+        None,
+        _WHEN.isoformat(),
+    )
+    answer = core_people.PersonDetail(_PERSON, None, 1, [face])
+    calls = _stub(monkeypatch, core_people, 'person_detail', answer)
+    response = client.get(f'/persons/{_PERSON}')
+    assert response.status_code == 200
+    body = _body(response)
+    assert body == {
+        'status': 'success',
+        'person_id': _PERSON,
+        'person_name': None,
+        'face_count': 1,
+        'error': None,
+        'faces': [
+            {
+                'face_id': 'f' * 32,
+                'image_id': 'client-1',
+                'image_path': '/a/1.jpg',
+                'box': [0.1, 0.1, 0.5, 0.5],
+                'confidence': 0.97,
+                'quality_score': 0.8,
+                'is_reference': True,
+                'thumbnail_b64': None,
+                'indexed_at': _WHEN.isoformat(),
+            }
+        ],
+    }
+    assert calls[0][0][1:] == (_PERSON,)
+
+
+def test_persons_rename_merge_and_delete(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub(monkeypatch, core_people, 'rename_person', (_PERSON, 'Ana', 9))
+    renamed = client.put(f'/persons/{_PERSON}/name', json={'name': 'Ana'})
+    assert renamed.status_code == 200
+    assert set(_body(renamed)) == {
+        'status',
+        'person_id',
+        'person_name',
+        'faces_updated',
+        'error',
+    }
+    _stub(monkeypatch, core_people, 'merge_persons', ('a', 'b', 5))
+    merged = client.post('/persons/merge', json={'source_person_id': 'a', 'target_person_id': 'b'})
+    assert merged.status_code == 200
+    assert set(_body(merged)) == {
+        'status',
+        'source_person_id',
+        'target_person_id',
+        'faces_merged',
+        'error',
+    }
+    _stub(
+        monkeypatch, core_people, 'delete_person', core_people.DeleteOutcome(_PERSON, 3, True, 'j')
+    )
+    deleted = client.delete(f'/persons/{_PERSON}', params={'delete_faces': 'true'})
+    assert deleted.status_code == 202
+    assert _body(deleted) == {
+        'status': 'success',
+        'person_id': _PERSON,
+        'faces_deleted': 3,
+        'faces_unassigned': None,
+        'job_id': 'j',
+        'error': None,
+    }
+
+
+def test_persons_cluster(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    _stub(monkeypatch, core_people, 'start_grouping', 'job-1')
+    started = client.post('/persons/cluster')
+    assert (started.status_code, _body(started)) == (202, {'job_id': 'job-1'})
+    result = core_people.GroupingResult('job-9', 120, False, 7, 0.45, 3, _WHEN.isoformat())
+    _stub(monkeypatch, core_people, 'grouping_result', result)
+    status = client.get('/persons/cluster')
+    assert status.status_code == 200
+    assert set(_body(status)) == {
+        'partition_id',
+        'n_faces',
+        'n_persons',
+        'similarity_threshold',
+        'min_faces_per_person',
+        'created_at',
+    }
+
+
+def _run() -> core_cluster_reads.ServingRun:
+    return core_cluster_reads.ServingRun(uuid.UUID(int=1), 3, _WHEN, _WHEN)
+
+
+def test_clusters_stats_balance_and_members(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stats = core_clusters.ClusterStats(_run(), [(4, 30), (1, 10)], 40, 10)
+    _stub(monkeypatch, core_clusters, 'cluster_stats', stats)
+    response = client.get('/clusters/stats/vehicles')
+    assert response.status_code == 200
+    body = _body(response)
+    assert set(body) == {
+        'status',
+        'index_name',
+        'faiss',
+        'opensearch_clusters',
+        'total_clusters_in_opensearch',
+        'error',
+    }
+    assert set(body['faiss']) == {
+        'is_trained',
+        'n_clusters',
+        'n_vectors',
+        'avg_cluster_size',
+        'min_cluster_size',
+        'max_cluster_size',
+        'empty_clusters',
+        'trained_at',
+    }
+    assert body['opensearch_clusters'] == [
+        {'cluster_id': 4, 'count': 30},
+        {'cluster_id': 1, 'count': 10},
+    ]
+    balance = client.get('/clusters/balance/vehicles')
+    assert balance.status_code == 200
+    assert set(_body(balance)) == {
+        'status',
+        'index_name',
+        'is_balanced',
+        'imbalance_ratio',
+        'empty_ratio',
+        'vectors_since_training',
+        'needs_rebalance',
+        'reason',
+        'error',
+    }
+    member = core_clusters.MemberView('client-1', '/a/1.jpg', 0.12, 0.9, 2)
+    calls = _stub(monkeypatch, core_clusters, 'cluster_members', [member])
+    members = client.get('/clusters/vehicles/4', params={'page': 1, 'size': 20})
+    assert members.status_code == 200
+    assert _body(members) == {
+        'status': 'success',
+        'index_name': 'vehicles',
+        'cluster_id': 4,
+        'page': 1,
+        'size': 20,
+        'count': 1,
+        'members': [
+            {
+                'image_id': 'client-1',
+                'image_path': '/a/1.jpg',
+                'cluster_distance': 0.12,
+                'score': 0.9,
+                'class_id': 2,
+            }
+        ],
+        'error': None,
+    }
+    assert calls[0][0][1:] == ('vehicles', 4, 1, 20)
+
+
+def test_query_duplicates(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    group = uuid.UUID(int=77)
+    _stub(monkeypatch, core_duplicates, 'stats', core_duplicates.DuplicateStats(100, 9, 3))
+    calls = _stub(
+        monkeypatch,
+        core_duplicates,
+        'groups',
+        [core_duplicates.GroupView(str(group), 'client-1', '/a/1.jpg', 4)],
+    )
+    listed = client.get('/query/duplicates', params={'page': 0, 'size': 10, 'min_size': 3})
+    assert listed.status_code == 200
+    assert _body(listed) == {
+        'status': 'success',
+        'total_groups': 3,
+        'total_duplicates': 9,
+        'page': 0,
+        'size': 10,
+        'error': None,
+        'groups': [
+            {
+                'group_id': str(group),
+                'primary_image_id': 'client-1',
+                'primary_image_path': '/a/1.jpg',
+                'member_count': 4,
+            }
+        ],
+    }
+    assert calls[0][0][1:] == (0, 10, 3)
+    stats = client.get('/query/duplicates/stats')
+    assert stats.status_code == 200
+    assert _body(stats) == {
+        'status': 'success',
+        'total_images': 100,
+        'grouped_images': 9,
+        'ungrouped_images': 91,
+        'duplicate_groups': 3,
+        'average_group_size': 3.0,
+        'error': None,
+    }
+    member = core_duplicates.MemberView(
+        'client-1', '/a/1.jpg', True, 1.0, 640, 480, _WHEN.isoformat()
+    )
+    _stub(monkeypatch, core_duplicates, 'group_members', [member])
+    detail = client.get(f'/query/duplicates/{group}')
+    assert detail.status_code == 200
+    assert _body(detail) == {
+        'status': 'success',
+        'group_id': str(group),
+        'member_count': 1,
+        'members': [
+            {
+                'image_id': 'client-1',
+                'image_path': '/a/1.jpg',
+                'is_primary': True,
+                'duplicate_score': 1.0,
+                'width': 640,
+                'height': 480,
+                'indexed_at': _WHEN.isoformat(),
+            }
+        ],
+        'error': None,
+    }
+
+
+_QUERY_FACE = {'box': [0.1, 0.1, 0.5, 0.5], 'landmarks': [0.0] * 10, 'score': 0.99, 'quality': 0.8}
+_FACE_MATCH = core_face_search.FaceMatch(
+    'f' * 32, 'client-1', '/a/1.jpg', 0.91, _PERSON, 'Ana', [0.2, 0.2, 0.4, 0.4], 0.95
+)
+
+
+def test_faces_search(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = core_face_search.QueryFace(_QUERY_FACE, [_FACE_MATCH])
+    calls = _stub(monkeypatch, core_face_search, 'search_by_face', answer)
+    response = client.post('/faces/search', files=_image_file())
+    assert response.status_code == 200
+    assert _body(response) == {
+        'search_time_ms': None,
+        'query_face': _QUERY_FACE,
+        'results': [
+            {
+                'face_id': 'f' * 32,
+                'image_id': 'client-1',
+                'image_path': '/a/1.jpg',
+                'score': 0.91,
+                'person_id': _PERSON,
+                'person_name': 'Ana',
+                'box': [0.2, 0.2, 0.4, 0.4],
+                'confidence': 0.95,
+            }
+        ],
+        'total_results': 1,
+    }
+    assert calls[0][1] == {'face_index': 0, 'top_k': 10, 'min_score': 0.7, 'confidence': 0.5}
+
+
+def test_faces_identify(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    answer = [core_face_search.QueryFace(_QUERY_FACE, [_FACE_MATCH])]
+    calls = _stub(monkeypatch, core_face_search, 'identify_faces', answer)
+    response = client.post('/faces/identify', files=_image_file())
+    assert response.status_code == 200
+    match = {
+        'face_id': 'f' * 32,
+        'image_id': 'client-1',
+        'image_path': '/a/1.jpg',
+        'score': 0.91,
+        'person_id': _PERSON,
+        'person_name': 'Ana',
+    }
+    assert _body(response) == {
+        'num_faces': 1,
+        'results': [
+            {
+                'query_face': _QUERY_FACE,
+                'identified': True,
+                'best_match': match,
+                'all_matches': [match],
+            }
+        ],
+    }
+    assert calls[0][1] == {'top_k': 5, 'threshold': 0.6, 'confidence': 0.5}

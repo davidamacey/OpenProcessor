@@ -19,6 +19,7 @@ from src.domain.object_classes import (
     names_of_category,
     names_of_indexes,
 )
+from src.domain.wire_ids import public_image_id
 from src.services import core_search
 
 
@@ -48,8 +49,8 @@ def test_a_category_names_its_classes_and_an_unknown_index_names_nothing() -> No
 
 
 def test_the_client_identifier_is_the_wire_id_else_the_content_id() -> None:
-    assert core_search.wire_image_id(_photo('client-7')) == 'client-7'
-    assert core_search.wire_image_id(_photo(None)) == uuid.UUID(int=7).hex
+    assert public_image_id('client-7', uuid.UUID(int=7)) == 'client-7'
+    assert public_image_id(None, uuid.UUID(int=7)) == uuid.UUID(int=7).hex
     assert core_search.image_path_of(_photo('c', {'image_path': '/a/b.jpg'})) == '/a/b.jpg'
     assert core_search.image_path_of(_photo('c', {'other': 1})) == 'c'
     assert core_search.image_path_of(_photo(None, 'not a dict')) == uuid.UUID(int=7).hex

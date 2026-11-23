@@ -18,8 +18,9 @@ from src.config.project_context import current_project_id
 from src.db.repos import core_reads as photo_reads, near_dup as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
+from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page
-from src.services.core_search import image_path_of, wire_image_id
+from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
 
 
@@ -98,16 +99,19 @@ async def groups(session: AsyncSession, page: int, size: int, min_size: int) -> 
         photos = await photo_reads.photos_by_keys(
             session, project, [r.representative_id for r in rows]
         )
-    return [
-        GroupView(
-            str(r.lineage_id),
-            wire_image_id(photos[r.representative_id]),
-            image_path_of(photos[r.representative_id]),
-            r.member_count,
+    views = []
+    for r in rows:
+        if (photo := photos.get(r.representative_id)) is None:
+            continue
+        views.append(
+            GroupView(
+                str(r.lineage_id),
+                public_image_id(photo.source_identifier, photo.image_id),
+                image_path_of(photo),
+                r.member_count,
+            )
         )
-        for r in rows
-        if r.representative_id in photos
-    ]
+    return views
 
 
 async def group_members(session: AsyncSession, group_id: str) -> list[MemberView] | None:
@@ -129,16 +133,19 @@ async def group_members(session: AsyncSession, group_id: str) -> list[MemberView
             return None
         _summary, keyed = found
         photos = await photo_reads.photos_by_keys(session, project, [k for k, _r, _c in keyed])
-    return [
-        MemberView(
-            wire_image_id(photos[key]),
-            image_path_of(photos[key]),
-            is_rep,
-            cosine,
-            photos[key].width,
-            photos[key].height,
-            photos[key].created_at.isoformat(),
+    views = []
+    for key, is_rep, cosine in sorted(keyed, key=lambda m: (not m[1], -m[2], m[0])):
+        if (photo := photos.get(key)) is None:
+            continue
+        views.append(
+            MemberView(
+                public_image_id(photo.source_identifier, photo.image_id),
+                image_path_of(photo),
+                is_rep,
+                cosine,
+                photo.width,
+                photo.height,
+                photo.created_at.isoformat(),
+            )
         )
-        for key, is_rep, cosine in sorted(keyed, key=lambda m: (not m[1], -m[2], m[0]))
-        if key in photos
-    ]
+    return views

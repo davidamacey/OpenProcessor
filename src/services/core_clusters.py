@@ -18,8 +18,9 @@ from src.db.repos import core_cluster_reads as reads, core_reads as photo_reads
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.object_classes import DetectionCategory, index_of_name, names_of_category
+from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page, require_depth
-from src.services.core_search import image_path_of, wire_image_id
+from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
 
 
@@ -144,14 +145,17 @@ async def cluster_members(
             size=size,
         )
         photos = await photo_reads.photos_by_keys(session, project, [r.photo_key for r in rows])
-    return [
-        MemberView(
-            image_id=wire_image_id(photos[r.photo_key]),
-            image_path=image_path_of(photos[r.photo_key]),
-            cluster_distance=None if r.score is None else 1.0 - r.score,
-            score=r.detector_confidence,
-            class_id=index_of_name(r.class_name),
+    views = []
+    for r in rows:
+        if (photo := photos.get(r.photo_key)) is None:
+            continue
+        views.append(
+            MemberView(
+                image_id=public_image_id(photo.source_identifier, photo.image_id),
+                image_path=image_path_of(photo),
+                cluster_distance=None if r.score is None else 1.0 - r.score,
+                score=r.detector_confidence,
+                class_id=index_of_name(r.class_name),
+            )
         )
-        for r in rows
-        if r.photo_key in photos
-    ]
+    return views
