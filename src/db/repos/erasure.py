@@ -811,15 +811,23 @@ async def _delete_face_claims(
     person_keys: Sequence[int],
     *,
     only_the_set: bool,
+    every_operation: bool = False,
 ) -> int:
     """Delete the claims on the faces (all, or only those naming the set) and the person operations
-    of the deleted claims that named the set; the operations deleted."""
+    of the deleted claims that named the set (``every_operation``: of every deleted claim); the
+    operations deleted."""
     gone = await session.execute(
         _FACE_CLAIMS,
         {**_face_params(project_id, faces), 'only': list(person_keys) if only_the_set else None},
     )
     wanted = set(person_keys)
-    ops = sorted({r.op_id for r in gone if r.op_id is not None and r.subject_entity_key in wanted})
+    ops = sorted(
+        {
+            r.op_id
+            for r in gone
+            if r.op_id is not None and (every_operation or r.subject_entity_key in wanted)
+        }
+    )
     if not ops:
         return 0
     result = await session.execute(
@@ -833,14 +841,16 @@ async def delete_faces(
     project_id: uuid.UUID,
     faces: Sequence[PersonFace],
     person_keys: Sequence[int],
+    *,
+    every_operation: bool = False,
 ) -> int:
-    """Erase locked faces: their claims (and the set's operations among them), their explicit
-    entries, then the rows (``face_state`` cascades); the operations deleted. The caller deleted
-    their vectors first."""
+    """Erase locked faces: their claims (and the set's operations among them, or with
+    ``every_operation`` all person operations of those claims), their explicit entries, then the rows
+    (``face_state`` cascades); the operations deleted. The caller deleted their vectors first."""
     if not faces:
         return 0
     operations = await _delete_face_claims(
-        session, project_id, faces, person_keys, only_the_set=False
+        session, project_id, faces, person_keys, only_the_set=False, every_operation=every_operation
     )
     keys = sorted(f.face_key for f in faces)
     only_faces = ChunkRows((), (), (), tuple(keys), (), (), (), ())

@@ -115,7 +115,6 @@ def test_the_curated_cohort_never_samples_imported_labels() -> None:
 def app_client(world):
     from _curation_app import mount_curation_routers
 
-    from src.core.dependencies import get_opensearch
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
@@ -129,7 +128,6 @@ def app_client(world):
     fake.bulk = AsyncMock(return_value={'errors': False, 'items': []})
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[get_opensearch] = lambda: fake
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_freezable] = lambda: None
     with TestClient(app) as client:

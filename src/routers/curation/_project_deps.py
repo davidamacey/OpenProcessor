@@ -27,10 +27,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 # M2: a read-only bind (archived, or a stale registry) refuses every
-# non-safe method BEFORE the handler runs -- the guard's ProjectReadOnly
-# stays as defence in depth for the OpenSearch calls, but file-backed
-# writes (e.g. POST /classes rewriting class_registry.json) never went
-# through the guard at all, so they need this earlier gate.
+# non-safe method BEFORE the handler runs.
 _SAFE_METHODS = frozenset({'GET', 'HEAD', 'OPTIONS'})
 
 
@@ -64,10 +61,7 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
     any unknown slug, never a bare 422.
 
     M2: a read-only bind refuses every non-safe method here, before the
-    route handler runs -- a file-backed write (``class_registry.json``,
-    a settings snapshot, ...) never reaches the OpenSearch guard at all,
-    so relying on :class:`ProjectReadOnly` alone let those through on an
-    archived or stale-registry project."""
+    route handler runs."""
     record = await _resolve_and_bind(project)
     if request.method not in _SAFE_METHODS:
         bound = try_current_project()
@@ -89,9 +83,8 @@ async def bind_path_project(request: Request, project: Annotated[str, Path()]) -
 
 def install_project_exception_handlers(app: FastAPI) -> None:
     """Map the isolation exceptions to structured responses (§2.4): a
-    cross-project access or an unbound project-scoped read is a server
-    bug -> 500 ``internal_isolation_error`` (never partial data); a write
-    to a read-only binding -> 409 ``project_read_only``; an ingest profile the
+    an unbound project-scoped read is a server
+    bug -> 500 ``internal_isolation_error`` (never partial data); an ingest profile the
     config store cannot confirm -> 503 ``config_store_unavailable``; a service's refusal
     (:class:`RequestRejectedError`) -> the status and body it carries."""
     from src.config.project_context import ProjectNotBound
@@ -99,7 +92,6 @@ def install_project_exception_handlers(app: FastAPI) -> None:
     from src.core.exceptions import RequestRejectedError
     from src.domain.nested_limit import NestedLimitError
     from src.services.curation.ingest_detector import IngestProfileUnresolvedError
-    from src.services.projects.guard_errors import CrossProjectAccess, ProjectReadOnly
 
     async def _isolation_error(_request: Request, exc: Exception) -> JSONResponse:
         logger.error('internal_isolation_error', error_type=type(exc).__name__, error=str(exc))
@@ -108,15 +100,6 @@ def install_project_exception_handlers(app: FastAPI) -> None:
             message='The request was refused to keep projects isolated.',
         )
         return JSONResponse(status_code=500, content={'detail': detail.model_dump()})
-
-    async def _read_only(_request: Request, exc: Exception) -> JSONResponse:
-        bound = try_current_project()
-        detail = ConfigErrorDetail(
-            error='project_read_only',
-            message=str(exc),
-            project=bound.record.slug if bound is not None else None,
-        )
-        return JSONResponse(status_code=409, content={'detail': detail.model_dump()})
 
     async def _ingest_profile_unresolved(_request: Request, exc: Exception) -> JSONResponse:
         detail = ConfigErrorDetail(error='config_store_unavailable', message=str(exc))
@@ -134,8 +117,6 @@ def install_project_exception_handlers(app: FastAPI) -> None:
 
     app.add_exception_handler(EmbeddingSpaceError, _embedding_space_refusal)
     app.add_exception_handler(IngestProfileUnresolvedError, _ingest_profile_unresolved)
-    app.add_exception_handler(CrossProjectAccess, _isolation_error)
     app.add_exception_handler(ProjectNotBound, _isolation_error)
-    app.add_exception_handler(ProjectReadOnly, _read_only)
     app.exception_handler(RequestRejectedError)(request_rejected_response)
     app.exception_handler(NestedLimitError)(nested_limit_response)

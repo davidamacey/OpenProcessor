@@ -11,7 +11,6 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from src.app.lifespan import lifespan
-from src.clients.occ import OCCFinalConflictError
 from src.config import get_settings
 from src.config.faces import FacesDisabledError
 from src.core.cors import add_lan_cors
@@ -19,7 +18,6 @@ from src.core.db_session import install_database_error_handlers
 from src.core.error_handlers import (
     engine_unavailable_response,
     faces_disabled_response,
-    occ_final_conflict_response,
     triton_deadline_response,
     triton_unavailable_response,
     upstream_unavailable_response,
@@ -186,7 +184,6 @@ def create_app() -> FastAPI:
 
         return response
 
-    application.exception_handler(OCCFinalConflictError)(occ_final_conflict_response)
     application.exception_handler(RetryExhaustedError)(triton_unavailable_response)
     application.exception_handler(TritonDeadlineError)(triton_deadline_response)
     application.exception_handler(UpstreamError)(upstream_unavailable_response)

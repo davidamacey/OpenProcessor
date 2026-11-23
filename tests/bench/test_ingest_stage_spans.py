@@ -62,17 +62,6 @@ def test_letterbox_is_timed_and_unchanged() -> None:
     assert _count('letterbox') - before == 1
 
 
-def test_opensearch_serializer_is_timed_and_encodes_like_the_stock_one() -> None:
-    from opensearchpy.serializer import JSONSerializer
-
-    from src.clients.opensearch.serializer import OrjsonSerializer
-
-    doc = {'a': [1.5, 2.0], 'b': 'text', 'c': None}
-    before = _count('bulk_serialize')
-    assert OrjsonSerializer().dumps(doc) == JSONSerializer().dumps(doc)
-    assert _count('bulk_serialize') - before == 1
-
-
 @pytest.fixture
 def index_service(tmp_path):
     from src.config.curation import CurationConfig

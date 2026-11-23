@@ -11,7 +11,6 @@ import pytest
 from _class_registry_fake import registry_of
 from _content_fake import PhotoFront
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
-from opensearchpy import AsyncOpenSearch
 
 from curation import _ingest_profile_world as ingest_profile_world
 from curation.cross_project_leak._constants import CLASS_NAMES, EMBED_DIM
@@ -24,7 +23,6 @@ from curation.cross_project_leak._transport import (
     LeakEnv,
     _fake_vlm_reply,
     _FakeTransport,
-    _RecordingTransport,
 )
 from curation.derived_fakes import FakeDerivedEngine
 from curation.engine_fakes import Engine
@@ -89,9 +87,9 @@ def leak_env(
 
     import src.config.curation_accessors as curation_config_mod
     from src.clients import task_queue
-    from src.core.dependencies import app_state, get_async_triton
+    from src.core.dependencies import get_async_triton
     from src.services.curation import settings_store
-    from src.services.projects import guard, registry as registry_mod
+    from src.services.projects import registry as registry_mod
     from src.services.projects.registry import ProjectRegistry
 
     for name, sub in {
@@ -218,16 +216,6 @@ def leak_env(
 
     accesses: list[tuple[str | None, str, str, str]] = []
     fake = _FakeTransport(store)
-    raw = AsyncOpenSearch(hosts=['http://127.0.0.1:9'])
-    raw.transport = fake
-    guard.install_project_guard(raw)
-    raw.transport = _RecordingTransport(raw.transport, accesses)
-
-    from src.clients.opensearch.client import OpenSearchClient
-
-    wrapper = OpenSearchClient(hosts=['http://127.0.0.1:9'])
-    wrapper.client = raw
-    monkeypatch.setattr(app_state, '_opensearch_client', wrapper)
 
     env = LeakEnv(
         app=None,

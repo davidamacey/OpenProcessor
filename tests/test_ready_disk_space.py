@@ -48,24 +48,16 @@ def _free(monkeypatch: pytest.MonkeyPatch, percent: float) -> None:
 def health_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers import health
 
-    async def up_http(_url: str) -> tuple[bool, str]:
-        return True, 'HTTP 200'
-
     async def up_triton() -> tuple[bool, str]:
         return True, 'ok'
 
     async def up_models() -> tuple[bool, str, list[dict[str, str]]]:
         return True, 'ok', []
 
-    async def no_opensearch_disk(_url: str) -> float | None:
-        return None
-
     table: dict[str, Callable[[], None]] = {'database': lambda: None, 'queue': lambda: None}
     monkeypatch.setattr(health, 'startup_probes', lambda _settings: table)
-    monkeypatch.setattr(health, '_probe_http', up_http)
     monkeypatch.setattr(health, '_probe_triton', up_triton)
     monkeypatch.setattr(health, '_probe_required_models', up_models)
-    monkeypatch.setattr(health, '_opensearch_free_ratio', no_opensearch_disk)
     app = FastAPI()
     app.include_router(health.router)
     return TestClient(app)

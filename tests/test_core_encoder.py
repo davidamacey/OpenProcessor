@@ -72,8 +72,6 @@ def test_the_pe_row(choose: Callable[[str], None]) -> None:
     assert (enc.crop.recipe, enc.crop.fill, enc.crop.width) == ('letterbox', 128, 1024)
     assert enc.crop.size == TritonModelConfig.PE_CROP_SIZE
     assert enc.text_model == TritonModelConfig.PE_TEXT_MODEL
-    assert ce.core_space('frame') == 'pe_core_l14_336_v1@core:global_embedding'
-    assert ce.core_space('crop').endswith('_v1@core:embedding')
 
 
 def test_the_pe_crop_row_follows_the_crop_size(

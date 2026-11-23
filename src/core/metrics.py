@@ -38,7 +38,7 @@ HTTP_REQUEST_DURATION_SECONDS = Histogram(
 # Every process measures the same filesystem, so any one's latest value is the value.
 DISK_FREE_RATIO = Gauge(
     'op_disk_free_ratio',
-    'Free fraction of a volume (data, opensearch).',
+    'Free fraction of a volume (data).',
     labelnames=('volume',),
     multiprocess_mode='livemostrecent',
 )

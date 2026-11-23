@@ -38,6 +38,9 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- The search service is gone from the code: the OpenSearch client, the visual-search service, the project guard, `OCCFinalConflictError` and the log filter for its outages. `GET /health` no longer lists `services.opensearch` or an OpenSearch volume in `services.disk`; `GET /curation/health` and `GET /curation/global-status` no longer carry the `opensearch` field (`status` is `down` while the database does not answer).
+- Photos in the old core indexes are not carried over: the migration `0019h_drop_core_globals` deletes the project-less cluster and near-duplicate rows and drops `image_contents`; send those photos again (wipe and re-ingest).
+- The command `./openprocessor faces purge` and the new `scripts/purge_text_data.py` (replacing `scripts/purge_ocr_data.py`) run one erasure job per project (subjects `faces_all` and `text_all`): chunked, resumable, audited with counts only; the queue's workers must be running.
 - **The Python `/ingest` routes and the `directory_ingest` job.** `skip_duplicates=false` on `POST /ingest` and `POST /ingest/batch` is refused `422 core_duplicates_not_reingested` (the core library keeps one copy per content hash and fails loudly instead of silently not storing; erase the photo first). Only the extensions the upload receiver accepts are ingested, as before for uploads (fail closed). Photos already in the old core indexes are not carried over; send them again.
 
 - **`cluster_id` and `cluster_distance` of `GET /query/image/{image_id}`.** The `metadata` object no longer carries them: `core` has no cluster run, so they were always empty.

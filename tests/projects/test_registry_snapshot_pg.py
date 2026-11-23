@@ -30,17 +30,6 @@ async def _write(fn: Any, *args: Any, **kw: Any) -> Any:
         return await fn(session, *args, **kw)
 
 
-@pytest.fixture(autouse=True)
-def _no_opensearch(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Any OpenSearch access from the registry is a failure."""
-
-    def boom(*_a: Any, **_k: Any) -> Any:
-        raise AssertionError('the registry must not call OpenSearch')
-
-    monkeypatch.setattr('src.core.dependencies.get_opensearch', boom)
-    monkeypatch.setattr('opensearchpy.AsyncOpenSearch.__init__', boom)
-
-
 async def test_a_create_in_one_session_is_visible_to_a_second_registry_in_one_poll(
     pg_registry: Any,
 ) -> None:

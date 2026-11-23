@@ -48,12 +48,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # ``path -> module`` : reason. Keep this list to what cannot move.
-PERMANENT_EXCEPTIONS: dict[str, str] = {
-    'src/clients/opensearch/client.py -> src.services.projects.guard': (
-        'the guarded OpenSearch client factory wraps every client in project isolation at '
-        'construction'
-    ),
-}
+PERMANENT_EXCEPTIONS: dict[str, str] = {}
 
 # (applies to a source path prefix, forbidden module prefixes)
 _NO_ROUTERS = ('src.routers',)

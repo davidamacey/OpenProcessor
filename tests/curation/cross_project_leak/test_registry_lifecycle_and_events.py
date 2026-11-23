@@ -81,15 +81,10 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     assert resp.status_code == 202, resp.text
     assert resp.json()['project']['status'] == 'building'
 
-    from src.core.dependencies import app_state
     from src.tasks import b4_project
 
     class _Ctx:
         params = {'slug': 'gamma'}
-
-        async def client(self, _name: str) -> Any:
-            assert app_state._opensearch_client is not None
-            return app_state._opensearch_client.client
 
         async def progress(self, *_a: Any, **_k: Any) -> None:
             return None

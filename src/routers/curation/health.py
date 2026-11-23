@@ -9,19 +9,20 @@ Which keys of the scoped response are the bound project's (review delta 1):
 - ``region_profile`` -- the active region profile the project's
   region-scoped UI keys on.
 
-Every other key (``status``'s Triton/VLM inputs, ``triton``,
-``opensearch.reachable``, ``vlm``, ``mlflow_public_url``) is a deployment
-fact, identical for every project and served on the global ``/health``.
+Every other key (``status``'s Triton/VLM inputs, ``triton``, ``vlm``,
+``mlflow_public_url``) is a deployment fact, identical for every project and served on the global ``/health``.
 """
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, Literal
 
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
-from src.core.dependencies import AsyncTritonDep, get_opensearch
+from src.core.dependencies import AsyncTritonDep
+from src.db.schema_check import ProbeFailed, database_probe
 from src.routers.curation._common import get_class_registry, router
 from src.routers.curation._health_models import HealthResponse
 from src.services.classes.registry import ClassRegistryError
@@ -41,6 +42,18 @@ async def _registry_status() -> dict[str, Any]:
         'registry_revision': doc.registry_revision,
         'updated_at': doc.updated_at,
     }
+
+
+_DATABASE_PROBE_TIMEOUT_S = 2.0
+
+
+async def database_reachable() -> bool:
+    """Whether the database answers, bounded; the datastore every other answer depends on."""
+    try:
+        await asyncio.wait_for(asyncio.to_thread(database_probe), timeout=_DATABASE_PROBE_TIMEOUT_S)
+    except (ProbeFailed, TimeoutError):
+        return False
+    return True
 
 
 async def triton_status(triton: Any) -> dict[str, Any]:
@@ -109,25 +122,21 @@ async def vlm_status(*, scoped: bool = True) -> dict[str, Any]:
 async def curation_health(
     triton_pool: AsyncTritonDep,
 ) -> HealthResponse:
-    """Aggregated health for the bound project: Triton + OpenSearch (reachable) + VLM + the
-    project's registry. See the
+    """Aggregated health for the bound project: Triton + VLM + the project's registry,
+    and the database as the floor of ``status``. See the
     module docstring for which keys are project-bound."""
     triton = await triton_status(triton_pool)
 
-    os_status: dict[str, Any] = {'reachable': False}
-    try:
-        os_status['reachable'] = bool(await (await get_opensearch()).ping())
-    except Exception as exc:
-        os_status['detail'] = str(exc)
+    database_up = await database_reachable()
 
     vlm = await vlm_status()
 
     registry_status = await _registry_status()
 
     overall: Literal['ok', 'degraded', 'down']
-    if triton['reachable'] and os_status['reachable'] and registry_status.get('exists'):
+    if triton['reachable'] and database_up and registry_status.get('exists'):
         overall = 'ok' if vlm['reachable'] else 'degraded'
-    elif os_status['reachable']:
+    elif database_up:
         overall = 'degraded'
     else:
         overall = 'down'
@@ -148,7 +157,6 @@ async def curation_health(
         status=overall,
         project=cfg.project_slug,
         triton=triton,
-        opensearch=os_status,
         vlm=vlm,
         registry=registry_status,
         region_profile=region_profile,

@@ -78,7 +78,7 @@ def app_client(fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
-    from src.core.dependencies import get_async_triton, get_opensearch
+    from src.core.dependencies import get_async_triton
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
@@ -86,7 +86,6 @@ def app_client(fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock):
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[get_opensearch] = lambda: fake_opensearch
     app.dependency_overrides[get_async_triton] = lambda: fake_triton_pool
     # The near-duplicate freshness gate is covered in tests/records; these tests are about the
     # freeze route's own refusals.

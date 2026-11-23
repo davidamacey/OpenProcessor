@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from opensearchpy.exceptions import OpenSearchException
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.logging import get_logger
 from src.db.repos import embedding_spaces as repo
@@ -68,7 +68,7 @@ async def docs_with_vector(index: ReindexIndex, space: repo.SpaceRow) -> int | N
         return None
     try:
         return await index.count_with_vector(space)
-    except OpenSearchException as exc:
+    except SQLAlchemyError as exc:
         logger.warning('embedding_space_count_failed', space=space.space_key, error=str(exc))
         return None
 

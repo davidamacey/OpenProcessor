@@ -15744,12 +15744,6 @@
             ],
             "title": "Mlflow Public Url"
           },
-          "opensearch": {
-            "additionalProperties": true,
-            "description": "``{reachable, detail?}``; no index facts.",
-            "title": "Opensearch",
-            "type": "object"
-          },
           "status": {
             "enum": [
               "ok",
@@ -15777,7 +15771,6 @@
         "required": [
           "status",
           "triton",
-          "opensearch",
           "vlm",
           "version",
           "api_version"
@@ -15909,11 +15902,6 @@
             "description": "The browser-reachable MLflow base URL: OP_MLFLOW_PUBLIC_URL verbatim, else the requesting host on OP_MLFLOW_PORT. A served train run may carry its own mlflow_run_url that is correct host-side but unreachable from an operator browser -- a client should build the link from this base rather than guessing a port.",
             "title": "Mlflow Public Url"
           },
-          "opensearch": {
-            "additionalProperties": true,
-            "title": "Opensearch",
-            "type": "object"
-          },
           "project": {
             "description": "The bound project slug, so a late response from a previously selected project can be recognised and dropped.",
             "title": "Project",
@@ -15959,7 +15947,6 @@
           "status",
           "project",
           "triton",
-          "opensearch",
           "vlm",
           "registry",
           "region_profile"
@@ -53154,7 +53141,7 @@
     },
     "/curation/health": {
       "get": {
-        "description": "Deployment health: Triton, OpenSearch reachability, VLM, versions.",
+        "description": "Deployment health: Triton, VLM, versions; ``down`` when the database does not answer.",
         "operationId": "global_health_curation_health_get",
         "responses": {
           "200": {
@@ -65262,7 +65249,7 @@
     },
     "/curation/projects/{project}/health": {
       "get": {
-        "description": "Aggregated health for the bound project: Triton + OpenSearch (reachable) + VLM + the\nproject's registry. See the\nmodule docstring for which keys are project-bound.",
+        "description": "Aggregated health for the bound project: Triton + VLM + the project's registry,\nand the database as the floor of ``status``. See the\nmodule docstring for which keys are project-bound.",
         "operationId": "curation_health_curation_projects__project__health_get",
         "parameters": [
           {

@@ -10,8 +10,7 @@ connection, re-applies the application role's grants and unlocks. Two runners st
 
 After the schema is at head the same step syncs the embedding model catalog, seeds the shipped
 models' engine rows, creates the
-``default`` project of a fresh install and runs the one OpenSearch migration
-(``scripts/opensearch/migrate.py``), so no API worker creates or migrates an index.
+``default`` project of a fresh install.
 """
 
 from __future__ import annotations
@@ -31,7 +30,6 @@ from sqlalchemy import create_engine, pool, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
-from scripts.opensearch.migrate import run as opensearch_run
 from src.config.advisory_locks import MIGRATE
 from src.config.database import CONNECT_TIMEOUT_S, SUPER_USER, DatabaseSettings
 from src.db import roles
@@ -175,11 +173,10 @@ def seed_builtin_models() -> None:
 
 def post_upgrade() -> None:
     """After the schema is at head: the embedding catalog, the shipped models' engine rows, the
-    default project of a fresh install, then the OpenSearch migration."""
+    default project of a fresh install."""
     sync_embedding_catalog()
     seed_builtin_models()
     asyncio.run(run_with_engine(bootstrap_default_project(), 'op-migrate', one_shot=True))
-    asyncio.run(run_with_engine(opensearch_run(), 'op-migrate', one_shot=True))
 
 
 def current(settings: DatabaseSettings) -> str | None:

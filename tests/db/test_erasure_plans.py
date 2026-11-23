@@ -20,12 +20,13 @@ import psycopg
 import pytest
 from _library_seed import unchecked_loading
 
-from src.db.repos import erasure
+from src.db.repos import erasure, erasure_purges
 
 
 pytestmark = pytest.mark.db
 
 FACES = 100_000
+TEXT_LINES = 2_000
 PERSON_EVERY = 5
 
 
@@ -48,6 +49,9 @@ CASES: tuple[tuple[str, str, str, str], ...] = (
     ('a face still names the set', 'ix_face_state_person_entity_key', 'face_state', _psycopg(erasure._SET_HAS_FACES)),
     ('claims on the faces', 'ix_claims_photo', 'claims', _psycopg(erasure._FACE_CLAIMS)),
     ('person operations', 'ix_claims_entity', 'claims', _psycopg(erasure._PERSON_OPERATIONS)),
+    ('first faces of a purge', 'uq_faces_face_id', 'faces', _psycopg(erasure_purges._LOCK_FIRST_FACES)),
+    ('person page of a purge', 'ix_entity_state_list', 'entity_state', _psycopg(erasure_purges._PERSON_PAGE)),
+    ('text lines of a purge', 'ix_text_lines_project_id', 'text_lines', _psycopg(erasure_purges._DELETE_TEXT_LINES)),
     ('photos an undo erases (ledger)', 'ix_dataset_import_images_photo_key', 'dataset_import_images', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
     ('photos an undo erases (provenance)', 'uq_photo_provenance_source', 'photo_provenance', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
     ('photos an undo erases (claims)', 'ix_claims_photo', 'claims', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
@@ -82,6 +86,20 @@ def planner(pg):
                 "'{0,0,0,0,0,0,0,0,0,0}', 0.9 FROM photos WHERE project_id = %s "
                 'ORDER BY photo_key LIMIT %s',
                 (project, det[0] if det else None, project, FACES),
+            )
+            # a few lines in this library, many in its neighbour: the purge's read must pick the library's
+            # rows by the project index, not scan the table
+            conn.execute(
+                'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
+                "SELECT project_id, photo_key, %s, 0, 'line', '{0.1,0.1,0.5,0.2}' FROM photos "
+                'WHERE project_id = %s ORDER BY photo_key LIMIT %s',
+                (det[0] if det else None, project, TEXT_LINES),
+            )
+            conn.execute(
+                'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
+                "SELECT project_id, photo_key, %s, 0, 'line', '{0.1,0.1,0.5,0.2}' FROM photos "
+                'WHERE project_id <> %s ORDER BY photo_key LIMIT %s',
+                (det[0] if det else None, project, FACES),
             )
             persons = [
                 r[0]
@@ -118,7 +136,7 @@ def planner(pg):
                 (import_id, project),
             )
         conn.execute(
-            'ANALYZE ingest_sources, ingest_source_files, faces, face_state, entities, '
+            'ANALYZE ingest_sources, ingest_source_files, text_lines, faces, face_state, entities, '
             'photos, photo_files, photo_state, claims, entity_edges, dataset_import_images, '
             'photo_provenance'
         )

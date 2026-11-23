@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Literal
 
-from src.clients.opensearch.indexes import CoreIndexSpec
 from src.config.crop_encoder import CROP_ENCODERS
 from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import space_key
@@ -31,7 +30,6 @@ Target = Literal['frame', 'crop']
 PE_FRAME_KEY = 'pe_core_l14_336'
 MOBILECLIP_KEY = 'mobileclip2_s2'
 #: The field a core index holds the vector in, by what the vector is of.
-CORE_FIELDS: dict[Target, str] = {'frame': 'global_embedding', 'crop': 'embedding'}
 
 #: (catalogue resize, catalogue interpolation) -> the engine recipe word, per target. Nothing else
 #: is an engine recipe: a catalogue row with another pair is refused, never guessed.
@@ -135,23 +133,4 @@ def core_encoder() -> CoreEncoder:
         frame=_use(row, models.CLIP_IMAGE_MODEL, 'frame'),
         crop=_use(row, models.CLIP_IMAGE_MODEL, 'crop'),
         text_model=models.CLIP_TEXT_MODEL,
-    )
-
-
-def core_space(target: Target) -> str:
-    """``<space>@core:<field>``: the stamp of the core index that holds vectors of ``target``."""
-    enc = core_encoder()
-    use = enc.frame if target == 'frame' else enc.crop
-    return f'{use.space}@core:{CORE_FIELDS[target]}'
-
-
-def core_index_spec() -> CoreIndexSpec:
-    """What the OpenSearch client needs to make and check the core indexes."""
-    enc = core_encoder()
-    return CoreIndexSpec(
-        encoder=enc.key,
-        frame_width=enc.frame.width,
-        crop_width=enc.crop.width,
-        frame_stamp=core_space('frame'),
-        crop_stamp=core_space('crop'),
     )

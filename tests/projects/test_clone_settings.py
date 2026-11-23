@@ -100,13 +100,6 @@ def test_clone_source_stays_byte_identical() -> None:
         )
     )
 
-    from src.config.project_context import bind_project
-    from src.services.projects.guard_errors import ProjectReadOnly
-    from src.services.projects.guard_policy import check_request
-
-    with bind_project(source, read_only=True), pytest.raises(ProjectReadOnly):
-        check_request('PUT', '/visual_search_global/_doc/x', None)
-
 
 def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
     monkeypatch: pytest.MonkeyPatch,

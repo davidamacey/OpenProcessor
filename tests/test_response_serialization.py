@@ -31,7 +31,6 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, TypeAdapter
 
 from src.app.factory import create_app
-from src.clients.occ import OCCFinalConflictError
 from src.core.wire_json import WireJSONResponse, WireRoute
 from src.main import app as main_app
 from src.schemas.detection import InferenceResult
@@ -100,10 +99,6 @@ def test_error_handlers_emit_no_deprecation_warning() -> None:
 
     application = create_app()
 
-    @application.get('/__t409')
-    async def _conflict() -> None:
-        raise OCCFinalConflictError(doc_id='crop-1', retries=2)
-
     @application.get('/__t503')
     async def _unavailable() -> None:
         raise RetryExhaustedError('down')
@@ -113,10 +108,6 @@ def test_error_handlers_emit_no_deprecation_warning() -> None:
         raise RuntimeError('boom')
 
     client = TestClient(application, raise_server_exceptions=False)
-    r409 = client.get('/__t409')
-    assert r409.status_code == 409
-    assert r409.headers['content-type'] == 'application/json'
-    assert set(r409.json()) == {'detail', 'doc_id', 'retries', 'request_id'}
     r503 = client.get('/__t503')
     assert r503.status_code == 503
     assert r503.headers['retry-after'] == '5'

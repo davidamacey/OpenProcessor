@@ -28,10 +28,10 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.config_store',  # resolves a slug to its id; deployment-wide endpoints and profiles
     'src.services.models.model_export_jobs',  # deployment-wide export jobs (no project) and the models they build
     'scripts.db',  # migration runner and db verify
-    'scripts.opensearch',  # the one-shot index migrate reads the projects table
     'scripts.admin',  # admin command-line tools
     'src.services.curation.ops_metrics_refresh',  # the queue gauges read every active project's summaries in one statement
     'src.services.library.places*',  # loads geo_places, deployment reference data
+    'src.services.face_privacy',  # the faces-off report counts the face data of every project
     'src.services.erasure*',  # finds the copies of an erased photo in other projects
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
 )

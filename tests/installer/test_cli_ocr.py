@@ -27,7 +27,7 @@ def test_purge_without_flags_forwards_none(shimmed: Shimmed, inst: Path) -> None
     assert done.returncode == 0, done.stderr
     runs = _run_lines(shimmed)
     assert runs, shimmed.mutating_docker_calls()
-    assert 'scripts.purge_ocr_data' in runs[-1]
+    assert 'scripts.purge_text_data' in runs[-1]
     assert '--yes' not in runs[-1]
     assert '--dry-run' not in runs[-1]
 

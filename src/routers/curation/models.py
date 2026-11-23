@@ -17,8 +17,8 @@ from typing import Annotated, Any
 
 import httpx
 from fastapi import HTTPException, Query
-from opensearchpy.exceptions import OpenSearchException
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
 from src.config.env import env_str
@@ -99,7 +99,7 @@ async def _models_other_projects_run() -> frozenset[str]:
     flag would otherwise under-report."""
     try:
         return await models_run_by_other_projects(get_curation_config().project_slug)
-    except (OpenSearchException, OSError, RuntimeError) as exc:
+    except (SQLAlchemyError, OSError, RuntimeError) as exc:
         raise api_error(
             503,
             'config_store_unavailable',
