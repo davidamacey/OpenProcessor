@@ -22,6 +22,7 @@ READ_ONLY_POSTS = (
     f'{SCOPED}/ingest/bulk/preview',
     f'{SCOPED}/ingest/policy/preview',
     f'{SCOPED}/train/preflight',
+    f'{SCOPED}/library/smart_albums/preview',
     '/curation/projects/combine/preview',
 )
 
