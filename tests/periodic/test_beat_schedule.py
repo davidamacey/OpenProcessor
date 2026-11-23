@@ -36,6 +36,7 @@ EXPECTED = {
     'library_trash_expire',
     'library_source_scan',
     'library_places',
+    'project_size_reconcile',
 }
 
 

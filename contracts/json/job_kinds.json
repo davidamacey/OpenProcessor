@@ -16,6 +16,7 @@
     "NEAR_DUP_CORE": 20,
     "NEAR_DUP_RESCORE": 17,
     "OPEN_VOCAB_SWEEP": 11,
+    "PROJECT_SIZE_RECONCILE": 21,
     "REAPER": 16,
     "UPLOAD_SWEEP": 18
   },
@@ -1012,6 +1013,24 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.families_c.project_delete"
+    },
+    {
+      "auto_resume": false,
+      "exclusive_group": "project_size_reconcile",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 7800,
+      "maintenance": true,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "project_size_reconcile",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "jobs",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 7200,
+      "task_name": "op.record_derived.project_size_reconcile"
     },
     {
       "auto_resume": false,

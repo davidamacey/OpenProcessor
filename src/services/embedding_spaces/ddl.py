@@ -51,6 +51,7 @@ async def create_space_tables(lock_key: int, spaces: Sequence[SpaceRow]) -> list
             async with in_tx.begin() as conn:
                 if await _exists(conn, table):
                     await _require_row_security(conn, lock_key, space)
+                    await _ensure_size_triggers(conn, lock_key, space)
                     continue
                 await conn.execute(text(f"SET LOCAL lock_timeout = '{CREATE_LOCK_TIMEOUT}'"))
                 for statement in vector_ddl.create_statements(
@@ -67,6 +68,24 @@ async def create_space_tables(lock_key: int, spaces: Sequence[SpaceRow]) -> list
 async def _exists(conn: AsyncConnection, table: str) -> bool:
     found = await conn.execute(text('SELECT to_regclass(:name) IS NOT NULL'), {'name': table})
     return bool(found.scalar_one())
+
+
+async def _ensure_size_triggers(conn: AsyncConnection, lock_key: int, space: SpaceRow) -> None:
+    """Give a table made before the size counters existed its triggers (``CREATE TRIGGER`` locks the
+    table, so a table that has them is left alone). Its rows are counted by the next reconcile run."""
+    statements = vector_ddl.size_statements(lock_key, space.target, space.space_key)
+    table = vector_ddl.qualified_of(lock_key, space)
+    held = await conn.execute(
+        text(
+            'SELECT count(*) FROM pg_trigger WHERE tgrelid = CAST(:name AS regclass) '
+            "AND NOT tgisinternal AND tgname LIKE 'size\\_counter\\_%'"
+        ),
+        {'name': table},
+    )
+    if statements and held.scalar_one() < len(statements):
+        await conn.execute(text(f"SET LOCAL lock_timeout = '{CREATE_LOCK_TIMEOUT}'"))
+        for statement in statements:
+            await conn.execute(text(statement))
 
 
 async def _require_row_security(conn: AsyncConnection, lock_key: int, space: SpaceRow) -> None:

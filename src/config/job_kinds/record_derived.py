@@ -30,4 +30,17 @@ KINDS: tuple[JobKind, ...] = (
         auto_resume=True,
         pausable=True,
     ),
+    # Recounts the counted tables of one project and adds the difference to the kept data sizes
+    # (M16); read-only until the final correction, so a killed job runs again from the start.
+    JobKind(
+        name='project_size_reconcile',
+        task_name='op.record_derived.project_size_reconcile',
+        queue=TaskQueues.JOBS,
+        project_scope='project',
+        soft_limit_s=2 * 3600,
+        hard_limit_s=2 * 3600 + 600,
+        max_queue_wait_s=24 * 3600,
+        exclusive_group='project_size_reconcile',
+        maintenance=True,
+    ),
 )

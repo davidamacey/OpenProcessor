@@ -277,7 +277,7 @@ in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 | `assist_loop_*`, `vlm_usage_hourly` | The auto-label loop record and VLM usage |
 | `privacy_purges` | Counts-only record of every purge of stored faces or text |
 | `models`, `model_shares`, `training_runs`, `bakeoff_runs`, `serving_reports` | Promoted models, sharing, training and bake-off runs, which Triton server holds which model |
-| `photos`, `items`, `claims`, `detections`, `region_boxes`, `item_state`, `box_state`, `sum_deltas` and the summary tables, `vec.*` | The storage record: photos and their items, the claim log, machine results, the folded current state, tallies and one vector table per embedding space |
+| `photos`, `items`, `claims`, `detections`, `region_boxes`, `item_state`, `box_state`, `sum_deltas` and the summary tables, `project_data_sizes` (kept row sizes of the counted tables), `vec.*` | The storage record: photos and their items, the claim log, machine results, the folded current state, tallies and one vector table per embedding space |
 
 **Items** are rows in `items`; an item's class, boxes, flags and revisions are the fold of its
 machine results and its live claims (`item_state`, `box_state`). A person's decision is a claim, so

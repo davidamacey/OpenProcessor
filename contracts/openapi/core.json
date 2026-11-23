@@ -37,7 +37,7 @@
           },
           "total_size_bytes": {
             "default": 0,
-            "description": "Total size in bytes",
+            "description": "Sum of the size_bytes of the indexes",
             "title": "Total Size Bytes",
             "type": "integer"
           },
@@ -3974,7 +3974,7 @@
           },
           "size_bytes": {
             "default": 0,
-            "description": "Index size in bytes",
+            "description": "Logical data size in bytes of the project's rows behind this index, exact and kept as the rows change; index bytes are added only for tables the project owns alone (its vector tables)",
             "title": "Size Bytes",
             "type": "integer"
           },
@@ -5636,30 +5636,6 @@
       "StoredImageMetadata": {
         "description": "Stored image metadata.",
         "properties": {
-          "cluster_distance": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Distance to cluster centroid",
-            "title": "Cluster Distance"
-          },
-          "cluster_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Assigned cluster ID",
-            "title": "Cluster Id"
-          },
           "duplicate_group_id": {
             "anyOf": [
               {
@@ -9071,7 +9047,7 @@
     },
     "/query/stats": {
       "get": {
-        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes (measured from the database catalogue) for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all five.",
+        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes for:\n\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nA size is the logical data size of the project's rows (the summed stored size of each row, kept\nexact as rows change, never scanned); index bytes are added only for tables the project owns\nalone (its vector tables).\n\nReturns:\n    Statistics for all five.",
         "operationId": "get_all_stats_query_stats_get",
         "responses": {
           "200": {
@@ -12391,7 +12367,7 @@
     },
     "/v1/query/stats": {
       "get": {
-        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes (measured from the database catalogue) for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all five.",
+        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes for:\n\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nA size is the logical data size of the project's rows (the summed stored size of each row, kept\nexact as rows change, never scanned); index bytes are added only for tables the project owns\nalone (its vector tables).\n\nReturns:\n    Statistics for all five.",
         "operationId": "get_all_stats_v1_query_stats_get",
         "responses": {
           "200": {
