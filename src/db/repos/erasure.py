@@ -16,9 +16,21 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Text,
+    bindparam,
+    column,
+    delete,
+    insert,
+    select,
+    table,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models import ErasureJob
 
 
@@ -89,14 +101,14 @@ async def open_job(
     entity_key: int | None = None,
 ) -> JobRow:
     """The job's row in ``project_id``, created ``running`` when the job has none there yet (a
-    resumed job finds the row of its first attempt, with its numbers and pending files)."""
-    found = (
-        await session.execute(
-            select(*_JOB_COLUMNS).where(
-                ErasureJob.job_id == job_id, ErasureJob.project_id == project_id
-            )
-        )
-    ).first()
+    resumed job finds the row of its first attempt, with its numbers and pending files).
+
+    An explicit set (``photo_keys``) is one pass of the job: only a ``running`` row is resumed, so a
+    job that erases page by page (an import undo) gets a row, and an audit row, per pass."""
+    match = [ErasureJob.job_id == job_id, ErasureJob.project_id == project_id]
+    if photo_keys is not None:
+        match.append(ErasureJob.state == RUNNING)
+    found = (await session.execute(select(*_JOB_COLUMNS).where(*match))).first()
     if found is not None:
         return _job_row(found)
     created = (
@@ -114,6 +126,22 @@ async def open_job(
         )
     ).one()
     return _job_row(created)
+
+
+async def job_entity_key(
+    session: AsyncSession, job_id: uuid.UUID, project_id: uuid.UUID
+) -> int | None:
+    """The person key a running row of the job names (a resumed person erase); ``None`` when the job
+    has no running row in the project yet."""
+    return (
+        await session.execute(
+            select(ErasureJob.entity_key).where(
+                ErasureJob.job_id == job_id,
+                ErasureJob.project_id == project_id,
+                ErasureJob.state == RUNNING,
+            )
+        )
+    ).scalar_one_or_none()
 
 
 async def job_rows(session: AsyncSession, job_id: uuid.UUID) -> list[JobRow]:
@@ -258,7 +286,7 @@ async def delete_vectors(
 
 # The explicit entries of the catalogue (no foreign key by design), one set-based delete each.
 # ``membership_state`` is not here: its writer (lane GF) drops a photo's rows inside
-# ``store_states(delete_photos=...)``; ``sum_deltas`` leaves through the compactor.
+# ``store_states(delete_photos=...)``; the pending count deltas leave through the compactor.
 _EXPLICIT: dict[str, Any] = {
     # ix_entity_edges_subject, one range per subject kind
     'entity_edges': text(
@@ -332,10 +360,19 @@ _EXPLICIT = {
 }
 
 
+FACE_ENTRIES = ('entity_edges', 'vector_gaps', 'cluster_memberships')
+"""The explicit entries that can name a face: what a person's erased faces leave through."""
+
+
 async def delete_explicit(
-    session: AsyncSession, project_id: uuid.UUID, rows: ChunkRows
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    rows: ChunkRows,
+    *,
+    only: Sequence[str] | None = None,
 ) -> dict[str, int]:
-    """Delete the chunk's rows of every explicit entry; the rows deleted per table."""
+    """Delete the chunk's rows of every explicit entry (or of the entries ``only`` names); the rows
+    deleted per table."""
     params = {
         'p': project_id,
         'photos': list(rows.photo_keys),
@@ -347,6 +384,8 @@ async def delete_explicit(
     }
     deleted: dict[str, int] = {}
     for name, statement in _EXPLICIT.items():
+        if only is not None and name not in only:
+            continue
         result = await session.execute(statement, params)
         deleted[name] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
     return deleted
@@ -386,6 +425,37 @@ async def finish_chunk(
         _APPEND_FILES,
         {'row': row_id, 'p': project_id, 'counts': json.dumps(dict(counts)), 'files': list(files)},
     )
+
+
+# The photos of an import page its undo erases (lane ER-a step 9): the import created the photo
+# (its ledger row, ix_dataset_import_images_photo_key), no other import and no combine names it
+# (uq_photo_provenance_source leads with photo_key), and no live human claim holds it
+# (ix_claims_photo, then uq_claims_withdraws). Read after the page's withdrawals, in their transaction.
+_IMPORT_PHOTOS_TO_ERASE = text(
+    """SELECT g.photo_key FROM dataset_import_images g
+WHERE g.import_id = :import AND g.photo_key = ANY(:keys)
+  AND (g.detail->>'image_created')::boolean
+  AND NOT EXISTS (SELECT 1 FROM photo_provenance o
+    WHERE o.photo_key = g.photo_key AND o.project_id = :p AND o.import_id IS DISTINCT FROM :import)
+  AND NOT EXISTS (SELECT 1 FROM claims c
+    WHERE c.photo_key = g.photo_key AND c.project_id = :p AND c.actor_kind = 'human'
+      AND c.kind <> 'withdraw'
+      AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id))
+ORDER BY g.photo_key"""
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def import_photos_to_erase(
+    session: AsyncSession, project_id: uuid.UUID, import_id: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """The photos among ``photo_keys`` that ``import_id`` brought in and nothing else holds."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return []
+    rows = await session.execute(
+        _IMPORT_PHOTOS_TO_ERASE, {'p': project_id, 'import': import_id, 'keys': wanted}
+    )
+    return [r.photo_key for r in rows]
 
 
 _FINISH_JOB = text(
@@ -435,7 +505,7 @@ _ROWS_NAMING_ORIGINAL = text(
   (SELECT count(*) FROM photos p WHERE p.project_id = :p AND p.content_sha256 = decode(h, 'hex'))
   + (SELECT count(*) FROM photo_files f
      WHERE f.project_id = :p AND f.content_sha256 = decode(h, 'hex')) AS n
-FROM unnest(:hexes) AS h"""
+FROM unnest(CAST(:hexes AS text[])) AS h"""
 ).bindparams(bindparam('hexes', type_=_TEXTS))
 
 
@@ -547,3 +617,330 @@ async def trashed_after(
         },
     )
     return [(r.photo_key, r.trashed_at) for r in rows]
+
+
+# --- a person (step 4) -----------------------------------------------------------------------------
+
+PERSON_OPERATION_KINDS = ('person_edit', 'person_merge', 'person_split', 'face_confirm')
+_ERASED_FACE_STATES = ('assigned', 'confirmed')
+
+
+@dataclass(frozen=True)
+class PersonFace:
+    """A face of the person set, read under the face lock."""
+
+    face_key: int
+    face_id: uuid.UUID
+    photo_key: int
+    image_id: uuid.UUID
+    bbox: tuple[float, ...]
+    person_state: str
+
+    @property
+    def erased_with_the_person(self) -> bool:
+        """An ``assigned`` or ``confirmed`` face is the person's; a ``suggested`` one is not."""
+        return self.person_state in _ERASED_FACE_STATES
+
+
+# The person and every person entity whose merge chain ends at it. The writer stores the chain's
+# end in merged_into, so one level is the rule; the recursion keeps a chain written otherwise.
+# The project's person entities (ix_entity_state_list) are read per level: no index on merged_into.
+_PERSON_SET = text(
+    """WITH RECURSIVE s(entity_key) AS (
+  SELECT entity_key FROM entities WHERE project_id = :p AND entity_key = :k AND kind = 'person'
+  UNION
+  SELECT e.entity_key FROM entity_state e JOIN s ON e.merged_into = s.entity_key
+  WHERE e.project_id = :p AND e.kind = 'person')
+SELECT entity_key FROM s ORDER BY entity_key"""
+)
+
+
+async def person_set(session: AsyncSession, project_id: uuid.UUID, entity_key: int) -> list[int]:
+    """The person's key and the keys merged into it; empty when the person is gone."""
+    rows = await session.execute(_PERSON_SET, {'p': project_id, 'k': entity_key})
+    return [r.entity_key for r in rows]
+
+
+# The people lock of the project (the two-key advisory form,
+# https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS): every writer of person
+# edges takes it before its faces, so a chunk that holds it sees no assignment run in flight.
+_LOCK_PEOPLE = text('SELECT pg_advisory_xact_lock(:c, :k)')
+
+
+async def lock_people(session: AsyncSession, project_lock_key: int) -> None:
+    """Wait for the project's people lock (released at commit), before any row lock."""
+    await session.execute(_LOCK_PEOPLE, {'c': LIBRARY_PERSON_ASSIGN, 'k': project_lock_key})
+
+
+# Rank 4, FOR UPDATE: a writer that would name the entities (a claim, an edge, a face_state row)
+# waits on its foreign-key check (FOR KEY SHARE) until the chunk commits, and the chunk that finds no
+# face left deletes the rows.
+_LOCK_ENTITIES = text(
+    """SELECT entity_key FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)
+ORDER BY entity_key FOR UPDATE"""
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def lock_entities_for_erase(
+    session: AsyncSession, project_id: uuid.UUID, entity_keys: Sequence[int]
+) -> list[int]:
+    wanted = sorted(set(entity_keys))
+    if not wanted:
+        return []
+    rows = await session.execute(_LOCK_ENTITIES, {'p': project_id, 'keys': wanted})
+    return [r.entity_key for r in rows]
+
+
+# The first faces of the set in key order (ix_face_state_person_entity_key): a face leaves the set
+# when its chunk erases or detaches it, so each chunk reads from the start.
+_PERSON_FACE_PAGE = text(
+    """SELECT face_key FROM face_state
+WHERE project_id = :p AND person_entity_key = ANY(:set) ORDER BY face_key LIMIT :n"""
+).bindparams(bindparam('set', type_=_KEYS))
+# Rank 7, FOR UPDATE: the chunk deletes the faces it erases.
+_LOCK_FACES = text(
+    """SELECT face_key FROM faces WHERE project_id = :p AND face_key = ANY(:keys)
+ORDER BY face_key FOR UPDATE"""
+).bindparams(bindparam('keys', type_=_KEYS))
+# The locked faces still in the set, with what their delete and their crop files need.
+_PERSON_FACES = text(
+    """SELECT s.face_key, f.face_id, f.photo_key, p.image_id, f.bbox, s.person_state
+FROM face_state s JOIN faces f ON f.face_key = s.face_key JOIN photos p ON p.photo_key = f.photo_key
+WHERE s.project_id = :p AND s.face_key = ANY(:keys) AND s.person_entity_key = ANY(:set)
+ORDER BY s.face_key"""
+).bindparams(bindparam('keys', type_=_KEYS), bindparam('set', type_=_KEYS))
+
+
+_SET_HAS_FACES = text(
+    """SELECT EXISTS (SELECT 1 FROM face_state
+WHERE project_id = :p AND person_entity_key = ANY(:set))"""
+).bindparams(bindparam('set', type_=_KEYS))
+
+
+async def set_has_faces(
+    session: AsyncSession, project_id: uuid.UUID, person_keys: Sequence[int]
+) -> bool:
+    """Whether a face still names a person of the set (ix_face_state_person_entity_key), in any
+    ``person_state``: ``suggested`` faces included."""
+    found = await session.execute(_SET_HAS_FACES, {'p': project_id, 'set': list(person_keys)})
+    return bool(found.scalar_one())
+
+
+async def lock_person_faces(
+    session: AsyncSession, project_id: uuid.UUID, person_keys: Sequence[int], limit: int
+) -> list[PersonFace]:
+    """Lock the first ``limit`` faces of the set (rank 7) and read those still in it."""
+    page = await session.execute(
+        _PERSON_FACE_PAGE, {'p': project_id, 'set': list(person_keys), 'n': limit}
+    )
+    keys = [r.face_key for r in page]
+    if not keys:
+        return []
+    locked = [
+        r.face_key for r in await session.execute(_LOCK_FACES, {'p': project_id, 'keys': keys})
+    ]
+    rows = await session.execute(
+        _PERSON_FACES, {'p': project_id, 'keys': locked, 'set': list(person_keys)}
+    )
+    return [
+        PersonFace(r.face_key, r.face_id, r.photo_key, r.image_id, tuple(r.bbox), r.person_state)
+        for r in rows
+    ]
+
+
+# The claims on the faces (ix_claims_photo, then the face id); with :set, only those naming the set.
+_FACE_CLAIMS = text(
+    """DELETE FROM claims WHERE project_id = :p AND photo_key = ANY(:photos)
+  AND subject_face_id = ANY(:face_ids)
+  AND (CAST(:only AS bigint[]) IS NULL OR subject_entity_key = ANY(:only))
+RETURNING op_id, subject_entity_key"""
+).bindparams(
+    bindparam('photos', type_=_KEYS),
+    bindparam('face_ids', type_=_UUIDS),
+    bindparam('only', type_=_KEYS),
+)
+_DETACH_EDGES = text(
+    """DELETE FROM entity_edges WHERE project_id = :p AND subject_kind = 'face'
+  AND subject_key = ANY(:faces) AND entity_key = ANY(:set)"""
+).bindparams(bindparam('faces', type_=_KEYS), bindparam('set', type_=_KEYS))
+_DELETE_FACES = text(
+    'DELETE FROM faces WHERE project_id = :p AND face_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+def _face_params(project_id: uuid.UUID, faces: Sequence[PersonFace]) -> dict[str, Any]:
+    return {
+        'p': project_id,
+        'photos': sorted({f.photo_key for f in faces}),
+        'face_ids': [f.face_id for f in faces],
+    }
+
+
+async def _delete_face_claims(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    faces: Sequence[PersonFace],
+    person_keys: Sequence[int],
+    *,
+    only_the_set: bool,
+) -> int:
+    """Delete the claims on the faces (all, or only those naming the set) and the person operations
+    of the deleted claims that named the set; the operations deleted."""
+    gone = await session.execute(
+        _FACE_CLAIMS,
+        {**_face_params(project_id, faces), 'only': list(person_keys) if only_the_set else None},
+    )
+    wanted = set(person_keys)
+    ops = sorted({r.op_id for r in gone if r.op_id is not None and r.subject_entity_key in wanted})
+    if not ops:
+        return 0
+    result = await session.execute(
+        _OPERATIONS_BY_ID, {'p': project_id, 'ops': ops, 'kinds': list(PERSON_OPERATION_KINDS)}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def delete_faces(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    faces: Sequence[PersonFace],
+    person_keys: Sequence[int],
+) -> int:
+    """Erase locked faces: their claims (and the set's operations among them), their explicit
+    entries, then the rows (``face_state`` cascades); the operations deleted. The caller deleted
+    their vectors first."""
+    if not faces:
+        return 0
+    operations = await _delete_face_claims(
+        session, project_id, faces, person_keys, only_the_set=False
+    )
+    keys = sorted(f.face_key for f in faces)
+    only_faces = ChunkRows((), (), (), tuple(keys), (), (), (), ())
+    await delete_explicit(session, project_id, only_faces, only=FACE_ENTRIES)
+    await session.execute(_DELETE_FACES, {'p': project_id, 'keys': keys})
+    return operations
+
+
+async def detach_faces(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    faces: Sequence[PersonFace],
+    person_keys: Sequence[int],
+) -> int:
+    """Remove what ties locked faces to the set (the claims on them naming it and their person
+    operations, the machine edges to it); the operations deleted. The caller refolds the faces
+    through the ``face_state`` writer."""
+    if not faces:
+        return 0
+    operations = await _delete_face_claims(
+        session, project_id, faces, person_keys, only_the_set=True
+    )
+    await session.execute(
+        _DETACH_EDGES,
+        {'p': project_id, 'faces': sorted(f.face_key for f in faces), 'set': list(person_keys)},
+    )
+    return operations
+
+
+# The operations of the set's claims (ix_claims_entity), of the kinds whose params may hold a name.
+_PERSON_OPERATIONS = text(
+    """DELETE FROM label_operations WHERE project_id = :p AND kind = ANY(:kinds)
+  AND id IN (SELECT op_id FROM claims WHERE subject_entity_key = ANY(:set) AND op_id IS NOT NULL)"""
+).bindparams(bindparam('set', type_=_KEYS), bindparam('kinds', type_=_TEXTS))
+
+
+# The person operations among the op ids of claims a chunk deleted (the primary key).
+_OPERATIONS_BY_ID = text(
+    """DELETE FROM label_operations WHERE project_id = :p AND kind = ANY(:kinds) AND id = ANY(:ops)"""
+).bindparams(bindparam('ops', type_=_UUIDS), bindparam('kinds', type_=_TEXTS))
+
+
+async def delete_person_operations(
+    session: AsyncSession, project_id: uuid.UUID, person_keys: Sequence[int]
+) -> int:
+    result = await session.execute(
+        _PERSON_OPERATIONS,
+        {'p': project_id, 'set': list(person_keys), 'kinds': list(PERSON_OPERATION_KINDS)},
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+# A rule names a person by its wire id; an id is unique, so its quoted text names nothing else.
+_SMART_ALBUMS_NAMING = text(
+    """SELECT smart_album_key, rule::text AS rule FROM smart_albums
+WHERE project_id = :p AND rule::text LIKE ANY(:patterns)"""
+).bindparams(bindparam('patterns', type_=_TEXTS))
+_REWRITE_RULES = text(
+    """UPDATE smart_albums a SET rule = CAST(u.rule AS jsonb), revision = a.revision + 1,
+  updated_at = now()
+FROM unnest(:keys, :rules) AS u(key, rule)
+WHERE a.project_id = :p AND a.smart_album_key = u.key"""
+).bindparams(bindparam('keys', type_=_KEYS), bindparam('rules', type_=_TEXTS))
+FORGOTTEN = 'forgotten'
+
+
+async def forget_in_smart_albums(
+    session: AsyncSession, project_id: uuid.UUID, entity_ids: Sequence[uuid.UUID]
+) -> int:
+    """Replace each id by ``forgotten`` in the rules that name it (a clause that matches nothing);
+    the albums changed."""
+    quoted = [f'"{i}"' for i in entity_ids]
+    if not quoted:
+        return 0
+    found = await session.execute(
+        _SMART_ALBUMS_NAMING, {'p': project_id, 'patterns': [f'%{q}%' for q in quoted]}
+    )
+    keys, rules = [], []
+    for r in found:
+        rule = r.rule
+        for q in quoted:
+            rule = rule.replace(q, f'"{FORGOTTEN}"')
+        keys.append(r.smart_album_key)
+        rules.append(rule)
+    if keys:
+        await session.execute(_REWRITE_RULES, {'p': project_id, 'keys': keys, 'rules': rules})
+    return len(keys)
+
+
+_ENTITY_IDS = text(
+    'SELECT entity_id FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+_DELETE_ENTITIES = text(
+    'DELETE FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def entity_ids(
+    session: AsyncSession, project_id: uuid.UUID, entity_keys: Sequence[int]
+) -> list[uuid.UUID]:
+    rows = await session.execute(_ENTITY_IDS, {'p': project_id, 'keys': sorted(entity_keys)})
+    return [r.entity_id for r in rows]
+
+
+async def delete_entities(
+    session: AsyncSession, project_id: uuid.UUID, entity_keys: Sequence[int]
+) -> int:
+    """The root delete of the set (the caller holds it): ``entity_state``, ``entity_edges``,
+    ``membership_state`` and every claim of the entities cascade; the rows deleted."""
+    result = await session.execute(_DELETE_ENTITIES, {'p': project_id, 'keys': sorted(entity_keys)})
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+# --- identity text (step 7) ------------------------------------------------------------------------
+
+
+async def delete_text_chunk(
+    session: AsyncSession, project_id: uuid.UUID, table_name: str, key_column: str, limit: int
+) -> int:
+    """Delete the first ``limit`` rows of the project in a listed identity-text table, in key order
+    (the table's index on ``(project_id, key)``, which the listing chapter adds with the table); the
+    rows deleted. The names come from ``catalogue.IDENTITY_TEXT_TABLES``, never from a caller."""
+    t = table(table_name, column('project_id'), column(key_column))
+    first = (
+        select(t.c[key_column])
+        .where(t.c.project_id == project_id)
+        .order_by(t.c[key_column])
+        .limit(limit)
+    )
+    result = await session.execute(delete(t).where(t.c[key_column].in_(first.scalar_subquery())))
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result

@@ -8,7 +8,14 @@ attached again with no found objects, which folds every item and deletes the one
 neither a detection nor a live asserting claim. An item a person claimed therefore stays, with
 the person's class; an item only the import made is gone. The exclusions the import's reconcile
 wrote are among the withdrawn claims: the items of an earlier import fold back. A dead job resumes with the same call:
-every step finds only what is left. The photos themselves stay in the library.
+every step finds only what is left.
+
+With ``remove_images`` the photos the import brought in (its ledger says it created them) that no
+other import, no combine and no live human claim holds are erased for good after the page commits,
+through the erasure runner (``erase_photos`` with the page's keys, ``reach_copies=False``: a
+workspace undo never reaches copies in other projects); the others stay (``images_kept``). The undo
+was refused as a whole when a trained model saw any photo of the import
+(``refuse_protected_undo``), so the runner asks no protection again.
 
 A dry run runs the same pages in ONE transaction and rolls it back, so the counts are what the
 write would do.
@@ -23,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_key
 from src.db.repos.classes import class_item_counts
+from src.db.repos.erasure import import_photos_to_erase
 from src.db.repos.import_rows import delete_import_rows
 from src.db.repos.items import item_keys_of_photos
 from src.db.repos.photo_locks import lock_photos
@@ -35,6 +43,7 @@ from src.domain.label_ops import UndoOutcome, live_claims_beside, live_claims_of
 from src.services.classes.registry import get_class_registry
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.training_protection import refuse_protected_undo
+from src.services.erasure.runner import PhotoKeys, erase_photos
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
 from src.services.record.human import Act, chunks, write_chunk
@@ -64,6 +73,7 @@ class UndoReport:
     boxes_kept_human_edited: int = 0
     proposals_deleted: int = 0
     holdout_flags_cleared: int = 0
+    images_deleted: int = 0
     images_kept: int = 0
     classes_deprecated: list[str] = field(default_factory=list)
     samples: dict[str, list[Any]] = field(
@@ -129,7 +139,11 @@ async def _undo_page(
     import_id: uuid.UUID,
     photos: list[int],
     report: UndoReport,
-) -> None:
+    *,
+    remove_images: bool,
+) -> list[int]:
+    """Undo one page in ``session``; the photos to erase once it commits (none without
+    ``remove_images``)."""
     await lock_photos(session, photos)
     keys = await item_keys_of_photos(session, photos)
     context = await fold_context(session, project)
@@ -140,7 +154,12 @@ async def _undo_page(
     report.boxes_removed += gone.boxes
     attached = await attach(session, project, photos, {}, context, lock_key=current_project_key())
     report.items_deleted += len(attached.deleted)
-    report.images_kept += len(photos)
+    erase = (
+        await import_photos_to_erase(session, project, import_id, photos) if remove_images else []
+    )
+    report.images_deleted += len(erase)
+    report.images_kept += len(photos) - len(erase)
+    return erase
 
 
 async def _pages(
@@ -153,23 +172,37 @@ async def _pages(
 
 
 async def _walk(
-    project: uuid.UUID, import_id: uuid.UUID, report: UndoReport, session: AsyncSession | None
+    project: uuid.UUID,
+    import_id: uuid.UUID,
+    report: UndoReport,
+    session: AsyncSession | None,
+    *,
+    remove_images: bool,
+    job_id: uuid.UUID | None = None,
 ) -> None:
     """Every page of the import's photos; ``session`` (a dry run) runs them all in its one
-    transaction, else each page is its own."""
+    transaction and erases nothing, else each page is its own and its photos to erase go through
+    the runner under ``job_id`` after the page commits (an erased photo's provenance row goes with
+    it, so a resumed walk does not meet it again)."""
     after = 0
     while True:
         if session is not None:
             photos, after = await _pages(session, project, import_id, after)
             if not photos:
                 return
-            await _undo_page(session, project, import_id, photos, report)
+            await _undo_page(
+                session, project, import_id, photos, report, remove_images=remove_images
+            )
             continue
         async with async_session_factory()() as own, project_tx(own, project):
             photos, after = await _pages(own, project, import_id, after)
             if not photos:
                 return
-            await _undo_page(own, project, import_id, photos, report)
+            erase = await _undo_page(
+                own, project, import_id, photos, report, remove_images=remove_images
+            )
+        if erase and job_id is not None:
+            await erase_photos(job_id, project, PhotoKeys(tuple(erase)), reach_copies=False)
 
 
 async def _deprecate_classes(
@@ -197,12 +230,20 @@ async def undo_record(
     import_id: str,
     *,
     dry_run: bool = False,
+    remove_images: bool = False,
+    job_id: uuid.UUID | None = None,
     deprecate_created_classes: bool = True,
     created_classes: dict[str, int] | None = None,
     registry: ClassRegistry | None = None,
 ) -> UndoReport:
     """Undo (or, with ``dry_run``, count) one import of the bound project. Refused as a whole (409
-    ``protected_by_model``) while a trained model of the project saw any of its photos."""
+    ``protected_by_model``) while a trained model of the project saw any of its photos.
+
+    ``remove_images`` erases the photos only the import holds; a real undo then needs the undo
+    job's ``job_id`` (the erasure runner's rows and audit name it)."""
+    if remove_images and not dry_run and job_id is None:
+        msg = 'an undo that removes images needs the job id of the undo job'
+        raise ValueError(msg)
     await refuse_protected_undo(import_id)
     project = await bound_project_id()
     op = uuid.UUID(import_id)
@@ -212,7 +253,7 @@ async def undo_record(
     if dry_run:
         try:
             async with async_session_factory()() as session, project_tx(session, project):
-                await _walk(project, op, report, session)
+                await _walk(project, op, report, session, remove_images=remove_images)
                 if created and classes is not None:
                     await _deprecate_classes(
                         session, project, classes, created or {}, report, dry_run=True
@@ -220,7 +261,7 @@ async def undo_record(
                 raise _DryRunDoneError
         except _DryRunDoneError:
             return report
-    await _walk(project, op, report, None)
+    await _walk(project, op, report, None, remove_images=remove_images, job_id=job_id)
     async with async_session_factory()() as session, project_tx(session, project):
         await delete_import_provenance(session, project, op)
         if created and classes is not None:

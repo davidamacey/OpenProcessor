@@ -1,0 +1,306 @@
+"""Saved rules: the served rule schema, smart albums and saved searches, and the preview of a rule.
+
+The rule fields are the rows the families of :mod:`src.db.queries.library_filter` serve
+(``rule_fields``); a rule is checked against them by :func:`src.domain.library_rules.validate_rule`
+before it is stored or run, and :func:`check_rule` turns a fault into ``422 rule_invalid`` with its
+JSON path.
+
+Rows of ``smart_albums`` are written only here (INTERFACE section 4: not claims, no undo; a delete
+asks once in the screen). A smart album is evaluated in the default list (archived, hidden and
+trashed photos left out). The count, its cap and the cover of every smart album of a page come from
+ONE statement (``smart_album_page_sql``) read inside :data:`SMART_ALBUM_PAGE_BUDGET_MS`; when it runs
+over, every row of the page answers ``count_unknown`` with no cover.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.config.project_context import project_api_base
+from src.db.queries.library_filter import ORDERS, rule_fields, smart_album_page_sql
+from src.db.queries.library_filter.collections import (
+    SMART_ALBUM_COUNT_SQL,
+    SMART_ALBUM_DELETE_SQL,
+    SMART_ALBUM_INSERT_SQL,
+    SMART_ALBUM_SQL,
+    SMART_ALBUM_UPDATE_SQL,
+    smart_albums_page_sql,
+)
+from src.db.queries.totals import rows_in_budget
+from src.db.session import project_tx
+from src.domain.library_filter import LibraryFilterSpec
+from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RULE_VERSION, validate_rule
+from src.domain.list_totals import TOTAL_CAP
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_organise import DEFAULT_PAGE
+from src.schemas.curation.library_rules import (
+    LibraryRule,
+    RuleFieldSpec,
+    RulePreview,
+    RuleSchema,
+    SmartAlbum,
+    SmartAlbums,
+)
+from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.library import query, timeline
+from src.services.library.tiles import tiles_for
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.library_organise import PageQuery, TimelinePhotos, TimelinePhotosQuery
+    from src.schemas.curation.library_rules import RulePreviewRequest, SmartAlbumWrite
+
+SMART_ALBUM_PAGE_BUDGET_MS = 300
+"""The budget of a page's counts and covers: the preview's budget at 500,000 photos."""
+RULE_STORED_VERSION = 1
+"""``smart_albums.rule_version`` of a ``library_rule/1`` rule."""
+_SORT_ID = 'smart_albums'
+
+
+class SmartAlbumNotFoundError(LookupError):
+    """No smart album of the bound library has this id (the route answers 404)."""
+
+
+def rule_schema() -> RuleSchema:
+    """The fields of ``library_rule/1`` the bound library serves, their operators and editors, where
+    the choices of each value come from (the facet of the same name), and the limits."""
+    library = f'{project_api_base()}/library'
+    return RuleSchema(
+        version=RULE_VERSION,
+        fields=[
+            RuleFieldSpec(
+                field=row.field,
+                label=row.label,
+                value_kind=row.value_kind,
+                operators=list(row.operators),
+                value_source_url=f'{library}/facets?fields={row.field}' if row.facet else None,
+            )
+            for row in rule_fields().values()
+        ],
+        max_depth=MAX_DEPTH,
+        max_conditions=MAX_CONDITIONS,
+    )
+
+
+def check_rule(rule: LibraryRule, kind: str) -> dict[str, Any]:
+    """The plain form of ``rule`` once it follows the served schema for a row of ``kind``.
+
+    Raises:
+        RuleError: the first fault with its JSON path (``422 rule_invalid``).
+    """
+    plain: dict[str, Any] = rule.model_dump(mode='json')
+    validate_rule(plain, rule_fields(), kind=kind)
+    return plain
+
+
+def _id(smart_album_id: str) -> str:
+    try:
+        return str(uuid.UUID(smart_album_id))
+    except ValueError as exc:
+        raise SmartAlbumNotFoundError(smart_album_id) from exc
+
+
+async def _counted(
+    session: AsyncSession, project_id: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> list[SmartAlbum]:
+    """The wire rows of ``rows`` with their counts and covers, read in one statement."""
+    if not rows:
+        return []
+    rules = [r['rule'] for r in rows]
+    scope = await query.library_scope(session, project_id, rules=rules)
+    branches: list[tuple[str, ...]] = []
+    params: dict[str, Any] = {'cap_plus': TOTAL_CAP + 1}
+    for i, rule in enumerate(rules):
+        built = query.build(scope, query.ListSpec(LibraryFilterSpec(), rule=rule), prefix=f'sa{i}p')
+        branches.append(built.where)
+        params.update(built.params)
+    sql = smart_album_page_sql(branches, ORDERS['taken'].sort, cap_param='cap_plus')
+    found = await rows_in_budget(session, text(sql), params, SMART_ALBUM_PAGE_BUDGET_MS)
+    by_row = {} if found is None else {int(r[0]): (int(r[1]), r[2]) for r in found}
+    prefix = project_api_base()
+    out = []
+    for i, row in enumerate(rows):
+        n, cover = by_row.get(i, (0, None))
+        out.append(
+            SmartAlbum(
+                smart_album_id=str(row['smart_album_id']),
+                title=row['title'],
+                kind=row['kind'],
+                rule=LibraryRule.model_validate(row['rule']),
+                pinned=row['pinned'],
+                count=min(n, TOTAL_CAP),
+                count_capped=n > TOTAL_CAP,
+                count_unknown=found is None,
+                cover_url=None if cover is None else thumbnail_url(prefix, to_wire(cover)),
+                revision=int(row['revision']),
+            )
+        )
+    return out
+
+
+def _after(cursor: str | None) -> str | None:
+    if cursor is None:
+        return None
+    values = decode_cursor(cursor, sort_id=_SORT_ID)
+    try:
+        return str(uuid.UUID(str(values[0]))) if len(values) == 1 else None
+    except ValueError as exc:
+        msg = 'cursor is not one this list served'
+        raise CursorError(msg) from exc
+
+
+async def list_smart_albums(
+    session: AsyncSession, project_id: uuid.UUID, q: PageQuery
+) -> SmartAlbums:
+    """One page of the smart albums and saved searches, oldest first, with their counts and covers.
+
+    Raises:
+        CursorError: a cursor this list did not serve (400).
+    """
+    after = _after(q.cursor)
+    params: dict[str, Any] = {'project': project_id, 'lim': q.limit + 1, 'after': after}
+    async with project_tx(session, project_id):
+        found = await session.execute(text(smart_albums_page_sql(after=after is not None)), params)
+        rows = [dict(r) for r in found.mappings()]
+        total = (
+            await session.execute(text(SMART_ALBUM_COUNT_SQL), {'project': project_id})
+        ).scalar_one()
+        kept = rows[: q.limit]
+        albums = await _counted(session, project_id, kept)
+    more = len(rows) > q.limit
+    return SmartAlbums(
+        smart_albums=albums,
+        next_cursor=encode_cursor(_SORT_ID, [str(kept[-1]['smart_album_id'])]) if more else None,
+        total=int(total),
+    )
+
+
+async def _one(
+    session: AsyncSession, project_id: uuid.UUID, sql: str, params: Mapping[str, Any]
+) -> SmartAlbum:
+    found = (await session.execute(text(sql), {'project': project_id, **params})).mappings().first()
+    if found is None:
+        raise SmartAlbumNotFoundError(params['smart_album_id'])
+    return (await _counted(session, project_id, [dict(found)]))[0]
+
+
+async def get_smart_album(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: str
+) -> SmartAlbum:
+    """One smart album with its count and cover. Raises :class:`SmartAlbumNotFoundError`."""
+    params = {'smart_album_id': _id(smart_album_id)}
+    async with project_tx(session, project_id):
+        return await _one(session, project_id, SMART_ALBUM_SQL, params)
+
+
+def _write_params(body: SmartAlbumWrite) -> dict[str, Any]:
+    return {
+        'title': body.title,
+        'kind': body.kind,
+        'rule': json.dumps(check_rule(body.rule, body.kind)),
+        'rule_version': RULE_STORED_VERSION,
+        'pinned': body.pinned,
+    }
+
+
+async def create_smart_album(
+    session: AsyncSession, project_id: uuid.UUID, body: SmartAlbumWrite
+) -> SmartAlbum:
+    """Store a new smart album or saved search (revision 1).
+
+    Raises:
+        RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
+    """
+    params = _write_params(body)
+    async with project_tx(session, project_id):
+        found = (
+            (await session.execute(text(SMART_ALBUM_INSERT_SQL), {'project': project_id, **params}))
+            .mappings()
+            .one()
+        )
+        return (await _counted(session, project_id, [dict(found)]))[0]
+
+
+async def save_smart_album(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: str, body: SmartAlbumWrite
+) -> SmartAlbum:
+    """Replace a smart album's title, kind, rule and pin (its revision goes up by one).
+
+    Raises:
+        SmartAlbumNotFoundError: no such smart album (404).
+        RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
+    """
+    params = {**_write_params(body), 'smart_album_id': _id(smart_album_id)}
+    async with project_tx(session, project_id):
+        return await _one(session, project_id, SMART_ALBUM_UPDATE_SQL, params)
+
+
+async def delete_smart_album(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: str
+) -> None:
+    """Delete a smart album (no undo). Raises :class:`SmartAlbumNotFoundError`."""
+    params = {'project': project_id, 'smart_album_id': _id(smart_album_id)}
+    async with project_tx(session, project_id):
+        gone = (await session.execute(text(SMART_ALBUM_DELETE_SQL), params)).first()
+    if gone is None:
+        raise SmartAlbumNotFoundError(smart_album_id)
+
+
+async def smart_album_photos(
+    session: AsyncSession, project_id: uuid.UUID, smart_album_id: str, q: TimelinePhotosQuery
+) -> TimelinePhotos:
+    """One page of a bucket of the photos a smart album keeps: the timeline read with its
+    ``smart_album`` filter (an unknown smart album keeps no photo).
+
+    Raises:
+        ValueError: the filter names another smart album (400).
+    """
+    if q.smart_album not in (None, smart_album_id):
+        msg = 'smart_album: the path names the smart album'
+        raise ValueError(msg)
+    narrowed = q.model_copy(update={'smart_album': smart_album_id})
+    return await timeline.timeline_photos(session, project_id, narrowed)
+
+
+async def preview_rule(
+    session: AsyncSession, project_id: uuid.UUID, body: RulePreviewRequest
+) -> RulePreview:
+    """The count (by the totals rule) and the first page of photos of an unsaved rule.
+
+    Raises:
+        RuleError: the rule does not follow the served schema (422 ``rule_invalid``).
+    """
+    rule = check_rule(body.rule, 'saved_search')
+    spec = query.ListSpec(LibraryFilterSpec(), rule=rule)
+    async with project_tx(session, project_id):
+        scope = await query.library_scope(session, project_id, rules=[rule])
+        total = await query.count(session, scope, spec)
+        page = await query.page_keys(session, scope, spec, cursor=None, limit=DEFAULT_PAGE)
+        photos = await tiles_for(session, scope, page.photo_keys)
+    return RulePreview(
+        count=total.n, count_capped=total.capped, count_unknown=total.unknown, photos=photos
+    )
+
+
+__all__ = [
+    'SMART_ALBUM_PAGE_BUDGET_MS',
+    'SmartAlbumNotFoundError',
+    'check_rule',
+    'create_smart_album',
+    'delete_smart_album',
+    'get_smart_album',
+    'list_smart_albums',
+    'preview_rule',
+    'rule_schema',
+    'save_smart_album',
+    'smart_album_photos',
+]

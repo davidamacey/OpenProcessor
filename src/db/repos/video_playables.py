@@ -261,7 +261,7 @@ async def insert_or_get(
     return (await session.execute(_FIND, params)).scalar_one_or_none(), False
 
 
-async def replace(
+async def supersede(
     session: AsyncSession, project: uuid.UUID, old_key: int, video_key: int, mode: str
 ) -> tuple[int | None, bool]:
     """Delete the dead or failed row ``old_key`` and insert the next attempt: ``(key, created)``.
@@ -280,7 +280,7 @@ async def set_job(session: AsyncSession, playable_key: int, job_id: uuid.UUID) -
     return result.first() is not None
 
 
-async def touch(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
+async def mark_played(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
     """Record that the version was played now (``last_played_at`` only); ``False``: no such row."""
     result = await session.execute(
         _TOUCH, {'project': project, 'video_key': video_key, 'mode': mode}

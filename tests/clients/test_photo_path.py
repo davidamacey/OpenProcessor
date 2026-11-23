@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -24,6 +25,7 @@ from src.clients.photo_path import (
     get_photo_path_client,
     key_path,
     originals_dir,
+    tracks_read_timeout,
 )
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config import curation_accessors
@@ -31,6 +33,7 @@ from src.config.curation import CurationConfig
 from src.config.env import EnvError
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
+from src.domain.gps_track import AudioStreamFacts, FileTracks, VideoStreamFacts
 
 
 if TYPE_CHECKING:
@@ -531,3 +534,133 @@ def test_the_client_needs_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
     assert get_photo_path_client() is get_photo_path_client()
     assert get_photo_path_client().base_url == 'http://api:8001'
+
+
+# ------------------------------------------------------------------ the tracks call
+
+
+def _tracks_document(**overrides: Any) -> dict[str, Any]:
+    document: dict[str, Any] = {
+        'has_track': True,
+        'device': 'GoPro HERO10',
+        'content_identifier': None,
+        'streams': {
+            'duration_s': 12.5,
+            'width': 1920,
+            'height': 1080,
+            'frame_rate': 29.97,
+            'rotation_deg': 0,
+            'container': 'mp4',
+            'video': {
+                'fourcc': 'hvc1',
+                'codec_string': 'hvc1.2.4.L30.90',
+                'bit_depth': 10,
+                'transfer': 'hlg',
+            },
+            'audio': {'fourcc': 'mp4a', 'codec_string': 'mp4a.40.2'},
+        },
+        'segments': [
+            {
+                'points': [
+                    {
+                        't_utc': '2023-10-10T12:00:00.000Z',
+                        't_media_s': 8.0,
+                        'lat': 48.0,
+                        'lon': 11.0,
+                        'alt_m': 500.0,
+                        'speed_mps': 1.5,
+                        'heading_deg': None,
+                    }
+                ]
+            }
+        ],
+    }
+    return {**document, **overrides}
+
+
+@pytest.mark.asyncio
+async def test_tracks_sends_one_key_and_builds_the_typed_answer() -> None:
+    seen: list[Any] = []
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        seen.append(body)
+        return [{'key': k, 'tracks': _tracks_document()} for k in body['keys']]
+
+    got = await _client(_echo(results)).tracks('source/source_root/trip/gopro.mp4', 1024)
+    assert seen == [{'keys': [photo_path.rust_key('source/source_root/trip/gopro.mp4')]}]
+    assert isinstance(got, FileTracks)
+    assert got.streams.video == VideoStreamFacts('hvc1', 'hvc1.2.4.L30.90', 10, 'hlg')
+    assert got.streams.audio == AudioStreamFacts('mp4a', 'mp4a.40.2')
+    fix = got.segments[0][0]
+    assert fix.t_utc == datetime(2023, 10, 10, 12, 0, tzinfo=UTC)
+    assert (fix.t_media_s, fix.lat, fix.speed_mps, fix.heading_deg) == (8.0, 48.0, 1.5, None)
+
+
+@pytest.mark.asyncio
+async def test_tracks_turns_an_item_error_into_a_value() -> None:
+    client = _client(
+        _echo(
+            lambda b: [
+                {'key': k, 'error': {'kind': 'too_large', 'detail': '54 segments'}}
+                for k in b['keys']
+            ]
+        )
+    )
+    got = await client.tracks('source/source_root/a.mp4', 1)
+    assert got == PhotoPathError(
+        key='source/source_root/a.mp4', kind='too_large', detail='54 segments'
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'document',
+    [
+        {**_tracks_document(), 'surprise': 1},
+        {k: v for k, v in _tracks_document().items() if k != 'device'},
+        _tracks_document(streams={**_tracks_document()['streams'], 'extra': 1}),
+    ],
+)
+async def test_an_unknown_or_missing_key_in_the_tracks_answer_is_a_call_error(
+    document: dict[str, Any],
+) -> None:
+    client = _client(_echo(lambda b: [{'key': k, 'tracks': document} for k in b['keys']]))
+    with pytest.raises(PhotoPathCallError, match='tracks answer'):
+        await client.tracks('source/source_root/a.mp4', 1)
+
+
+def test_the_tracks_read_timeout_follows_the_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S', raising=False)
+    monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S', raising=False)
+    margin = photo_path.TRACKS_READ_MARGIN_SECONDS
+    assert tracks_read_timeout(0) == 30 + margin
+    assert tracks_read_timeout(2 * 1024**3) == 150 + margin
+    assert tracks_read_timeout(10**15) == 4 * 3600 + margin
+    monkeypatch.setenv('OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S', '5')
+    monkeypatch.setenv('OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S', '10')
+    assert tracks_read_timeout(1024**3) == 15 + margin
+
+
+@pytest.mark.asyncio
+async def test_tracks_waits_as_long_as_the_size_says(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_BASE_S', raising=False)
+    monkeypatch.delenv('OP_EXIFTOOL_TRACKS_TIMEOUT_PER_GB_S', raising=False)
+    timeouts: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions['timeout']['read'])
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'key': k, 'tracks': _tracks_document()}
+                    for k in json.loads(request.content)['keys']
+                ]
+            },
+        )
+
+    client = _client(handler)
+    await client.tracks('source/source_root/small.mp4', 0)
+    await client.tracks('source/source_root/big.mp4', 4 * 1024**3)
+    assert timeouts == [tracks_read_timeout(0), tracks_read_timeout(4 * 1024**3)]
+    assert timeouts[1] > timeouts[0]

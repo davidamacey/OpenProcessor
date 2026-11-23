@@ -7,7 +7,8 @@ the finer detail; ``store`` changes nothing. The rule is the one ingest applies
 The step walks the project's photos in key order, one transaction a page: it locks the page's
 located capture rows, rewrites the ones the policy does not allow through
 ``store_states(capture=...)`` (the ``located`` count moves with them) and a re-run writes nothing.
-Its record is counts only: no coordinate, image id or path is returned, logged or audited.
+At the end of the walk the project's GPS tracks follow the same policy (``drop`` deletes them,
+``store_coarse`` thins and rounds them: ``purge_tracks``). Its record is counts only: no coordinate, image id or path is returned, logged or audited.
 
 Another process may serve the previous policy for up to ``POLICY_CACHE_TTL_S`` after a switch, so
 the step waits that long (once per run) before it starts; a photo written by such a process in the
@@ -24,6 +25,7 @@ from src.db.repos.state import store_states
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.location_policy import apply_location_policy
 from src.services.curation.location_policy_store import POLICY_CACHE_TTL_S
+from src.services.library.metadata.tracks import purge_tracks
 
 
 if TYPE_CHECKING:
@@ -87,6 +89,9 @@ async def purge_page(
     """One page of the walk, in the caller's transaction."""
     keys = await photo_page(session, project_id, after_photo_key=after_photo_key, limit=PURGE_BATCH)
     if not keys:
+        await purge_tracks(
+            session, project_id, policy
+        )  # the end of the walk: tracks follow the photos
         return PageCounts(None, 0)
     changed = [
         kept

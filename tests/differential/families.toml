@@ -56,6 +56,7 @@ slice = "R4"
 paths = [
   "GET /curation/projects/{project}/crops/*",
   "/curation/projects/{project}/images/*",
+  "/curation/projects/{project}/library/*",
   "/curation/projects/{project}/map/*",
   "/curation/projects/{project}/table/*",
   "/curation/projects/{project}/viz/*",

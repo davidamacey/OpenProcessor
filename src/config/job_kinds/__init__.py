@@ -15,6 +15,7 @@ from src.config.job_kinds import (
     gpu_train,
     infra,
     library_erasure,
+    library_scan,
     library_video,
     near_dup,
     near_dup_core,
@@ -48,6 +49,7 @@ _MODULES = (
     record_derived,
     library_erasure,
     library_video,
+    library_scan,
 )
 
 

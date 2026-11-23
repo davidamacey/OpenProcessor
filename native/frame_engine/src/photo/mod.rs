@@ -494,7 +494,7 @@ where
             .await?;
         later.finish(&mut work, &runs, &self.dictionary).await?;
         let mut outputs = ordered(plan, size, source.frame, work.answers.out);
-        outputs.extend(work.derived.map(DerivedWork::into_output));
+        outputs.extend(work.derived.into_iter().flat_map(DerivedWork::into_outputs));
         Ok(PhotoAnswer {
             status: "ok".into(),
             decode_route: source.decode_route,

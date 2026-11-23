@@ -9,6 +9,7 @@ pub mod forget_originals;
 pub mod items;
 pub mod keep;
 pub mod land;
+pub mod tracks;
 pub mod wire;
 
 use axum::Router;
@@ -24,5 +25,6 @@ pub fn router(state: &AppState) -> Router {
         .merge(forget_originals::route())
         .merge(keep::route())
         .merge(land::route())
+        .merge(tracks::routes())
         .with_state(state.clone())
 }

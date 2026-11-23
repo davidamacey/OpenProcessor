@@ -155,6 +155,21 @@ class RootedStore:
     def local_path(self, key: str) -> Path:
         return self.local_path_for(key)
 
+    def reserve_path(self, key: str) -> Path:
+        """The path of a writable ``key`` for a tool that writes the file itself, with its folder
+        made. Refused like every write: a read-only root, or a ``store`` kind that is not writable."""
+        store, rel = self._route(key, write=True)
+        return store.reserve_path(rel)
+
+    def commit(self, part_key: str, final_key: str) -> None:
+        """Rename a finished file to its final key. Both keys are writable and in the same root, so a
+        reader sees the whole file or none."""
+        part_store, part_rel = self._route(part_key, write=True)
+        final_store, final_rel = self._route(final_key, write=True)
+        if part_store is not final_store:
+            raise ValueError(f'a commit stays in one root: {part_key!r} -> {final_key!r}')
+        part_store.commit(part_rel, final_rel)
+
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
     roots = {

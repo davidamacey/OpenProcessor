@@ -1,0 +1,108 @@
+"""The videos a library's source scan found (``library_videos``) and their embedded tracks.
+
+Every function takes a session inside ``project_tx`` and never commits. A video is one row per
+``(project_id, content_key)`` (``uq_library_videos_content_key``); the scan uses the video's
+storage key as its ``content_key`` (no byte of a video is read to name it). The reads of the
+scan are by set: the rows of a chunk of files in one statement.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+from src.db.models.library import LibraryVideo, MediaTrack
+from src.db.repos.upserts import any_of
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
+@dataclass(frozen=True)
+class KnownVideo:
+    """What the scan needs to tell an unchanged file from a changed one."""
+
+    video_key: int
+    size_bytes: int
+    scanned_at: dt.datetime
+
+
+@dataclass(frozen=True)
+class NewVideo:
+    """One video as a scan reads it; ``content_key`` and ``path`` are the file's storage key."""
+
+    content_key: str
+    path: str
+    size_bytes: int
+    duration_s: float | None
+    codec: str | None
+    width: int | None
+    height: int | None
+    capture: dict[str, Any] | None
+    has_track: bool
+    start_utc: dt.datetime | None
+    end_utc: dt.datetime | None
+    container: str | None
+    codec_string: str | None
+    audio_codec: str | None
+    bit_depth: int | None
+    transfer: str | None
+    frame_rate: float | None
+    rotation_deg: int | None
+
+
+_REPLACED = (
+    'path', 'size_bytes', 'duration_s', 'codec', 'width', 'height', 'capture', 'has_track',
+    'start_utc', 'end_utc', 'container', 'codec_string', 'audio_codec', 'bit_depth', 'transfer',
+    'frame_rate', 'rotation_deg',
+)  # fmt: skip
+
+
+async def known_videos(
+    session: AsyncSession, project_id: uuid.UUID, content_keys: Sequence[str]
+) -> dict[str, KnownVideo]:
+    """The rows of these files by ``uq_library_videos_content_key``, keyed by ``content_key``."""
+    if not content_keys:
+        return {}
+    rows = await session.execute(
+        select(
+            LibraryVideo.content_key,
+            LibraryVideo.video_key,
+            LibraryVideo.size_bytes,
+            LibraryVideo.scanned_at,
+        ).where(
+            LibraryVideo.project_id == project_id, any_of(LibraryVideo.content_key, content_keys)
+        )
+    )
+    return {r.content_key: KnownVideo(r.video_key, r.size_bytes, r.scanned_at) for r in rows}
+
+
+async def upsert_video(session: AsyncSession, project_id: uuid.UUID, video: NewVideo) -> int:
+    """Store the video, or replace what a changed file's earlier scan stored; the key of its row.
+
+    ``source_state`` goes back to ``present`` and ``scanned_at`` to now: the file was just read."""
+    values = {'project_id': project_id, **video.__dict__}
+    insert = pg_insert(LibraryVideo).values(values)
+    statement = insert.on_conflict_do_update(
+        constraint='uq_library_videos_content_key',
+        set_={
+            **{name: insert.excluded[name] for name in _REPLACED},
+            'source_state': 'present',
+            'scanned_at': dt.datetime.now(dt.UTC),
+        },
+    ).returning(LibraryVideo.video_key)
+    return int((await session.execute(statement)).scalar_one())
+
+
+async def delete_embedded_tracks(session: AsyncSession, video_key: int) -> None:
+    """The embedded tracks of a video (their points go with them, ``ON DELETE CASCADE``): a
+    re-scan writes the file's tracks again."""
+    await session.execute(delete(MediaTrack).where(MediaTrack.video_key == video_key))

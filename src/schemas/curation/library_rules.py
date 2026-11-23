@@ -1,0 +1,179 @@
+"""Wire models of the library's saved rules: ``library_rule/1``, its served schema, smart albums and
+the preview of an unsaved rule.
+
+Spec: ``10_p2a1_organise.md`` section 3 (the rule grammar), with chapter 4's ``INTERFACE.md`` winning
+where they differ. The shared bases, examples and ``PhotoTile`` come from ``library_organise``; the
+conventions are its own (requests forbid unknown fields, answers mark every field required, one
+example per model). ``WIRE_MODELS`` is every model of the file; the exporter writes them into
+``contracts/openapi/library_models.json``.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import Field
+
+from src.schemas.curation.library_organise import (
+    WIRE_BASES,
+    CountedPage,
+    LibraryResponse,
+    LibraryWire,
+    PhotoTile,
+    collect_wire_models,
+    example,
+    page_example,
+    sample,
+)
+
+
+SmartAlbumKind = Literal['smart_album', 'saved_search']
+RuleMatch = Literal['all', 'any', 'none']
+
+RuleValue = bool | int | float | str | list[bool | int | float | str] | list[list[float]]
+
+
+class RuleCondition(LibraryWire):
+    """One test of a rule: a field, an operator the schema lists for it, a value."""
+
+    model_config = example(field='favourite', op='is', value=True)
+
+    field: str
+    op: str
+    value: RuleValue
+
+
+class RuleGroup(LibraryWire):
+    model_config = example(
+        group={
+            'match': 'none',
+            'rules': [{'field': 'class_name', 'op': 'contains_any', 'value': ['car']}],
+        }
+    )
+
+    group: LibraryRule
+
+
+class LibraryRule(LibraryWire):
+    """``library_rule/1``: nested all, any or none; the schema route gives the limits."""
+
+    model_config = example(
+        match='all',
+        rules=[
+            {'field': 'taken_at', 'op': 'between', 'value': ['2019-06-01', '2019-08-31']},
+            sample(RuleCondition),
+        ],
+    )
+
+    match: RuleMatch
+    rules: list[RuleCondition | RuleGroup] = Field(min_length=1)
+
+
+RuleGroup.model_rebuild()
+LibraryRule.model_rebuild()
+
+
+class RuleFieldSpec(LibraryResponse):
+    model_config = example(
+        field='class_name',
+        label='Objects',
+        value_kind='string_list',
+        operators=['contains_any', 'contains_all', 'contains_none'],
+        value_source_url='/curation/projects/holiday/library/facets?fields=class_name',
+    )
+
+    field: str
+    label: str
+    value_kind: str
+    operators: list[str]
+    value_source_url: str | None = Field(description='Where the choices of the value come from.')
+
+
+class RuleSchema(LibraryResponse):
+    model_config = example(
+        version='library_rule/1', fields=[sample(RuleFieldSpec)], max_depth=3, max_conditions=50
+    )
+
+    version: Literal['library_rule/1']
+    fields: list[RuleFieldSpec]
+    max_depth: int
+    max_conditions: int
+
+
+class RuleInvalidDetail(LibraryResponse):
+    """The ``detail`` of ``422 rule_invalid``."""
+
+    model_config = example(error='rule_invalid', message='unknown operator', path='rules[1].op')
+
+    error: Literal['rule_invalid']
+    message: str
+    path: str = Field(description='The JSON path of the first fault.')
+
+
+class SmartAlbumWrite(LibraryWire):
+    model_config = example(
+        title='Summer favourites', kind='smart_album', rule=sample(LibraryRule), pinned=False
+    )
+
+    title: str = Field(min_length=1, max_length=200)
+    kind: SmartAlbumKind
+    rule: LibraryRule
+    pinned: bool = False
+
+
+class SmartAlbum(LibraryResponse):
+    model_config = example(
+        smart_album_id='7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21',
+        title='Summer favourites',
+        kind='smart_album',
+        rule=sample(LibraryRule),
+        pinned=False,
+        count=52,
+        count_capped=False,
+        count_unknown=False,
+        cover_url=None,
+        revision=1,
+    )
+
+    smart_album_id: str
+    title: str
+    kind: SmartAlbumKind
+    rule: LibraryRule
+    pinned: bool
+    count: int
+    count_capped: bool = False
+    count_unknown: bool = Field(
+        default=False, description='The count timed out; `count` means nothing.'
+    )
+    cover_url: str | None
+    revision: int
+
+
+class SmartAlbums(CountedPage):
+    model_config = page_example(smart_albums=[sample(SmartAlbum)])
+
+    smart_albums: list[SmartAlbum]
+
+
+class RulePreviewRequest(LibraryWire):
+    model_config = example(rule=sample(LibraryRule))
+
+    rule: LibraryRule
+
+
+class RulePreview(LibraryResponse):
+    """Count and first page of an unsaved rule."""
+
+    model_config = example(
+        count=52, count_capped=False, count_unknown=False, photos=[sample(PhotoTile)]
+    )
+
+    count: int
+    count_capped: bool = False
+    count_unknown: bool = Field(
+        default=False, description='The count timed out; `count` means nothing.'
+    )
+    photos: list[PhotoTile]
+
+
+WIRE_MODELS = collect_wire_models(__name__, globals(), WIRE_BASES)

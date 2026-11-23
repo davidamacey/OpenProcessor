@@ -112,7 +112,7 @@ const fn days_in_month(year: i64, month: i64) -> i64 {
 
 /// Days since 1970-01-01: Howard Hinnant's `days_from_civil`
 /// (<https://howardhinnant.github.io/date_algorithms.html#days_from_civil>).
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y - era * 400;
@@ -123,7 +123,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 }
 
 /// The year, month, day, hour, minute and second of a second count (Hinnant's `civil_from_days`).
-fn civil(seconds: i64) -> (i64, i64, i64, i64, i64, i64) {
+pub(crate) fn civil(seconds: i64) -> (i64, i64, i64, i64, i64, i64) {
     let z = seconds.div_euclid(SECONDS_PER_DAY) + DAYS_TO_UNIX_EPOCH;
     let rest = seconds.rem_euclid(SECONDS_PER_DAY);
     let era = z.div_euclid(146_097);

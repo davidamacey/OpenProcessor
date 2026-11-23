@@ -27,6 +27,14 @@ class LocalFsStore:
     def local_path(self, key: str) -> Path:
         return self._root.joinpath(*_segments(key))
 
+    def reserve_path(self, key: str) -> Path:
+        path = self.local_path(key)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def commit(self, part_key: str, final_key: str) -> None:
+        self.local_path(part_key).replace(self.local_path(final_key))
+
     def open_read(self, key: str) -> BinaryIO:
         return self.local_path(key).open('rb')
 

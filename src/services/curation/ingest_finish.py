@@ -65,10 +65,10 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from src.core.logging import get_logger
-from src.domain.embedding_spaces import Target
 from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.ingest_index import commit_group
+from src.services.curation.ingest_library import encoder_targets
 from src.services.curation.ingest_models import (
     ERROR_KIND_DATABASE_BUSY,
     ERROR_KIND_DETECTOR_INFER,
@@ -236,7 +236,7 @@ async def finish_photos(
     """Ingest ``jobs`` and answer one result per job, in order (see the module docstring)."""
     if not jobs:
         return []
-    await require_encoder_for(Target.ITEM)
+    await require_encoder_for(*encoder_targets())
     require_engine_stage(service)
     ready = await engine_ready(service)
     flow = _Flow(results=[None] * len(jobs))

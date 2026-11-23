@@ -62,10 +62,12 @@ def route_params(slug: str) -> dict[str, str]:
         'node_path': 'r10000',
         'source_id': 'src_unknown00',
         'op_id': 'lop_20260101T000000000000_abcdef',
+        # a library file role ({L} routes; the library world maps its own rows, _library_world.py)
+        'role': 'edited',
         # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
         **{
             name: str(uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-{name}'))
-            for name in ('partition_id', 'group_id', 'decision_id', 'cluster_uid')
+            for name in ('partition_id', 'group_id', 'decision_id', 'cluster_uid', 'smart_album_id')
         },
     }
 

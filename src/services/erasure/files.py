@@ -5,8 +5,10 @@ An entry is ``<kind>:<value>``. ``derived:<image id>`` names the photo's crops a
 ``sidecars/<root name>/<relative path>.xmp``), ``original:<key>`` an uploaded original a deleted row
 named (``store/projects/<project key>/originals/<xx>/<sha256>``; whether another row still names it
 is decided at the file step, under the lock) and ``upload:<key>`` a dataset-import or combine copy
-under the project's uploads folder (``source/project_state/<slug>/uploads/...``). A file read in
-place from a source folder has no entry: it is never touched.
+under the project's uploads folder (``source/project_state/<slug>/uploads/...``).
+``face:<image id>/<box id>`` names every cached crop of one erased face of a person (chapter 1
+section 7: ``crops/<box id>_<variant>.jpg`` under the photo's image id; the photo stays). A file read
+in place from a source folder has no entry: it is never touched.
 """
 
 from __future__ import annotations
@@ -23,11 +25,12 @@ from src.db.repos import erasure as repo
 from src.db.repos.erasure import JobRow
 from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, project_tx
+from src.domain.derived_keys import box_id
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
 
     from src.clients.storage.roots import RootedStore
     from src.db.repos.projects import ProjectRow
@@ -36,6 +39,7 @@ DERIVED = 'derived'
 SIDECAR = 'sidecar'
 ORIGINAL = 'original'
 UPLOAD = 'upload'
+FACE = 'face'
 _SOURCE = 'source/'
 _SIDECARS = 'sidecars/'
 _ORIGINAL_KEY = re.compile(
@@ -89,6 +93,11 @@ def chunk_entries(
     return list(dict.fromkeys(entries))
 
 
+def face_entries(faces: Iterable[tuple[uuid.UUID, Sequence[float]]]) -> list[str]:
+    """The pending entries of a person's erased faces, given as (image id, normalised box)."""
+    return list(dict.fromkeys(f'{FACE}:{image.hex}/{box_id(box)}' for image, box in faces))
+
+
 GROUP = 512
 """Original entries per locked transaction: the front client's batch (``photo_path.MAX_ITEMS``)."""
 
@@ -105,6 +114,8 @@ class Pending:
     """entry -> (key, SHA-256 hex)"""
     uploads: dict[str, str] = field(default_factory=dict)
     """entry -> key"""
+    faces: dict[str, tuple[str, str]] = field(default_factory=dict)
+    """entry -> (image id, box id)"""
 
 
 def split_entries(entries: Iterable[str], project_key: int) -> Pending:
@@ -118,6 +129,9 @@ def split_entries(entries: Iterable[str], project_key: int) -> Pending:
             pending.sidecars[entry] = value
         elif kind == UPLOAD:
             pending.uploads[entry] = value
+        elif kind == FACE and '/' in value:
+            image, _, box = value.partition('/')
+            pending.faces[entry] = (image, box)
         elif kind == ORIGINAL and (sha := original_sha(value, project_key)) is not None:
             pending.originals[entry] = (value, sha)
         else:
@@ -171,6 +185,12 @@ async def remove_pending(
     if pending.derived:
         await client.forget_derived(project.lock_key, sorted(set(pending.derived.values())))
         row = await _clear(project, row, pending.derived, len(pending.derived))
+    if pending.faces:
+        boxes: dict[str, list[str]] = {}
+        for image, box in sorted(set(pending.faces.values())):
+            boxes.setdefault(image, []).append(box)
+        await client.forget_derived(project.lock_key, boxes=boxes)
+        row = await _clear(project, row, pending.faces, len(pending.faces))
     if pending.sidecars:
         await client.forget_derived(project.lock_key, paths=sorted(set(pending.sidecars.values())))
         row = await _clear(project, row, pending.sidecars, len(pending.sidecars))

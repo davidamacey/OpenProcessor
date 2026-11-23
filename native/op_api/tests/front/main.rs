@@ -37,6 +37,8 @@ mod photo_forget_originals;
 #[cfg(test)]
 mod photo_keep;
 #[cfg(test)]
+mod photo_tracks;
+#[cfg(test)]
 mod serving;
 #[cfg(test)]
 mod shape;

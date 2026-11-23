@@ -182,7 +182,7 @@ async def test_undo_removes_only_import_labels_and_keeps_human_edits(
     assert survivor['import_ids'] == []
     assert report.classes_deprecated == ['truck']
     assert h.registry.get(created_truck).deprecated is True
-    assert report.images_kept == 3  # undo keeps every photo; no photo-delete service yet (ruling 7)
+    assert report.images_kept == 3  # without remove_images an undo keeps every photo
     again = await h.undo(store.import_id, created_classes={})
     assert (again.items_deleted, again.items_restored, again.images_kept) == (0, 0, 0)
 

@@ -27,19 +27,15 @@ from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
-from src.core.logging import get_logger
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
-from src.routers._errors import server_error
+from src.routers.curation._derived_send import send_derived
 from src.schemas.curation.images import CropPreviewBox
 from src.services.curation.derived_files import (
-    DerivedBusyError,
     DerivedPhoto,
-    DerivedRenderError,
     crop_store_key,
     crop_thumbnail_store_key,
     rendition_store_key,
-    served_file,
     whole_frame_store_key,
 )
 from src.services.curation.image_serving import (
@@ -54,13 +50,10 @@ from src.services.curation.image_serving import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-
-logger = get_logger(__name__)
 
 config = get_curation_config()
 
@@ -73,7 +66,6 @@ router = APIRouter(
 
 # Shared headers for image responses — 1h cache, public.
 _IMAGE_CACHE_HEADERS = {'Cache-Control': 'public, max-age=3600'}
-_BUSY_DETAIL = 'the image engine is busy; retry shortly'
 
 _PadParam = Annotated[
     float,
@@ -113,34 +105,6 @@ def resolve_or_source_missing(path: str, root: Path) -> Path:
         raise
 
 
-def _source_missing(image_path: str) -> HTTPException:
-    return HTTPException(
-        status_code=404, detail=source_missing_detail(resolve_crop_root(image_path), image_path)
-    )
-
-
-async def _send_derived(
-    key_of: Awaitable[str], image_path: str, headers: dict[str, str], failure: str
-) -> Response:
-    """Send the derived file ``key_of`` names. A miss makes the engine write it first: the typed
-    ``source_missing`` 404 when the original is gone, 400 for a box or size the key rule refuses,
-    503 with ``Retry-After`` when the engine is busy, 500 when it could not write the file."""
-    try:
-        key = await key_of
-    except FileNotFoundError as exc:
-        raise _source_missing(image_path) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except DerivedBusyError as exc:
-        logger.warning('derived_file_busy', image_path=image_path, error=str(exc))
-        raise HTTPException(
-            status_code=503, detail=_BUSY_DETAIL, headers={'Retry-After': str(exc.retry_after)}
-        ) from exc
-    except DerivedRenderError as exc:
-        raise server_error(500, failure, exc) from exc
-    return FileResponse(served_file(key), media_type='image/jpeg', headers=headers)
-
-
 async def _photo(session: AsyncSession, image_id: str) -> tuple[DerivedPhoto, tuple[int, int]]:
     """The bound project's photo ``image_id`` as the derived-file readers take it, with its stored
     size (404 for any other id, so a photo another project holds is neither readable nor
@@ -174,7 +138,7 @@ async def image_file(
     if max_dim is None:
         path = resolve_or_source_missing(photo.image_path, resolve_crop_root(photo.image_path))
         return FileResponse(path, headers=_IMAGE_CACHE_HEADERS)
-    return await _send_derived(
+    return await send_derived(
         whole_frame_store_key(photo, max_dim),
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
@@ -193,7 +157,7 @@ async def image_thumbnail(
     """The whole frame, with its aspect kept (so a box in image coordinates lands on the same
     place): the smallest stored thumbnail whose long side is at least `size`."""
     photo, _size = await _photo(session, image_id)
-    return await _send_derived(
+    return await send_derived(
         rendition_store_key(photo, size),
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
@@ -246,7 +210,7 @@ async def crop_thumbnail(
     when it found the object."""
     del v  # a cache key for the client: the file is named by the box and the size
     photo, box, stored, _item = await _crop(session, crop_id)
-    return await _send_derived(
+    return await send_derived(
         _thumbnail_key(photo, box, size, stored),
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
@@ -304,7 +268,7 @@ async def crop_context_preview(
     headers = _preview_headers(photo.image_path, box, pad, min_side, max_side)
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=headers)
-    return await _send_derived(
+    return await send_derived(
         crop_store_key(photo, box, pad, min_side, max_side),
         photo.image_path,
         headers,
@@ -375,7 +339,7 @@ async def crop_region_thumbnail(
     headers = _region_thumbnail_headers(photo.image_path, region_bbox, size)
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=headers)
-    return await _send_derived(
+    return await send_derived(
         _thumbnail_key(photo, list(region_bbox), size, stored),
         photo.image_path,
         headers,

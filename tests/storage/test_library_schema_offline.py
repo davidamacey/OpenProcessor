@@ -303,3 +303,49 @@ def test_0019a_adds_the_machine_name_backfills_machine_entities_and_drops_it_dow
     column = Base.metadata.tables['entities'].columns['machine_name']
     assert column.nullable
     assert column.server_default is None
+
+
+def test_0019b_lets_the_erasure_job_delete_a_ready_partitions_rows_and_indexes_source_files() -> (
+    None
+):
+    """The trigger function gains the erasure guard for a DELETE only (an UPDATE of a ready
+    partition's row stays refused); the source-file index is built concurrently and the downgrade
+    drops it and restores the project-delete-only function."""
+    name = 'src.db.migrations.versions.0019b_erasure_allows'
+    module = importlib.import_module(name)
+    assert (module.revision, module.down_revision) == (
+        '0019b_erasure_allows',
+        '0019a_entity_machine_name',
+    )
+    rendered = {}
+    for step in ('upgrade', 'downgrade'):
+        buffer = io.StringIO()
+        context = MigrationContext.configure(
+            dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': buffer}
+        )
+        with Operations.context(context):
+            getattr(module, step)()
+        rendered[step] = ' '.join(buffer.getvalue().split())
+    guard = (
+        "OR (TG_OP = 'DELETE' AND (op_project_delete_allows(OLD.project_id) "
+        'OR op_erasure_allows(OLD.project_id))) THEN'
+    )
+    assert 'CREATE OR REPLACE FUNCTION cluster_children_ready_immutable()' in rendered['upgrade']
+    assert 'SECURITY DEFINER SET search_path = public, pg_temp' in rendered['upgrade']
+    assert guard in rendered['upgrade']
+    assert (
+        'CREATE INDEX CONCURRENTLY ix_ingest_source_files_image ON ingest_source_files '
+        '(source_id, image_id);'
+    ) in rendered['upgrade']
+    assert 'op_erasure_allows' not in rendered['downgrade']
+    assert (
+        "OR (TG_OP = 'DELETE' AND (op_project_delete_allows(OLD.project_id))) THEN"
+        in (rendered['downgrade'])
+    )
+    assert (
+        'DROP INDEX CONCURRENTLY IF EXISTS ix_ingest_source_files_image;' in rendered['downgrade']
+    )
+    index = Base.metadata.tables['ingest_source_files'].indexes
+    assert {(i.name, tuple(c.name for c in i.columns)) for i in index} >= {
+        ('ix_ingest_source_files_image', ('source_id', 'image_id'))
+    }

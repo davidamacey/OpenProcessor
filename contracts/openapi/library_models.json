@@ -1446,6 +1446,17 @@
               },
               "type": "array"
             },
+            "propertyNames": {
+              "enum": [
+                "year",
+                "class_name",
+                "place_country",
+                "camera_model",
+                "lens_model",
+                "keyword",
+                "person"
+              ]
+            },
             "title": "Fields",
             "type": "object"
           }
@@ -2952,7 +2963,7 @@
       },
       "LibrarySelection": {
         "additionalProperties": false,
-        "description": "The photos an act applies to: named ids, or all a filter matches. Never an exclusion list.",
+        "description": "The photos an act applies to: named ids, all a filter (and its buckets) matches, or both at\nonce (their union, one operation). Never an exclusion list.",
         "examples": [
           {
             "image_ids": [
@@ -6499,6 +6510,7 @@
           {
             "count": 52,
             "count_capped": false,
+            "count_unknown": false,
             "photos": [
               {
                 "alt": "Photo of 14 June 2019 in Lisbon",
@@ -6527,6 +6539,12 @@
             "title": "Count Capped",
             "type": "boolean"
           },
+          "count_unknown": {
+            "default": false,
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
+            "type": "boolean"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/PhotoTile"
@@ -6538,6 +6556,7 @@
         "required": [
           "count",
           "count_capped",
+          "count_unknown",
           "photos"
         ],
         "title": "RulePreview",
@@ -7300,6 +7319,7 @@
           {
             "count": 52,
             "count_capped": false,
+            "count_unknown": false,
             "cover_url": null,
             "kind": "smart_album",
             "pinned": false,
@@ -7334,6 +7354,12 @@
           "count_capped": {
             "default": false,
             "title": "Count Capped",
+            "type": "boolean"
+          },
+          "count_unknown": {
+            "default": false,
+            "description": "The count timed out; `count` means nothing.",
+            "title": "Count Unknown",
             "type": "boolean"
           },
           "cover_url": {
@@ -7383,6 +7409,7 @@
           "pinned",
           "count",
           "count_capped",
+          "count_unknown",
           "cover_url",
           "revision"
         ],
@@ -7457,6 +7484,7 @@
               {
                 "count": 52,
                 "count_capped": false,
+                "count_unknown": false,
                 "cover_url": null,
                 "kind": "smart_album",
                 "pinned": false,

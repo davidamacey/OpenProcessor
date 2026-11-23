@@ -90,7 +90,9 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('dataset_import_images', 'photo_key', 'set_null', 'photos'),
     # no foreign key by design (the key is a text id, or a table that must not cascade): deleted by key
     Entry('vector_gaps', 'subject_key', 'explicit'),
-    # pending per-photo count deltas: the compactor would otherwise apply them to a photo that is gone
+    # pending per-photo count deltas: listed so the catalogue test knows the table; the runner
+    # writes no statement on it, they leave through the compactor (sum_compact.compact_batch drops
+    # the deltas of a photo that is gone)
     Entry('sum_deltas', 'photo_key', 'explicit'),
     Entry('entity_edges', 'subject_key', 'explicit'),
     Entry('membership_state', 'subject_key', 'explicit'),
@@ -107,19 +109,33 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('claims', 'subject_pair_id', 'explicit'),
 )
 
-# Files a subject owns that are not rows (15a section 8); the job lists them and deletes each.
+# Files a subject owns that are not rows (15a section 8). The runner removes the first two after
+# the rows commit: derived files, face crops and sidecar copies through forget_derived, an uploaded
+# original through forget_originals under the original's lock, a dataset-import or combine copy
+# through RootedStore.delete_upload. The last three exist only in a workspace (a library exports no
+# dataset, freezes no holdout and trains no model): the rows naming the photo go, the files outlive
+# it and are not rewritten (owner question 2: remove such an export whole in a later lane).
 FILES = (
     'the original and bundle members when the project owns them (uploads); a source root read in place is never written',
-    'crop and thumbnail cache entries',
-    'exports (dataset_exports)',
-    'the holdout snapshot (holdout_freezes.snapshot_storage_key), rewritten without the photo',
-    'training data copies under each run artifact_prefix',
+    'derived files: thumbnails, previews, face crops and sidecar copies',
+    'exports (dataset_exports): the file stays, its dataset_export_photos rows go',
+    'the holdout snapshot (holdout_freezes.snapshot_storage_key): not rewritten',
+    'training data copies under each run artifact_prefix: not rewritten',
 )
+
+# Plate and identity text (chapter 5): tables whose every row of a project goes when the project's
+# identity text is purged, as (table, key column) with the key the chunks are taken in. Empty in
+# chapter 4; later chapters append their own tables and nothing else.
+IDENTITY_TEXT_TABLES: tuple[Entry, ...] = ()
 
 # Deliberately kept (plan 15 section 13, open for the owner): a model trained on an erased photo keeps what it learned.
 NOT_ERASED = ('models', 'model_engines', 'run checkpoints')
 
-# Rows that name wire ids inside a document: deleted by entry, not by key column.
+# Rows that name wire ids inside a document, never scanned by key column: label_operations.params of
+# a person's operations (person_edit, person_merge, person_split, face_confirm) go with the person;
+# a library photo operation's params hold keys and counts, no names, and stay; events.payload has
+# no index on the payload and leaves within EVENTS_MAX_AGE (24 hours); jobs.params of an erasure
+# job hold keys and ids only.
 DOCUMENT_REFERENCES = ('events.payload', 'jobs.params', 'label_operations.params')
 
 

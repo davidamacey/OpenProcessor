@@ -214,4 +214,45 @@ async def replace_item_lines(
     await put_line_text(session, words)
 
 
-__all__ = ['PUT_CHUNK', 'put_box_text', 'put_line_text', 'replace_item_lines']
+__all__ = ['PUT_CHUNK', 'put_box_text', 'put_line_text', 'put_photo_text', 'replace_item_lines']
+
+
+async def put_photo_text(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    analyser_id: int,
+    lines: Mapping[int, Sequence[Mapping[str, Any]]],
+) -> None:
+    """Replace each photo's whole-photo OCR lines (``text_lines`` rows with no ``item_key``) with
+    ``lines`` (``text``, ``box_norm``, ``polygon``, ``det_score``, ``rec_score`` in reading order,
+    numbered by their place in the list): the old lines are deleted by ``ix_text_lines_photo_key``,
+    the new ones inserted in one statement. The crop lines of the photo's items are not touched.
+    The caller refreshes the photo's search row (:mod:`src.db.repos.search_copy`)."""
+    keys = sorted(lines)
+    if not keys:
+        return
+    await session.execute(
+        delete(TextLine).where(
+            TextLine.project_id == project_id,
+            any_of(TextLine.photo_key, keys),
+            TextLine.item_key.is_(None),
+        )
+    )
+    rows = [
+        {
+            'project_id': project_id,
+            'photo_key': key,
+            'item_key': None,
+            'analyser_id': analyser_id,
+            'seq': seq,
+            'text': ln['text'],
+            'box_norm': list(ln['box_norm']),
+            'polygon': None if ln.get('polygon') is None else list(ln['polygon']),
+            'det_score': ln.get('det_score'),
+            'rec_score': ln.get('rec_score'),
+        }
+        for key in keys
+        for seq, ln in enumerate(lines[key])
+    ]
+    if rows:
+        await session.execute(insert(TextLine), rows)

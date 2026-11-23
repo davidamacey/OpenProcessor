@@ -23,8 +23,9 @@ use tokio::time::timeout;
 
 /// The oldest ExifTool this driver accepts: Python's client requires the same.
 const MIN_VERSION: (u32, u32) = (12, 15);
-/// A larger answer is a fault, not a photo (ExifTool answers a few hundred bytes).
-const MAX_OUTPUT: usize = 16 * 1024 * 1024;
+/// The largest answer of a capture read: a larger one is a fault, not a photo (ExifTool answers a
+/// few hundred bytes).
+pub(super) const MAX_OUTPUT: usize = 16 * 1024 * 1024;
 const CHUNK: usize = 64 * 1024;
 const QUIT_GRACE: Duration = Duration::from_secs(5);
 const START_BOUND: Duration = Duration::from_secs(30);
@@ -38,7 +39,7 @@ pub(super) enum ChildError {
     Timeout,
     /// It closed its output or a pipe broke (it died).
     Gone,
-    /// The answer was larger than [`MAX_OUTPUT`].
+    /// The answer was larger than the request's bound.
     TooLarge,
     /// It started but is not ExifTool 12.15 or newer.
     NotExifTool,
@@ -90,7 +91,7 @@ impl Child {
             drain,
             next_id: 1,
         };
-        let answer = child.execute(&[b"-ver"], START_BOUND).await?;
+        let answer = child.execute(&[b"-ver"], START_BOUND, MAX_OUTPUT).await?;
         if parse_version(&answer).is_some_and(|v| v >= MIN_VERSION) {
             Ok(child)
         } else {
@@ -104,11 +105,13 @@ impl Child {
     }
 
     /// Send one request (`lines` are its arguments, one per line) and return what ExifTool wrote to
-    /// standard output before `{ready<n>}`. The whole exchange is bounded by `bound`.
+    /// standard output before `{ready<n>}`. The whole exchange is bounded by `bound` and the
+    /// answer by `max_output` bytes.
     pub(super) async fn execute(
         &mut self,
         lines: &[&[u8]],
         bound: Duration,
+        max_output: usize,
     ) -> Result<Vec<u8>, ChildError> {
         let id = self.next_id;
         self.next_id += 1;
@@ -125,7 +128,7 @@ impl Child {
                 .await
                 .map_err(|_| ChildError::Gone)?;
             self.stdin.flush().await.map_err(|_| ChildError::Gone)?;
-            read_until_marker(&mut self.stdout, &marker).await
+            read_until_marker(&mut self.stdout, &marker, max_output).await
         })
         .await
         .unwrap_or(Err(ChildError::Timeout))
@@ -152,7 +155,11 @@ impl Child {
     }
 }
 
-async fn read_until_marker(stdout: &mut ChildStdout, marker: &[u8]) -> Result<Vec<u8>, ChildError> {
+async fn read_until_marker(
+    stdout: &mut ChildStdout,
+    marker: &[u8],
+    max_output: usize,
+) -> Result<Vec<u8>, ChildError> {
     let mut answer = Vec::new();
     let mut chunk = vec![0_u8; CHUNK];
     loop {
@@ -168,7 +175,7 @@ async fn read_until_marker(stdout: &mut ChildStdout, marker: &[u8]) -> Result<Ve
             answer.truncate(answer.len() - marker.len());
             return Ok(answer);
         }
-        if answer.len() > MAX_OUTPUT {
+        if answer.len() > max_output {
             return Err(ChildError::TooLarge);
         }
     }

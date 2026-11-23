@@ -150,6 +150,8 @@ class IngestSourceFile(Base):
             'enqueued_at',
             postgresql_where=text("status = 'pending'"),
         ),
+        # the erasure runner's delete of a chunk's source files: the project's sources, then image_id
+        Index('ix_ingest_source_files_image', 'source_id', 'image_id'),
     )
 
     source_id: Mapped[uuid.UUID] = mapped_column(

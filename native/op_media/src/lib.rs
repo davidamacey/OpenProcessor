@@ -7,3 +7,4 @@ pub mod dimensions;
 pub mod exiftool;
 pub mod imohash;
 mod pytext;
+pub mod tracks;

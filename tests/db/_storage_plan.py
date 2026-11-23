@@ -362,6 +362,8 @@ PARTIAL_INDEXES_0017F = {'ix_item_state_held_back'}
 PARTIAL_INDEXES_0018B = {'ix_item_state_adoptable'}
 # revision 0018c: the rejected statuses of the regions queue, items with a rejected box still open
 PARTIAL_INDEXES_0018C = {'ix_item_state_region_rejected'}
+# revision 0019b (ER-a): the erasure runner's delete of a chunk's source files by image_id
+PLAIN_INDEXES_0019B = {'ix_ingest_source_files_image'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -416,6 +418,7 @@ ALL_PLAIN_INDEXES = (
         | PLAIN_INDEXES_0016B
         | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
         | PLAIN_INDEXES_0017A
+        | PLAIN_INDEXES_0019B
     )
     - DROPPED_INDEXES_0011
     - library.DROPPED_INDEXES

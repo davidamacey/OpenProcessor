@@ -164,12 +164,14 @@ A dry run is the default and writes nothing:
 ```bash
 curl -s -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/undo" \
   -H 'Content-Type: application/json' \
-  -d '{"dry_run": true, "deprecate_created_classes": true}'
+  -d '{"dry_run": true, "remove_images": true, "deprecate_created_classes": true}'
 ```
 
 The report counts items deleted, restored and kept (human-edited or shared), boxes removed,
-images kept and classes deprecated. An undo never deletes photos. With `"dry_run": false` the undo runs in the
-background; poll until `undone`.
+images deleted or kept and classes deprecated. With `remove_images` (the default) the undo
+erases, for good, the photos the import brought in that no other import, combine or person's
+label holds; the rest stay. With `"dry_run": false` the undo runs in the background; poll until
+`undone`.
 
 ## Issues
 

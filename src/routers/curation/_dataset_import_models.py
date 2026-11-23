@@ -173,6 +173,7 @@ class DatasetUndoReportWire(BaseModel):
     boxes_kept_human_edited: int = 0
     proposals_deleted: int = 0
     holdout_flags_cleared: int = 0
+    images_deleted: int = 0
     images_kept: int = 0
     classes_deprecated: list[str] = Field(default_factory=list)
     samples: dict[str, list[Any]] = Field(default_factory=dict)
@@ -244,6 +245,8 @@ class DatasetUndoRequest(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     dry_run: bool = True
+    remove_images: bool = True
+    """Erase the photos only this import holds (no other import, combine or human claim)."""
     deprecate_created_classes: bool = True
 
 

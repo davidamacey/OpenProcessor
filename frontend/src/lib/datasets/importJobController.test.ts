@@ -209,7 +209,7 @@ describe('actions', () => {
     deps.undoDatasetImport
       .mockResolvedValueOnce(undoReportFixture())
       .mockResolvedValueOnce(jobFixture({ status: 'undoing', poll_after_s: 2 }));
-    const choices = { deprecate_created_classes: false };
+    const choices = { remove_images: true, deprecate_created_classes: false };
     const report = await job.undoDryRun(choices);
     expect(report?.items_kept_human_edited).toBe(2);
     expect(deps.undoDatasetImport).toHaveBeenLastCalledWith(ID, {

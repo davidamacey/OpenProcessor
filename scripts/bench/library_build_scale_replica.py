@@ -282,8 +282,9 @@ async def settle(target: uuid.UUID) -> dict[int, int]:
     from src.db.session import async_session_factory, project_tx
     from src.domain import tallies
 
-    kinds = (tallies.KIND_TIMELINE, tallies.KIND_PHOTOS)
-    corrected = await rebuild_tallies(async_session_factory(), target, kinds=kinds)
+    corrected = await rebuild_tallies(
+        async_session_factory(), target, kinds=tallies.LIBRARY_SUMMARY_KINDS
+    )
     for _ in range(MAX_COMPACT_BATCHES):
         async with async_session_factory()() as session, project_tx(session, target):
             if not await compact_batch(session, target):

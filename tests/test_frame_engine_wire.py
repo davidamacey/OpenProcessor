@@ -491,8 +491,10 @@ def test_a_request_with_derived_answers_names_and_not_the_jpegs() -> None:
     with_derived = wire.expected_outputs(plan, derived=True)
     assert wire.CROP_JPEGS not in with_derived
     assert wire.DERIVATIVE_JPEGS not in with_derived
-    assert with_derived[-1] == wire.DERIVED_NAMES
+    assert with_derived[-2:] == (wire.DERIVED_NAMES, wire.THUMBHASH)
+    assert wire.THUMBHASH not in plain
     assert wire.OUTPUT_DATATYPES[wire.DERIVED_NAMES] == 'BYTES'
+    assert wire.OUTPUT_DATATYPES[wire.THUMBHASH] == 'BYTES'
     assert wire.INPUT_DATATYPES[wire.DERIVED] == 'BYTES'
     assert wire.DERIVED not in {n for n in wire.INPUT_DATATYPES if n not in wire.OPTIONAL_INPUTS}
 

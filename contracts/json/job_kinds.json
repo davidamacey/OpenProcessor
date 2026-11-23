@@ -507,6 +507,24 @@
       "task_name": "op.library_erasure.run"
     },
     {
+      "auto_resume": true,
+      "exclusive_group": "library_metadata_scan",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "library_metadata_scan",
+      "pausable": true,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": 600,
+      "soft_limit_s": 1800,
+      "task_name": "op.library_scan.metadata"
+    },
+    {
       "auto_resume": false,
       "exclusive_group": "library_video_cache",
       "exclusive_scope": "",

@@ -2,13 +2,41 @@
 
 from __future__ import annotations
 
-from typing import Any
+import sys
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+import psycopg
 import pytest
 
 from curation.capture_backfill_fakes import BackfillCtx, CaptureRecord, bind_backfill
+from src.db.session import async_session_factory, project_tx
+from src.domain.gps_track import TrackFix
+from src.domain.location_policy import COARSE_DECIMALS
+from src.services.library.metadata import tracks as track_service
 from src.services.source_backfill import job, location_purge
 from src.tasks.runtime.context import JobResult
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+
+if TYPE_CHECKING:
+    from fixtures.postgres import PgDatabase
+
+
+@pytest.fixture(autouse=True)
+def tracks_purged(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, str]]:
+    """The offline walks have no database: the track purge of the end of a walk is recorded, not run."""
+    calls: list[tuple[Any, str]] = []
+
+    async def record(_session: Any, project_id: Any, policy: str) -> int:
+        calls.append((project_id, policy))
+        return 0
+
+    monkeypatch.setattr(location_purge, 'purge_tracks', record)
+    return calls
 
 
 def _row(photo_key: int, lat: float | None, lon: float | None, **extra: Any) -> dict[str, Any]:
@@ -171,3 +199,126 @@ def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
         assert location_purge.within_policy(stored, policy) == capture_row(
             meta, policy, photo_key=1, analyser_id=5
         )
+
+
+@pytest.mark.asyncio
+async def test_the_end_of_the_photo_walk_purges_the_tracks_under_the_same_policy(
+    monkeypatch: pytest.MonkeyPatch, tracks_purged: list[tuple[Any, str]]
+) -> None:
+    project = uuid.uuid4()
+
+    async def no_photos(*_args: Any, **_kwargs: Any) -> list[int]:
+        return []
+
+    monkeypatch.setattr(location_purge, 'photo_page', no_photos)
+
+    counts = await location_purge.purge_page(None, project, 'store_coarse', 41)  # type: ignore[arg-type]
+
+    assert counts.last_photo_key is None
+    assert tracks_purged == [(project, 'store_coarse')]
+
+
+# --- the tracks, against PostgreSQL --------------------------------------------------------------
+
+START = datetime(2023, 10, 10, 12, 0, tzinfo=UTC)
+
+
+def _fixes(n: int) -> list[TrackFix]:
+    return [
+        TrackFix(
+            t_utc=START + timedelta(seconds=i),
+            lat=38.7234567 + i * 1e-5,
+            lon=-9.1234567,
+            alt_m=20.0,
+            speed_mps=1.5,
+            heading_deg=90.0,
+            t_media_s=float(i),
+        )
+        for i in range(n)
+    ]
+
+
+async def _store(project: uuid.UUID, name: str, n: int) -> None:
+    async with async_session_factory()() as session, project_tx(session, project):
+        await track_service.store_segments(
+            session,
+            project,
+            source_kind='gpx_file',
+            video_key=None,
+            file_name=name,
+            device=None,
+            segments=[_fixes(n)],
+            policy='store',
+        )
+
+
+async def _purge(project: uuid.UUID, policy: str) -> int:
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await track_service.purge_tracks(session, project, policy)
+
+
+def _tracks(pg: PgDatabase, project: uuid.UUID) -> list[tuple[Any, ...]]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(
+            'SELECT t.file_name, t.n_points, t.policy_applied, '
+            'array_agg(p.seq ORDER BY p.seq), count(p.seq), max(p.alt_m), min(p.lat), '
+            'min(t.min_lat), max(t.max_lat) '
+            'FROM media_tracks t LEFT JOIN media_track_points p USING (track_key) '
+            'WHERE t.project_id = %s GROUP BY t.track_key ORDER BY t.file_name',
+            (project,),
+        ).fetchall()
+
+
+@pytest.fixture
+def two_projects(pg: PgDatabase) -> tuple[uuid.UUID, uuid.UUID]:
+    from _research_seed import make_project
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return make_project(conn, f'pg-{uuid.uuid4().hex[:8]}'), make_project(
+            conn, f'po-{uuid.uuid4().hex[:8]}'
+        )
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_turning_the_policy_to_drop_deletes_the_projects_tracks_and_only_its_own(
+    pg: PgDatabase, two_projects: tuple[uuid.UUID, uuid.UUID]
+) -> None:
+    mine, theirs = two_projects
+    await _store(mine, 'a.gpx', 10)
+    await _store(theirs, 'b.gpx', 10)
+
+    assert await _purge(mine, 'drop') == 1
+
+    assert _tracks(pg, mine) == []
+    assert len(_tracks(pg, theirs)) == 1
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_store_coarse_thins_rounds_and_renumbers_and_a_second_run_changes_nothing(
+    pg: PgDatabase, two_projects: tuple[uuid.UUID, uuid.UUID]
+) -> None:
+    mine, theirs = two_projects
+    await _store(mine, 'a.gpx', 120)
+    await _store(theirs, 'b.gpx', 120)
+
+    assert await _purge(mine, 'store_coarse') == 1
+    name, n_points, applied, seqs, stored, altitude, lowest, box_low, box_high = _tracks(pg, mine)[
+        0
+    ]
+
+    assert (name, applied) == ('a.gpx', 'store_coarse')
+    assert n_points == stored == 5, 'one point per 30 s of 120 s, and the last'
+    assert seqs == [0, 1, 2, 3, 4], 'renumbered from 0, so n_points - 1 is the last seq'
+    assert altitude is None
+    assert lowest == round(38.7234567, COARSE_DECIMALS)
+    assert box_low == lowest
+    assert box_high >= box_low
+    untouched = _tracks(pg, theirs)[0]
+    assert (untouched[1], untouched[2], untouched[5]) == (120, 'store', 20.0)
+
+    assert await _purge(mine, 'store_coarse') == 0
+    assert await _purge(mine, 'store') == 0

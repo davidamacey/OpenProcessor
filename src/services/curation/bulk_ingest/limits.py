@@ -20,6 +20,17 @@ MAX_CONCURRENCY = 32
 # Files one claim takes from the queue (``FOR UPDATE SKIP LOCKED``).
 CLAIM_BATCH = 500
 DEFAULT_EXTENSIONS: tuple[str, ...] = ('.jpg', '.jpeg', '.png', '.heic', '.heif')
+# What a library's media pass lists (``scan_library_media``): never a photo, so the photo queue and
+# the S3 listing, which read ``DEFAULT_EXTENSIONS`` and a source's own list, never see them.
+VIDEO_EXTENSIONS: tuple[str, ...] = ('.mov', '.mp4', '.m4v', '.3gp')
+TRACK_EXTENSIONS: tuple[str, ...] = ('.gpx',)
+RAW_EXTENSIONS: tuple[str, ...] = ('.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2')
+MEMBER_EXTENSIONS: tuple[str, ...] = ('.aae', '.xmp', *RAW_EXTENSIONS)
+LIBRARY_MEDIA_EXTENSIONS: tuple[str, ...] = (
+    *VIDEO_EXTENSIONS,
+    *TRACK_EXTENSIONS,
+    *MEMBER_EXTENSIONS,
+)
 # A run whose detector or datastore is down fails every batch; stop after this many
 # in a row instead of recording the whole source as failed.
 MAX_CONSECUTIVE_FAILED_BATCHES = 5

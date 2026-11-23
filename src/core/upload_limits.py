@@ -22,6 +22,8 @@ from src.core.logging import get_request_id
 
 # Boundaries, part headers and the small form fields around the files.
 MULTIPART_OVERHEAD_BYTES = 1024 * 1024
+# A GPX file is parsed whole in memory, so it is bounded: a day of a 1 Hz logger is about 1 MB.
+GPX_MAX_BYTES = 20 * 1024 * 1024
 # `/batch` routes take whole photo libraries.
 BATCH_CEILING_BYTES = 10 * 1024 * 1024 * 1024
 

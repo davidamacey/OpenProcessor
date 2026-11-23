@@ -40,6 +40,7 @@ from src.clients.pe_encoder import (
     PE_SIZE,
     _l2_normalize,
 )
+from src.config.faces import FRAME_ENGINE_FACE_MODELS, faces_enabled
 from src.config.ingest_profiles import model_class_name
 from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
@@ -48,6 +49,12 @@ from src.domain import frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS, rendition_file_name
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.ingest_detector_items import decode_detector_answer
+from src.services.curation.ingest_library import (
+    LIBRARY_BRANCHES,
+    LibraryAnswer,
+    is_library,
+    library_answer,
+)
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
@@ -56,6 +63,8 @@ from src.services.curation.ingest_models import (
 )
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.detection.crop_quality import variance_from_sums
+from src.services.engine_inference import FACE_CONFIDENCE, face_spec, ocr_spec
+from src.services.models import model_wait
 from src.utils.class_names import normalize_class_name
 from src.utils.retry import TRITON_CALL_ERRORS
 
@@ -115,6 +124,11 @@ class GpuDecodeFrame:
     ``photos.storage_key`` of a new photo."""
     grid_key: str | None = None
     """The grid thumbnail's file name when the engine answered it among ``derived_names``."""
+    thumbhash: bytes | None = None
+    """The photo's ThumbHash placeholder when the engine answered one; ``None`` when it could not
+    make one (the photo is stored without it)."""
+    library: LibraryAnswer | None = None
+    """The faces and text of a photo of a library project; ``None`` for a workspace project."""
 
     def _row(self, item: DetectedItem) -> int:
         return self.det_of[id(item)]
@@ -245,8 +259,10 @@ def require_engine_stage(service: CurationIngestService) -> None:
 
 
 async def engine_ready(service: CurationIngestService) -> bool:
-    """Whether the engine can take photos now: it is ready and the detector and PE encoder are
-    loaded in Triton (explicit model control: they are loaded here when they are not). A ready
+    """Whether the engine can take photos now: it is ready and the detector and PE encoder (for a
+    library with faces on, also the two face models) are loaded in Triton (explicit model control:
+    they are loaded here when they are not), so a model that is still loading refuses the batch
+    (503 with ``Retry-After``) and is never stored as a failed face row. A ready
     verdict is kept per detector shape per process for :data:`READY_TTL_S` seconds; a failed probe
     is not kept, and a failed engine call drops the verdicts (:func:`call_engine`)."""
     det = detector_spec(service)
@@ -257,6 +273,8 @@ async def engine_ready(service: CurationIngestService) -> bool:
         *later_detector_specs(service, embed_crops=False),
     )
     key = tuple((spec.model, spec.input_size, spec.letterbox_fill) for spec in specs)
+    face_models = sorted(FRAME_ENGINE_FACE_MODELS) if is_library() and faces_enabled() else []
+    key += tuple((model, 0, 0) for model in face_models)
     verdict = _READY.get(key)
     if verdict is not None and time.monotonic() - verdict < READY_TTL_S:
         return True
@@ -296,10 +314,12 @@ async def call_engine(
     *,
     caller: str,
     derived: wire.DerivedSpec | None = None,
+    tolerate: frozenset[str] = frozenset(),
 ) -> frame_engine.EngineAnswer | EngineFailure:
     """One frame-engine request for ``photo`` (encoded bytes, or a file the engine reads by its
     key): the answer when the image was decoded and every branch ran, else why not. With
-    ``derived`` the engine also writes that photo's crops and thumbnails to the store."""
+    ``derived`` the engine also writes that photo's crops and thumbnails to the store. A branch
+    named in ``tolerate`` may fail: the caller reads its state from the answer."""
     try:
         answer = await frame_engine.process(pool, photo, plan, boxes, derived)
     except frame_engine.EngineCallError as exc:
@@ -315,7 +335,7 @@ async def call_engine(
         return EngineFailure(OVERLOADED if exc.overloaded else CALL_FAILED, str(exc))
     if answer.status != wire.STATUS_OK:
         return EngineFailure(answer.status, f'the engine could not read the image: {answer.status}')
-    if not answer.ok:
+    if any(state != 'ok' and name not in tolerate for name, (state, _) in answer.branches.items()):
         logger.warning('frame_engine_branch_failed', caller=caller, branches=answer.branches)
         return EngineFailure(BRANCH_FAILED, f'an engine branch failed: {answer.branches}')
     return answer
@@ -367,9 +387,11 @@ def _embed_class_ids(
     return frozenset(ids)
 
 
-def ingest_engine_plan(service: CurationIngestService) -> wire.EnginePlan:
+def ingest_engine_plan(service: CurationIngestService, *, library: bool = False) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: detect, the whole-frame vector, and the crop
-    vectors unless the policy defers them (``lazy``, ``none``) or no class can be embedded."""
+    vectors unless the policy defers them (``lazy``, ``none``) or no class can be embedded. A
+    ``library`` adds the faces with their vectors (unless faces are off) and the whole-photo text,
+    each with the spec the public routes run it at."""
     det = detector_spec(service)
     if det is None:
         raise RuntimeError('the engine plan needs a one-grey letterbox fill (engine_stage_applies)')
@@ -380,6 +402,13 @@ def ingest_engine_plan(service: CurationIngestService) -> wire.EnginePlan:
         branches.append('embed_crops')
         crop_embed = crop_embed_spec()
         embed_classes = _embed_class_ids(service, service.profile)
+    faces = ocr = None
+    if library:
+        if faces_enabled():
+            branches += ['faces', 'face_embed']
+            faces = face_spec(FACE_CONFIDENCE)
+        branches.append('ocr')
+        ocr = ocr_spec()
     return wire.EnginePlan(
         branches=tuple(branches),
         detector=det,
@@ -387,6 +416,8 @@ def ingest_engine_plan(service: CurationIngestService) -> wire.EnginePlan:
         crop_embed=crop_embed,
         embed_classes=embed_classes,
         crops='inline',
+        faces=faces,
+        ocr=ocr,
         more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None),
     )
 
@@ -424,15 +455,19 @@ async def run_engine_stage(
     """The engine's products and the detected items for one photo, which the engine reads by its
     key, or why it has none. The engine writes the photo's crops and grid thumbnail to the store
     (``image_id`` names them)."""
+    library = is_library()
     answer = await call_engine(
         service.frame_engine,
         photo,
-        ingest_engine_plan(service),
+        ingest_engine_plan(service, library=library),
         caller='ingest',
         derived=ingest_derived_spec(image_id),
+        tolerate=LIBRARY_BRANCHES if library else frozenset(),
     )
     if isinstance(answer, EngineFailure):
         return answer
+    if library and (outage := await _face_outage(answer)) is not None:
+        return outage
     plan_has_crops = wire.CROP_EMBEDDINGS in answer.outputs
     out = answer.outputs
     width, height = (int(v) for v in out[wire.SIZE])
@@ -455,8 +490,25 @@ async def run_engine_stage(
         frame=frame_code,
         storage_key=photo.key,
         grid_key=_grid_name(out),
+        thumbhash=_thumbhash(out),
+        library=library_answer(answer, width, height, faces_on=faces_enabled())
+        if library
+        else None,
     )
     return EngineStaged(frame, items, answer.decode_route, errors)
+
+
+async def _face_outage(answer: frame_engine.EngineAnswer) -> EngineFailure | None:
+    """A failed face branch while the models are still loading (or Triton is unreachable) is an
+    outage, not a verdict on the photo: the photo is refused as ``engine_unavailable`` and
+    retried, so no ``failed`` face row is stored for it. A failed branch on a ready server stays
+    the branch's own failure."""
+    if not any(answer.branches.get(b, ('ok', ''))[0] != 'ok' for b in ('faces', 'face_embed')):
+        return None
+    state = await model_wait.read_models_state()
+    if state.all_ready:
+        return None
+    return EngineFailure(CALL_FAILED, state.summary())
 
 
 def _grid_name(out: dict[str, Any]) -> str | None:
@@ -464,6 +516,12 @@ def _grid_name(out: dict[str, Any]) -> str | None:
     name = rendition_file_name(GRID_RENDITION)
     written = {bytes(n).decode() for n in out.get(wire.DERIVED_NAMES, [])}
     return name if name in written else None
+
+
+def _thumbhash(out: dict[str, Any]) -> bytes | None:
+    """The placeholder's bytes when the engine answered one."""
+    items = out.get(wire.THUMBHASH)
+    return bytes(items[0]) if items is not None and len(items) else None
 
 
 def answered_frame(out: dict[str, Any]) -> int | None:

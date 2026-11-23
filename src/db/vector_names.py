@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import re
 
-from src.db.vector_ddl import SCHEMA, VectorDdlError
+from src.db.vector_ddl import SCHEMA, TARGET_CODES, VectorDdlError
 
 
-TABLE_PATTERN = re.compile(rf'^{SCHEMA}\.(v(\d+)_[ibft]_[a-z][a-z0-9_]{{2,47}})$')
+_CODES = ''.join(
+    sorted(TARGET_CODES.values())
+)  # every target's letter, the face space's 'x' included
+TABLE_PATTERN = re.compile(rf'^{SCHEMA}\.(v(\d+)_[{_CODES}]_[a-z][a-z0-9_]{{2,47}})$')
 
 
 def checked_table(qualified_name: str) -> str:

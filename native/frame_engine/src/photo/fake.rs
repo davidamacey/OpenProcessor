@@ -21,7 +21,7 @@ use super::device::{
 };
 use super::source::Origin;
 use crate::branches::crops::CropJpeg;
-use crate::branches::derivatives::{Rendered, RenditionJob};
+use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
 use crate::branches::faces::scrfd::{FPN_STRIDES, OUTPUT_NAMES};
 use crate::fault::GpuFault;
 use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER};
@@ -42,6 +42,8 @@ pub struct Script {
     pub launch_fault: Option<GpuFault>,
     /// The rendition job fails with this fault (an encode that failed).
     pub encode_fault: Option<GpuFault>,
+    /// The rendition job reads no placeholder back (a picture the card could not give).
+    pub no_placeholder: bool,
     pub panic_in_decode: bool,
     /// Model calls answer after this long.
     pub call_hold: Option<Duration>,
@@ -103,6 +105,18 @@ impl gpu_frame::DeviceRange for HostTable {
     fn byte_len(&self) -> usize {
         self.0
     }
+}
+
+/// The picture the fake reads back for a placeholder of `size`: a diagonal colour ramp, so the
+/// hash differs with the size and is not flat.
+pub fn placeholder_pixels(size: (u32, u32)) -> Pixels {
+    let (w, h) = size;
+    let rgb = (0..h)
+        .flat_map(|y| {
+            (0..w).flat_map(move |x| [(x * 255 / w.max(1)) as u8, (y * 255 / h.max(1)) as u8, 96])
+        })
+        .collect();
+    Pixels { size, rgb }
 }
 
 pub struct Frame {
@@ -413,7 +427,10 @@ impl Device for Fake {
     }
 
     fn renditions(&self, job: RenditionJob<Frame>, cancel: &CancelToken) -> JobResult<Rendered> {
-        let fault = self.script.lock().expect("script").encode_fault.clone();
+        let (fault, no_placeholder) = {
+            let script = self.script.lock().expect("script");
+            (script.encode_fault.clone(), script.no_placeholder)
+        };
         self.note(Event::Renditions(
             job.renditions
                 .iter()
@@ -431,6 +448,10 @@ impl Device for Fake {
                     .iter()
                     .map(|r| Bytes::from(format!("jpeg {:?} q{}", r.size, r.quality)))
                     .collect(),
+                placeholder: job
+                    .placeholder
+                    .filter(|_| !no_placeholder)
+                    .map(|r| placeholder_pixels(r.size)),
                 stages: vec![(DERIVATIVE_RENDER, 0.001), (DERIVATIVE_JPEG, 0.002)],
             })
         })

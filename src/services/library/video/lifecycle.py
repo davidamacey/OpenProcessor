@@ -128,9 +128,9 @@ async def view(
     return _present(row)
 
 
-async def touch(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
+async def record_play(session: AsyncSession, project: uuid.UUID, video_key: int, mode: str) -> bool:
     """Record a play (``last_played_at`` only), so the cache keeps what is being watched."""
-    return await repo.touch(session, project, video_key, mode)
+    return await repo.mark_played(session, project, video_key, mode)
 
 
 async def _read(
@@ -161,7 +161,7 @@ async def _new_attempt(
     folder = video_keys.playable_folder(project_key, source.video_id, mode, old.playable_key)
     await asyncio.to_thread(store.delete_prefix, folder)
     async with session_factory() as session, project_tx(session, project):
-        key, created = await repo.replace(
+        key, created = await repo.supersede(
             session, project, old.playable_key, source.video_key, mode
         )
     return key if created else None

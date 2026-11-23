@@ -60,6 +60,12 @@ from src.domain.tallies import Membership
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_detector_items import detector_identity
+from src.services.curation.ingest_library import (
+    LibraryPhoto,
+    encoder_targets,
+    is_library,
+    store_library,
+)
 from src.services.curation.ingest_models import (
     ERROR_KIND_BLUR,
     ERROR_KIND_BULK_INDEX,
@@ -299,10 +305,15 @@ def project_predates_record(slug: str) -> Exception:
 class _Spaces:
     item: SpaceRow
     frame: SpaceRow | None
+    face: SpaceRow | None = None
+    """A library's face space; ``None`` for a workspace project."""
 
 
-async def _write_spaces(session: AsyncSession, project: uuid.UUID, lock_key: int) -> _Spaces:
-    """The primary item and frame spaces ingest writes; refuses a project without their tables."""
+async def _write_spaces(
+    session: AsyncSession, project: uuid.UUID, lock_key: int, *, library: bool = False
+) -> _Spaces:
+    """The primary item and frame spaces ingest writes (and a library's face space); refuses a
+    project without their tables."""
     live = await list_spaces(session, project, live_only=True)
     primary = {s.target: s for s in live if s.role is Role.PRIMARY}
     item = primary.get(Target.ITEM)
@@ -310,10 +321,13 @@ async def _write_spaces(session: AsyncSession, project: uuid.UUID, lock_key: int
     if item is None:
         raise project_predates_record(slug)
     frame = primary.get(Target.FRAME)
-    wanted = [item] + ([frame] if frame is not None else [])
+    face = primary.get(Target.FACE) if library else None
+    if library and face is None:
+        raise project_predates_record(slug)
+    wanted = [item] + [s for s in (frame, face) if s is not None]
     if await missing_vector_tables(session, lock_key, wanted):
         raise project_predates_record(slug)
-    return _Spaces(item, frame)
+    return _Spaces(item, frame, face)
 
 
 def _new_photo(p: PreparedImage) -> NewPhoto | None:
@@ -497,13 +511,14 @@ def _photo_rows(
     ledger: list[LedgerEntry] = []
     for i in sorted(group.inserted):
         ctx, key = group.prepared[i].ctx, group.photo_keys[i]
+        frame = ctx.require_frame()
         derivatives.append(
             {
                 'photo_key': key,
                 'analyser_id': renditions,
-                'thumbhash': None,
+                'thumbhash': frame.thumbhash,
                 'aspect': ctx.width / ctx.height,
-                'grid_key': ctx.require_frame().grid_key,
+                'grid_key': frame.grid_key,
             }
         )
         ledger.append(LedgerEntry(key, 'renditions', renditions, 'done'))
@@ -677,6 +692,20 @@ def _new_items(
     ]
 
 
+def _library_photos(group: _Group) -> list[LibraryPhoto]:
+    """The new photos of the group with the faces and text the engine answered; a photo whose
+    frame carries no library answer gets no row (the ledger then lists it as not yet read)."""
+    photos = []
+    for i in sorted(group.inserted):
+        ctx = group.prepared[i].ctx
+        answer = ctx.require_frame().library
+        if answer is not None:
+            photos.append(
+                LibraryPhoto(group.photo_keys[i], ctx.image_id, ctx.width, ctx.height, answer)
+            )
+    return photos
+
+
 async def _store_group(
     session: AsyncSession,
     service: CurationIngestService,
@@ -686,7 +715,7 @@ async def _store_group(
 ) -> list[IndexOutcome]:
     """The group's transaction (the module text's steps, in that order)."""
     lock_key = current_project_key()
-    spaces = await _write_spaces(session, project, lock_key)
+    spaces = await _write_spaces(session, project, lock_key, library=is_library())
     context = await fold_context(session, project)
     group = _Group(prepared)
     detectors = await detector_analysers(session, service, prepared)
@@ -727,6 +756,10 @@ async def _store_group(
         ledger += [
             LedgerEntry(group.photo_keys[i], 'detector', main, 'done') for i in group.inserted
         ]
+    if spaces.face is not None:
+        ledger += await store_library(
+            session, project, lock_key, spaces.face, _library_photos(group)
+        )
     await record_ledger(session, project, ledger)
     created = set(attached.created)
     for i in sorted(group.photo_keys):
@@ -809,7 +842,7 @@ async def index_items(
     open-vocabulary run found the items; ``import_origin`` the dataset import that brought some
     of them (their box origin is its pair); ``replaces`` the earlier output of a re-run that the
     stored photo loses first."""
-    await require_encoder_for(Target.ITEM)
+    await require_encoder_for(*encoder_targets())
     prepared = await prepare_image(
         service,
         ctx,

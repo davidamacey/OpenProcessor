@@ -39,6 +39,11 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
 from src.domain import derived_keys
 from src.domain.decode_route import GPU
+from src.domain.frame_engine_branch_status import (
+    BranchState,
+    decode_branch_status,
+    encode_branch_status,
+)
 from src.domain.frame_engine_detectors import (
     DETECTOR_OUTPUTS,
     MAX_DETECTORS,
@@ -106,6 +111,9 @@ REGION_CLASSES = 'region_classes'
 REGION_COUNTS = 'region_counts'
 DERIVATIVE_JPEGS = 'derivative_jpegs'
 DERIVED_NAMES = 'derived_names'
+#: One element: the photo's ThumbHash placeholder (at most 100 bytes), made from the frame the
+#: engine holds and answered only with ``derived``; left out when the photo cannot give one.
+THUMBHASH = 'thumbhash'
 
 INPUT_DATATYPES: Mapping[str, str] = {
     IMAGE: 'BYTES',
@@ -152,6 +160,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     REGION_COUNTS: 'INT32',
     DERIVATIVE_JPEGS: 'BYTES',
     DERIVED_NAMES: 'BYTES',
+    THUMBHASH: 'BYTES',
 }
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
@@ -245,7 +254,6 @@ FRAME_RECIPES = ('whole_frame', 'whole_frame_bilinear')
 #: with plain bilinear, no fill (MobileCLIP's rule; the engine holds it, ``branches/embed.rs``).
 CROP_RECIPES = ('letterbox', 'center_crop_bilinear')
 
-BranchState = Literal['ok', 'error', 'not_run']
 UNSUPPORTED_BRANCH = 'unsupported_branch'
 MODEL_ERROR = 'model_error'
 DEPENDENCY_FAILED = 'dependency_failed'
@@ -928,33 +936,12 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
     return plan
 
 
-def encode_branch_status(states: Mapping[str, tuple[BranchState, str]]) -> str:
-    """``{name: {"status": ..., "reason": ...}}``; ``reason`` only for ``error``."""
-    out: dict[str, dict[str, str]] = {}
-    for name, (state, reason) in states.items():
-        out[name] = {'status': state, 'reason': reason} if state == 'error' else {'status': state}
-    return json.dumps(out, sort_keys=True)
-
-
-def decode_branch_status(text: str | bytes) -> dict[str, tuple[BranchState, str]]:
-    """The inverse of :func:`encode_branch_status`; raises ``ValueError`` on anything else."""
-    body = json.loads(text)
-    if not isinstance(body, dict):
-        raise ValueError('branch_status is not an object')
-    out: dict[str, tuple[BranchState, str]] = {}
-    for name, entry in body.items():
-        state = entry.get('status') if isinstance(entry, dict) else None
-        if state not in ('ok', 'error', 'not_run'):
-            raise ValueError(f'branch_status {name!r}: bad status {state!r}')
-        out[name] = (cast('BranchState', state), str(entry.get('reason', '')))
-    return out
-
-
 def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, ...]:
     """The branch tensors an ``ok`` answer to ``plan`` carries, besides the four always present.
 
     A request with ``derived`` has its crops and thumbnails written to the store, so the answer
-    leaves out ``crop_jpegs`` and ``derivative_jpegs`` and adds ``derived_names``.
+    leaves out ``crop_jpegs`` and ``derivative_jpegs`` and adds ``derived_names`` and, when the
+    photo could give one, ``thumbhash``.
     """
     names: list[str] = []
     for branch in plan.branches:
@@ -966,7 +953,7 @@ def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, .
     if plan.derivatives and not derived:
         names.append(DERIVATIVE_JPEGS)
     if derived:
-        names.append(DERIVED_NAMES)
+        names.extend((DERIVED_NAMES, THUMBHASH))
     return tuple(names)
 
 
@@ -981,6 +968,7 @@ __all__ = [
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',
+    'BranchState',
     'CropEmbedSpec',
     'CutSpec',
     'DerivedSpec',

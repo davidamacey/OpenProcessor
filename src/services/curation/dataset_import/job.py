@@ -198,6 +198,8 @@ async def run_undo(ctx: JobContext) -> Any:
     ledger = rows.Ledger(ctx.session, record.id)
     report = await undo_record(
         str(record.id),
+        remove_images=bool(ctx.params.get('remove_images', True)),
+        job_id=ctx.job_id,
         deprecate_created_classes=bool(ctx.params.get('deprecate_created_classes', True)),
         created_classes=record.mapping.get('created_classes') or {},
     )
