@@ -8873,6 +8873,7 @@
               "keyword_has_children",
               "location_forbidden",
               "not_found",
+              "playable_not_ready",
               "sidecars_beside_disabled",
               "crop_not_embedded",
               "box_not_found",

@@ -21,6 +21,7 @@ from fastapi import Depends, HTTPException, Query, Response
 from src.config.project_context import current_project_id
 from src.db.session import async_session_factory
 from src.domain.video_codec import HLS_MIME
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.routers.curation._library_ids import missing, wire_uuid
 from src.routers.curation._range_send import SingleRangeFileResponse
@@ -80,12 +81,10 @@ async def post_playback_route(video_id: str, body: PlaybackRequest) -> PlaybackP
 
 
 def _not_ready(status: int, message: str, **headers: str) -> HTTPException:
-    """The ``playable_not_ready`` answer: the body shape of ``error_body`` (``error`` and ``message``)."""
-    return HTTPException(
-        status_code=status,
-        detail={'error': 'playable_not_ready', 'message': message},
-        headers=headers or None,
-    )
+    """The ``playable_not_ready`` answer through the normal error path; ``headers`` ride on it."""
+    refusal = api_error(status, 'playable_not_ready', message)
+    refusal.headers = headers or None
+    return refusal
 
 
 async def _prepared_response(
