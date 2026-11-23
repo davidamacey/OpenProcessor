@@ -101,8 +101,8 @@ async def test_every_statement_names_its_index_and_never_scans_photos(library) -
                 session,
                 project,
                 keys[0],
-                old_key='k/none',
-                new_key='k/new',
+                old_key='source/k/none',
+                new_key='source/k/new',
                 old_path='/x/none',
                 new_path='/x/new',
             )
