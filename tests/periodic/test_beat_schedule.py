@@ -34,6 +34,7 @@ EXPECTED = {
     'keyword_import',
     'library_person_assign',
     'library_trash_expire',
+    'library_places',
 }
 
 

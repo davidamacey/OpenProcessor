@@ -10,9 +10,11 @@ import pytest
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import FAMILIES, PENDING, filter_conjuncts, place
 from src.db.queries.library_filter.objects import LibraryScope
+from src.db.repos import library_places as repo
 from src.domain.country_names import COUNTRY_NAMES, country_name
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.place_keys import parse_place_key
+from src.services.library import places as jobs, places_load as load
 
 
 PROJECT = uuid.uuid4()
@@ -198,3 +200,81 @@ def test_the_map_meta_is_unavailable_under_drop_and_without_a_position() -> None
     some = meta_of('store', 4, 1, (1.0, 2.0, 3.0, 4.0), tile_url='t', tile_attribution='a')
     assert some.available is True
     assert some.bounds is not None
+
+
+_FOUND = repo.NearestPlace(2267057, 'Lisboa', 'PT', '14', 'Lisboa', 3.2)
+
+
+def _line(**over: str) -> str:
+    base = {
+        0: '3038832', 1: 'Vila', 2: 'Vila', 3: '', 4: '42.5', 5: '1.5', 6: 'P', 7: 'PPL',
+        8: 'AD', 9: '', 10: '03', 11: '', 14: '1418', 18: '2024-11-04',
+    }  # fmt: skip
+    fields = [base.get(i, '') for i in range(19)]
+    for index, value in over.items():
+        fields[int(index)] = value
+    return '\t'.join(fields)
+
+
+def test_a_cities_line_becomes_a_place_with_its_region_names() -> None:
+    rows = list(
+        load.parse_cities(
+            iter([_line(**{'11': 'M'}) + '\n']), {'AD.03': 'Encamp'}, {'AD.03.M': 'Anyplace'}, 'v1'
+        )
+    )
+    assert rows == [
+        (3038832, 'Vila', 'Vila', 'AD', '03', 'Encamp', 'Anyplace', 42.5, 1.5, 1418, 'v1')
+    ]
+
+
+@pytest.mark.parametrize(
+    ('line', 'message'),
+    [
+        ('1\tshort', '19'),
+        (_line(**{'4': '91'}), 'position'),
+        (_line(**{'4': 'north'}), 'cities500 line 1'),
+        (_line(**{'8': ''}), 'country'),
+    ],
+)
+def test_a_bad_cities_line_raises_and_names_the_line(line: str, message: str) -> None:
+    with pytest.raises(load.PlaceDataError, match=message):
+        list(load.parse_cities(iter([line]), {}, {}, 'v'))
+
+
+def test_a_code_file_row_of_the_wrong_width_raises() -> None:
+    assert load.parse_names('AD.03\tEncamp\tEncamp\t1\n\n') == {'AD.03': 'Encamp'}
+    with pytest.raises(load.PlaceDataError):
+        load.parse_names('AD.03\tEncamp\n')
+
+
+@pytest.mark.parametrize(
+    ('policy', 'expected'),
+    [
+        ('store', (2267057, 'Lisboa')),
+        ('store_coarse', (None, None)),
+    ],
+)
+def test_the_policy_decides_whether_the_town_is_kept(
+    policy: str, expected: tuple[int | None, str | None]
+) -> None:
+    row = jobs.place_row(7, 9, _FOUND, policy)
+    assert row is not None
+    assert (row['geonames_id'], row['locality']) == expected
+    assert (row['country_code'], row['admin1'], row['admin2']) == ('PT', '14', 'Lisboa')
+
+
+def test_drop_a_missing_or_distant_town_leaves_no_row() -> None:
+    assert jobs.place_row(7, 9, _FOUND, 'drop') is None
+    assert jobs.place_row(7, 9, None, 'store') is None
+    far = repo.NearestPlace(1, 'x', 'PT', None, None, jobs.MAX_KM + 1)
+    assert jobs.place_row(7, 9, far, 'store') is None
+
+
+def test_the_place_job_is_a_library_job_with_its_task_route_and_tick() -> None:
+    from src.config.advisory_locks import LIBRARY_PLACES
+    from src.config.job_kinds import KINDS
+    from src.config.task_routes import ROUTES
+
+    kind = KINDS['library_places']
+    assert ROUTES[kind.task_name] == kind.queue == 'library'
+    assert LIBRARY_PLACES == 35

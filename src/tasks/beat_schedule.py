@@ -86,6 +86,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_trash_expire'] = _every(
         'op.periodic.library_trash_expire', LIBRARY_TRASH_EXPIRE_INTERVAL_S
     )
+    schedule['library_places'] = _every('op.periodic.library_places', 30)
     return schedule
 
 

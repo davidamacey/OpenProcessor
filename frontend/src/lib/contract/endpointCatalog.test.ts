@@ -590,7 +590,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'PATCH /library/albums/*',
   'POST /library/albums',
   'POST /library/albums/*/photos/remove',
-  'GET /library/places',
   'GET /library/videos/*/playback',
   'POST /library/videos/*/playback',
 ]);

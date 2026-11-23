@@ -181,6 +181,26 @@ async def face_grouping_analyser(session: AsyncSession) -> int:
     )
 
 
+GEOCODER = 'geonames_nearest'
+GEOCODER_VERSION = '1'
+
+
+async def geocoder_analyser(session: AsyncSession, dataset_version: str | None = None) -> int:
+    """The analyser of the place job (the ``geocoder`` ledger row, ``photo_places.analyser_id``).
+
+    The algorithm (the nearest town of the GeoNames data set within a bound) is the version; the
+    data set version is the parameter, so a re-loaded data set is a new row and its work list is the
+    usual "analyser is not the current one". ``None`` names the row of a photo whose place has not
+    been computed yet (the row the position writer leaves pending)."""
+    return await get_or_create_analyser(
+        session,
+        kind='geocoder',
+        name=GEOCODER,
+        version=GEOCODER_VERSION,
+        params={'dataset_version': dataset_version},
+    )
+
+
 @dataclass(frozen=True)
 class LedgerEntry:
     photo_key: int

@@ -241,9 +241,9 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'phase 5',
     ),
     'photo_places': (
-        'none before phase 5 (the reverse geocoder)',
-        'schema-test assertion only: tests/db/test_storage_schema_matches_plan.py',
-        'phase 5',
+        'the place job (lane L-A6, src/services/library/places.py)',
+        'the place filter, lists and facet, the photo detail and the alt text (lane L-A6)',
+        'chapter 4',
     ),
     'photo_provenance': (
         'dataset import and combine (step 3)',

@@ -8,6 +8,7 @@
     "LIBRARY_KEYWORD_IMPORT": 34,
     "LIBRARY_ORIGINAL_HASH": 33,
     "LIBRARY_PERSON_ASSIGN": 31,
+    "LIBRARY_PLACES": 35,
     "LIBRARY_SOURCE_SCAN": 32,
     "LIBRARY_TRASH_EXPIRE": 30,
     "MIGRATE": 2,
@@ -650,6 +651,24 @@
       "slice_s": null,
       "soft_limit_s": 3600,
       "task_name": "op.library_people.group"
+    },
+    {
+      "auto_resume": true,
+      "exclusive_group": "library_places",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "maintenance": false,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "library_places",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "library",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.library_places.run"
     },
     {
       "auto_resume": true,

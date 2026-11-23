@@ -1,5 +1,7 @@
-"""Curation router sub-module: the library map (and, with it, the places of the library).
+"""Curation router sub-module: the places of the library and its map.
 
+``GET {L}/places`` lists the countries, regions and towns the photos were taken in with counts and
+covers (the place data is GeoNames, matched offline by the place job).
 ``GET {L}/map`` says whether the library has a map and gives its tile settings; ``GET {L}/map/cells``
 serves the photos the library filter keeps as a GeoJSON FeatureCollection of grid cells at a zoom
 (``application/geo+json``, RFC 7946) from the position after the edits and geotags. Both follow the
@@ -18,8 +20,10 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.domain.geo_box import parse_geo_box
 from src.routers.curation._common import router
+from src.schemas.curation.library_organise import Places, PlacesQuery
 from src.schemas.curation.map import LibraryMapCellsQuery, MapCellCollection, MapMeta
-from src.services.library import map as library_map, timeline
+from src.services.curation.list_cursor import CursorError
+from src.services.library import map as library_map, place_list, timeline
 from src.services.library.scope import require_library
 
 
@@ -68,3 +72,15 @@ async def get_library_map_cells(
     except ValueError as exc:
         raise _bad_request(exc) from exc
     return JSONResponse(collection.model_dump(mode='json'), media_type=GEOJSON)
+
+
+@router.get(
+    '/library/places', response_model=Places, tags=['Library places'], dependencies=_LIBRARY
+)
+async def get_library_places(session: DbSessionDep, q: Annotated[PlacesQuery, Query()]) -> Places:
+    """The places at `level` (country, region or town) under the filter, most photos first; `parent`
+    is the `key` of the place to drill into. Each `key` is a value of the `place` filter."""
+    try:
+        return await place_list.places(session, current_project_id(), q)
+    except (ValueError, CursorError) as exc:
+        raise _bad_request(exc) from exc
