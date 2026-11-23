@@ -14,6 +14,7 @@ from src.config.job_kinds import (
     gpu_export,
     gpu_train,
     infra,
+    library_albums,
     library_erasure,
     library_metadata,
     library_organise,
@@ -56,6 +57,7 @@ _MODULES = (
     library_metadata,
     library_people,
     library_organise,
+    library_albums,
 )
 
 

@@ -35,6 +35,9 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/library/media',
     '/library/tracks',
     '/library/videos',
+    # lane L-A5: albums; a delete hides the sweep's one album, so the isolation is proven in
+    # tests/library/test_albums.py
+    '/library/albums',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a
