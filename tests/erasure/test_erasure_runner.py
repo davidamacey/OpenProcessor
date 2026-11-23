@@ -268,6 +268,40 @@ def test_an_explicit_set_erases_only_those_photos_and_keeps_the_others(pg: Any) 
 
 @pytest.mark.db
 @pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
+def test_each_explicit_set_of_one_job_is_erased_and_audited_on_its_own(pg: Any) -> None:
+    """An import undo erases page by page under its one job id: every explicit set is a pass of its
+    own (its own row and counts-only audit row), and the answer sums the passes."""
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'erase-passes')
+    job = _job(pg, project)
+    purges_before = _rows(pg, "SELECT count(*) FROM privacy_purges WHERE kind = 'photos'", ())
+
+    async def scenario() -> tuple[list[int], runner.ErasureResult, runner.ErasureResult]:
+        keys = await library_photos(project, 4)
+        first = await runner.erase_photos(
+            job, project, runner.PhotoKeys(tuple(keys[:2])), reach_copies=False
+        )
+        second = await runner.erase_photos(
+            job, project, runner.PhotoKeys((keys[2],)), reach_copies=False
+        )
+        return keys, first, second
+
+    keys, first, second = asyncio.run(scenario())
+    assert (first.n_photos, second.n_photos) == (2, 3)
+    assert _rows(pg, 'SELECT photo_key FROM photos WHERE project_id = %s', (project,)) == [
+        (keys[3],)
+    ]
+    rows = _rows(pg, 'SELECT state FROM erasure_jobs WHERE job_id = %s ORDER BY created_at', (job,))
+    assert rows == [('done',), ('done',)]
+    purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at", ())
+    assert len(purges) == purges_before[0][0] + 2
+    assert [p[0]['photos'] for p in purges[-2:]] == [2, 1]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
 def test_the_guard_of_one_projects_row_lets_nothing_of_another_project_go(pg: Any) -> None:
     import psycopg
     from _library_gf_seed import library_photos, library_project

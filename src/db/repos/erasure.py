@@ -101,14 +101,14 @@ async def open_job(
     entity_key: int | None = None,
 ) -> JobRow:
     """The job's row in ``project_id``, created ``running`` when the job has none there yet (a
-    resumed job finds the row of its first attempt, with its numbers and pending files)."""
-    found = (
-        await session.execute(
-            select(*_JOB_COLUMNS).where(
-                ErasureJob.job_id == job_id, ErasureJob.project_id == project_id
-            )
-        )
-    ).first()
+    resumed job finds the row of its first attempt, with its numbers and pending files).
+
+    An explicit set (``photo_keys``) is one pass of the job: only a ``running`` row is resumed, so a
+    job that erases page by page (an import undo) gets a row, and an audit row, per pass."""
+    match = [ErasureJob.job_id == job_id, ErasureJob.project_id == project_id]
+    if photo_keys is not None:
+        match.append(ErasureJob.state == RUNNING)
+    found = (await session.execute(select(*_JOB_COLUMNS).where(*match))).first()
     if found is not None:
         return _job_row(found)
     created = (

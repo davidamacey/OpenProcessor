@@ -191,9 +191,11 @@ async def _photo_chunk(
 async def _finish(
     job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PHOTO_COUNTS
 ) -> None:
-    """The job's last transaction: the counts-only audit row, then every row to ``done``."""
+    """The job's last transaction: the counts-only audit row of the rows it closes, then those rows
+    to ``done`` (an earlier pass of the job is already ``done`` and audited)."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        totals = _sum(await repo.job_rows(session, job_id), names)
+        rows = await repo.job_rows(session, job_id)
+        totals = _sum([r for r in rows if r.state == repo.RUNNING], names)
         await privacy_purges.record(
             session, purge_kind, totals, actor=ACTOR, host=socket.gethostname()
         )
