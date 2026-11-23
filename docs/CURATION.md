@@ -95,6 +95,15 @@ route is split where the recording has holes and thinned to at most 7,200 points
 GPS tracks (its location setting) shows the video without a map, and the page says why in words the server
 sends.
 
+A video the browser cannot play as it is gets a version it can. The browser says what it can play (HEVC on a
+browser with a hardware decoder plays the file itself); when it cannot, the server either copies the streams
+into an MP4 a browser opens (a remux, no re-encoding) or, when the picture itself needs converting, makes an
+HLS version on its graphics card: H.264, stereo AAC, HDR tone-mapped to SDR, at most 1080 on the shorter
+side, six-second segments. The version is made once for everyone and kept in the store until the cache bound
+(`OP_MEDIA_CACHE_MAX_GB`) removes the least recently played. The video starts when its first part is ready and
+the page says how much is ready; a seek beyond what is ready waits for the converter to get there. A video
+longer than 4 hours is not converted, and a server with no working video encoder says so.
+
 ## Settings and the config store
 
 Per-project settings are one shared document. Prompt packs, region profiles and VLM

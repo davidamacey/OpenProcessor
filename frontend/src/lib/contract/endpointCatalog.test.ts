@@ -553,6 +553,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
+  // A spread of the typed `PlaybackQuery` (`supported` and `failed`, repeated keys).
+  'lib/api_libraryVideo.ts GET /library/videos/*/playback',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -599,8 +601,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/places',
   'GET /library/search',
   'GET /library/search/suggest',
-  'GET /library/videos/*/playback',
-  'POST /library/videos/*/playback',
 ]);
 
 function describeCalls(
