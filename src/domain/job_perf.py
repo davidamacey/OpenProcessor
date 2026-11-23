@@ -1,6 +1,6 @@
 """The performance summary a throughput job returns in ``jobs.result`` (GPU research S-8).
 
-``bulk_ingest_run``, ``reprocess`` and ``directory_ingest`` return one so the scale ladders read
+``bulk_ingest_run`` and ``reprocess`` return one so the scale ladders read
 throughput from the job record instead of a side script. The model is validated when a handler
 returns it; an unknown decode route or a missing summary fails the job, so a typo cannot reach
 a benchmark table. The closed list is :data:`src.domain.decode_route.DECODE_ROUTES`.
@@ -18,7 +18,7 @@ from src.domain.decode_route import DECODE_ROUTES
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-PERF_SUMMARY_KINDS: frozenset[str] = frozenset({'bulk_ingest_run', 'reprocess', 'directory_ingest'})
+PERF_SUMMARY_KINDS: frozenset[str] = frozenset({'bulk_ingest_run', 'reprocess'})
 RESULT_KEY = 'perf_summary'
 
 

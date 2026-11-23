@@ -19,31 +19,22 @@ Key Features:
 Usage:
     service = VisualSearchService(opensearch_client)
 
-    # Ingest (auto-routes by class)
-    result = await service.ingest_image(image_bytes, image_id)
-    # Result: {global: True, vehicles: 2, people: 1, skipped: 0}
-
     # Category-specific search
     results = await service.search_global(query_bytes, top_k=10)
     results = await service.search_vehicles(query_embedding, top_k=10)
     results = await service.search_people(query_embedding, top_k=10)
 
-The service is assembled from per-concern mixins: ``ingest_single``,
-``ingest_batch``, ``search``, ``lifecycle`` and ``clusters``.
+The service is assembled from per-concern mixins: ``search``, ``lifecycle`` and ``clusters``.
 """
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.services.inference import InferenceService
 from src.services.visual_search.clusters import ClusterMixin
-from src.services.visual_search.ingest_batch import IngestBatchMixin
-from src.services.visual_search.ingest_single import IngestSingleMixin
 from src.services.visual_search.lifecycle import IndexLifecycleMixin
 from src.services.visual_search.search import SearchMixin
 
 
 class VisualSearchService(
-    IngestSingleMixin,
-    IngestBatchMixin,
     SearchMixin,
     IndexLifecycleMixin,
     ClusterMixin,

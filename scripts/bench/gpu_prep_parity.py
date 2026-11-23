@@ -95,6 +95,7 @@ def build_plan(
     fill and every class embedded; ``frame`` is that plan without the crop branch and without
     inline crops. ``models`` replaces the model names with the stand-ins' (nothing else moves)."""
     from src.services.curation.ingest_gpu_decode import ingest_engine_plan
+    from src.services.curation.ingest_recipe import curation_recipe
 
     service = SimpleNamespace(
         profile=SimpleNamespace(
@@ -105,6 +106,7 @@ def build_plan(
             detect=SimpleNamespace(classes=None, exclude_classes=()),
         ),
         later_profiles=(),
+        recipe=curation_recipe(),
     )
     built: Any = ingest_engine_plan(service)  # type: ignore[arg-type]
     if plan == 'frame':

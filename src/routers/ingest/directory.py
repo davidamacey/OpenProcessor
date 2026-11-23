@@ -1,168 +1,243 @@
-"""POST /ingest/directory: bulk load from a directory path on the server, as a job."""
+"""``/ingest/directory*``: bulk load of a server-side folder into the ``core`` library.
+
+A thin adapter over the bulk-ingest run of the curation routes (``POST /ingest/bulk``): the same
+runner, queue, ledger and cancel, on the built-in ``core`` project. The run ingests every photo the
+way ``POST /ingest`` does with its defaults (every analysis on), so a query value that asks for
+anything else is refused with 422 rather than ignored. The folder must lie under a configured
+source root.
+"""
 
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
+from src.config.project_context import current_project_id
+from src.config.projects import CORE_SLUG
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
-from src.routers.ingest._router import router
+from src.core.exceptions import RequestRejectedError
+from src.routers.curation._common import RegistryDep
+from src.routers.curation._ingest_bulk_wire import open_run
+from src.routers.curation._project_deps import bind_path_project
+from src.routers.curation.ingest_sources import start_run_now
 from src.schemas.ingest import (
+    BatchIndexedCounts,
     DirectoryIngestAccepted,
     DirectoryIngestResponse,
     DirectoryIngestStatus,
 )
-from src.services.jobs import status as job_status
-from src.services.jobs.service import cancel_job, rejection, start_job
-from src.services.visual_search.directory_ingest import (
-    DirectoryIngestError,
-    DirectoryIngestOptions,
-    check_directory,
+from src.services.curation.bulk_ingest import limits
+from src.services.curation.bulk_ingest.source import (
+    BulkSource,
+    InvalidSourceError,
+    normalise_extensions,
+    validate_source,
 )
+from src.services.curation.bulk_ingest.sources import IngestSource, one_shot_source
+from src.services.jobs.service import cancel_job
 
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.schemas.jobs import JobView
 
+router = APIRouter(prefix='/ingest', tags=['Data Ingestion'])
+#: The ``source`` tag the photos of a directory run carry.
+SOURCE_TAG = 'directory'
+_FINISHED = {
+    'completed': 'success',
+    'completed_with_errors': 'partial',
+    'failed': 'error',
+    'cancelled': 'partial',
+}
 
-KIND = 'directory_ingest'
+
+async def bind_core(request: Request) -> None:
+    """Bind the built-in ``core`` library for the request (every directory route works on it)."""
+    await bind_path_project(request, CORE_SLUG)
+
+
+def _refuse(parameter: str, why: str) -> RequestRejectedError:
+    return RequestRejectedError(
+        status_code=422,
+        detail={
+            'code': 'core_directory_parameter_unsupported',
+            'parameter': parameter,
+            'detail': why,
+        },
+    )
+
+
+def refuse_unsupported(
+    *,
+    recursive: bool,
+    max_images: int | None,
+    skip_duplicates: bool,
+    analysis: dict[str, bool],
+    defer_heavy_ops: bool,
+) -> None:
+    """A directory run walks every sub-folder, stores each photo once and runs every analysis: a
+    value that asks for anything else is refused, never ignored."""
+    if not recursive:
+        raise _refuse('recursive', 'a directory run walks every sub-folder')
+    if max_images is not None:
+        raise _refuse('max_images', 'a directory run takes every photo of the folder')
+    if not skip_duplicates:
+        raise _refuse('skip_duplicates', 'a photo is stored once per content')
+    for name, on in analysis.items():
+        if not on:
+            raise _refuse(
+                name, 'a directory run runs every analysis; send single photos to /ingest'
+            )
+    if defer_heavy_ops:
+        raise _refuse('defer_heavy_ops', 'a directory run runs every analysis')
 
 
 @router.post(
     '/directory',
-    dependencies=[DISK_GUARD],
+    dependencies=[DISK_GUARD, Depends(bind_core)],
     response_model=DirectoryIngestAccepted,
     status_code=status.HTTP_202_ACCEPTED,
     responses={
         202: {'description': 'Queued; read the job at status_url'},
         400: {'description': 'Invalid input or directory not found'},
+        409: {'description': 'A bulk ingest of the core library is already running'},
+        422: {'description': 'A parameter asks for something a directory run does not do'},
         503: {'description': 'The job queue is unavailable'},
     },
     summary='Bulk ingest from directory',
     description="""
-Bulk ingest all images from a server-side directory path, as a background job.
-
-**Supported formats:** JPEG, PNG, WebP, BMP, TIFF
+Bulk ingest all images from a server-side directory path into the core library, as a background job.
 
 **Use case:** Initial library ingestion, server-side batch processing.
 
 **Note:** This endpoint reads files from the server filesystem, only from a folder under a
 configured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path
-answers 400 naming the roots.
+answers 400 naming the roots. The originals are never moved or changed.
 
 **Processing:**
 - Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result
-- Files are processed in batches of up to 64
+- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the
+  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them
 - Partial failures are allowed - check the result for details
-- A re-run of the same directory stores nothing twice
+- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate
+- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,
+  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or
+  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use
+  `POST /ingest` for one photo with its own switches
 """,
 )
 async def ingest_directory(
     session: DbSessionDep,
-    directory: str = Query(
-        ...,
-        description='Absolute path to directory containing images',
-    ),
-    recursive: bool = Query(
-        True,
-        description='Recursively process subdirectories',
-    ),
-    max_images: int | None = Query(
-        None,
-        ge=1,
-        le=100000,
-        description='Maximum number of images to process (None = all)',
-    ),
-    batch_size: int = Query(
-        64,
-        ge=1,
-        le=64,
-        description='Batch size for processing (max 64)',
-    ),
-    skip_duplicates: bool = Query(
-        True,
-        description='Skip processing if image hash already exists',
-    ),
-    detect_near_duplicates: bool = Query(
-        True,
-        description='Mark images for near-duplicate grouping and list their candidates',
-    ),
-    enable_ocr: bool = Query(
-        True,
-        description='Run OCR on images',
-    ),
-    enable_detection: bool = Query(
-        True,
-        description='Run YOLO object detection',
-    ),
-    enable_faces: bool = Query(
-        True,
-        description='Run face detection and embedding extraction. '
-        'Ignored (always off) when OP_FACES_ENABLED=false.',
-    ),
-    enable_clip: bool = Query(
-        True,
-        description='Compute the global image embedding',
-    ),
-    defer_heavy_ops: bool = Query(
-        False,
-        description='Defer heavy operations for faster bulk ingestion',
-    ),
+    registry: RegistryDep,
+    directory: Annotated[
+        str,
+        Query(description='Absolute path to a directory containing images, under a source root'),
+    ],
+    recursive: Annotated[
+        bool, Query(description='Must be true: every sub-folder is walked')
+    ] = True,
+    max_images: Annotated[
+        int | None, Query(ge=1, le=100000, description='Not supported: leave it out')
+    ] = None,
+    batch_size: Annotated[
+        int, Query(ge=1, le=limits.MAX_BATCH_SIZE, description='Photos per batch of the run')
+    ] = limits.DEFAULT_BATCH_SIZE,
+    skip_duplicates: Annotated[bool, Query(description='Must be true')] = True,
+    detect_near_duplicates: Annotated[bool, Query(description='Must be true')] = True,
+    enable_ocr: Annotated[bool, Query(description='Must be true')] = True,
+    enable_detection: Annotated[bool, Query(description='Must be true')] = True,
+    enable_faces: Annotated[
+        bool, Query(description='Must be true (faces stay off when OP_FACES_ENABLED=false)')
+    ] = True,
+    enable_clip: Annotated[bool, Query(description='Must be true')] = True,
+    defer_heavy_ops: Annotated[bool, Query(description='Must be false')] = False,
 ) -> DirectoryIngestAccepted:
     """Queue the ingest of a server-side directory and answer with its job."""
-    try:
-        check_directory(directory)
-    except DirectoryIngestError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    options = DirectoryIngestOptions(
-        directory=directory,
+    refuse_unsupported(
         recursive=recursive,
         max_images=max_images,
-        batch_size=batch_size,
         skip_duplicates=skip_duplicates,
-        detect_near_duplicates=detect_near_duplicates,
-        enable_ocr=enable_ocr,
-        enable_detection=enable_detection,
-        enable_faces=enable_faces,
-        enable_clip=enable_clip,
+        analysis={
+            'detect_near_duplicates': detect_near_duplicates,
+            'enable_ocr': enable_ocr,
+            'enable_detection': enable_detection,
+            'enable_faces': enable_faces,
+            'enable_clip': enable_clip,
+        },
         defer_heavy_ops=defer_heavy_ops,
     )
-    started = await start_job(session, KIND, None, params=options.to_params())
-    job_id = str(started.job.id)
+    extensions = normalise_extensions(None)
+    try:
+        validate_source(BulkSource('folder', directory, extensions))
+    except InvalidSourceError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    source = await one_shot_source(
+        IngestSource(
+            name='',
+            backend='folder',
+            path=directory,
+            extensions=list(extensions),
+            source_tag=SOURCE_TAG,
+            batch_size=batch_size,
+            concurrency=limits.DEFAULT_CONCURRENCY,
+        )
+    )
+    run = await start_run_now(session, source, registry, checked=True)
     return DirectoryIngestAccepted(
-        job_id=job_id, status='queued', status_url=f'/ingest/directory/{job_id}'
+        job_id=run.run_id, status='queued', status_url=f'/ingest/directory/{run.run_id}'
     )
 
 
-async def _directory_job(session: DbSessionDep, job_id: uuid.UUID) -> JobView:
-    view = await job_status.get_job(session, job_id, project=None)
-    if view.kind != KIND:
-        raise rejection(404, 'job_not_found', f'no directory ingest {job_id}')
-    return view
-
-
-@router.get('/directory/{job_id}', response_model=DirectoryIngestStatus)
-async def directory_ingest_status(
-    job_id: uuid.UUID, session: DbSessionDep
-) -> DirectoryIngestStatus:
-    """The job of one directory ingest: status, progress and, once it finished, the result."""
-    view = await _directory_job(session, job_id)
-    result = None
-    if view.result and 'status' in view.result:
-        result = DirectoryIngestResponse.model_validate(view.result)
-    return DirectoryIngestStatus(
-        job=view, directory=(view.params or {}).get('directory'), result=result
+def _result(view: JobView, directory: str | None) -> DirectoryIngestResponse | None:
+    """The answer of a finished run, from its counters; ``None`` while it is live."""
+    verdict = _FINISHED.get(view.status)
+    if verdict is None:
+        return None
+    counters = view.progress.get('counters') or {}
+    discovered = int(counters.get('discovered') or 0)
+    return DirectoryIngestResponse(
+        status=verdict,
+        directory=directory or '',
+        total_files=discovered,
+        total=discovered,
+        processed=int(counters.get('ingested') or 0),
+        duplicates=int(counters.get('duplicates') or 0),
+        errors_count=int(counters.get('failed') or 0),
+        indexed=BatchIndexedCounts(),
+        error=view.error_message,
     )
 
 
-@router.post('/directory/{job_id}/cancel', response_model=DirectoryIngestStatus)
-async def cancel_directory_ingest(
-    job_id: uuid.UUID, session: DbSessionDep
-) -> DirectoryIngestStatus:
-    """Stop after the batch in flight; images already indexed stay indexed."""
-    await _directory_job(session, job_id)
-    await cancel_job(session, job_id, None, requested_by='api')
-    return await directory_ingest_status(job_id, session)
+async def _status_of(session: AsyncSession, job_id: str) -> DirectoryIngestStatus:
+    view = await open_run(session, current_project_id(), job_id)
+    directory = ((view.params or {}).get('source') or {}).get('path')
+    return DirectoryIngestStatus(job=view, directory=directory, result=_result(view, directory))
+
+
+@router.get(
+    '/directory/{job_id}', dependencies=[Depends(bind_core)], response_model=DirectoryIngestStatus
+)
+async def directory_ingest_status(job_id: str, session: DbSessionDep) -> DirectoryIngestStatus:
+    """The run of one directory ingest: status, progress and, once it finished, the result."""
+    return await _status_of(session, job_id)
+
+
+@router.post(
+    '/directory/{job_id}/cancel',
+    dependencies=[Depends(bind_core)],
+    response_model=DirectoryIngestStatus,
+)
+async def cancel_directory_ingest(job_id: str, session: DbSessionDep) -> DirectoryIngestStatus:
+    """Stop after the batches in flight; images already stored stay stored."""
+    await open_run(session, current_project_id(), job_id)
+    try:
+        await cancel_job(session, uuid.UUID(job_id), current_project_id(), requested_by='api')
+    except RequestRejectedError as exc:
+        if exc.detail.get('error') != 'job_finished':
+            raise  # a run that finished keeps its status
+    return await _status_of(session, job_id)

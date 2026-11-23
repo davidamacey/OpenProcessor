@@ -14,7 +14,6 @@ from __future__ import annotations
 ISOLATED = frozenset(
     {
         'test_live_combine',
-        'test_live_core_ingest',
         'test_live_crop_space',
         'test_live_derived_files',
         'test_live_detector_class',

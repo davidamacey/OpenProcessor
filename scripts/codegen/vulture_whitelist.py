@@ -135,3 +135,12 @@ _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/mode
 _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_cat/indices` exemption: its only caller was the storage gauges S9d-a removed; it and its guard tests go with the search guard in S9a / S9d-b (chapter 2)
 _.MetadataErrorDetail  # src/schemas/curation/library_metadata.py: frozen wire model of the metadata error body; no route raises it yet (audit 23 Nov), so it is listed rather than dropped from the frozen wire
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
+_.bulk_index_faces  # src/clients/opensearch/bulk.py: the global ingest's last caller left with the Python /ingest routes (lane K1b); the OpenSearch client is deleted by lane K3a (chapter 4); entry removed there
+_.bulk_ingest  # src/clients/opensearch/bulk.py: same as bulk_index_faces
+_.index_face  # src/clients/opensearch/bulk.py: same as bulk_index_faces
+_.ingest_image  # src/clients/opensearch/ingest.py: same as bulk_index_faces
+_.index_ocr_results  # src/clients/opensearch/ocr.py: same as bulk_index_faces
+_.claim_many_core  # src/services/near_duplicates/content_key.py: the global ingest's exact-content claim; its callers left with the Python /ingest routes (lane K1b); deleted by lane K3a with the core near-duplicate modules; entry removed there
+_.content_ref_of  # src/services/near_duplicates/content_key.py: same as claim_many_core
+_.find_candidates  # src/services/near_duplicates/core_candidates.py: same as claim_many_core
+_.resolve_holders  # src/services/near_duplicates/core_content.py: same as claim_many_core

@@ -27,8 +27,6 @@ LEGACY = re.compile(
 # is swallowed.
 CORE_PATHS = (
     'services/duplicate_detection/',
-    'services/visual_search/ingest_single.py',
-    'services/visual_search/ingest_batch.py',
     'routers/ingest/',
     'routers/query_duplicates.py',
 )

@@ -87,38 +87,6 @@ async def open_vocab_drain(ctx: JobContext) -> dict[str, Any]:
             return {'drained': 0, 'segmenter_down': 0, 'cancelled': 1}
 
 
-async def _search_service() -> Any:
-    """The visual-search service over a client of this task's own (closed with it)."""
-    from src.clients.opensearch.client import OpenSearchClient
-
-    return OpenSearchClient()
-
-
-async def directory_ingest(ctx: JobContext) -> JobResult | dict[str, Any]:
-    """Ingest the directory in ``params``; a manual resume skips the batches already finished."""
-    from src.services.visual_search import VisualSearchService
-    from src.services.visual_search.directory_ingest import (
-        DirectoryIngestOptions,
-        run_directory_ingest,
-    )
-
-    resume = (ctx.resume_from or {}).get('batch', 0)
-
-    async def batch_done(batch: int, done: int, total: int) -> None:
-        await ctx.checkpoint({'batch': batch})
-        await ctx.progress(done, total, 'ingest')
-
-    service = VisualSearchService(await ctx.client('opensearch_client'))
-    result = await run_directory_ingest(
-        service,
-        DirectoryIngestOptions.from_params(ctx.params),
-        resume_batch=resume,
-        should_stop=ctx.cancelled,
-        on_batch=batch_done,
-    )
-    return JobResult(result, with_errors=result['status'] != 'success')
-
-
 async def bulk_ingest_run(ctx: JobContext) -> JobResult:
     """Drain the source's queue through the ingest route; a resume continues the counts."""
     from src.config import get_curation_config
@@ -229,9 +197,6 @@ register_job(
     'open_vocab_drain',
     open_vocab_drain,
     client_factories={'ingest': _ingest},
-)
-register_job(
-    'directory_ingest', directory_ingest, client_factories={'opensearch_client': _search_service}
 )
 register_job('bulk_ingest_run', bulk_ingest_run)
 register_job('source_poll', source_poll)
