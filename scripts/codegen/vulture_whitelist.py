@@ -242,8 +242,6 @@ _.ForgetRequest  # src/schemas/curation/library_people.py wire model of a route:
 _.ForgetResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.GroupingRunRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.GroupingStatus  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
-_.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
-_.SendToProjectResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectJobResult  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
 _.PlaybackQuery  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane

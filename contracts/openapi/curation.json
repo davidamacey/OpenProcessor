@@ -13525,6 +13525,25 @@
         "title": "ExcludeReasonList",
         "type": "object"
       },
+      "ExistingProjectTarget": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "slug": "cars"
+          }
+        ],
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "title": "ExistingProjectTarget",
+        "type": "object"
+      },
       "ExportClassSplitCounts": {
         "description": "One class's object (label-line) counts per split, as recorded in the manifest.",
         "properties": {
@@ -26740,6 +26759,52 @@
           "votes"
         ],
         "title": "NewClassVotes",
+        "type": "object"
+      },
+      "NewProject": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "display_name": "Cars",
+            "slug": "cars"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name"
+        ],
+        "title": "NewProject",
+        "type": "object"
+      },
+      "NewProjectTarget": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "new": {
+              "display_name": "Cars",
+              "slug": "cars"
+            }
+          }
+        ],
+        "properties": {
+          "new": {
+            "$ref": "#/components/schemas/NewProject"
+          }
+        },
+        "required": [
+          "new"
+        ],
+        "title": "NewProjectTarget",
         "type": "object"
       },
       "NextStep": {
@@ -43415,6 +43480,123 @@
           "summary_text"
         ],
         "title": "SelectionSummary",
+        "type": "object"
+      },
+      "SendToProjectRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/send_to_project``: copy a selection into a workspace project.",
+        "examples": [
+          {
+            "dry_run": true,
+            "include_items": true,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "target": {
+              "slug": "cars"
+            }
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "include_items": {
+            "default": true,
+            "title": "Include Items",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExistingProjectTarget"
+              },
+              {
+                "$ref": "#/components/schemas/NewProjectTarget"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "selection",
+          "target"
+        ],
+        "title": "SendToProjectRequest",
+        "type": "object"
+      },
+      "SendToProjectResponse": {
+        "additionalProperties": false,
+        "description": "The dry-run counts of a send, or the copy job.",
+        "examples": [
+          {
+            "classes": [
+              {
+                "class_name": "car",
+                "count": 2
+              }
+            ],
+            "dry_run": true,
+            "n_items": 180,
+            "n_left_out_by_rules": 0,
+            "n_photos": 120
+          }
+        ],
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCount"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a dry run.",
+            "title": "Job Id"
+          },
+          "n_items": {
+            "title": "N Items",
+            "type": "integer"
+          },
+          "n_left_out_by_rules": {
+            "default": 0,
+            "description": "Photos left out by rules; 0 until the rules of chapter 5 exist.",
+            "title": "N Left Out By Rules",
+            "type": "integer"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_photos",
+          "n_items",
+          "classes",
+          "n_left_out_by_rules",
+          "job_id"
+        ],
+        "title": "SendToProjectResponse",
         "type": "object"
       },
       "ServingActivateRequest": {
@@ -69840,6 +70022,59 @@
         "tags": [
           "Curation",
           "Library smart albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/send_to_project": {
+      "post": {
+        "description": "Copy a selection into a workspace project (new, or an existing active one). A dry run\nanswers how many photos, objects and classes (by name) would be copied; without `dry_run` it\nanswers the job that copies them (`job_id`, followed with `GET /jobs/{job_id}`). Photos whose\ncontent the project already holds are not copied again. Faces and people do not cross.",
+        "operationId": "send_selection_to_project_curation_projects__project__library_send_to_project_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendToProjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendToProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Selection To Project",
+        "tags": [
+          "Curation"
         ]
       }
     },
