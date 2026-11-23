@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -12,11 +13,21 @@ from curation.engine_answer import engine_answer
 from curation.engine_fakes import engine_service
 
 from src.clients import frame_engine
+from src.config import DetectionProfile
 from src.config.project_context import bind_project
+from src.db.repos import analysers
 from src.domain import frame_engine_wire as wire
-from src.services.curation import ingest_gpu_decode
+from src.domain.content_ref import ContentRef
+from src.domain.embedding_spaces import Role, Target
+from src.domain.embedding_state import EMBEDDED
+from src.services.curation import ingest_gpu_decode, ingest_index, ingest_library
 from src.services.curation.ingest_gpu_decode import EngineFailure, EngineStaged
+from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
+from src.services.curation.ingest_library import LibraryAnswer, face_id_of, library_answer
+from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
+from src.services.curation.item_doc import DetectedItem
 from src.services.models import model_wait
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
@@ -233,3 +244,392 @@ async def test_faces_off_asks_for_no_face_branch_and_says_skipped(
     assert lib.faces is None
     assert lib.text is not None
     assert not calls.plans[0].runs('faces')
+
+
+# -- the group's transaction ------------------------------------------------------------------
+
+
+class LibraryWrites:
+    """The library repositories as recorders: each call lands in ``record.calls`` in order, so a
+    test reads what ``_store_group`` asked of them and when."""
+
+    def __init__(self, record: Any) -> None:
+        self.record = record
+        self.faces: list[dict[str, Any]] = []
+        self.text: dict[int, list[dict[str, Any]]] = {}
+        self.refreshed: list[int] = []
+        self.states: list[int] = []
+        self.locked: list[int] = []
+        self.face_keys: dict[str, int] = {}
+
+    async def upsert_results(self, _s: Any, _p: Any, writes: Any) -> int:
+        [write] = writes
+        assert write.table == 'faces'
+        self.record.calls.append(('upsert_faces', len(write.rows)))
+        for row in write.rows:
+            self.faces = [f for f in self.faces if f['face_id'] != row['face_id']] + [dict(row)]
+            self.face_keys.setdefault(row['face_id'].hex, self.record._key())
+        return len(write.rows)
+
+    async def face_keys_by_id(self, _s: Any, _p: Any, ids: Any) -> dict[str, int]:
+        self.record.calls.append(('face_keys_by_id', list(ids)))
+        return {i: self.face_keys[i] for i in ids if i in self.face_keys}
+
+    async def lock_faces(self, _s: Any, keys: Any) -> list[int]:
+        self.record.calls.append(('lock_faces', list(keys)))
+        self.locked = list(keys)
+        return list(keys)
+
+    async def store_face_states(self, _s: Any, _p: Any, keys: Any) -> int:
+        self.record.calls.append(('store_face_states', list(keys)))
+        self.states = list(keys)
+        return len(keys)
+
+    async def put_photo_text(self, _s: Any, _p: Any, analyser: int, lines: Any) -> None:
+        self.record.calls.append(('put_photo_text', sorted(lines)))
+        self.text = {k: [{**ln, 'analyser_id': analyser} for ln in v] for k, v in lines.items()}
+
+    async def refresh(self, _s: Any, keys: Any) -> None:
+        self.record.calls.append(('refresh', sorted(keys)))
+        self.refreshed = sorted(keys)
+
+    async def record_ledger(self, s: Any, p: Any, entries: Any) -> int:
+        self.record.calls.append(('record_ledger', len(entries)))
+        return await self.record_original(s, p, entries)
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.record_original = self.record.record_ledger
+        monkeypatch.setattr(ingest_index, 'record_ledger', self.record_ledger)
+        for name in (
+            'upsert_results',
+            'face_keys_by_id',
+            'lock_faces',
+            'store_face_states',
+            'put_photo_text',
+        ):
+            monkeypatch.setattr(ingest_library, name, getattr(self, name))
+        monkeypatch.setattr(ingest_library, 'refresh_search_copy', self.refresh)
+        monkeypatch.setattr(ingest_library, 'insert_vectors', self.record.insert_vectors)
+        monkeypatch.setattr(analysers, 'get_or_create_analyser', self.record.get_or_create_analyser)
+
+
+@pytest.fixture
+def writes(record_rows: Any, monkeypatch: pytest.MonkeyPatch) -> LibraryWrites:
+    record_rows.spaces.append(
+        SimpleNamespace(
+            id=uuid.uuid5(uuid.NAMESPACE_OID, 'face_space'),
+            space_key='face_space',
+            target=Target.FACE,
+            role=Role.PRIMARY,
+        )
+    )
+    recorder = LibraryWrites(record_rows)
+    recorder.install(monkeypatch)
+    return recorder
+
+
+def _service() -> Any:
+    async def location_policy() -> str:
+        return 'drop'
+
+    return SimpleNamespace(
+        profile=DetectionProfile(
+            name='primary',
+            detector_model='det-a',
+            detector_version='1',
+            assigns_class=True,
+            input_size=640,
+            confidence_floor=0.25,
+        ),
+        later_profiles=(),
+        policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
+        location_policy=location_policy,
+    )
+
+
+def _library_answer(**kw: Any) -> LibraryAnswer:
+    plan = ingest_gpu_decode.ingest_engine_plan(
+        SimpleNamespace(
+            profile=_service().profile,
+            later_profiles=(),
+            policy=IngestPolicy(),
+        ),  # type: ignore[arg-type]
+        library=True,
+    )
+    return library_answer(_answer(plan, **kw), W, H, faces_on=True)
+
+
+def _photo(seed: str, answer: LibraryAnswer | None) -> PreparedImage:
+    content = ContentRef.of_bytes(f'photo-{seed}'.encode())
+    item = DetectedItem(
+        bbox_pixel=(10.0, 10.0, 50.0, 60.0),
+        score=0.9,
+        class_id=1,
+        class_name='car',
+        box_detector='det-a',
+        box_detector_version='1',
+    )
+    item.pe_embedding = np.full(3, 0.5, np.float32)
+    item.embedding_state = EMBEDDED
+    ctx = ImageContext(
+        image_id=content_image_id(content.imohash),
+        image_path=f'/p/{seed}.jpg',
+        created=True,
+        width=W,
+        height=H,
+        imohash=content.imohash,
+        content=content,
+        source='upload',
+        gpu_frame=cast(
+            'Any',
+            SimpleNamespace(
+                frame=1, storage_key=f'up/{seed}.jpg', grid_key='grid.jpg', library=answer
+            ),
+        ),
+        decode_route='gpu',
+    )
+    return PreparedImage(
+        ctx,
+        [item],
+        [f'{seed}-0'],
+        [[0.1, 0.1, 0.2, 0.2]],
+        100.0,
+        [50.0],
+        np.ones(3, np.float32),
+        [],
+    )
+
+
+def _ledger(record: Any, kind: str) -> dict[int, tuple[str, str | None]]:
+    return {e.photo_key: (e.state, e.reason) for e in record.ledger if e.kind == kind}
+
+
+@pytest.mark.asyncio
+async def test_a_library_group_stores_faces_vectors_states_text_and_search_rows(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    one, two = _photo('one', _library_answer()), _photo('two', _library_answer(faces=1, lines=1))
+    outcomes = await commit_group(_service(), [one, two])
+    assert [o.result.status for o in outcomes] == ['success', 'success']
+    keys = {i: record_rows.photo_keys[p.ctx.image_id] for i, p in enumerate((one, two))}
+
+    assert len(writes.faces) == 3
+    by_photo = {k: [f for f in writes.faces if f['photo_key'] == k] for k in keys.values()}
+    assert [len(by_photo[keys[0]]), len(by_photo[keys[1]])] == [2, 1]
+    first = by_photo[keys[0]][0]
+    assert first['face_id'] == face_id_of(one.ctx.image_id, 0)
+    assert first['bbox'] == pytest.approx([0.1, 0.1, 0.2, 0.2333333], abs=1e-6)
+    assert len(first['landmarks']) == 10
+    assert first['det_score'] == pytest.approx(0.9)
+    assert first['side_px'] == 400
+    assert first['eyes_open'] is None
+    assert first['person_item_key'] is None
+    assert first['yaw_deg'] == pytest.approx(0.0, abs=1.0)  # the nose sits between the eyes
+    assert (
+        first['analyser_id']
+        == record_rows.analysers[('face_detector', 'scrfd_10g_bnkps_uint8', '1')]
+    )
+
+    face_vectors = record_rows.vectors_of('face_space')
+    assert sorted(face_vectors) == sorted(writes.face_keys.values())
+    assert face_vectors[writes.face_keys[first['face_id'].hex]][0] == pytest.approx(1.0)
+    assert writes.states == sorted(writes.face_keys.values())
+    assert writes.locked == writes.states
+
+    assert sorted(writes.text) == sorted(keys.values())
+    assert [ln['text'] for ln in writes.text[keys[0]]] == ['MAIN ST', 'open']
+    assert [ln['text'] for ln in writes.text[keys[1]]] == ['MAIN ST']
+    line = writes.text[keys[0]][0]
+    assert line['box_norm'] == pytest.approx([0.025, 0.0333333, 0.125, 0.0666667], abs=1e-6)
+    assert line['polygon'] == pytest.approx(
+        [0.025, 0.0333333, 0.125, 0.0333333, 0.125, 0.0666667, 0.025, 0.0666667], abs=1e-6
+    )
+    assert line['det_score'] == pytest.approx(0.7)
+    assert line['rec_score'] == pytest.approx(0.95)
+    assert writes.refreshed == sorted(keys.values())
+
+
+@pytest.mark.asyncio
+async def test_the_library_writes_run_inside_the_one_group_before_its_ledger(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    await commit_group(_service(), [_photo('one', _library_answer())])
+    names = [name for name, _ in record_rows.calls]
+    assert names.count('record_ledger') == 1
+    ledger_at = names.index('record_ledger')
+    for step in ('upsert_faces', 'lock_faces', 'store_face_states', 'put_photo_text', 'refresh'):
+        assert names.index('insert_photos') < names.index(step) < ledger_at
+    assert (
+        names.index('upsert_faces') < names.index('lock_faces') < names.index('store_face_states')
+    )
+    assert names.index('put_photo_text') < names.index('refresh')
+
+
+@pytest.mark.asyncio
+async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_grouping_row(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    done = _photo('done', _library_answer())
+    none = _photo('none', _library_answer(faces=0, lines=0))
+    broken = _photo('broken', _library_answer(failed='faces'))
+    await commit_group(_service(), [done, none, broken])
+    k = {
+        n: record_rows.photo_keys[p.ctx.image_id]
+        for n, p in (('d', done), ('n', none), ('b', broken))
+    }
+
+    assert _ledger(record_rows, 'face_detector') == {
+        k['d']: ('done', None),
+        k['n']: ('done', None),
+        k['b']: ('failed', wire.MODEL_ERROR),
+    }
+    assert _ledger(record_rows, 'face_grouping') == dict.fromkeys(k.values(), ('pending', None))
+    face_analyser = record_rows.analysers[('face_detector', 'scrfd_10g_bnkps_uint8', '1')]
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_detector'} == {
+        face_analyser
+    }
+    grouping = record_rows.analysers[('face_grouping', 'face_grouping', 'arcface_w600k_r50')]
+    assert record_rows.analyser_params[grouping] == {'auto_cosine': 0.45, 'review_cosine': 0.30}
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_grouping'} == {grouping}
+    # a failed branch stores no face of that photo
+    assert {f['photo_key'] for f in writes.faces} == {k['d']}
+
+
+@pytest.mark.asyncio
+async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_row(
+    record_rows: Any, writes: LibraryWrites, bound_library, monkeypatch
+) -> None:
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    plan = ingest_gpu_decode.ingest_engine_plan(
+        SimpleNamespace(profile=_service().profile, later_profiles=(), policy=IngestPolicy()),  # type: ignore[arg-type]
+        library=True,
+    )
+    answer = library_answer(_answer(plan), W, H, faces_on=False)
+    photo = _photo('off', answer)
+    await commit_group(_service(), [photo])
+    key = record_rows.photo_keys[photo.ctx.image_id]
+    assert _ledger(record_rows, 'face_detector') == {key: ('skipped', 'faces_disabled')}
+    assert _ledger(record_rows, 'face_grouping') == {key: ('pending', None)}
+    assert writes.faces == []
+    assert record_rows.vectors_of('face_space') == {}
+    assert sorted(writes.text) == [key]
+
+
+@pytest.mark.asyncio
+async def test_a_failed_text_branch_writes_no_text_row(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    await commit_group(_service(), [_photo('notext', _library_answer(failed='ocr'))])
+    assert writes.text == {}
+    assert not [c for c in record_rows.calls if c[0] == 'put_photo_text']
+
+
+def test_face_ids_are_stable_for_the_same_photo_and_place() -> None:
+    image_id = 'ab' * 16
+    assert face_id_of(image_id, 0) == face_id_of(image_id, 0)
+    assert len({face_id_of(image_id, i) for i in range(5)}) == 5
+    assert face_id_of(image_id, 0) != face_id_of('cd' * 16, 0)
+
+
+@pytest.mark.asyncio
+async def test_the_same_bytes_again_store_no_second_face_or_row(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    photo = _photo('same', _library_answer())
+    await commit_group(_service(), [photo])
+    faces, ledger = list(writes.faces), list(record_rows.ledger)
+    [again] = await commit_group(_service(), [_photo('same', _library_answer())])
+    assert again.result.status == 'duplicate'
+    assert writes.faces == faces
+    assert record_rows.ledger == ledger
+
+
+@pytest.mark.asyncio
+async def test_a_library_without_its_face_space_is_refused_as_predating_the_record(
+    record_rows: Any, monkeypatch: pytest.MonkeyPatch, bound_library
+) -> None:
+    [outcome] = await _commit_refused(_photo('nospace', _library_answer()))
+    assert outcome == 'project_predates_record'
+
+
+async def _commit_refused(photo: PreparedImage) -> list[str]:
+    from src.core.exceptions import RequestRejectedError
+
+    with pytest.raises(RequestRejectedError) as caught:
+        await commit_group(_service(), [photo])
+    return [caught.value.detail['error']]
+
+
+@pytest.mark.asyncio
+async def test_a_library_whose_face_table_is_missing_is_refused_as_predating_the_record(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    record_rows.missing_tables.add('face_space')
+    [outcome] = await _commit_refused(_photo('notable', _library_answer()))
+    assert outcome == 'project_predates_record'
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
+    record_rows: Any, writes: LibraryWrites, bound_workspace
+) -> None:
+    photo = _photo('ws', _library_answer())  # an answer a workspace never asks for is not stored
+    [outcome] = await commit_group(_service(), [photo])
+    assert outcome.result.status == 'success'
+    names = {name for name, _ in record_rows.calls}
+    assert not names & {
+        'upsert_faces', 'face_keys_by_id', 'lock_faces', 'store_face_states', 'put_photo_text',
+        'refresh',
+    }  # fmt: skip
+    assert {e.kind for e in record_rows.ledger} == {'renditions', 'capture_parser', 'detector'}
+    assert record_rows.vectors_of('face_space') == {}
+    assert writes.faces == []
+    assert not [
+        k
+        for k in record_rows.analysers
+        if k[0] in ('face_detector', 'text_reader', 'face_grouping')
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_library_photo_with_no_library_answer_gets_no_library_rows(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    [outcome] = await commit_group(_service(), [_photo('bare', None)])
+    assert outcome.result.status == 'success'
+    assert writes.faces == []
+    assert not [e for e in record_rows.ledger if e.kind in ('face_detector', 'face_grouping')]
+
+
+class _StopError(Exception):
+    pass
+
+
+async def _targets_checked(monkeypatch: pytest.MonkeyPatch) -> tuple[Target, ...]:
+    from src.services.curation import ingest_finish
+
+    asked: list[tuple[Target, ...]] = []
+
+    async def require(*targets: Target) -> None:
+        asked.append(targets)
+        raise _StopError
+
+    monkeypatch.setattr(ingest_finish, 'require_encoder_for', require)
+    with pytest.raises(_StopError):
+        await ingest_finish.finish_photos(_service(), [cast('Any', object())])
+    [targets] = asked
+    return targets
+
+
+@pytest.mark.asyncio
+async def test_a_library_ingest_checks_the_face_encoder_too(
+    monkeypatch: pytest.MonkeyPatch, bound_library
+) -> None:
+    assert await _targets_checked(monkeypatch) == (Target.ITEM, Target.FACE)
+
+
+@pytest.mark.asyncio
+async def test_a_workspace_ingest_checks_the_item_encoder_only(
+    monkeypatch: pytest.MonkeyPatch, bound_workspace
+) -> None:
+    assert await _targets_checked(monkeypatch) == (Target.ITEM,)

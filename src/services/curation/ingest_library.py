@@ -11,15 +11,43 @@ and vectors. A workspace project has no such step.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config.project_context import current_project
-from src.services.engine_inference import Engine, face_result, ocr_result
+from src.db.repos.analysers import (
+    LedgerEntry,
+    face_detector_analyser,
+    face_grouping_analyser,
+    photo_text_analyser,
+)
+from src.db.repos.faces import face_keys_by_id, lock_faces
+from src.db.repos.gallery_state import store_face_states
+from src.db.repos.results import ResultWrite, upsert_results
+from src.db.repos.search_copy import refresh as refresh_search_copy
+from src.db.repos.text_search import put_photo_text
+from src.db.repos.vectors import VectorRow, insert_vectors
+from src.domain.embedding_spaces import Target
+from src.domain.face_geometry import side_px, yaw_deg
+from src.domain.wire_ids import to_uuid
+from src.services.engine_inference import (
+    FACE_CONFIDENCE,
+    Engine,
+    face_result,
+    face_spec,
+    ocr_result,
+    ocr_spec,
+)
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.clients import frame_engine
+    from src.db.repos.embedding_spaces import SpaceRow
 
 #: The engine branches a library photo tolerates failing: the photo is still stored, the face
 #: ledger row says ``failed`` and no text rows are written.
@@ -71,3 +99,164 @@ def library_answer(
         else ocr_result(eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0)
     )
     return LibraryAnswer(faces, text, status, reason)
+
+
+def encoder_targets() -> tuple[Target, ...]:
+    """The vector spaces an ingest of the bound project writes encoder vectors into: the item
+    space, and a library's face space."""
+    return (Target.ITEM, Target.FACE) if is_library() else (Target.ITEM,)
+
+
+@dataclass(frozen=True)
+class LibraryPhoto:
+    """A photo stored by this group, with the engine's answer about its faces and text."""
+
+    photo_key: int
+    image_id: str
+    width: int
+    height: int
+    answer: LibraryAnswer
+
+
+@dataclass(frozen=True)
+class LibraryAnalysers:
+    face: int
+    text: int
+    grouping: int
+
+
+@dataclass(frozen=True)
+class LibraryRows:
+    """Everything :func:`store_library` writes, as plain rows."""
+
+    faces: list[dict[str, Any]]
+    vectors: dict[uuid.UUID, list[float]]
+    """Face id to its vector."""
+    text: dict[int, list[dict[str, Any]]]
+    """Photo key to its whole-photo lines; absent when the text branch did not run."""
+    ledger: list[LedgerEntry]
+
+
+def face_id_of(image_id: str, index: int) -> uuid.UUID:
+    """The id of the ``index``-th face of a photo: derived from the photo's id and the face's place
+    in the engine's answer, so the same bytes and build give the same ids and a retry stores nothing
+    new."""
+    return uuid.uuid5(to_uuid(image_id), f'face:{index}')
+
+
+def _face_rows(
+    photo: LibraryPhoto, analyser: int
+) -> tuple[list[dict[str, Any]], list[list[float]]]:
+    faces = photo.answer.faces
+    if faces is None:
+        return [], []
+    rows = []
+    for i, (box, marks, score, quality) in enumerate(
+        zip(
+            faces['face_boxes'],
+            faces['face_landmarks'],
+            faces['face_scores'],
+            faces['face_quality'],
+            strict=True,
+        )
+    ):
+        rows.append(
+            {
+                'face_id': face_id_of(photo.image_id, i),
+                'photo_key': photo.photo_key,
+                'analyser_id': analyser,
+                'bbox': box,
+                'landmarks': marks,
+                'det_score': score,
+                'quality': quality,
+                'yaw_deg': yaw_deg(marks, photo.width, photo.height),
+                'eyes_open': None,
+                'side_px': side_px(box, photo.width, photo.height),
+                'person_item_key': None,
+            }
+        )
+    return rows, [[float(v) for v in vec] for vec in faces['face_embeddings']]
+
+
+def _text_rows(text: dict[str, Any], width: int, height: int) -> list[dict[str, Any]]:
+    scale = [1 / width, 1 / height] * 4
+    return [
+        {
+            'text': words,
+            'box_norm': box,
+            'polygon': [v * k for v, k in zip(quad, scale, strict=True)],
+            'det_score': det,
+            'rec_score': rec,
+        }
+        for words, box, quad, det, rec in zip(
+            text['texts'],
+            text['boxes_normalized'],
+            text['boxes'],
+            text['det_scores'],
+            text['rec_scores'],
+            strict=True,
+        )
+    ]
+
+
+def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) -> LibraryRows:
+    """The rows of the new photos of a library group: one face row and vector per face, the
+    whole-photo text lines, and two ledger entries per photo: ``face_detector`` (``done``,
+    ``failed`` with the engine's reason, or ``skipped`` with faces off; no face is ``done``) and
+    ``face_grouping`` ``pending``, the work list of the people service."""
+    faces: list[dict[str, Any]] = []
+    vectors: dict[uuid.UUID, list[float]] = {}
+    text: dict[int, list[dict[str, Any]]] = {}
+    ledger: list[LedgerEntry] = []
+    for photo in photos:
+        rows, vecs = _face_rows(photo, analysers.face)
+        faces += rows
+        vectors.update(zip((r['face_id'] for r in rows), vecs, strict=True))
+        if photo.answer.text is not None:
+            text[photo.photo_key] = _text_rows(photo.answer.text, photo.width, photo.height)
+        status = photo.answer.faces_status
+        reason = photo.answer.faces_reason if status == 'failed' else None
+        if status == 'skipped':
+            reason = 'faces_disabled'
+        ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
+        ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
+    return LibraryRows(faces, vectors, text, ledger)
+
+
+async def store_library(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    face_space: SpaceRow,
+    photos: Sequence[LibraryPhoto],
+) -> list[LedgerEntry]:
+    """Write the faces, face vectors and states, whole-photo text and search rows of the group's
+    new library photos, in the caller's transaction; the ledger entries for the caller to record.
+
+    The faces are new in this transaction, so nothing else holds them; their lock (rank 7, the
+    last) is taken before their state is folded, as :func:`store_face_states` requires.
+    """
+    if not photos:
+        return []
+    analysers = LibraryAnalysers(
+        await face_detector_analyser(session, face_spec(FACE_CONFIDENCE)),
+        await photo_text_analyser(session, ocr_spec()),
+        await face_grouping_analyser(session),
+    )
+    rows = library_rows(photos, analysers)
+    await upsert_results(session, project, [ResultWrite('faces', rows.faces)])
+    keys = await face_keys_by_id(session, project, [face_id.hex for face_id in rows.vectors])
+    await insert_vectors(
+        session,
+        project,
+        lock_key,
+        face_space,
+        [VectorRow(keys[face_id.hex], vector) for face_id, vector in rows.vectors.items()],
+    )
+    face_keys = sorted(keys.values())
+    await lock_faces(session, face_keys)
+    await store_face_states(session, project, face_keys)
+    if rows.text:
+        await put_photo_text(session, project, analysers.text, rows.text)
+    await refresh_search_copy(session, [p.photo_key for p in photos])
+    return rows.ledger
