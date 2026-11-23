@@ -2893,3 +2893,16 @@ container, never for ProRes, and its strings read `hvc1` and AAC; `transcode` is
 be above 0; a bad value refuses the start).
 
 A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (default `workspace`) and `ProjectSummary.kind`. It is fixed at create (`PatchProjectRequest` refuses unknown fields, so a `kind` on `PATCH` is a 422). A library route on a workspace project answers `409 project_not_library`.
+
+### Library search (lane L-A6)
+
+`GET {L}/search` (query `SearchQuery`: `q` or `example_image_id`, never both, the library filter, `cursor`, `limit`) answers
+`LibrarySearch`. The words go to `photo_search` (`websearch_to_tsquery('simple', ...)`, a quoted phrase matches in sequence), the
+meaning to the frame vector space with the library filter inside the vector search; the two ranked lists are fused by reciprocal
+rank (constant 60). A vector hit below the search floor of the library's frame model (`src/domain/search_floor.py`) is dropped; a
+model with no floor drops nothing and the words list is never cut. Each list is read to 500 photos, so a page cursor holds the rank
+reached and the total is `total_capped` when a list stopped at that bound. A `score` is the cosine of the meaning list, `0.0` for a
+photo only the words found. With neither `q` nor `example_image_id` the answer is an empty page (the filter is still checked).
+`GET {L}/search/suggest` (`SuggestQuery`) answers `SearchSuggest`: places the library holds, keywords, albums, classes and the
+typed words as a `text` item, each with the filter to apply; people are a slot of lane L-P2.
+

@@ -591,8 +591,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/albums',
   'POST /library/albums/*/photos/remove',
   'GET /library/places',
-  'GET /library/search',
-  'GET /library/search/suggest',
   'GET /library/videos/*/playback',
   'POST /library/videos/*/playback',
 ]);
