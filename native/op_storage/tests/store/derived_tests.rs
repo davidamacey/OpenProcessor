@@ -83,6 +83,29 @@ async fn delete_file_removes_one_file_and_leaves_its_sibling() {
     }
 }
 
+#[tokio::test]
+async fn sidecar_and_video_files_are_derived_files_and_an_unknown_kind_is_refused() {
+    let w = world();
+    let d = derived(&w, None);
+    for name in [
+        "projects/12/derived/sidecars/photos/a.xmp",
+        "projects/12/derived/video/0123/play.mp4",
+    ] {
+        let key = StorageKey::parse(name).unwrap();
+        d.put(&key, Bytes::from_static(b"x")).await.unwrap();
+        d.delete_file(&key).await.unwrap();
+        assert!(matches!(
+            d.get(&key).await,
+            Err(StorageError::NotFound { .. })
+        ));
+    }
+    let unknown = StorageKey::parse("projects/12/derived/albums/photos/a.xmp").unwrap();
+    assert!(matches!(
+        d.delete_file(&unknown).await,
+        Err(StorageError::Refused { .. })
+    ));
+}
+
 fn crop(photo: u128, name: &str) -> StorageKey {
     StorageKey::derived(ProjectId(1), DerivedKind::Crops, &image(photo), name).unwrap()
 }
