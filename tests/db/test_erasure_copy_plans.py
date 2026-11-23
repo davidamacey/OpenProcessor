@@ -5,8 +5,9 @@ A library of 100,000 photos beside a neighbour, and two workspace projects holdi
 2,000 older runs, as :func:`_plan_seed.training_exports` writes it). ``ANALYZE`` runs in the seed and no
 planner option is set. ``find_copies`` starts at ``ix_photo_provenance_origin``, both ``clear_origin``
 statements at ``uq_photo_provenance_source``, ``models_protecting`` at
-``ix_dataset_export_photos_photo_key`` and the preview's trash walk at ``ix_photo_state_trashed``; none
-scans ``photo_provenance`` or ``photo_state`` sequentially.
+``ix_dataset_export_photos_photo_key`` and the preview's one recursive statement at
+``ix_photo_state_trashed`` then ``ix_photo_provenance_origin``; none scans ``photo_provenance`` or
+``photo_state`` sequentially.
 """
 
 from __future__ import annotations
@@ -109,18 +110,11 @@ def test_the_protecting_models_read_starts_at_the_photo_key_index(world: Any) ->
     assert 'Seq Scan on dataset_export_photos' not in plan, plan
 
 
-def test_the_previews_trash_walk_is_served_by_the_trash_index(world: Any) -> None:
+def test_the_previews_set_statement_starts_at_the_trash_and_provenance_indexes(world: Any) -> None:
     conn, library, _trained, _keys, _ids = world
-    plan = _plan(
-        conn,
-        repo._TRASHED_AFTER,
-        {
-            'p': library,
-            'watermark': '2999-01-01T00:00:00+00',
-            'after_at': '2000-01-01T00:00:00+00',
-            'after_key': 0,
-            'n': 1_000,
-        },
-    )
+    plan = _plan(conn, repo._KEPT_OF_TRASH, {'p': library, 'watermark': '2999-01-01T00:00:00+00'})
     assert 'ix_photo_state_trashed' in plan, plan
-    assert 'Seq Scan on photo_state' not in plan, plan
+    assert 'ix_photo_provenance_origin' in plan, plan
+    assert 'ix_dataset_export_photos_photo_key' in plan or 'pk_dataset_export_photos' in plan, plan
+    for table in ('photo_state', 'photo_provenance'):
+        assert f'Seq Scan on {table}' not in plan, plan
