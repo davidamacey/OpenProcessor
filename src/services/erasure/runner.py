@@ -19,12 +19,14 @@ refolded by the ``face_state`` writer (with ``keep_faces`` every face is). The l
 deletes the person operations, rewrites the smart-album rules that name the set, and deletes the
 entity rows (their state, edges, memberships and claims cascade). The photos stay.
 
-A trained model is never deleted here
-(``catalogue.NOT_ERASED``); the copies of a photo in other projects are lane ER-b's.
+A trained model is never deleted here (``catalogue.NOT_ERASED``). A library chunk is followed by the
+erase of its photos' copies in other projects (``copies.py``), except those a trained model saw
+(``kept.py``), and then by its files.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import datetime as dt
 import socket
 import uuid
@@ -41,7 +43,7 @@ from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.library_organise import KeptForModels, TrashEmptyJobResult
-from src.services.erasure import catalogue, files
+from src.services.erasure import catalogue, copies, files, kept
 from src.services.erasure.catalogue import vector_delete_statement
 from src.services.jobs.service import start_job
 from src.services.privacy_audit import record_purge
@@ -92,10 +94,6 @@ class ErasureResult:
     n_faces: int
     n_files: int
     kept_for_models: KeptForModels
-
-
-def nothing_kept() -> KeptForModels:
-    return KeptForModels(n_photos=0, projects=[], sentence='')
 
 
 async def _project(project_id: uuid.UUID) -> ProjectRow:
@@ -168,15 +166,23 @@ async def _photo_chunk(
     project: ProjectRow,
     row: repo.JobRow,
     subject: TrashedBefore | PhotoKeys,
+    after_lock: copies.LockedStep | None = None,
 ) -> tuple[repo.JobRow, bool]:
     """One chunk in one transaction; the row with its new numbers, and whether to go on."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         await repo.set_guard(session, row.id)
         keys, more = await _chunk_keys(session, project.id, subject)
-        if not keys:
-            return row, more
-        rows, entries = await _erase_rows(session, project, keys)
+        kept_n = 0
+        if keys and after_lock is not None:
+            keys, kept_n = await after_lock(session, project, keys)
         counts = dict(row.counts)
+        if kept_n:
+            counts['kept'] = counts.get('kept', 0) + kept_n
+        if not keys:
+            if kept_n:
+                await repo.finish_chunk(session, project.id, row.id, counts, [])
+            return dataclasses.replace(row, counts=counts), more
+        rows, entries = await _erase_rows(session, project, keys)
         for name, n in (
             ('photos', len(rows.photo_keys)),
             ('items', len(rows.item_keys)),
@@ -195,7 +201,10 @@ async def _finish(
     to ``done`` (an earlier pass of the job is already ``done`` and audited)."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         rows = await repo.job_rows(session, job_id)
-        totals = _sum([r for r in rows if r.state == repo.RUNNING], names)
+        closing = [r for r in rows if r.state == repo.RUNNING]
+        totals = _sum(closing, names)
+        if n_kept := sum(int(r.counts.get('kept', 0)) for r in closing):
+            totals['kept'] = n_kept
         await privacy_purges.record(
             session, purge_kind, totals, actor=ACTOR, host=socket.gethostname()
         )
@@ -208,18 +217,46 @@ def _sum(rows: list[repo.JobRow], names: tuple[str, ...] = PHOTO_COUNTS) -> dict
 
 async def _result(job_id: uuid.UUID) -> ErasureResult:
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        totals = _sum(await repo.job_rows(session, job_id), (*PHOTO_COUNTS, *PERSON_COUNTS))
-    return _answer(totals)
+        rows = await repo.job_rows(session, job_id)
+        answer = await kept.kept_of_rows(session, rows)
+    return _answer(_sum(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer)
 
 
-def _answer(totals: Mapping[str, int]) -> ErasureResult:
+def _answer(totals: Mapping[str, int], kept_for_models: KeptForModels) -> ErasureResult:
     return ErasureResult(
         n_photos=totals['photos'],
         n_items=totals['items'],
         n_faces=totals['faces'],
         n_files=totals['files'],
-        kept_for_models=nothing_kept(),
+        kept_for_models=kept_for_models,
     )
+
+
+async def _erase_copy_chunk(
+    project: ProjectRow,
+    row: repo.JobRow,
+    keys: tuple[int, ...],
+    after_lock: copies.LockedStep | None,
+) -> repo.JobRow:
+    """A copy project's chunk and file steps: its pending files first, then ``keys`` (none: only the
+    pending files), with the copy project's own job row and guard."""
+    row = await files.remove_pending(project, row)
+    if keys:
+        row, _ = await _photo_chunk(project, row, PhotoKeys(keys), after_lock)
+        row = await files.remove_pending(project, row)
+    return row
+
+
+async def _settle(
+    job_id: uuid.UUID, project: ProjectRow, row: repo.JobRow, *, reach_copies: bool
+) -> repo.JobRow:
+    """The files of a library chunk's photos go last. Their copies in other projects go first, found
+    from the pending ``derived:`` entries: the photos are already deleted, so nothing can restore one
+    while its copies are erased, and a kill leaves the entries for the resumed job to find them."""
+    if reach_copies:
+        ids = copies.pending_image_ids(row.pending_files)
+        await copies.erase_copies(job_id, project, ids, _erase_copy_chunk)
+    return await files.remove_pending(project, row)
 
 
 async def erase_photos(
@@ -231,18 +268,19 @@ async def erase_photos(
 ) -> ErasureResult:
     """Erase the subject's photos of ``project_id`` chunk by chunk; resumable from the job's rows.
 
-    ``reach_copies`` is true only for a library (lane ER-b erases the copies in other projects then;
-    until it is merged no copy is erased)."""
-    del reach_copies  # lane ER-b's copy step reads it
+    ``reach_copies`` is true only for a library: after each chunk its photos' copies in other projects
+    are erased (``copies.erase_copies``), except those a trained model saw."""
     project = await _project(project_id)
     keys = list(subject.keys) if isinstance(subject, PhotoKeys) else None
     row = await _open(job_id, project_id, 'photo', photo_keys=keys)
     if row.state == repo.RUNNING:
-        row = await files.remove_pending(project, row)
+        if reach_copies:
+            await copies.finish_pending(job_id, project_id, _erase_copy_chunk)
+        row = await _settle(job_id, project, row, reach_copies=reach_copies)
         more = True
         while more:
             row, more = await _photo_chunk(project, row, subject)
-            row = await files.remove_pending(project, row)
+            row = await _settle(job_id, project, row, reach_copies=reach_copies)
         await _finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
     return await _result(job_id)
