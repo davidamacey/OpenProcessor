@@ -15,6 +15,7 @@ from src.services.periodic import (
     job_stats,
     keyword_import,
     library_person_assign,
+    library_source_scan,
     library_trash,
     near_dup_ticks,
     open_vocab_sweep,
@@ -148,3 +149,9 @@ def library_person_assign_tick() -> None:
 def library_trash_expire_tick() -> None:
     """Start the erase of the photos that outlived the trash retention, in each library that has any."""
     run_periodic('library_trash_expire', library_trash.tick())
+
+
+@app.task(name='op.periodic.library_source_scan', **_TICK)
+def library_source_scan_tick() -> None:
+    """Start the scan for moved and deleted source files in every library that has a folder source."""
+    run_periodic('library_source_scan', library_source_scan.tick())
