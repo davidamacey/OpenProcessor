@@ -1,0 +1,328 @@
+"""The SQL of the library's people service: faces, persons, their edges and the work list.
+
+Every function takes a session inside ``project_tx`` and never commits. Every read is by set and
+names the index it uses (the plans are checked by ``tests/db/test_face_identity_plans.py``). The
+lock of a writer of person edges is ``LIBRARY_PERSON_ASSIGN`` on the project's ``lock_key``
+(the two-key advisory form, https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS),
+then the faces (rank 7, :func:`src.db.repos.faces.lock_faces`).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import ARRAY, BigInteger, Integer, Text, bindparam, text
+
+from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
+from src.db.models.gallery import EntityEdge
+from src.db.repos.upserts import upsert_distinct
+from src.domain.wire_ids import to_wire
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Iterable, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+_KEYS = ARRAY(BigInteger())
+FACE = 'face'
+GROUPING_KIND = 'face_grouping'
+"""The analyser kind of the three analysers below (``analysers.kind``)."""
+PLACING = ('face_grouping', 'face_review')
+"""The analysers whose edges place a face (:mod:`src.domain.fold_face`); a face holds at most one."""
+PROTOTYPE = 'face_prototype'
+OWNED = (*PLACING, PROTOTYPE)
+OWNING = ('assigned', 'confirmed')
+"""The ``face_state.person_state`` values that make a face its person's (``suggested`` does not)."""
+
+
+@dataclass(frozen=True)
+class FaceRow:
+    face_key: int
+    face_id: str
+    photo_key: int
+    det_score: float
+    side_px: int | None
+
+
+@dataclass(frozen=True)
+class FacePerson:
+    face_key: int
+    person_key: int
+    state: str
+
+
+@dataclass(frozen=True)
+class PersonRow:
+    entity_key: int
+    named: bool
+    merged_into: int | None
+
+
+@dataclass(frozen=True)
+class EdgeWrite:
+    face_key: int
+    person_key: int
+    analyser_id: int
+    weight: float | None
+
+
+# The project's faces (uq_faces_face_id, its leading project column).
+_FACES = text(
+    'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces WHERE project_id = :p'
+)
+# How many faces the project holds, counted up to :cap (uq_faces_face_id, project first): a
+# library past the bound is refused without reading all of its rows.
+_COUNT_FACES = text(
+    'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
+)
+# The faces of some photos (ix_faces_photo_key).
+_FACES_OF_PHOTOS = text(
+    'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces '
+    'WHERE project_id = :p AND photo_key = ANY(:photos)'
+).bindparams(bindparam('photos', type_=_KEYS))
+# The faces that have a person (ix_face_state_person_entity_key, partial on a person).
+_FACE_PEOPLE = text(
+    'SELECT face_key, person_entity_key, person_state FROM face_state '
+    'WHERE project_id = :p AND person_entity_key IS NOT NULL'
+)
+# The state of some faces (the face_state primary key).
+_PEOPLE_OF_FACES = text(
+    'SELECT face_key, person_entity_key, person_state FROM face_state '
+    'WHERE project_id = :p AND face_key = ANY(:faces)'
+).bindparams(bindparam('faces', type_=_KEYS))
+# The persons of the project, named or merged (ix_entity_state_list on project and kind).
+_PERSONS = text(
+    'SELECT entity_key, name IS NOT NULL AS named, merged_into FROM entity_state '
+    "WHERE project_id = :p AND kind = 'person'"
+)
+# The persons whose "forget this person" is running (ix_erasure_jobs_project_id).
+_UNDER_FORGET = text(
+    'SELECT DISTINCT entity_key FROM erasure_jobs '
+    "WHERE project_id = :p AND subject_kind = 'person' AND state = 'running' "
+    'AND entity_key IS NOT NULL'
+)
+# The reference faces of every person with each face's state now (ix_entity_edges_subject on
+# project and subject kind; the face's state by pk_face_state).
+_PROTOTYPES = text(
+    """SELECT e.subject_key, e.entity_key, fs.person_entity_key, fs.person_state
+FROM entity_edges e
+JOIN analysers a ON a.analyser_id = e.analyser_id
+JOIN face_state fs ON fs.face_key = e.subject_key
+WHERE e.project_id = :p AND e.subject_kind = 'face' AND a.kind = 'face_grouping'
+  AND a.name = 'face_prototype'"""
+)
+# The people service's edges of some faces that the run no longer wants, any version
+# (ix_entity_edges_subject).
+_DELETE_EDGES = text(
+    """DELETE FROM entity_edges e USING analysers a
+WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:faces)
+  AND a.analyser_id = e.analyser_id AND a.kind = 'face_grouping' AND a.name = ANY(:names)
+  AND (e.subject_key, e.entity_key, e.analyser_id) NOT IN (
+    SELECT * FROM unnest(CAST(:keep_face AS bigint[]), CAST(:keep_person AS bigint[]),
+                         CAST(:keep_analyser AS integer[])))"""
+).bindparams(
+    bindparam('faces', type_=_KEYS),
+    bindparam('names', type_=ARRAY(Text())),
+    bindparam('keep_face', type_=_KEYS),
+    bindparam('keep_person', type_=_KEYS),
+    bindparam('keep_analyser', type_=ARRAY(Integer())),
+)
+# The people service's edges of some faces, with the person each names (ix_entity_edges_subject).
+_EDGES_OF_FACES = text(
+    """SELECT e.subject_key, e.entity_key FROM entity_edges e
+JOIN analysers a ON a.analyser_id = e.analyser_id
+WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:faces)
+  AND a.kind = 'face_grouping' AND a.name = ANY(:names)"""
+).bindparams(bindparam('faces', type_=_KEYS), bindparam('names', type_=ARRAY(Text())))
+# The open face_grouping rows (ix_analysis_ledger_open: project, kind, photo; state <> 'done').
+_PENDING = text(
+    "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
+    "AND state <> 'done' AND state = 'pending' AND photo_key > :after "
+    'ORDER BY photo_key LIMIT :n'
+)
+_OPEN_OF_PHOTOS = text(
+    "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
+    "AND state <> 'done' AND photo_key = ANY(:photos)"
+).bindparams(bindparam('photos', type_=_KEYS))
+# A person's faces and their photos (ix_face_state_person_entity_key; faces by primary key).
+_PERSON_FACES = text(
+    """SELECT fs.face_key, f.photo_key FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
+WHERE fs.project_id = :p AND fs.person_entity_key = ANY(:persons)
+  AND fs.person_state = ANY(:states)"""
+).bindparams(bindparam('persons', type_=_KEYS), bindparam('states', type_=ARRAY(Text())))
+_LOCK = text(f'SELECT pg_advisory_xact_lock({LIBRARY_PERSON_ASSIGN}, :k)')  # nosec B608  an int constant
+_TRY_LOCK = text(f'SELECT pg_try_advisory_xact_lock({LIBRARY_PERSON_ASSIGN}, :k)')  # nosec B608
+
+
+def _face_rows(rows: Iterable[Any]) -> list[FaceRow]:
+    found = [
+        FaceRow(r.face_key, to_wire(r.face_id), r.photo_key, r.det_score, r.side_px) for r in rows
+    ]
+    return sorted(found, key=lambda f: f.face_key)
+
+
+async def lock_person_assign(session: AsyncSession, lock_key: int, *, wait: bool) -> bool:
+    """Hold the project's people lock to the end of the transaction; with ``wait`` false, ``False``
+    when another transaction holds it."""
+    if wait:
+        await session.execute(_LOCK, {'k': lock_key})
+        return True
+    return bool((await session.execute(_TRY_LOCK, {'k': lock_key})).scalar_one())
+
+
+async def project_faces(session: AsyncSession, project: uuid.UUID) -> list[FaceRow]:
+    """Every face of the project, by key."""
+    return _face_rows(await session.execute(_FACES, {'p': project}))
+
+
+async def count_faces(session: AsyncSession, project: uuid.UUID, *, cap: int) -> int:
+    """The number of the project's faces, or ``cap`` when it holds at least that many."""
+    return int((await session.execute(_COUNT_FACES, {'p': project, 'cap': cap})).scalar_one())
+
+
+async def faces_of_photos(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[FaceRow]:
+    """The faces of the photos, by key."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(_FACES_OF_PHOTOS, {'p': project, 'photos': sorted(photo_keys)})
+    return _face_rows(rows)
+
+
+async def face_people(session: AsyncSession, project: uuid.UUID) -> list[FacePerson]:
+    """Each face that has a person in ``face_state``, with its state."""
+    rows = await session.execute(_FACE_PEOPLE, {'p': project})
+    return [FacePerson(r.face_key, r.person_entity_key, r.person_state) for r in rows]
+
+
+async def people_of_faces(
+    session: AsyncSession, project: uuid.UUID, face_keys: Sequence[int]
+) -> dict[int, tuple[int | None, str]]:
+    """``(person key or None, person_state)`` of each face that has a ``face_state`` row."""
+    if not face_keys:
+        return {}
+    rows = await session.execute(_PEOPLE_OF_FACES, {'p': project, 'faces': sorted(face_keys)})
+    return {r.face_key: (r.person_entity_key, r.person_state) for r in rows}
+
+
+async def persons(session: AsyncSession, project: uuid.UUID) -> list[PersonRow]:
+    """Every person entity of the project: whether a person named it, and its merge target."""
+    rows = await session.execute(_PERSONS, {'p': project})
+    return [PersonRow(r.entity_key, bool(r.named), r.merged_into) for r in rows]
+
+
+async def persons_under_forget(session: AsyncSession, project: uuid.UUID) -> set[int]:
+    """The persons whose erasure is running: no face is added to them meanwhile."""
+    return {r.entity_key for r in await session.execute(_UNDER_FORGET, {'p': project})}
+
+
+@dataclass(frozen=True)
+class Prototype:
+    """A reference face: the person its edge names, and the person and state ``face_state`` holds
+    now (a person's reject or move since the run that chose it shows here first)."""
+
+    face_key: int
+    person_key: int
+    state_person: int | None
+    state: str
+
+
+async def prototypes(session: AsyncSession, project: uuid.UUID) -> list[Prototype]:
+    """Every reference face of the project with its face's current state."""
+    rows = await session.execute(_PROTOTYPES, {'p': project})
+    return [
+        Prototype(r.subject_key, r.entity_key, r.person_entity_key, r.person_state) for r in rows
+    ]
+
+
+async def edge_persons(
+    session: AsyncSession, project: uuid.UUID, face_keys: Sequence[int], names: Sequence[str]
+) -> dict[int, set[int]]:
+    """The persons the faces' edges of analysers ``names`` name, as stored (not chain ends)."""
+    if not face_keys:
+        return {}
+    rows = await session.execute(
+        _EDGES_OF_FACES, {'p': project, 'faces': sorted(face_keys), 'names': list(names)}
+    )
+    out: dict[int, set[int]] = {}
+    for r in rows:
+        out.setdefault(r.subject_key, set()).add(r.entity_key)
+    return out
+
+
+async def replace_face_edges(
+    session: AsyncSession,
+    project: uuid.UUID,
+    face_keys: Sequence[int],
+    names: Sequence[str],
+    edges: Sequence[EdgeWrite],
+) -> int:
+    """Make the edges of analysers named ``names`` on ``face_keys`` exactly ``edges``: the others
+    are deleted (any version), these inserted or their weight updated when it differs. The caller
+    holds the people lock and the faces. The rows changed."""
+    if not face_keys:
+        return 0
+    deleted = await session.execute(
+        _DELETE_EDGES,
+        {
+            'p': project,
+            'faces': sorted(face_keys),
+            'names': list(names),
+            'keep_face': [e.face_key for e in edges],
+            'keep_person': [e.person_key for e in edges],
+            'keep_analyser': [e.analyser_id for e in edges],
+        },
+    )
+    rows = [
+        {
+            'entity_key': e.person_key,
+            'project_id': project,
+            'subject_kind': FACE,
+            'subject_key': e.face_key,
+            'analyser_id': e.analyser_id,
+            'weight': e.weight,
+        }
+        for e in edges
+    ]
+    written = await upsert_distinct(
+        session,
+        EntityEdge,
+        rows,
+        key=('entity_key', 'subject_kind', 'subject_key', 'analyser_id'),
+        no_compare=('project_id',),
+    )
+    return int(getattr(deleted, 'rowcount', 0) or 0) + written
+
+
+async def pending_photos(
+    session: AsyncSession, project: uuid.UUID, *, after: int, limit: int
+) -> list[int]:
+    """The next photos, by key after ``after``, whose ``face_grouping`` row is ``pending``."""
+    rows = await session.execute(_PENDING, {'p': project, 'after': after, 'n': limit})
+    return [r.photo_key for r in rows]
+
+
+async def open_grouping_photos(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """Those of the photos whose ``face_grouping`` row is not ``done``."""
+    if not photo_keys:
+        return []
+    rows = await session.execute(_OPEN_OF_PHOTOS, {'p': project, 'photos': sorted(photo_keys)})
+    return sorted(r.photo_key for r in rows)
+
+
+async def person_face_rows(
+    session: AsyncSession, project: uuid.UUID, person_keys: Sequence[int]
+) -> list[tuple[int, int]]:
+    """``(face_key, photo_key)`` of the faces assigned to or confirmed in the persons."""
+    if not person_keys:
+        return []
+    rows = await session.execute(
+        _PERSON_FACES, {'p': project, 'persons': sorted(person_keys), 'states': list(OWNING)}
+    )
+    return [(r.face_key, r.photo_key) for r in rows]

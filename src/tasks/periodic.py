@@ -14,6 +14,7 @@ from src.services.periodic import (
     ingest_dispatch,
     job_stats,
     keyword_import,
+    library_person_assign,
     near_dup_ticks,
     open_vocab_sweep,
     reload_promoted,
@@ -134,3 +135,9 @@ def video_cache_tick() -> None:
 def keyword_import_tick() -> None:
     """Start the read-keyword import of each library that has photos above its mark."""
     run_periodic('keyword_import', keyword_import.tick())
+
+
+@app.task(name='op.periodic.library_person_assign', **_TICK)
+def library_person_assign_tick() -> None:
+    """Start the assignment of new faces in every library project with photos waiting."""
+    run_periodic('library_person_assign', library_person_assign.tick())

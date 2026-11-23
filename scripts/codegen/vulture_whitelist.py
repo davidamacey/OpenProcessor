@@ -265,6 +265,7 @@ _.run_gallery_one  # src/services/record/human.py one-subject library act: first
 _.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.create_entity  # src/db/repos/entities.py identity row of a new entity: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_keys_by_id  # src/db/repos/entities.py entity wire ids to keys: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.refresh_membership  # src/db/repos/gallery_state.py refold after machine edges: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_created  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_named  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.member_added  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
@@ -283,3 +284,5 @@ _.import_read_keywords  # src/services/library/metadata/keyword_import.py: first
 _.tag_photos  # src/services/library/metadata/keywords.py: first caller the media/keywords route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.kept_preview  # src/services/erasure/kept.py read-only dry run of what an erase keeps for models: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.person_chain  # src/services/face_identity/persons.py a person and the persons merged into it: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.faces_of_person  # src/services/face_identity/persons.py the faces forget counts and erases: first caller lane L-P2 (chapter 4); entry removed by that lane

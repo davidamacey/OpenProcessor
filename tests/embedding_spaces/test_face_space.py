@@ -82,6 +82,8 @@ def test_the_face_table_name_uses_the_letter_x() -> None:
     assert lock_key_of(face_table) == 7
     codes = list(TARGET_CODES.values())
     assert len(set(codes)) == len(codes)
+    # the table pattern builds its character class from the codes: one lowercase letter each
+    assert all(len(c) == 1 and 'a' <= c <= 'z' for c in codes), codes
 
 
 def test_search_and_reindex_refuse_a_face_target() -> None:

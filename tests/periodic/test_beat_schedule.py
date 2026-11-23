@@ -32,6 +32,7 @@ EXPECTED = {
     'sum_drift_check',
     'video_cache',
     'keyword_import',
+    'library_person_assign',
 }
 
 

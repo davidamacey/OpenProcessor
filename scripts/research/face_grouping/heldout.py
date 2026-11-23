@@ -17,7 +17,6 @@ serves both. Group-to-group similarity is the dot product of the group sums over
 from __future__ import annotations
 
 import argparse
-import heapq
 import json
 import math
 import sys
@@ -33,6 +32,8 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from scripts.research.face_grouping import datasets as ds, grouping as gp, scores as sc
+from src.domain import face_merge
+from src.domain.face_merge import FaceEdges, reference_rows
 
 
 AUTO = 0.45
@@ -51,90 +52,21 @@ MIN_AUTOMATIC = 2000
 # ------------------------------------------------------------------ the merge
 
 
-class _Merger:
-    """State of one merge-only average-linkage run (best-first heap with versioned entries)."""
-
-    def __init__(self, x: np.ndarray, floor: float, photo: np.ndarray | None) -> None:
-        n = len(x)
-        graph = gp.build_graph(x, 1, floor)
-        self.floor = floor
-        self.sums = np.asarray(x, dtype=np.float64).copy()
-        self.size = np.ones(n, dtype=np.int64)
-        self.version = np.zeros(n, dtype=np.int64)
-        self.alive = np.ones(n, dtype=bool)
-        self.parent = np.arange(n)
-        self.photos = None if photo is None else [{int(p)} for p in photo]
-        self.nbrs: list[set[int]] = [set() for _ in range(n)]
-        self.heap: list[tuple[float, int, int, int, int]] = []
-        for i, j, s in zip(
-            graph.edge_i.tolist(), graph.edge_j.tolist(), graph.edge_sim.tolist(), strict=True
-        ):
-            self.nbrs[i].add(j)
-            self.nbrs[j].add(i)
-            self.heap.append((-s, i, j, 0, 0))
-        heapq.heapify(self.heap)
-
-    def _stale(self, a: int, b: int, va: int, vb: int) -> bool:
-        return (
-            not (self.alive[a] and self.alive[b]) or self.version[a] != va or self.version[b] != vb
-        )
-
-    def _blocked(self, a: int, b: int) -> bool:
-        return self.photos is not None and not self.photos[a].isdisjoint(self.photos[b])
-
-    def _absorb(self, a: int, b: int) -> int:
-        if (self.size[b], -b) > (self.size[a], -a):
-            a, b = b, a
-        self.sums[a] += self.sums[b]
-        self.size[a] += self.size[b]
-        self.alive[b] = False
-        self.parent[b] = a
-        self.version[a] += 1
-        if self.photos is not None:
-            self.photos[a] |= self.photos[b]
-        return a
-
-    def _relink(self, a: int, b: int) -> None:
-        for c in (self.nbrs[a] | self.nbrs[b]) - {a, b}:
-            self.nbrs[c].discard(a)
-            self.nbrs[c].discard(b)
-            self.nbrs[c].add(a)
-            self.nbrs[a].add(c)
-            avg = float(self.sums[a] @ self.sums[c]) / float(self.size[a] * self.size[c])
-            if avg >= self.floor:
-                lo, hi = (a, c) if a < c else (c, a)
-                heapq.heappush(
-                    self.heap, (-avg, lo, hi, int(self.version[lo]), int(self.version[hi]))
-                )
-        self.nbrs[a].discard(b)
-
-    def run(self) -> np.ndarray:
-        while self.heap:
-            _, a, b, va, vb = heapq.heappop(self.heap)
-            if self._stale(a, b, va, vb) or self._blocked(a, b):
-                continue
-            keep = self._absorb(a, b)
-            self._relink(keep, b if keep == a else a)
-        return self._labels()
-
-    def _labels(self) -> np.ndarray:
-        parent = self.parent
-        for i in range(len(parent)):
-            root = i
-            while parent[root] != root:
-                root = parent[root]
-            parent[i] = root
-        return np.unique(parent, return_inverse=True)[1].astype(np.int64)
-
-
 def merge_average(x: np.ndarray, floor: float, photo: np.ndarray | None = None) -> np.ndarray:
     """Group labels of the merge-only average linkage at cosine ``floor`` over L2-normalised rows.
 
     ``photo`` (one id per row) switches the cannot-link on: groups holding a face of the same photo never merge.
+    The merge is the product's (``src/domain/face_merge.py``, promoted from this module by lane L-P1 of
+    chapter 4); the edges are this run's exact range search at the floor.
     """
     if len(x) == 0:
         return np.zeros(0, dtype=np.int64)
-    return _Merger(np.ascontiguousarray(x, dtype=np.float32), floor, photo).run()
+    x = np.ascontiguousarray(x, dtype=np.float32)
+    graph = gp.build_graph(x, 1, floor)
+    edges = FaceEdges(graph.edge_i, graph.edge_j, graph.edge_sim)
+    return face_merge.merge_average(
+        x, edges, floor, photo=None if photo is None else photo.tolist()
+    )
 
 
 # ------------------------------------------------------------------ the split and the statistics
@@ -207,20 +139,6 @@ def library_persons(
     members = [m for m in np.split(order, bounds) if len(m) >= min_person]
     major = np.array([np.bincount(identity[m]).argmax() for m in members], dtype=np.int64)
     return Persons(members, major)
-
-
-def reference_rows(x: np.ndarray, rows: np.ndarray, limit: int | None) -> np.ndarray:
-    """At most ``limit`` rows of a group: farthest-first from the face nearest the group mean."""
-    if limit is None or len(rows) <= limit:
-        return rows
-    sub = x[rows]
-    chosen = [int(np.argmax(sub @ sub.mean(axis=0)))]
-    nearest = sub @ sub[chosen[0]]
-    while len(chosen) < limit:
-        nxt = int(np.argmin(nearest))
-        chosen.append(nxt)
-        nearest = np.maximum(nearest, sub @ sub[nxt])
-    return np.asarray(rows[np.array(chosen)])
 
 
 def best_person(
