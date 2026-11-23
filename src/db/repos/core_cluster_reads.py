@@ -8,7 +8,8 @@ index it uses (planned by ``tests/db/test_core_people_plans.py``):
 - clusters of a category: ``cluster_memberships`` by ``(partition_id, subject_key)``, each item by
   ``pk_item_state``, grouped on ``display_no`` (``uq_partition_clusters_display_no``);
 - the members of one cluster: ``ix_cluster_memberships_cluster`` in its own order
-  (``score DESC NULLS LAST, subject_key DESC``), which is the keyset order of the page.
+  (``score DESC NULLS LAST, subject_key DESC``), which is the keyset order of the page; the scored
+  members and the unscored tail are read by statements of their own, each an index range with a limit.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.sql.elements import TextClause
 
 _CLASSES = bindparam('ids', type_=ARRAY(BigInteger()))
 _SERVING = text(
@@ -57,13 +59,20 @@ _MEMBERS_HEAD = (
     f'AND NOT s.excluded AND {_VISIBLE} '
 )
 _MEMBERS_ORDER = 'ORDER BY m.score DESC NULLS LAST, m.subject_key DESC LIMIT :limit'
+# ``m.score <= :after_score`` is the index bound that starts a deeper page at the cursor (the OR of the
+# keyset alone is not an index condition); the unscored tail is a statement of its own, so neither
+# one reads past its page nor sorts what it read.
+# The cursor score is cast to ``real``, the column's own type: psycopg hands a ``real`` back as the
+# shortest decimal (0.9), which as a ``float8`` is above the stored value and would repeat the page.
 _AFTER_SCORED = (
-    'AND (m.score < :after_score OR (m.score = :after_score AND m.subject_key < :after_key) '
-    'OR m.score IS NULL) '
+    'AND m.score IS NOT NULL AND m.score <= CAST(:after_score AS real) '
+    'AND (m.score < CAST(:after_score AS real) OR m.subject_key < :after_key) '
 )
-_AFTER_UNSCORED = 'AND m.score IS NULL AND m.subject_key < :after_key '
+_UNSCORED = 'AND m.score IS NULL '
+_AFTER_UNSCORED = _UNSCORED + 'AND m.subject_key < :after_key '
 _MEMBERS_FIRST = text(_MEMBERS_HEAD + _MEMBERS_ORDER).bindparams(_CLASSES)
 _MEMBERS_AFTER_SCORED = text(_MEMBERS_HEAD + _AFTER_SCORED + _MEMBERS_ORDER).bindparams(_CLASSES)
+_MEMBERS_UNSCORED = text(_MEMBERS_HEAD + _UNSCORED + _MEMBERS_ORDER).bindparams(_CLASSES)
 _MEMBERS_AFTER_UNSCORED = text(_MEMBERS_HEAD + _AFTER_UNSCORED + _MEMBERS_ORDER).bindparams(
     _CLASSES
 )
@@ -115,31 +124,10 @@ async def cluster_uid_of(
     return None if row is None else row.cluster_uid
 
 
-async def members_after(
-    session: AsyncSession,
-    partition: uuid.UUID,
-    cluster_uid: uuid.UUID,
-    class_ids: Sequence[int],
-    after: MemberCursor | None,
-    limit: int,
+async def _members(
+    session: AsyncSession, statement: TextClause, params: dict[str, object], limit: int
 ) -> list[MemberRow]:
-    """The next ``limit`` visible items of the cluster after ``after``, best score first."""
-    params: dict[str, object] = {
-        'part': partition,
-        'uid': cluster_uid,
-        'ids': list(class_ids),
-        'limit': limit,
-    }
-    statement = _MEMBERS_FIRST
-    if after is not None:
-        score, key = after
-        params['after_key'] = key
-        if score is None:
-            statement = _MEMBERS_AFTER_UNSCORED
-        else:
-            params['after_score'] = score
-            statement = _MEMBERS_AFTER_SCORED
-    rows = await session.execute(statement, params)
+    rows = await session.execute(statement, {**params, 'limit': limit})
     return [
         MemberRow(
             int(r.item_key),
@@ -150,3 +138,27 @@ async def members_after(
         )
         for r in rows
     ]
+
+
+async def members_after(
+    session: AsyncSession,
+    partition: uuid.UUID,
+    cluster_uid: uuid.UUID,
+    class_ids: Sequence[int],
+    after: MemberCursor | None,
+    limit: int,
+) -> list[MemberRow]:
+    """The next ``limit`` visible items of the cluster after ``after``, best score first, the
+    unscored last. A page that runs out of scored members continues in the unscored ones."""
+    params: dict[str, object] = {'part': partition, 'uid': cluster_uid, 'ids': list(class_ids)}
+    if after is None:
+        return await _members(session, _MEMBERS_FIRST, params, limit)
+    score, key = after
+    if score is None:
+        return await _members(session, _MEMBERS_AFTER_UNSCORED, {**params, 'after_key': key}, limit)
+    scored = await _members(
+        session, _MEMBERS_AFTER_SCORED, {**params, 'after_score': score, 'after_key': key}, limit
+    )
+    if len(scored) == limit:
+        return scored
+    return scored + await _members(session, _MEMBERS_UNSCORED, params, limit - len(scored))

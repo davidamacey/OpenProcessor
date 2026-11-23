@@ -38,7 +38,9 @@ COUNT_CAP = 100_000
 IMBALANCE_LIMIT = 10.0
 """The largest cluster may be this many times the smallest before a new run is advised."""
 UNPLACED_LIMIT = 0.5
-"""A new run is advised when the items the run did not place exceed this share of those it did."""
+"""A new run is advised when the items the run did not place exceed this share of those it did.
+The old per-index ``rebalance_threshold`` of the FAISS clustering was 0.5 for all four indexes
+(commit 66a5ca0c9, ``clustering_models.py``); the value is kept."""
 
 
 @dataclass(frozen=True)
