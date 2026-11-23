@@ -35,10 +35,11 @@ from src.db.queries.library_filter import (
     summary_count_sql,
 )
 from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
+from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
 from src.db.queries.totals import scalar_in_budget
-from src.db.repos import settings as settings_repo
+from src.db.repos import library_people_reads, settings as settings_repo
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.photos import photo_keys_by_image_id
 from src.domain.item_filter import ItemFilter
@@ -49,7 +50,7 @@ from src.domain.library_filter import (
     parse_bucket,
     set_fields,
 )
-from src.domain.library_rules import values_of
+from src.domain.library_rules import FORGOTTEN, values_of
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.wire_ids import WireIdError, to_uuid
@@ -169,21 +170,25 @@ async def library_scope(
     class_names: Sequence[str] = (),
     smart_albums: Sequence[str] = (),
     rules: Sequence[Mapping[str, Any]] = (),
+    persons: Sequence[str] = (),
 ) -> LibraryScope:
     """The scope of the bound library's statements: its id; when ``positions`` (a location field,
     a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
     for all; ``None`` for an id the library does not hold); and the family of each class name that
     ``class_names``, those stored rules and ``rules`` ask, resolved by the item filter's own rule
-    (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name. The session is
-    inside ``project_tx``."""
+    (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name; and the live person of
+    each id in ``persons``, those stored rules and ``rules`` (the end of its merge chain, in one read for
+    all). The session is inside ``project_tx``."""
     policy = None
     if positions:
         row = await settings_repo.get_settings(session, project_id)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
     stored = await _stored_rules(session, project_id, smart_albums)
     names = set(class_names)
+    named_persons = set(persons)
     for rule in (*rules, *(r for r in stored.values() if r is not None)):
         names.update(values_of(rule, 'class_name'))
+        named_persons.update(v for v in values_of(rule, 'person') if v != FORGOTTEN)
     families: dict[str, tuple[int, ...]] = {}
     for name in sorted(names):
         resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
@@ -193,7 +198,32 @@ async def library_scope(
         project_id=project_id,
         class_families=families,
         smart_album_rules=stored,
+        person_keys=await _person_keys(session, project_id, sorted(named_persons)),
     )
+
+
+def persons_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:
+    """The person ids a filter names (``person`` and ``person_any``): what :func:`library_scope`
+    resolves for it."""
+    return (*(f.person or ()), *(f.person_any or ()))
+
+
+async def _person_keys(
+    session: AsyncSession, project_id: uuid.UUID, person_ids: Sequence[str]
+) -> dict[str, int | None]:
+    """The live person (``entity_key``) each person id stands for, by canonical wire id; ``None`` for
+    an id no person holds. A malformed id is left out: the filter refuses it by name."""
+    wanted: dict[uuid.UUID, str] = {}
+    for given in person_ids:
+        try:
+            canonical = canonical_person_id(given)
+        except ValueError:
+            continue
+        wanted[uuid.UUID(canonical)] = canonical
+    if not wanted:
+        return {}
+    ends = await library_people_reads.person_end_keys(session, project_id, list(wanted))
+    return {wanted[i]: end for i, end in ends.items()}
 
 
 async def _stored_rules(

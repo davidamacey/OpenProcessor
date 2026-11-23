@@ -1,21 +1,36 @@
 """The people routes' service: the list, a person's page, its faces, the review band and the isolation
 of another library (pending the wave run: the ``db`` marker). A person's photo count is its
 ``member_count`` (ruling K4); a person with no photo is not listed but stays readable by id; a merged
-person answers as the live end of its chain; a forgotten (deleted) or foreign person is 404."""
+person answers as the live end of its chain; a forgotten (deleted) or foreign person is 404. Step 3 adds the ``person`` filter, the
+people facet, the person suggestions, a person's photos and the grouping routes."""
 
 from __future__ import annotations
 
 import uuid
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from _route_helpers import api_routes
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
 
 from src.core.exceptions import RequestRejectedError
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter import compile_rule, filter_conjuncts, people, rule_fields
+from src.db.queries.library_filter.objects import LibraryScope
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.wire_ids import to_wire
-from src.schemas.curation.library_people import FacesQuery, PeopleQuery
+from src.main import app
+from src.schemas.curation.library_organise import FacetsQuery, SuggestQuery
+from src.schemas.curation.library_people import (
+    FacesQuery,
+    GroupingRunRequest,
+    PeopleQuery,
+    PersonPhotosQuery,
+)
 from src.services.curation.list_cursor import CursorError
-from src.services.library.people import faces, listing
+from src.services.library import facets, search
+from src.services.library.people import faces, grouping, listing, photos
 
 
 @pytest.fixture
@@ -44,8 +59,8 @@ def _named(w: PeopleWorld, person: int, name: str) -> None:
 def _three(w: PeopleWorld) -> tuple[int, int, int]:
     """Ada with 3 photos, Bea with 2, Cy with 1."""
     ada, bea, cy = w.person(), w.person(), w.person()
-    for person, photos in ((ada, (1, 2, 3)), (bea, (4, 5)), (cy, (6,))):
-        for face in put_faces(w, [(look(0), n) for n in photos]):
+    for person, shots in ((ada, (1, 2, 3)), (bea, (4, 5)), (cy, (6,))):
+        for face in put_faces(w, [(look(0), n) for n in shots]):
             w.assign(face, person)
     return ada, bea, cy
 
@@ -184,3 +199,226 @@ def test_another_librarys_person_and_face_are_not_found(world: PeopleWorld, pg) 
             w.run(call)
         assert raised.value.status_code == 404
     assert _wire(w, ada) in [c.person_id for c in _people(w).people]
+
+
+# --- step 3: the person filter, the facet, the suggestions, a person's photos, grouping ---------------
+
+PROJECT = uuid.uuid4()
+ONE, TWO = str(uuid.uuid4()), str(uuid.uuid4())
+
+
+def _scope(**keys: int | None) -> LibraryScope:
+    return LibraryScope(project_id=PROJECT, location_policy='store', person_keys=keys)
+
+
+def _where(f: LibraryFilterSpec, scope: LibraryScope) -> tuple[str, dict[str, Any]]:
+    b = Binder()
+    return ' AND '.join(filter_conjuncts(f, scope, b)), b.params
+
+
+def test_person_asks_every_person_and_person_any_asks_one_exists_per_person() -> None:
+    scope = _scope(**{ONE: 7, TWO: 9})
+    every, params = _where(LibraryFilterSpec(person=(ONE, TWO)), scope)
+    assert every.count('EXISTS (SELECT 1 FROM faces pf') == 2
+    assert ' AND EXISTS' in every
+    assert sorted(v for v in params.values() if isinstance(v, int)) == [7, 9]
+    any_of, _ = _where(LibraryFilterSpec(person_any=(ONE, TWO)), scope)
+    assert ' OR EXISTS' in any_of
+    assert "pfs.person_state IN ('assigned', 'confirmed')" in every  # a suggested face is no fact
+
+
+def test_two_ids_of_one_merge_chain_count_once_and_an_unknown_person_matches_nothing() -> None:
+    scope = _scope(**{ONE: 7, TWO: 7})  # TWO was merged into ONE: the same live person
+    sql, params = _where(LibraryFilterSpec(person=(ONE, TWO)), scope)
+    assert sql.count('EXISTS (SELECT 1 FROM faces pf') == 1
+    assert list(params.values()).count(7) == 1
+    gone = _scope(**{ONE: 7, TWO: None})
+    assert _where(LibraryFilterSpec(person=(ONE, TWO)), gone)[0].endswith('AND FALSE') or (
+        'FALSE' in _where(LibraryFilterSpec(person=(ONE, TWO)), gone)[0]
+    )
+    assert (
+        'EXISTS' in _where(LibraryFilterSpec(person_any=(ONE, TWO)), gone)[0]
+    )  # the live one still
+    assert _where(LibraryFilterSpec(person_any=(TWO,)), gone)[0].endswith('FALSE')
+
+
+def test_a_malformed_or_unresolved_person_id_is_refused_naming_the_field() -> None:
+    with pytest.raises(ValueError, match=r'person:.*not a person id'):
+        _where(LibraryFilterSpec(person=('nobody',)), _scope())
+    with pytest.raises(ValueError, match=r'person:.*not resolved'):
+        _where(LibraryFilterSpec(person=(ONE,)), _scope())
+
+
+def test_the_person_rule_field_serves_any_all_and_none_and_a_forgotten_person_matches_nothing() -> (
+    None
+):
+    row = rule_fields()['person']
+    assert row.operators == ('contains_any', 'contains_all', 'contains_none')
+    assert row.facet
+    scope = _scope(**{ONE: 7})
+    rule = {'match': 'all', 'rules': [{'field': 'person', 'op': 'contains_none', 'value': [ONE]}]}
+    assert compile_rule(rule, scope, Binder()).startswith('(NOT (EXISTS')
+    forgotten = {
+        'match': 'all',
+        'rules': [{'field': 'person', 'op': 'contains_any', 'value': ['forgotten']}],
+    }
+    assert compile_rule(forgotten, _scope(), Binder()) == '(FALSE)'
+    assert people.condition('person', 'contains_all', [ONE], scope, Binder()).count('EXISTS') == 1
+
+
+def test_the_grouping_routes_are_declared_before_the_person_id_route() -> None:
+    base = '/curation/projects/{project}/library/people'
+    paths = [r.path for r in api_routes(app)]
+    person = paths.index(f'{base}/{{person_id}}')
+    assert paths.index(f'{base}/grouping/status') < person
+    assert paths.index(f'{base}/grouping/runs') < person
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('mode', 'kind'),
+    [('full', 'library_people_group'), ('incremental', 'library_people_assign')],
+)
+async def test_a_run_starts_the_job_of_its_mode(
+    monkeypatch: pytest.MonkeyPatch, mode: str, kind: str
+) -> None:
+    started = MagicMock()
+    started.job.id = uuid.uuid4()
+    start = AsyncMock(return_value=started)
+    monkeypatch.setattr(grouping, 'start_job', start)
+    ref = await grouping.start_run(
+        MagicMock(),
+        PROJECT,
+        GroupingRunRequest(mode=mode),
+    )
+    assert start.await_args is not None
+    assert start.await_args.args[1] == kind
+    assert (ref.kind, ref.id) == (kind, str(started.job.id))
+
+
+def _photo_states(w: PeopleWorld) -> None:
+    """Date the test photos (newest first by key: key 1 is the newest)."""
+    w.sql(
+        "UPDATE photo_state SET taken_local = now() - photo_key * interval '1 hour' "
+        'WHERE project_id = %s',
+        w.project,
+    )
+
+
+def _photos_of(w: PeopleWorld, whose: str, **query: Any) -> list[str]:
+    _photo_states(w)
+    with w.bound():
+        got = w.run(
+            lambda s: photos.list_person_photos(s, w.project, whose, PersonPhotosQuery(**query))
+        )
+    return [t.image_id for t in got.photos]
+
+
+def _image_ids(w: PeopleWorld, ns: tuple[int, ...]) -> list[str]:
+    keys = [w.photo(n) for n in ns]
+    rows = w.sql(
+        'SELECT image_id FROM photos WHERE photo_key = ANY(%s) ORDER BY array_position(%s, photo_key)',
+        keys,
+        keys,
+    )
+    return [to_wire(r[0]) for r in rows]
+
+
+@pytest.mark.db
+def test_a_persons_photos_follow_merges_at_once_and_a_deleted_person_is_not_found(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, bea, cy = _three(w)  # ada: photos 1-3, bea: 4-5, cy: 6
+    _photo_states(w)
+    assert _photos_of(w, _wire(w, bea)) == _image_ids(w, (4, 5))  # newest (lowest key) first
+    w.merge(ada, bea)
+    w.merge(bea, cy)  # ada -> bea -> cy, three steps
+    # the faces still name their old person until a refold: the fold writes the chain end
+    w.fold([f for (f,) in w.sql('SELECT face_key FROM faces WHERE project_id = %s', w.project)])
+    everyone = _image_ids(w, (1, 2, 3, 4, 5, 6))
+    for stale in (ada, bea, cy):
+        assert sorted(_photos_of(w, _wire(w, stale))) == sorted(everyone)
+    # another filter term still narrows, and a second person must be in the photo too
+    assert _photos_of(w, _wire(w, cy), person=[_wire(w, ada)]) == _photos_of(w, _wire(w, cy))
+    dead = _wire(w, cy)
+    w.delete_person(cy)
+    with pytest.raises(RequestRejectedError) as raised:
+        _photos_of(w, dead)
+    assert raised.value.status_code == 404
+
+
+@pytest.mark.db
+def test_the_person_filter_the_facet_and_the_suggestions_serve_visible_people_with_a_face(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada, bea, cy = _three(w)
+    empty = w.person()  # a regroup emptied it: no face
+    w.name(ada, 'Ada')
+    w.name(bea, 'Adrian')
+    w.name(cy, 'Cy')
+    w.name(empty, 'Adele')
+    w.sql('UPDATE entity_state SET hidden = true WHERE entity_key = %s', cy)
+    # one photo shows two people; one more face of Ada is only a suggestion
+    (both,) = put_faces(w, [(look(0), 4)])
+    w.assign(both, ada)
+    (maybe,) = put_faces(w, [(look(0), 6)])
+    w.edge(maybe, ada, 'face_review', 0.4)
+    _photo_states(w)
+
+    def facet() -> dict[str, tuple[str, int]]:
+        with w.bound():
+            got = w.run(lambda s: facets.facets(s, w.project, FacetsQuery(fields=['person'])))
+        return {v.value: (v.label, v.count) for v in got.fields['person']}
+
+    assert facet() == {
+        _wire(w, ada): ('Ada', 4),  # photos 1-3 and 4; the suggestion on 6 is not a fact
+        _wire(w, bea): ('Adrian', 2),
+    }  # no hidden Cy, no face-less Adele
+    with w.bound():
+        narrowed = w.run(
+            lambda s: facets.facets(
+                s, w.project, FacetsQuery(fields=['person'], person=[_wire(w, bea)])
+            )
+        )
+    assert {v.value: v.count for v in narrowed.fields['person']} == {
+        _wire(w, bea): 2,
+        _wire(w, ada): 1,
+    }
+
+    def suggest(prefix: str) -> list[tuple[str, str]]:
+        with w.bound():
+            got = w.run(lambda s: search.suggest(s, w.project, SuggestQuery(q=prefix)))
+        return [(i.label, i.filter.person[0]) for i in got.items if i.kind == 'person']
+
+    assert suggest('ad') == [('Ada', _wire(w, ada)), ('Adrian', _wire(w, bea))]  # no Adele, no Cy
+    assert suggest('cy') == []
+
+
+@pytest.mark.db
+def test_the_grouping_status_counts_faces_and_names_the_model_and_the_last_finish(
+    world: PeopleWorld,
+) -> None:
+    w = world
+    ada = w.person()
+    own = put_faces(w, [(look(0), n) for n in (1, 2, 3)])
+    w.assign(own[0], ada)
+    w.assign(own[1], ada, state='confirmed')
+    w.edge(own[2], ada, 'face_review', 0.4)  # a question, still no person's
+
+    def status() -> Any:
+        with w.bound():
+            return w.run(lambda s: grouping.status(s, w.project))
+
+    got = status()
+    assert (got.faces_total, got.faces_unassigned, got.last_run_at) == (3, 1, None)
+    assert got.thresholds == {'assign': 0.45, 'suggest': 0.30}
+    assert got.model == w.space.space_key.rsplit('_v', 1)[0]
+    w.sql(
+        'INSERT INTO jobs (project_id, kind, queue, status, requested_by, max_queue_wait, '
+        "finished_at) VALUES (%s, 'library_people_group', 'library', 'completed', 'test', "
+        "interval '1 hour', '2026-11-20T09:00:00Z')",
+        w.project,
+    )
+    assert status().last_run_at.startswith('2026-11-20T09:00:00')

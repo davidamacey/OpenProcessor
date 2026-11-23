@@ -534,6 +534,30 @@ export interface PersonPatch {
   expected_revision: number;
 }
 
+export interface PersonPhotosQuery {
+  cursor: string | null;
+  limit: number;
+  taken_from: string | null;
+  taken_to: string | null;
+  on_this_day: boolean | null;
+  class_name: string[] | null;
+  place: string[] | null;
+  geo_bbox: number[] | null;
+  camera_model: string[] | null;
+  lens_model: string[] | null;
+  keyword: string[] | null;
+  favourite: boolean | null;
+  pick: string | null;
+  album: string | null;
+  not_in_album: boolean | null;
+  has_location: boolean | null;
+  text: string | null;
+  smart_album: string | null;
+  person: string[] | null;
+  person_any: string[] | null;
+  visibility: string;
+}
+
 export interface PhotoAlong {
   image_id: string;
   taken_utc: string;

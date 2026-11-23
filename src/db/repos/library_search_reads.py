@@ -64,6 +64,15 @@ _ALBUMS = text(
     "AND es.state = 'active' AND es.name ILIKE :pattern "
     'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
+# a person that holds a photo (member_count, ruling K4: a person with no face is never suggested), not
+# hidden, not merged away; its name starts with the typed words; the project's persons are walked
+# through ix_entity_state_list, most photos first
+_PEOPLE = text(
+    'SELECT e.entity_id, es.name FROM entity_state es JOIN entities e ON e.entity_key = es.entity_key '
+    "WHERE es.project_id = :project AND es.kind = 'person' AND es.merged_into IS NULL "
+    'AND NOT es.hidden AND es.member_count > 0 AND es.name ILIKE :pattern '
+    'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
+)
 _CLASSES = text(
     'SELECT pc.name FROM project_classes pc WHERE pc.project_id = :project AND NOT pc.deprecated '
     'AND pc.merged_into IS NULL AND pc.name ILIKE :pattern ORDER BY pc.name LIMIT :n'
@@ -111,6 +120,17 @@ async def suggest_albums(
     """``(album uuid, title)`` of the albums whose title starts with ``prefix``."""
     rows = await session.execute(
         _ALBUMS, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+    )
+    return [(r[0], str(r[1])) for r in rows]
+
+
+async def suggest_people(
+    session: AsyncSession, project: uuid.UUID, prefix: str
+) -> list[tuple[uuid.UUID, str]]:
+    """``(person uuid, name)`` of the named, visible people with a photo whose name starts with
+    ``prefix``, most photos first."""
+    rows = await session.execute(
+        _PEOPLE, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
     )
     return [(r[0], str(r[1])) for r in rows]
 

@@ -8,7 +8,6 @@ from typing import Any, cast
 
 import pytest
 
-from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos.vector_search import Hit
 from src.domain.library_filter import LibraryFilterSpec
@@ -161,20 +160,25 @@ async def test_a_query_nothing_matches_answers_no_photos_with_a_floor(
 
 
 @pytest.mark.asyncio
-async def test_the_person_slot_refuses_until_the_people_lane(
+async def test_a_person_filter_narrows_the_words_and_the_meaning_lists_to_the_live_person(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _patch_lists(monkeypatch, [], [])
-    with pytest.raises(FilterNotMovedError):
-        await rank(
-            cast('Any', None),
-            _scope(),
-            PROJECT,
-            LibraryFilterSpec(person=(str(uuid.uuid4()),)),
-            words=None,
-            space=cast('Any', PE),
-            vector='[1]',
-        )
+    seen = _patch_lists(monkeypatch, [1], [Hit(2, 0.1)])
+    person = str(uuid.uuid4())
+    scope = LibraryScope(project_id=PROJECT, location_policy='store', person_keys={person: 77})
+    await rank(
+        cast('Any', None),
+        scope,
+        PROJECT,
+        LibraryFilterSpec(person=(person,)),
+        words='sea',
+        space=cast('Any', PE),
+        vector='[1]',
+    )
+    where, params, _words = seen['words']
+    assert any('face_state' in clause for clause in where)
+    assert 77 in params.values()
+    assert 'face_state' in seen['vector'][0].where
 
 
 def test_the_words_statement_is_websearch_over_the_gin_copy_and_keeps_a_quoted_phrase() -> None:

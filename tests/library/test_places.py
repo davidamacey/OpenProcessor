@@ -46,7 +46,8 @@ def test_place_and_text_are_served_families_not_pending() -> None:
     assert {'place', 'text'} <= set(FAMILIES)
     assert 'place' not in PENDING
     assert 'text' not in PENDING
-    assert 'people' in PENDING  # lane L-P2 fills it
+    assert 'people' in FAMILIES
+    assert not PENDING
 
 
 def test_a_place_filter_is_an_exists_on_the_photo_places_row_with_bound_values() -> None:

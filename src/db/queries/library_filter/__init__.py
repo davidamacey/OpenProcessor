@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
@@ -27,6 +28,7 @@ from src.db.queries.library_filter import (
     location,
     media,
     objects,
+    people,
     place,
     text,
     time,
@@ -91,6 +93,9 @@ FAMILIES: dict[str, LibraryFamily] = {
         place.FIELDS, place.clauses, place.condition, place.RULE_FIELDS, place.FACETS
     ),
     'text': LibraryFamily(text.FIELDS, text.clauses, text.condition, text.RULE_FIELDS),
+    'people': LibraryFamily(
+        people.FIELDS, people.clauses, people.condition, people.RULE_FIELDS, people.FACETS
+    ),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
@@ -98,14 +103,13 @@ FAMILIES: dict[str, LibraryFamily] = {
 REGISTRY_FIELDS = frozenset({'smart_album'})
 
 # family -> the filter fields it will answer; the lane named beside each fills it.
-PENDING: dict[str, tuple[str, ...]] = {
-    # lane L-P2 (the people slot, INTERFACE section 5)
-    'people': ('person', 'person_any'),
-}
+# Nothing is pending since lane L-P2 filled the people slot; a later chapter's lane registers its own
+# slot here (a read-only table: a family never changes at run time).
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)
-FACET_PENDING: dict[str, str] = {'person': 'people'}
+FACET_PENDING: Mapping[str, str] = MappingProxyType({})
 
 
 def facet_fields() -> dict[str, FacetSpec]:

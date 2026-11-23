@@ -54,13 +54,18 @@ FACETS = {
 @dataclasses.dataclass(frozen=True)
 class LibraryScope(FilterScope):
     """The item filter's scope plus the family of each class name a library filter or rule names, and
-    the stored rule of each smart album it names, both read once per request."""
+    the stored rule of each smart album it names, and the live person each person id it names stands
+    for, all read once per request."""
 
     class_families: Mapping[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
     smart_album_rules: Mapping[str, Mapping[str, Any] | None] = dataclasses.field(
         default_factory=dict
     )
     """The stored rule of each smart album a filter names (``None``: no such smart album)."""
+    person_keys: Mapping[str, int | None] = dataclasses.field(default_factory=dict)
+    """The live person each person id a filter or rule names stands for, by its canonical wire id: the
+    ``entity_key`` at the end of its merge chain, ``None`` for an id no person holds (deleted, forgotten
+    or not a person)."""
 
 
 def _names(value: Any) -> list[str]:

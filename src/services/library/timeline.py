@@ -79,12 +79,13 @@ async def scope_for(
     session: AsyncSession, project_id: uuid.UUID, f: LibraryFilterSpec
 ) -> FilterScope:
     """The library scope a read of ``f`` needs (the class families its ``class_name`` asks, the
-    stored rule of its ``smart_album``)."""
+    stored rule of its ``smart_album``, the live person of each ``person`` and ``person_any``)."""
     return await query.library_scope(
         session,
         project_id,
         class_names=f.class_name or (),
         smart_albums=() if f.smart_album is None else (f.smart_album,),
+        persons=query.persons_of(f),
     )
 
 

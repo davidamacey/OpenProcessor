@@ -134,9 +134,16 @@ def act_of(kind: str, params: Mapping[str, Any]) -> PhotoAct:
 async def selection_scope(
     session: AsyncSession, project: uuid.UUID, selection: LibrarySelection
 ) -> Any:
-    """The scope the resolver reads the selection under: the classes its filter names, resolved."""
-    names = selection.filter.class_name or [] if selection.filter is not None else []
-    return await query.library_scope(session, project, positions=False, class_names=names)
+    """The scope the resolver reads the selection under: the classes and the people its filter names,
+    resolved."""
+    f = selection.filter
+    return await query.library_scope(
+        session,
+        project,
+        positions=False,
+        class_names=[] if f is None else f.class_name or [],
+        persons=() if f is None else query.persons_of(f),
+    )
 
 
 async def first_chunk(

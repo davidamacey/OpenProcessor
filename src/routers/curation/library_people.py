@@ -14,14 +14,17 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Query, Response
+from fastapi import Depends, HTTPException, Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.db.session import async_session_factory
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import send_derived
+from src.schemas.curation.config_common import JobRefWire
+from src.schemas.curation.library_organise import TimelinePhotos
 from src.schemas.curation.library_people import (
     FaceActRequest,
     Faces,
@@ -29,18 +32,21 @@ from src.schemas.curation.library_people import (
     FaceThumbnailQuery,
     ForgetRequest,
     ForgetResponse,
+    GroupingRunRequest,
+    GroupingStatus,
     People,
     PeopleMergeRequest,
     PeopleQuery,
     PeopleWriteResponse,
     Person,
     PersonPatch,
+    PersonPhotosQuery,
     SplitRequest,
     SplitResponse,
 )
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.curation.list_cursor import CursorError
-from src.services.library.people import edits, faces, forget, listing
+from src.services.library.people import edits, faces, forget, grouping, listing, photos
 from src.services.library.scope import require_library
 from src.services.rejections import rejection
 
@@ -67,6 +73,35 @@ async def merge_people(body: PeopleMergeRequest) -> Person:
     (409 `revision_conflict`) and a person being forgotten is 409 `in_use`. One operation; undo gives
     each person its faces back."""
     return await edits.merge_people(current_project_id(), body)
+
+
+# the grouping routes are declared before `/library/people/{person_id}`, which would take `grouping`
+# for a person id
+@router.post(
+    '/library/people/grouping/runs',
+    status_code=202,
+    response_model=JobRefWire,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def start_grouping_run(body: GroupingRunRequest, session: DbSessionDep) -> JobRefWire:
+    """Queue a grouping run: `full` regroups every face into people, `incremental` places the faces
+    ingest left pending. Named people and the answers a person gave are kept. 409 `job_busy` while
+    one runs."""
+    return await grouping.start_run(session, current_project_id(), body)
+
+
+@router.get(
+    '/library/people/grouping/status',
+    response_model=GroupingStatus,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def get_grouping_status(session: DbSessionDep) -> GroupingStatus:
+    """The faces, how many no person holds, when grouping last finished, the cosine thresholds
+    (`assign`: a face joins a person by itself from here; `suggest`: a "same person?" question from
+    here up to it) and the face model."""
+    return await grouping.status(session, current_project_id())
 
 
 @router.get('/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=LIBRARY)
@@ -131,6 +166,26 @@ async def forget_person(person_id: str, body: ForgetRequest) -> ForgetResponse:
     needs `confirm_count` (the face count seen, 409 `confirm_mismatch` when it changed) and answers
     the erasure job (`job_id`). 409 `in_use` while a forget of the person runs; 404 afterwards."""
     return await forget.forget_person(current_project_id(), person_id, body)
+
+
+@router.get(
+    '/library/people/{person_id}/photos',
+    response_model=TimelinePhotos,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_person_photos(
+    person_id: str, session: DbSessionDep, q: Annotated[PersonPhotosQuery, Query()]
+) -> TimelinePhotos:
+    """The photos that hold a face of the person (a merged person lists the photos of the person it
+    was merged into), newest first, narrowed by any other filter term. `bucket` is empty: it is one
+    list."""
+    try:
+        return await photos.list_person_photos(session, current_project_id(), person_id, q)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    except (ValueError, FilterNotMovedError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

@@ -1,0 +1,2 @@
+tests/library/test_search.py::test_the_person_slot_refuses_until_the_people_lane	gone: the people family is served now; test_a_person_filter_narrows_the_words_and_the_meaning_lists_to_the_live_person proves the filter reaches both lists (lane L-P2)
+tests/domain/test_library_filter_registry.py::test_people_are_registered_refusals	gone: the people family is served now; test_the_people_fields_are_answered_by_the_people_family_and_nothing_is_pending replaces it (lane L-P2)
