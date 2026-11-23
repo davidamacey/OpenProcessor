@@ -9,7 +9,8 @@ import pytest
 from src.clients.pe_encoder import served_encoder_for
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_RECOGNISER
 from src.db.repos import embedding_spaces as repo, reindex_reads, vector_search
-from src.db.vector_ddl import TARGET_CODES, table_name
+from src.db.vector_ddl import TARGET_CODES, qualified, table_name
+from src.db.vector_names import checked_table, lock_key_of
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
 from src.services.embedding_spaces import spaces
 from src.services.embedding_spaces.catalog import load_catalog
@@ -76,6 +77,9 @@ async def test_register_space_refuses_the_face_model_for_another_target(target: 
 def test_the_face_table_name_uses_the_letter_x() -> None:
     assert TARGET_CODES[Target.FACE] == 'x'
     assert table_name(7, 'face', 'arcface_w600k_r50_v1') == 'v7_x_arcface_w600k_r50_v1'
+    face_table = qualified(7, 'face', 'arcface_w600k_r50_v1')
+    assert checked_table(face_table) == face_table  # the readers accept the face space's table
+    assert lock_key_of(face_table) == 7
     codes = list(TARGET_CODES.values())
     assert len(set(codes)) == len(codes)
 
