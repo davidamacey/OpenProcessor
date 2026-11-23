@@ -300,7 +300,19 @@
           ></span>
         </p>
       </div>
-      <PhotoGridSkeleton sections={1} headings={false} layout="squares" />
+      {#if kind === 'photo'}
+        <PhotoGridSkeleton sections={1} headings={false} layout="squares" />
+      {:else}
+        <ul
+          class="flex flex-col gap-2"
+          aria-hidden="true"
+          data-testid="trash-rows-skeleton"
+        >
+          {#each [0, 1, 2] as n (n)}
+            <li class="h-14 animate-pulse rounded-card bg-surface-2"></li>
+          {/each}
+        </ul>
+      {/if}
     </div>
   {:else if status === 'failed'}
     <ErrorState title="Your trash did not load" {error} onretry={() => void load()} />
@@ -318,7 +330,7 @@
     </EmptyState>
   {:else}
     <p class="mb-3 text-meta text-fg-2" data-testid="trash-help">
-      Select photos to restore them, or empty the trash to erase everything now.
+      Select {NOUN[kind]}s to restore them, or empty the trash to erase everything now.
     </p>
     {#if kind !== 'photo'}
       <TrashMediaList {kind} rows={media} {selected} ontoggle={toggle} />
