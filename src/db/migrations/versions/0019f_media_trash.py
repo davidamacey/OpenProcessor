@@ -11,7 +11,7 @@ index each serves the trash list, the counts and the expiry probe without touchi
 which holds the bytes anyway); it is what an erase of a source-folder track records as a tombstone.
 
 ``erased_originals`` is the tombstone table (ruling M13): the SHA-256 of an original that was erased
-from a read-only source folder, with its size so a scan fingerprints only the files of that size, per
+from a read-only source folder, with its size (none for a GPX file, which a scan reads whole anyway) so a scan fingerprints only the videos of that size, per
 project, and nothing else about the item. Ingest and the source scan skip a tombstoned hash; an
 explicit re-add clears it.
 
@@ -39,7 +39,7 @@ ERASED_ORIGINALS = Table(
     (
         PROJECT,
         'content_sha256 bytea NOT NULL',
-        'size_bytes bigint NOT NULL',
+        'size_bytes bigint NULL',
         'erased_at timestamptz NOT NULL DEFAULT now()',
     ),
     (pk('project_id', 'content_sha256'),),

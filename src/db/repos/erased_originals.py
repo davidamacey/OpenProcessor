@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, select
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library import ErasedOriginal
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class Tombstone:
     content_sha256: bytes
-    size_bytes: int
+    size_bytes: int | None
 
 
 async def record(
@@ -75,7 +75,9 @@ async def tombstoned_sizes(session: AsyncSession, project_id: uuid.UUID) -> set[
     """The sizes of the project's tombstoned contents: a scan fingerprints only a new file of one of
     them (the project's rows of the primary key, a few)."""
     rows = await session.execute(
-        select(ErasedOriginal.size_bytes).where(ErasedOriginal.project_id == project_id).distinct()
+        select(ErasedOriginal.size_bytes)
+        .where(ErasedOriginal.project_id == project_id, ErasedOriginal.size_bytes.is_not(None))
+        .distinct()
     )
     return {int(r.size_bytes) for r in rows}
 
@@ -91,3 +93,33 @@ async def clear(session: AsyncSession, project_id: uuid.UUID, shas: Sequence[byt
         )
     )
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+_PHOTO_SOURCES = text(
+    """SELECT content_sha256, size_bytes FROM photos
+WHERE project_id = :p AND photo_key = ANY(:keys) AND content_sha256 IS NOT NULL
+  AND starts_with(storage_key, :source) AND NOT starts_with(storage_key, :uploads)"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def photo_sources(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Sequence[int],
+    *,
+    source_prefix: str,
+    upload_prefix: str,
+) -> list[Tombstone]:
+    """The content of these photos whose original sits in a read-only source folder (their key starts
+    with ``source_prefix`` and is not under the project's own uploads), by the photos' primary key; the
+    runner tombstones them in the transaction that deletes the rows."""
+    rows = await session.execute(
+        _PHOTO_SOURCES,
+        {
+            'p': project_id,
+            'keys': sorted(set(photo_keys)),
+            'source': source_prefix,
+            'uploads': upload_prefix,
+        },
+    )
+    return [Tombstone(bytes(r.content_sha256), int(r.size_bytes)) for r in rows]

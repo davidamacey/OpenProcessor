@@ -19,9 +19,10 @@ from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._library_ids import missing, wire_uuid
 from src.schemas.curation.library_metadata import Track, TrackQuery, Tracks, TracksQuery, Videos
-from src.schemas.curation.library_organise import PageQuery
+from src.schemas.curation.library_organise import MediaTrashRequest, MediaTrashResponse, PageQuery
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.location_policy_store import get_location_policy
+from src.services.library import media_trash
 from src.services.library.metadata import tracks as service
 from src.services.library.scope import require_library
 
@@ -102,3 +103,47 @@ async def list_videos_route(session: DbSessionDep, query: Annotated[PageQuery, Q
         return await service.list_videos(session, current_project_id(), query)
     except CursorError as exc:
         raise cursor_refused(exc) from exc
+
+
+async def _move_tracks(
+    session: DbSessionDep, request: MediaTrashRequest, *, trash: bool
+) -> MediaTrashResponse:
+    try:
+        return await media_trash.move_media(
+            session,
+            current_project_id(),
+            'track',
+            request.ids,
+            trash=trash,
+            dry_run=request.dry_run,
+        )
+    except media_trash.EmbeddedTrackError as exc:
+        raise api_error(
+            422, 'embedded_track', 'A track read from a video goes to the trash with its video.'
+        ) from exc
+
+
+@router.post(
+    '/library/tracks/trash',
+    response_model=MediaTrashResponse,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def trash_tracks_route(
+    session: DbSessionDep, request: MediaTrashRequest
+) -> MediaTrashResponse:
+    """Move tracks to the trash (30 days), as one operation. An unknown id is skipped; a dry run counts."""
+    return await _move_tracks(session, request, trash=True)
+
+
+@router.post(
+    '/library/tracks/restore',
+    response_model=MediaTrashResponse,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def restore_tracks_route(
+    session: DbSessionDep, request: MediaTrashRequest
+) -> MediaTrashResponse:
+    """Move tracks out of the trash, as one operation."""
+    return await _move_tracks(session, request, trash=False)

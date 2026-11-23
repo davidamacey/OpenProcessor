@@ -31,9 +31,16 @@ LIBRARY_OPERATION_KINDS = (
     'person_merge',
     'person_split',
     'face_confirm',
+    'media_trash',
+    'media_restore',
 )
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
+
+MEDIA_OPERATION_KINDS = ('media_trash', 'media_restore')
+"""A video or GPX track moved to or out of the trash: undone by the opposite move, never by a claim walk
+(a video and a track have no claims). ``params`` hold ``media`` (``video`` or ``track``), ``ids`` (their wire
+ids) and ``count``."""
 
 PERSON_OPERATION_KINDS = ('person_edit', 'person_merge', 'person_split', 'face_confirm')
 """The operations that write people: they hold the people lock, and the erasure of a person removes them."""
@@ -87,6 +94,15 @@ def _annotate(params: Mapping[str, Any]) -> str:
     return f'Changed the marks of {_photos(params)}'
 
 
+def _media(template: str) -> Sentence:
+    def sentence(params: Mapping[str, Any]) -> str:
+        n = photo_count(params)
+        noun = 'GPS track' if params.get('media') == 'track' else 'video'
+        return template.format(media=f'{n:,} {noun}' if n == 1 else f'{n:,} {noun}s')
+
+    return sentence
+
+
 OPERATION_SENTENCES: dict[str, Sentence] = {
     'capture_edit': _fixed('Corrected the date of {photos}'),
     'location_edit': _fixed('Changed the place of {photos}'),
@@ -104,6 +120,8 @@ OPERATION_SENTENCES: dict[str, Sentence] = {
     'person_merge': _fixed('Merged people'),
     'person_split': _fixed('Split a person'),
     'face_confirm': _fixed('Confirmed faces on {photos}'),
+    'media_trash': _media('Moved {media} to the trash'),
+    'media_restore': _media('Restored {media} from the trash'),
 }
 """The line the operations list serves for each kind, built from the operation's ``params``. A lane
 that owns a kind may refine that kind's line and no other. A kind that is not a library kind has no

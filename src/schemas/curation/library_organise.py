@@ -104,6 +104,16 @@ class PageQuery(LibraryWire):
     limit: int = Field(default=DEFAULT_PAGE, ge=1, le=MAX_PAGE)
 
 
+class TrashQuery(PageQuery):
+    """``GET {L}/trash``: the page query and which kind of media to list."""
+
+    model_config = example(cursor=None, limit=100, kind='photo')
+
+    kind: Literal['photo', 'video', 'track'] = Field(
+        default='photo', description='The kind listed; a photo list is the default.'
+    )
+
+
 def page_example(**data: Any) -> ConfigDict:
     """An example of a ``CountedPage`` of one row."""
     return example(**data, next_cursor=None, total=1, total_capped=False, total_unknown=False)
@@ -606,10 +616,90 @@ class TrashTile(PhotoTile):
     days_left: int
 
 
+class TrashVideoTile(LibraryResponse):
+    """A video in the trash: the file's name (never its storage key) and the days it has left."""
+
+    model_config = example(
+        video_id=IMAGE_ID,
+        file_name='IMG_0042.MOV',
+        start_utc='2026-05-01T09:30:00',
+        duration_s=12.5,
+        trashed_at='2026-11-01T10:00:00',
+        days_left=12,
+    )
+
+    video_id: str
+    file_name: str
+    start_utc: str | None
+    duration_s: float | None
+    trashed_at: str
+    days_left: int
+
+
+class TrashTrackTile(LibraryResponse):
+    """A GPX track in the trash."""
+
+    model_config = example(
+        track_id=IMAGE_ID,
+        file_name='walk.gpx',
+        start_utc='2026-05-01T09:30:00',
+        n_points=1200,
+        trashed_at='2026-11-01T10:00:00',
+        days_left=12,
+    )
+
+    track_id: str
+    file_name: str
+    start_utc: str | None
+    n_points: int
+    trashed_at: str
+    days_left: int
+
+
+class MediaTrashRequest(LibraryWire):
+    """``POST {L}/videos/trash`` and ``/restore``, ``POST {L}/tracks/trash`` and ``/restore``."""
+
+    model_config = example(ids=[IMAGE_ID], dry_run=False)
+
+    ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
+    dry_run: bool = False
+
+
+class MediaTrashResponse(LibraryResponse):
+    """What a move changed (or, on a dry run, would change); the operation to undo it by."""
+
+    model_config = example(n_changed=2, dry_run=False, op_id=ALBUM_ID)
+
+    n_changed: int = Field(
+        description='Rows moved; an id of another project or an unknown id is skipped.'
+    )
+    dry_run: bool
+    op_id: str | None = Field(
+        description='The recorded operation (undo it by id); null on a dry run.'
+    )
+
+
 class TrashPage(CountedPage):
-    model_config = page_example(photos=[sample(TrashTile)], retention_days=30)
+    model_config = page_example(
+        photos=[sample(TrashTile)],
+        videos=[],
+        tracks=[],
+        n_videos=0,
+        n_tracks=0,
+        retention_days=30,
+    )
 
     photos: list[TrashTile]
+    videos: list[TrashVideoTile] = Field(
+        default_factory=list, description='Filled for `kind=video`.'
+    )
+    tracks: list[TrashTrackTile] = Field(
+        default_factory=list, description='Filled for `kind=track`.'
+    )
+    n_videos: int = Field(
+        default=0, description='Trashed videos (the tab counts), capped at 10,001.'
+    )
+    n_tracks: int = Field(default=0, description='Trashed GPS tracks, capped at 10,001.')
     retention_days: int
 
 
@@ -661,12 +751,21 @@ class TrashEmptyJobResult(LibraryResponse):
     """The ``result`` of the empty-trash job."""
 
     model_config = example(
-        n_photos=12, n_items=20, n_faces=9, kept_for_models=sample(KeptForModels)
+        n_photos=12,
+        n_items=20,
+        n_faces=9,
+        n_videos=1,
+        n_tracks=2,
+        n_track_points=2400,
+        kept_for_models=sample(KeptForModels),
     )
 
     n_photos: int
     n_items: int
     n_faces: int
+    n_videos: int = 0
+    n_tracks: int = 0
+    n_track_points: int = 0
     kept_for_models: KeptForModels
 
 
@@ -678,6 +777,9 @@ class TrashEmptyResponse(LibraryResponse):
         n_photos=12,
         n_items=20,
         n_faces=9,
+        n_videos=1,
+        n_tracks=2,
+        n_track_points=2400,
         kept_for_models=sample(KeptForModels, 1),
         job_id=None,
     )
@@ -686,6 +788,9 @@ class TrashEmptyResponse(LibraryResponse):
     n_photos: int
     n_items: int
     n_faces: int
+    n_videos: int = 0
+    n_tracks: int = 0
+    n_track_points: int = 0
     kept_for_models: KeptForModels
     job_id: str | None = Field(description='Null on a dry run.')
 

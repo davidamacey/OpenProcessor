@@ -42,6 +42,8 @@ ORIGINAL = 'original'
 UPLOAD = 'upload'
 FACE = 'face'
 _SOURCE = 'source/'
+SOURCE = _SOURCE
+"""The key prefix of a read-only source folder."""
 
 
 def upload_prefix(project_slug: str) -> str:
@@ -54,6 +56,12 @@ def _owned(key: str, project_key: int, project_slug: str) -> list[str]:
     if key.startswith(upload_prefix(project_slug)):
         return [f'{UPLOAD}:{key}']
     return []
+
+
+def owned_entries(keys: Iterable[str], project_key: int, project_slug: str) -> list[str]:
+    """The ``original:`` and ``upload:`` entries of the files among ``keys`` that the project owns (a
+    video's file, for one): each once, in a stable order. A file read in place has none."""
+    return list(dict.fromkeys(e for key in keys for e in _owned(key, project_key, project_slug)))
 
 
 def _sidecar(key: str) -> list[str]:

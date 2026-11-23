@@ -8998,7 +8998,8 @@
               "audit_required",
               "audit_precision_low",
               "not_a_queue",
-              "project_predates_record"
+              "project_predates_record",
+              "embedded_track"
             ],
             "title": "Error",
             "type": "string"
@@ -25733,6 +25734,80 @@
           }
         },
         "title": "MediaSelection",
+        "type": "object"
+      },
+      "MediaTrashRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/videos/trash`` and ``/restore``, ``POST {L}/tracks/trash`` and ``/restore``.",
+        "examples": [
+          {
+            "dry_run": false,
+            "ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ids"
+        ],
+        "title": "MediaTrashRequest",
+        "type": "object"
+      },
+      "MediaTrashResponse": {
+        "additionalProperties": false,
+        "description": "What a move changed (or, on a dry run, would change); the operation to undo it by.",
+        "examples": [
+          {
+            "dry_run": false,
+            "n_changed": 2,
+            "op_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "n_changed": {
+            "description": "Rows moved; an id of another project or an unknown id is skipped.",
+            "title": "N Changed",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          }
+        },
+        "required": [
+          "n_changed",
+          "dry_run",
+          "op_id"
+        ],
+        "title": "MediaTrashResponse",
         "type": "object"
       },
       "MetadataOpResponse": {
@@ -48547,7 +48622,10 @@
             },
             "n_faces": 9,
             "n_items": 20,
-            "n_photos": 12
+            "n_photos": 12,
+            "n_track_points": 2400,
+            "n_tracks": 2,
+            "n_videos": 1
           }
         ],
         "properties": {
@@ -48581,6 +48659,21 @@
           "n_photos": {
             "title": "N Photos",
             "type": "integer"
+          },
+          "n_track_points": {
+            "default": 0,
+            "title": "N Track Points",
+            "type": "integer"
+          },
+          "n_tracks": {
+            "default": 0,
+            "title": "N Tracks",
+            "type": "integer"
+          },
+          "n_videos": {
+            "default": 0,
+            "title": "N Videos",
+            "type": "integer"
           }
         },
         "required": [
@@ -48588,6 +48681,9 @@
           "n_photos",
           "n_items",
           "n_faces",
+          "n_videos",
+          "n_tracks",
+          "n_track_points",
           "kept_for_models",
           "job_id"
         ],
@@ -48598,6 +48694,8 @@
         "additionalProperties": false,
         "examples": [
           {
+            "n_tracks": 0,
+            "n_videos": 0,
             "photos": [
               {
                 "alt": "Photo of 14 June 2019 in Lisbon",
@@ -48619,10 +48717,24 @@
             "retention_days": 30,
             "total": 1,
             "total_capped": false,
-            "total_unknown": false
+            "total_unknown": false,
+            "tracks": [],
+            "videos": []
           }
         ],
         "properties": {
+          "n_tracks": {
+            "default": 0,
+            "description": "Trashed GPS tracks, capped at 10,001.",
+            "title": "N Tracks",
+            "type": "integer"
+          },
+          "n_videos": {
+            "default": 0,
+            "description": "Trashed videos (the tab counts), capped at 10,001.",
+            "title": "N Videos",
+            "type": "integer"
+          },
           "next_cursor": {
             "anyOf": [
               {
@@ -48662,6 +48774,22 @@
             "description": "The count timed out; `total` means nothing.",
             "title": "Total Unknown",
             "type": "boolean"
+          },
+          "tracks": {
+            "description": "Filled for `kind=track`.",
+            "items": {
+              "$ref": "#/components/schemas/TrashTrackTile"
+            },
+            "title": "Tracks",
+            "type": "array"
+          },
+          "videos": {
+            "description": "Filled for `kind=video`.",
+            "items": {
+              "$ref": "#/components/schemas/TrashVideoTile"
+            },
+            "title": "Videos",
+            "type": "array"
           }
         },
         "required": [
@@ -48670,6 +48798,10 @@
           "total_capped",
           "total_unknown",
           "photos",
+          "videos",
+          "tracks",
+          "n_videos",
+          "n_tracks",
           "retention_days"
         ],
         "title": "TrashPage",
@@ -48818,6 +48950,127 @@
           "days_left"
         ],
         "title": "TrashTile",
+        "type": "object"
+      },
+      "TrashTrackTile": {
+        "additionalProperties": false,
+        "description": "A GPX track in the trash.",
+        "examples": [
+          {
+            "days_left": 12,
+            "file_name": "walk.gpx",
+            "n_points": 1200,
+            "start_utc": "2026-05-01T09:30:00",
+            "track_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "trashed_at": "2026-11-01T10:00:00"
+          }
+        ],
+        "properties": {
+          "days_left": {
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "n_points": {
+            "title": "N Points",
+            "type": "integer"
+          },
+          "start_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Utc"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "trashed_at": {
+            "title": "Trashed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "file_name",
+          "start_utc",
+          "n_points",
+          "trashed_at",
+          "days_left"
+        ],
+        "title": "TrashTrackTile",
+        "type": "object"
+      },
+      "TrashVideoTile": {
+        "additionalProperties": false,
+        "description": "A video in the trash: the file's name (never its storage key) and the days it has left.",
+        "examples": [
+          {
+            "days_left": 12,
+            "duration_s": 12.5,
+            "file_name": "IMG_0042.MOV",
+            "start_utc": "2026-05-01T09:30:00",
+            "trashed_at": "2026-11-01T10:00:00",
+            "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "days_left": {
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "start_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Utc"
+          },
+          "trashed_at": {
+            "title": "Trashed At",
+            "type": "string"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "file_name",
+          "start_utc",
+          "duration_s",
+          "trashed_at",
+          "days_left"
+        ],
+        "title": "TrashVideoTile",
         "type": "object"
       },
       "TriggersWire": {
@@ -77472,6 +77725,114 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/tracks/restore": {
+      "post": {
+        "description": "Move tracks out of the trash, as one operation.",
+        "operationId": "restore_tracks_route_curation_projects__project__library_tracks_restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTrashResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Tracks Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/tracks/trash": {
+      "post": {
+        "description": "Move tracks to the trash (30 days), as one operation. An unknown id is skipped; a dry run counts.",
+        "operationId": "trash_tracks_route_curation_projects__project__library_tracks_trash_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTrashResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trash Tracks Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/tracks/{track_id}": {
       "get": {
         "description": "One track: its card, its line, a page of points and the photos taken along it.",
@@ -77703,7 +78064,7 @@
     },
     "/curation/projects/{project}/library/trash": {
       "get": {
-        "description": "The trash, newest trashed first, with the days each photo has left.",
+        "description": "The trash of one kind (`kind`: photo, video or track; photo by default), newest trashed first,\nwith the days each row has left and the number of trashed videos and tracks for the tabs.",
         "operationId": "list_trash_curation_projects__project__library_trash_get",
         "parameters": [
           {
@@ -77744,6 +78105,23 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "The kind listed; a photo list is the default.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": "photo",
+              "description": "The kind listed; a photo list is the default.",
+              "enum": [
+                "photo",
+                "video",
+                "track"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -77776,7 +78154,7 @@
     },
     "/curation/projects/{project}/library/trash/empty": {
       "post": {
-        "description": "Erase everything in the trash for good. A dry run answers the counts and the copies a trained\nmodel keeps; the real call needs `confirm_count` (409 when the trash changed) and starts a job.",
+        "description": "Erase everything in the trash for good: photos, videos and GPS tracks. A dry run answers the\ncounts and the copies a trained model keeps; the real call needs `confirm_count` (photos plus videos\nplus tracks; 409 when the trash changed) and starts a job.",
         "operationId": "empty_trash_curation_projects__project__library_trash_empty_post",
         "parameters": [
           {
@@ -77898,6 +78276,114 @@
         "tags": [
           "Curation",
           "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/restore": {
+      "post": {
+        "description": "Move videos out of the trash, as one operation.",
+        "operationId": "restore_videos_route_curation_projects__project__library_videos_restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTrashResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Videos Route",
+        "tags": [
+          "Curation",
+          "Library videos"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/trash": {
+      "post": {
+        "description": "Move videos to the trash (30 days), as one operation. An unknown id is skipped; a dry run counts.",
+        "operationId": "trash_videos_route_curation_projects__project__library_videos_trash_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MediaTrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaTrashResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trash Videos Route",
+        "tags": [
+          "Curation",
+          "Library videos"
         ]
       }
     },

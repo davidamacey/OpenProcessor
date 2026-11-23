@@ -131,6 +131,9 @@ def test_the_job_result_is_the_trash_dialog_answer() -> None:
         'n_photos': 3,
         'n_items': 5,
         'n_faces': 2,
+        'n_videos': 0,
+        'n_tracks': 0,
+        'n_track_points': 0,
         'kept_for_models': {'n_photos': 0, 'projects': [], 'sentence': ''},
     }
 

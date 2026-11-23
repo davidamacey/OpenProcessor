@@ -37,6 +37,16 @@ def _entries(reach: Reach, via: str, column: str, *tables: str) -> tuple[Entry, 
 
 CATALOGUE: tuple[Entry, ...] = (
     Entry('photos', 'photo_key', 'root', 'photos'),
+    # videos and GPX tracks (lane L-V4): two more roots; an embedded track and a video's prepared
+    # playback follow their video, a track's points follow the track (all ON DELETE CASCADE)
+    Entry('library_videos', 'video_key', 'root', 'library_videos'),
+    Entry('media_tracks', 'track_key', 'root', 'media_tracks'),
+    Entry('media_tracks', 'video_key', 'cascade', 'library_videos'),
+    Entry('video_playables', 'video_key', 'cascade', 'library_videos'),
+    Entry('media_track_points', 'track_key', 'cascade', 'media_tracks'),
+    # a claim naming a video: nothing writes one yet, and the column has no index, so the runner
+    # writes no statement for it (the lane that adds the writer adds the index and the delete)
+    Entry('claims', 'subject_video_key', 'explicit', 'library_videos'),
     # photo_key, ON DELETE CASCADE
     *_entries(
         'cascade',

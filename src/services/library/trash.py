@@ -16,6 +16,7 @@ import datetime as dt
 from typing import TYPE_CHECKING
 
 from src.config.retention import TRASH_RETENTION_DAYS
+from src.db.repos.library_media_trash import media_counts
 from src.db.repos.library_trash import database_now, trash_counts, trashed_at_of
 from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
@@ -73,11 +74,22 @@ async def list_trash(
 EMPTY_JOB_KIND = 'library_trash_empty'
 
 
-class TrashChangedError(Exception):
-    """The trash holds another number of photos than the person confirmed (409)."""
+def _items(n_photos: int, n_videos: int, n_tracks: int) -> str:
+    parts = [f'{n_photos} photos']
+    if n_videos:
+        parts.append(f'{n_videos} {"video" if n_videos == 1 else "videos"}')
+    if n_tracks:
+        parts.append(f'{n_tracks} GPS {"track" if n_tracks == 1 else "tracks"}')
+    return ' and '.join([', '.join(parts[:-1]), parts[-1]]) if len(parts) > 1 else parts[0]
 
-    def __init__(self, n_photos: int) -> None:
-        super().__init__(f'The trash changed: {n_photos} photos are in it now.')
+
+class TrashChangedError(Exception):
+    """The trash holds another number of items than the person confirmed (409)."""
+
+    def __init__(self, n_photos: int, n_videos: int = 0, n_tracks: int = 0) -> None:
+        super().__init__(
+            f'The trash changed: {_items(n_photos, n_videos, n_tracks)} are in it now.'
+        )
 
 
 def erasure_params(watermark: dt.datetime) -> dict[str, str]:
@@ -96,8 +108,10 @@ async def empty_trash(
     async with async_session_factory()() as session, project_tx(session, project):
         watermark = await database_now(session)
         counts = await trash_counts(session, project, watermark)
-    if not dry_run and confirm_count != counts.n_photos:
-        raise TrashChangedError(counts.n_photos)
+        media = await media_counts(session, project, watermark)
+    total = counts.n_photos + media.n_videos + media.n_tracks
+    if not dry_run and confirm_count != total:
+        raise TrashChangedError(counts.n_photos, media.n_videos, media.n_tracks)
     kept = await kept_preview(project, TrashedBefore(watermark))
     job_id = None
     if not dry_run:
@@ -115,6 +129,9 @@ async def empty_trash(
         n_photos=counts.n_photos,
         n_items=counts.n_items,
         n_faces=counts.n_faces,
+        n_videos=media.n_videos,
+        n_tracks=media.n_tracks,
+        n_track_points=media.n_track_points,
         kept_for_models=kept,
         job_id=job_id,
     )

@@ -25,6 +25,7 @@ from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import source_missing
 from src.routers.curation._library_ids import missing, wire_uuid
 from src.routers.curation._range_send import SingleRangeFileResponse
+from src.schemas.curation.library_organise import MediaTrashRequest, MediaTrashResponse
 from src.schemas.curation.library_video import (
     TrackVideos,
     TrackVideosQuery,
@@ -32,6 +33,7 @@ from src.schemas.curation.library_video import (
     VideoTrack,
 )
 from src.services.curation.list_cursor import CursorError
+from src.services.library import media_trash
 from src.services.library.scope import require_library
 from src.services.library.video.detail import read_video_detail
 from src.services.library.video.files import CACHE_CONTROL, find_video_file
@@ -130,3 +132,37 @@ async def get_track_videos_route(
     if found is None:
         raise missing('track', track_id)
     return found
+
+
+async def _move_videos(
+    session: DbSessionDep, request: MediaTrashRequest, *, trash: bool
+) -> MediaTrashResponse:
+    return await media_trash.move_media(
+        session, current_project_id(), 'video', request.ids, trash=trash, dry_run=request.dry_run
+    )
+
+
+@router.post(
+    '/library/videos/trash',
+    response_model=MediaTrashResponse,
+    tags=['Library videos'],
+    dependencies=_LIBRARY,
+)
+async def trash_videos_route(
+    session: DbSessionDep, request: MediaTrashRequest
+) -> MediaTrashResponse:
+    """Move videos to the trash (30 days), as one operation. An unknown id is skipped; a dry run counts."""
+    return await _move_videos(session, request, trash=True)
+
+
+@router.post(
+    '/library/videos/restore',
+    response_model=MediaTrashResponse,
+    tags=['Library videos'],
+    dependencies=_LIBRARY,
+)
+async def restore_videos_route(
+    session: DbSessionDep, request: MediaTrashRequest
+) -> MediaTrashResponse:
+    """Move videos out of the trash, as one operation."""
+    return await _move_videos(session, request, trash=False)

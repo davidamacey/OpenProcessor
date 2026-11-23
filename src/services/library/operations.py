@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Any
 from src.db.repos.library_operations import count_library_operations, list_library_operations
 from src.db.repos.records import RecordNotFoundError, get_label_operation
 from src.db.session import async_session_factory, project_tx
-from src.domain.library_operations import LIBRARY_OPERATION_KINDS, OPERATION_SENTENCES, photo_count
+from src.domain.library_operations import (
+    LIBRARY_OPERATION_KINDS,
+    MEDIA_OPERATION_KINDS,
+    OPERATION_SENTENCES,
+    photo_count,
+)
 from src.schemas.curation.library_metadata import (
     LibraryOperations,
     MetadataOpResponse,
@@ -24,7 +29,7 @@ from src.schemas.curation.library_metadata import (
 )
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.jobs.service import start_job
-from src.services.library import annotations as photo_acts
+from src.services.library import annotations as photo_acts, media_trash
 from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
 from src.services.record.human import undo_gallery_operation
 
@@ -115,6 +120,10 @@ async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
         return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
     if row.status == 'writing':
         raise OperationBusyError(op_id)
+    if row.kind in MEDIA_OPERATION_KINDS:
+        async with async_session_factory()() as session:
+            n = await media_trash.undo_media_operation(session, project, key, row.kind, row.params)
+        return MetadataOpResponse(dry_run=False, n_media=n, samples=[], op_id=op_id, job_id=None)
     if photo_count(row.params) > INLINE_UNDO_MAX:
         async with async_session_factory()() as session:
             started = await start_job(

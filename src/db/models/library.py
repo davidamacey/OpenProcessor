@@ -334,5 +334,5 @@ class ErasedOriginal(Base):
         ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
     )
     content_sha256: Mapped[bytes] = mapped_column(primary_key=True)
-    size_bytes: Mapped[int] = mapped_column(BigInteger)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     erased_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
