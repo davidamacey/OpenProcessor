@@ -18,9 +18,6 @@ print_summary() {
     echo "  tiers       : ${SELECTED_TIERS}"
     echo "  GPU plan    : ${GPU_PLAN_SUMMARY:-none}"
     echo "  health      : ${HEALTH_RESULT}"
-    local heap
-    heap="$(read_env_var "$ENV_FILE" OPENSEARCH_HEAP || true)"
-    echo "  OpenSearch  : heap ${heap:-unset}"
     local export_ref
     export_ref="$(read_env_var "$ENV_FILE" OP_EXPORT_IMAGE || true)"
     [[ -n "$export_ref" ]] || export_ref="${OP_IMAGE_REPO}/openprocessor-export:${OP_IMAGE_TAG}"

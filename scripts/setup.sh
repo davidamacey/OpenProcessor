@@ -61,11 +61,10 @@ dc() { docker compose "${DC_FILES[@]}" "$@"; }
 # env_port() (scripts/lib/ports.sh) reads a single KEY=value
 # out of .env without sourcing the whole file. Smoke tests below hit
 # whatever ports THIS deployment's .env actually configured, not the
-# hardcoded defaults -- a remapped API_PORT/TRITON_HTTP_PORT/OPENSEARCH_PORT
+# hardcoded defaults -- a remapped API_PORT/TRITON_HTTP_PORT
 # (e.g. a second isolated stack) must still smoke-test correctly.
 API_PORT="$(env_port API_PORT 4603)"
 TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
-OPENSEARCH_PORT="$(env_port OPENSEARCH_PORT 4607)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Default options

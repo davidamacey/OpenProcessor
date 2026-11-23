@@ -1,6 +1,6 @@
 /**
  * Gateway mode (OP_GATEWAY_SUBPATHS): the entrypoint renders the sub-path
- * locations for the four monitoring UIs into nginx's gateway.d, and removes
+ * locations for the three monitoring UIs into nginx's gateway.d, and removes
  * them otherwise. Runs the real docker-entrypoint.sh against the real
  * nginx.conf + nginx-gateway.conf in a temp tree, so no container is needed.
  */
@@ -73,11 +73,11 @@ describe('gateway sub-path locations', () => {
     { OP_GATEWAY_SUBPATHS: 'false' },
     { OP_GATEWAY_SUBPATHS: '' },
   ] as Record<string, string>[]) {
-    it(`answers 404 on the four sub-paths and proxies nothing when disabled (${JSON.stringify(off)})`, () => {
+    it(`answers 404 on the three sub-paths and proxies nothing when disabled (${JSON.stringify(off)})`, () => {
       const r = render(off);
       expect(r.status).toBe(0);
       const locs = locations(r.gateway ?? '');
-      for (const sub of ['grafana', 'prometheus', 'dashboards', 'mlflow']) {
+      for (const sub of ['grafana', 'prometheus', 'mlflow']) {
         expect(locs.get(`^~ /${sub}/`), sub).toContain('return 404;');
         expect(locs.get(`= /${sub}`), sub).toContain('return 404;');
       }
@@ -98,18 +98,16 @@ describe('gateway sub-path locations', () => {
     const g = render({ OP_GATEWAY_SUBPATHS: 'true' }).gateway!;
     expect(g).toContain('set $grafana_upstream http://grafana:3000;');
     expect(g).toContain('set $prometheus_upstream http://prometheus:9090;');
-    expect(g).toContain('set $dashboards_upstream http://opensearch-dashboards:5601;');
     expect(g).toContain('set $mlflow_upstream http://curation-mlflow:5000;');
     const locs = locations(g);
     for (const [loc, upstream] of [
       ['^~ /grafana/', '$grafana_upstream'],
       ['^~ /prometheus/', '$prometheus_upstream'],
-      ['^~ /dashboards/', '$dashboards_upstream'],
       ['^~ /mlflow/', '$mlflow_upstream'],
     ] as const) {
       expect(locs.get(loc), loc).toContain(`proxy_pass ${upstream}`);
     }
-    for (const bare of ['grafana', 'prometheus', 'dashboards', 'mlflow']) {
+    for (const bare of ['grafana', 'prometheus', 'mlflow']) {
       expect(locs.get(`= /${bare}`), bare).toContain(`return 301 /${bare}/;`);
     }
   });
@@ -125,7 +123,7 @@ describe('gateway sub-path locations', () => {
   it('forwards Host and X-Forwarded-* on every UI location', () => {
     const g = render({ OP_GATEWAY_SUBPATHS: 'true' }).gateway!;
     const proxied = [...locations(g)].filter(([, body]) => body.includes('proxy_pass'));
-    expect(proxied.length).toBeGreaterThanOrEqual(5);
+    expect(proxied.length).toBeGreaterThanOrEqual(4);
     for (const [loc, body] of proxied) {
       for (const h of FORWARD) {
         // MLflow's DNS-rebinding guard gets its own upstream Host (see below).
@@ -157,9 +155,9 @@ describe('gateway sub-path locations', () => {
     expect(mlflow).toContain('proxy_set_header X-Forwarded-Host $http_host;');
   });
 
-  it('keeps the prefix for Grafana, Prometheus and Dashboards (they serve from it)', () => {
+  it('keeps the prefix for Grafana and Prometheus (they serve from it)', () => {
     const locs = locations(render({ OP_GATEWAY_SUBPATHS: 'true' }).gateway!);
-    for (const loc of ['^~ /grafana/', '^~ /prometheus/', '^~ /dashboards/']) {
+    for (const loc of ['^~ /grafana/', '^~ /prometheus/']) {
       expect(locs.get(loc), loc).not.toContain('rewrite');
     }
   });
@@ -197,7 +195,7 @@ describe('gateway sub-path locations', () => {
   it('every rendered upstream is a bare compose service name', () => {
     const g = render({ OP_GATEWAY_SUBPATHS: 'true' }).gateway!;
     const upstreams = [...g.matchAll(/set \$\w+_upstream (\S+);/g)].map((m) => m[1]!);
-    expect(upstreams).toHaveLength(4);
+    expect(upstreams).toHaveLength(3);
     for (const u of upstreams) expect(u).toMatch(/^http:\/\/[a-z][a-z0-9-]*:\d{1,5}$/);
   });
 

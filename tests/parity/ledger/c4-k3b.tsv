@@ -1,0 +1,10 @@
+# Lane K3b (chapter 4 stage 3): the heap sizing library leaves with the search service.
+tests/test_opensearch_heap_sizing.py::test_heap_for_host_is_half_of_ram_clamped	gone: there is no heap to size; tests/test_host_sizing.py::test_api_workers_are_the_cpu_count_capped_at_32 covers the sizing that remains (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_heap_for_host_fails_without_memtotal	gone: there is no heap to size; tests/test_host_sizing.py::test_api_workers_fail_without_a_readable_cpu_count (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_clamp_logic_lives_in_exactly_one_place	python: tests/test_host_sizing.py::test_the_sizing_rule_lives_in_exactly_one_place
+tests/test_opensearch_heap_sizing.py::test_gpu_profiles_no_longer_carry_a_heap	python: tests/test_host_sizing.py::test_gpu_profiles_carry_no_heap
+tests/test_opensearch_heap_sizing.py::test_config_sh_env_file_heap_comes_from_host_ram	python: tests/test_host_sizing.py::test_config_sh_env_file_workers_come_from_the_host
+tests/test_opensearch_heap_sizing.py::test_config_sh_forced_regen_keeps_a_user_heap	python: tests/test_host_sizing.py::test_config_sh_forced_regen_keeps_a_user_worker_count
+tests/test_opensearch_heap_sizing.py::test_compose_interpolates_heap_and_hard_codes_no_xmx	gone: the service and its JVM options are deleted (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_test_harness_compose_keeps_its_fixed_heap	gone: the service and its JVM options are deleted (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_env_template_documents_the_heap	python: tests/test_host_sizing.py::test_env_template_names_no_heap

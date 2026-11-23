@@ -8,7 +8,7 @@
 # pushes digest-pinned tags and writes images.lock (plus images.lock.sha256)
 # for the installer to verify against. images.lock pins every image an
 # install can pull: the five built here and the third-party ones (vLLM,
-# OpenSearch, MLflow, monitoring), whose upstream tags are resolved to
+# MLflow, monitoring), whose upstream tags are resolved to
 # digests at release time. Key names come from scripts/lib/image_keys.sh,
 # the same table the installer reads.
 #

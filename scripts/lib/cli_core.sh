@@ -173,8 +173,8 @@ cmd_faces() {
 }
 
 # ocr purge [--dry-run] [--yes]: forwards exactly the flags given to the purge script, which
-# empties the core text index (visual_search_ocr). Curation projects keep their text in their own
-# indexes; project delete removes it.
+# removes every recognised text line of every project through the erasure runner (one job per
+# project; the queue's workers must be running).
 cmd_ocr() {
     local sub="${1:-}" flag
     if [[ "$sub" != purge ]]; then
@@ -378,11 +378,12 @@ Face data (OP_FACES_ENABLED):
   faces purge [--dry-run] [--yes]
                       Report (default, or --dry-run) or delete (--yes) every stored face
                       record, person id and name; --yes needs OP_FACES_ENABLED=false first
+                      (the library workers must be running)
 
 Recognized text:
   ocr purge [--dry-run] [--yes]
-                      Report (default, or --dry-run) or delete (--yes) every line in the core
-                      text index (/ocr and /ingest results, outside project isolation)
+                      Report (default, or --dry-run) or delete (--yes) every recognised text
+                      line of every project (the library workers must be running)
 
 Database (Postgres):
   db backup [--out DIR]

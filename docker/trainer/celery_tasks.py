@@ -9,7 +9,7 @@ event loop. Cancel is cooperative: ``ctx.cancelled()`` is polled here and set on
 state, which the epoch callback reads at the next epoch boundary.
 
 The image imports only ``src.tasks.runtime``, ``src.db``, ``src.config``, ``src.domain``,
-``src.utils`` and the storage client; never FastAPI or the OpenSearch client
+``src.utils`` and the storage client; never FastAPI
 (``tests/trainer/test_runtime_import_minimal.py``).
 """
 

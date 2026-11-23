@@ -64,7 +64,7 @@ are described there. `make scan` and `make clone-refs-*` wrap two of them.
 Shell libraries sourced by the installer and the CLI: `colors.sh`, `gpu.sh`,
 `ports.sh`, `config.sh` (with `config_models.sh`, the per-model generators),
 `download.sh`, `export.sh` (with `export_steps.sh`, the per-model exports),
-`model_setup.sh` (model groups; tables in `model_groups.sh`, the engine stamp ledger in `model_stamps.sh`), `opensearch_heap.sh` (heap sizing),
+`model_setup.sh` (model groups; tables in `model_groups.sh`, the engine stamp ledger in `model_stamps.sh`), `host_sizing.sh` (API worker count),
 `image_keys.sh` (the `images.lock` key table), `vlm_catalog.sh` (reads
 `examples/vlm/catalog.tsv`) and `vlm_switch.sh` (`openprocessor vlm
 use|apply|status|probe`). The CLI loads its command groups on demand from
@@ -134,7 +134,7 @@ Flags: `--api`, `--project`, `--api-prefix`, `--container-dir`, `--host-dir`,
 The curation subsystem ships behind the `curation` compose profile. See
 [`docs/CURATION.md`](../docs/CURATION.md). Scripts that act on a project take
 `--project SLUG` (default `$OP_CURATION_PROJECT`, else `default`) and bind it
-before touching OpenSearch.
+before touching the database.
 
 ### Workers (compose services)
 
@@ -174,7 +174,7 @@ Most are dry-run by default and write only with `--apply`, under OCC; check `--h
 
 ```bash
 make help           # every target
-make up             # core stack (Triton, API, OpenSearch)
+make up             # core stack (Triton, API, PostgreSQL)
 make up-monitoring  # core plus Prometheus, Grafana, Loki
 make down
 make logs-api

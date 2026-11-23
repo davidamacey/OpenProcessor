@@ -10,7 +10,7 @@ Per run: ``running`` for ``FAKE_TRAINER_EPOCHS`` epochs (one per ``FAKE_TRAINER_
 seconds), then ``completed`` with a manifest stored in ``training_runs`` and a run log under the
 run's artifact prefix. A cancel request is seen at the next epoch boundary. On a finished run it also writes ``best.pt`` (placeholder bytes) and a real tiny ``best.onnx``
 (``fake_onnx.py``) so a promote succeeds. It never touches a GPU,
-never loads a model and never reads OpenSearch.
+never loads a model.
 """
 
 from __future__ import annotations

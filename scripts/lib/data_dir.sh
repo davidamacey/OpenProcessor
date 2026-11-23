@@ -1,21 +1,20 @@
 #!/bin/bash
 # =============================================================================
-# Where the database, search and queue data live (OP_DATA_DIR)
+# Where the database and queue data live (OP_DATA_DIR)
 # =============================================================================
-# OP_DATA_DIR in .env roots the PostgreSQL, OpenSearch, Valkey and upload-store data under one host
+# OP_DATA_DIR in .env roots the PostgreSQL, Valkey and upload-store data under one host
 # directory through docker-compose.data-dir.yml. This library
 #   - says whether that overlay applies           (data_dir_value)
-#   - creates the four directories                (data_dir_prepare)
+#   - creates the three directories               (data_dir_prepare)
 #   - refuses to start empty over an old volume   (data_dir_refuse_empty_over_volume)
 #   - reports whether a path is on a rotating disk (storage_rotational, storage_warn_if_rotational)
 # Needs log_warn / log_error (colors.sh or the installer's own).
 
-DATA_DIR_SUBDIRS=(postgres opensearch valkey store)
+DATA_DIR_SUBDIRS=(postgres valkey store)
 # Compose volume key per data directory (docker-compose.yml top-level `volumes:`).
-declare -A DATA_DIR_VOLUME=([postgres]=openprocessor-pg [opensearch]=opensearch_data [valkey]=openprocessor-queue [store]=openprocessor-store)
-# The OpenSearch image and the two images that write the store (the front and the engine) run as
-# this uid; their directories must be writable by it.
-DATA_DIR_OPENSEARCH_UID=1000
+declare -A DATA_DIR_VOLUME=([postgres]=openprocessor-pg [valkey]=openprocessor-queue [store]=openprocessor-store)
+# The two images that write the store (the front and the engine) run as this uid; the directory
+# must be writable by it.
 DATA_DIR_STORE_UID=1000
 
 # data_dir_value [ENV_FILE]: the OP_DATA_DIR line of the .env (last one wins), else empty.
@@ -39,7 +38,6 @@ data_dir_prepare() {
         mkdir -p "$dir/$sub" || { log_error "cannot create ${dir}/${sub}"; return 1; }
     done
     mkdir -p "$dir/store/landing" || { log_error "cannot create ${dir}/store/landing"; return 1; }
-    _data_dir_check_owner "$dir" opensearch "$DATA_DIR_OPENSEARCH_UID" OpenSearch || return 1
     _data_dir_check_owner "$dir" store "$DATA_DIR_STORE_UID" "the front and the engine" || return 1
     data_dir_refuse_empty_over_volume "$project" "$dir"
 }
@@ -91,7 +89,7 @@ data_dir_refuse_empty_over_volume() {
 # _data_dir_image SUB: the image the compose file uses for that data directory's service.
 _data_dir_image() {
     local svc
-    case "$1" in postgres) svc=postgres ;; valkey) svc=valkey ;; opensearch) svc=opensearch ;; store) svc=api ;; esac
+    case "$1" in postgres) svc=postgres ;; valkey) svc=valkey ;; store) svc=api ;; esac
     dc config --images "$svc" 2>/dev/null | head -n1
 }
 

@@ -29,7 +29,7 @@ scripts/lib/trt_settings.sh
 scripts/lib/vlm_catalog.sh
 scripts/lib/vlm_switch.sh
 scripts/lib/image_keys.sh
-scripts/lib/opensearch_heap.sh
+scripts/lib/host_sizing.sh
 scripts/lib/retired_env.sh
 scripts/lib/cropwright_auth.sh
 scripts/lib/install_summary.sh

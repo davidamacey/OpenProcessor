@@ -200,13 +200,12 @@ require_checkout() {
 }
 
 # resolve every port from THIS deployment's .env (falling back to the
-# stock defaults) instead of hardcoding localhost:4603/4600/4607/4605. On a
+# stock defaults) instead of hardcoding localhost:4603/4600/4605. On a
 # shared host running a second isolated stack (remapped ports via .env),
 # the hardcoded literals used to report ANOTHER stack's /health as this
 # one's.
 API_PORT="$(env_port API_PORT 4603)"
 TRITON_HTTP_PORT="$(env_port TRITON_HTTP_PORT 4600)"
-OPENSEARCH_PORT="$(env_port OPENSEARCH_PORT 4607)"
 GRAFANA_PORT="$(env_port GRAFANA_PORT 4605)"
 
 # Source optional libraries only when needed
@@ -378,7 +377,6 @@ cmd_status() {
     fi
     status_probe "Triton (${TRITON_HTTP_PORT}):    " "$active" triton-server \
         "localhost:${TRITON_HTTP_PORT}/v2/health/ready" "$RED"
-    status_probe "OpenSearch (${OPENSEARCH_PORT}): " "$active" opensearch "localhost:${OPENSEARCH_PORT}" "$RED"
     status_probe "Grafana (${GRAFANA_PORT}):   " "$active" grafana "localhost:${GRAFANA_PORT}/api/health" "$YELLOW"
     status_internal_services "$active"
 
