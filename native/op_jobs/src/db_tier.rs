@@ -376,7 +376,14 @@ async fn eight_simultaneous_starts_of_one_group_create_exactly_one_job() {
     for _ in 0..8 {
         let pool = pool.clone();
         starts.push(tokio::spawn(async move {
-            let new = NewJob::for_kind("persons_cluster", None, json!({}), None, "test").unwrap();
+            let new = NewJob::for_kind(
+                "project_delete",
+                None,
+                json!({"slug": "people"}),
+                None,
+                "test",
+            )
+            .unwrap();
             let mut tx = deployment_tx(&pool, "test race").await.unwrap();
             let out = exclusive::insert_queued(&mut tx, &new).await.unwrap();
             tx.commit().await.unwrap();

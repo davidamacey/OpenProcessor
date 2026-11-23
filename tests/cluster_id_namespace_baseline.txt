@@ -12,9 +12,8 @@ src/clients/opensearch/clusters.py	9
 src/clients/opensearch/indexes.py	4
 src/clients/opensearch/ingest.py	2
 src/clients/opensearch/search.py	1
-src/routers/clusters.py	12
+src/routers/clusters.py	9
 src/schemas/query.py	1
 src/services/image_admin.py	2
 src/services/visual_search/clustering.py	2
 src/services/visual_search/clustering_models.py	1
-src/services/visual_search/clusters.py	7

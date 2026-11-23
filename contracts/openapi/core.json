@@ -225,63 +225,6 @@
         "title": "AnalyzeResponse",
         "type": "object"
       },
-      "AssignResponse": {
-        "description": "Response for cluster assignment endpoint.",
-        "properties": {
-          "documents_found": {
-            "default": 0,
-            "description": "Unclustered documents found",
-            "title": "Documents Found",
-            "type": "integer"
-          },
-          "documents_updated": {
-            "default": 0,
-            "description": "Documents assigned to clusters",
-            "title": "Documents Updated",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "index_name": {
-            "description": "Index processed",
-            "title": "Index Name",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Status message",
-            "title": "Message"
-          },
-          "status": {
-            "description": "'success' or 'error'",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "index_name"
-        ],
-        "title": "AssignResponse",
-        "type": "object"
-      },
       "BalanceCheckResponse": {
         "description": "Response for cluster balance check.",
         "properties": {
@@ -1990,9 +1933,10 @@
         "type": "object"
       },
       "ClusterResult": {
-        "description": "The serving face partition that the last grouping job recorded.",
+        "description": "The last grouping run of the library's faces.",
         "properties": {
           "created_at": {
+            "description": "When that job finished",
             "title": "Created At",
             "type": "string"
           },
@@ -2005,19 +1949,21 @@
                 "type": "null"
               }
             ],
+            "description": "The faces a group needs to be a person (fixed by the product)",
             "title": "Min Faces Per Person"
           },
           "n_faces": {
-            "description": "Faces in the partition",
+            "description": "Faces of the library, counted up to 10,000 (the library status cap)",
             "title": "N Faces",
             "type": "integer"
           },
           "n_persons": {
-            "description": "Persons (clusters) in the partition",
+            "description": "Persons that hold at least one photo",
             "title": "N Persons",
             "type": "integer"
           },
           "partition_id": {
+            "description": "The id of the grouping job that finished last",
             "title": "Partition Id",
             "type": "string"
           },
@@ -2030,6 +1976,7 @@
                 "type": "null"
               }
             ],
+            "description": "The cosine floor the grouping merges at (fixed by the product)",
             "title": "Similarity Threshold"
           }
         },
@@ -2185,6 +2132,18 @@
             ],
             "description": "Number of faces unassigned (if delete_faces=false)",
             "title": "Faces Unassigned"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The erasure job that does the work; the counts are those known before it. Poll GET /jobs/{job_id}",
+            "title": "Job Id"
           },
           "person_id": {
             "description": "Person identifier",
@@ -4346,48 +4305,6 @@
         "title": "JobView",
         "type": "object"
       },
-      "ListAlbumsResponse": {
-        "description": "Response for list albums endpoint.",
-        "properties": {
-          "albums": {
-            "description": "Album list",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Albums",
-            "type": "array"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "status": {
-            "description": "'success' or 'error'",
-            "title": "Status",
-            "type": "string"
-          },
-          "total_albums": {
-            "description": "Total number of albums",
-            "title": "Total Albums",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "status",
-          "total_albums"
-        ],
-        "title": "ListAlbumsResponse",
-        "type": "object"
-      },
       "ListPersonsResponse": {
         "description": "Response for list persons endpoint.",
         "properties": {
@@ -5267,7 +5184,7 @@
             "type": "integer"
           },
           "faces": {
-            "description": "All faces for person",
+            "description": "The first 1,000 faces of the person; `face_count` is the true number",
             "items": {
               "$ref": "#/components/schemas/PersonFace"
             },
@@ -5409,7 +5326,7 @@
                 "type": "null"
               }
             ],
-            "description": "Base64-encoded face thumbnail",
+            "description": "The stored crop of the face as base64 JPEG; null only when no crop of the face has been stored yet (the library face thumbnail route writes it on its first request). Read from the store, never made by this route",
             "title": "Thumbnail B64"
           }
         },
@@ -5465,7 +5382,7 @@
                 "type": "null"
               }
             ],
-            "description": "Base64 thumbnail of reference face",
+            "description": "The stored crop of the reference face as base64 JPEG; null only when no crop of that face has been stored yet",
             "title": "Reference Thumbnail"
           }
         },
@@ -5913,75 +5830,6 @@
         "title": "TextRegion",
         "type": "object"
       },
-      "TrainResponse": {
-        "description": "Response for cluster training endpoint.",
-        "properties": {
-          "avg_cluster_size": {
-            "description": "Average cluster size",
-            "title": "Avg Cluster Size",
-            "type": "number"
-          },
-          "documents_updated": {
-            "description": "Documents with cluster assignments",
-            "title": "Documents Updated",
-            "type": "integer"
-          },
-          "empty_clusters": {
-            "description": "Number of empty clusters",
-            "title": "Empty Clusters",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "index_name": {
-            "description": "Index that was trained",
-            "title": "Index Name",
-            "type": "string"
-          },
-          "n_clusters": {
-            "description": "Number of clusters created",
-            "title": "N Clusters",
-            "type": "integer"
-          },
-          "n_vectors": {
-            "description": "Number of vectors trained",
-            "title": "N Vectors",
-            "type": "integer"
-          },
-          "status": {
-            "description": "'success' or 'error'",
-            "title": "Status",
-            "type": "string"
-          },
-          "training_time_s": {
-            "description": "Training time in seconds",
-            "title": "Training Time S",
-            "type": "number"
-          }
-        },
-        "required": [
-          "status",
-          "index_name",
-          "n_vectors",
-          "n_clusters",
-          "avg_cluster_size",
-          "empty_clusters",
-          "documents_updated",
-          "training_time_s"
-        ],
-        "title": "TrainResponse",
-        "type": "object"
-      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -6265,106 +6113,18 @@
         ]
       }
     },
-    "/clusters/albums": {
-      "get": {
-        "description": "List auto-generated albums from global index clusters.\n\nAlbums are clusters of visually similar images. Each album is identified\nby its cluster_id, which can be used to retrieve members via\nGET /clusters/global/{cluster_id}.\n\nArgs:\n    min_size: Minimum images in album (default: 5)\n\nReturns:\n    List of albums sorted by size (largest first).",
-        "operationId": "list_albums_clusters_albums_get",
-        "parameters": [
-          {
-            "description": "Minimum cluster size to include",
-            "in": "query",
-            "name": "min_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "description": "Minimum cluster size to include",
-              "minimum": 1,
-              "title": "Min Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAlbumsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Albums",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
-    "/clusters/assign/{index}": {
-      "post": {
-        "description": "Assign clusters to unclustered documents.\n\nFinds documents without a cluster_id and assigns them to their nearest\ncluster centroid. Use this after ingesting new images to update cluster\nassignments without full retraining.\n\nRequires: Index must be trained first via POST /clusters/train/{index}\n\nArgs:\n    index: Index to process (global, vehicles, people, faces)\n\nReturns:\n    Assignment statistics.",
-        "operationId": "assign_unclustered_clusters_assign__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssignResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Assign Unclustered",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/clusters/balance/{index}": {
       "get": {
-        "description": "Check if clusters need rebalancing.\n\nAnalyzes cluster distribution and recommends rebalancing when:\n- Max cluster is >10x larger than min cluster\n- Empty clusters exceed 10% of total\n- Significant new data added since training\n\nArgs:\n    index: Index to check (global, vehicles, people, faces)\n\nReturns:\n    Balance assessment with recommendation.",
+        "description": "Whether the serving run still fits the index.\n\nA new run is advised when the largest cluster is over 10 times the smallest, or when the items\nof the category outside the run's clusters exceed half of those inside (`vectors_since_training`\ncounts them: items added since the run, or left unclustered by it). `empty_ratio` is 0: a\ncluster of a run is never empty. The beat tick starts new runs by itself.",
         "operationId": "check_cluster_balance_clusters_balance__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -6398,59 +6158,18 @@
         ]
       }
     },
-    "/clusters/rebalance/{index}": {
-      "post": {
-        "description": "Force rebalance clusters by re-training.\n\nRe-trains the FAISS index from current data. Use when:\n- Cluster distribution has become uneven\n- Significant new data has been added since training\n- Manual rebalancing is needed\n\nThis is equivalent to calling train with auto-calculated parameters.\n\nArgs:\n    index: Index to rebalance (global, vehicles, people, faces)\n\nReturns:\n    Training statistics (same as /clusters/train).",
-        "operationId": "rebalance_clusters_clusters_rebalance__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Rebalance Clusters",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/clusters/stats/{index}": {
       "get": {
-        "description": "Get detailed cluster statistics.\n\nReturns FAISS index stats and OpenSearch cluster aggregations.\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n\nReturns:\n    Cluster statistics from both FAISS and OpenSearch.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_clusters_stats__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -6484,98 +6203,18 @@
         ]
       }
     },
-    "/clusters/train/{index}": {
-      "post": {
-        "description": "Train FAISS IVF clustering for an index.\n\nExtracts embeddings from OpenSearch and trains a FAISS IVF index.\nThis creates visual clusters that can be used as auto-generated albums.\n\nTraining time scales with embedding count:\n- 10K images: ~2s\n- 100K images: ~15s\n- 1M images: ~120s\n\nAfter training, all documents are assigned to their nearest cluster.\n\nArgs:\n    index: Index to train (global, vehicles, people, faces)\n    n_clusters: Number of clusters (auto-calculated if not provided)\n    max_samples: Maximum samples for training (all if not provided)\n\nReturns:\n    Training statistics and timing.",
-        "operationId": "train_clusters_clusters_train__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Number of clusters (auto if not set)",
-            "in": "query",
-            "name": "n_clusters",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 8192,
-                  "minimum": 16,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Number of clusters (auto if not set)",
-              "title": "N Clusters"
-            }
-          },
-          {
-            "description": "Max samples for training (all if not set)",
-            "in": "query",
-            "name": "max_samples",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minimum": 100,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Max samples for training (all if not set)",
-              "title": "Max Samples"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Train Clusters",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/clusters/{index}/{cluster_id}": {
       "get": {
-        "description": "Get members of a specific cluster (album view).\n\nRetrieves all images/detections assigned to a cluster, sorted by distance\nto the cluster centroid (closest first).\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n    cluster_id: Cluster ID to retrieve\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n\nReturns:\n    Paginated list of cluster members.",
+        "description": "Members of one cluster of the serving run, best score first.\n\n`cluster_distance` is the cosine distance (1 minus the score) to the cluster's nearest\nprototype, `score` the detector's confidence for the item. A page is found by a keyset walk,\nso `page * size` is at most 10,000; a deeper page is a 400. A run with no such cluster, or no\nrun, answers `status` `error`.",
         "operationId": "get_cluster_members_clusters__index___cluster_id__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -7092,7 +6731,7 @@
     },
     "/faces/identify": {
       "post": {
-        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search visual_search_faces index\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
+        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
         "operationId": "identify_faces_faces_identify_post",
         "parameters": [
           {
@@ -7236,7 +6875,7 @@
     },
     "/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Search visual_search_faces index via OpenSearch k-NN\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nRequires:\n    OpenSearch with visual_search_faces index populated via /ingest.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_faces_search_post",
         "parameters": [
           {
@@ -8479,7 +8118,7 @@
     },
     "/persons": {
       "get": {
-        "description": "List all persons with face counts.\n\nReturns a summary of each person including their ID, name (if assigned),\nface count, and reference face thumbnail for UI display.\n\nPersons are aggregated from the faces index by person_id.\n\nArgs:\n    limit: Maximum number of persons to return (default: 100)\n\nReturns:\n    List of person summaries sorted by face count (descending).",
+        "description": "List the persons that hold a photo, most photos first, with their face counts.\n\nHidden persons are left out. `reference_face_id` is the person's cover face.",
         "operationId": "list_persons_persons_get",
         "parameters": [
           {
@@ -8527,7 +8166,7 @@
     },
     "/persons/cluster": {
       "get": {
-        "description": "The face partition the last grouping run recorded; 404 before the first run.",
+        "description": "The last finished grouping run; 404 before the first run.",
         "operationId": "get_cluster_result_persons_cluster_get",
         "responses": {
           "200": {
@@ -8547,38 +8186,8 @@
         ]
       },
       "post": {
-        "description": "Queue the grouping of all indexed faces into person groups.\n\nFaces with ArcFace cosine similarity >= the threshold are linked (exact range search) and\neach connected component is a person. Every face gets a person_id: a component smaller than\n`min_faces_per_person` splits into one-face persons. Re-runs keep ids: a group keeps the\nstored id it shares the most faces with. A person that was named or merged is locked: its\nfaces are never rewritten, and new matching faces join it.\n\nThe work runs in a worker (about 4 minutes at 200k faces on 8 threads, O(n^2)); the answer is\n202 with the job id, and `GET /persons/cluster` reads the partition the run recorded.\nA second request while one is queued or running is 409 `job_busy`.",
+        "description": "Queue the grouping of every indexed face into persons.\n\nThe grouping thresholds are fixed by the product, so the request takes no parameters. A named\nor merged person keeps its faces and new matching faces join it. The work runs in a worker;\nthe answer is 202 with the job id, and `GET /persons/cluster` reads the run once it finished.\nA second request while one is queued or running is 409 `job_busy`.",
         "operationId": "cluster_faces_persons_cluster_post",
-        "parameters": [
-          {
-            "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-            "in": "query",
-            "name": "similarity_threshold",
-            "required": false,
-            "schema": {
-              "default": 0.7,
-              "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-              "maximum": 0.9,
-              "minimum": 0.5,
-              "title": "Similarity Threshold",
-              "type": "number"
-            }
-          },
-          {
-            "description": "Minimum faces to form a person group",
-            "in": "query",
-            "name": "min_faces_per_person",
-            "required": false,
-            "schema": {
-              "default": 2,
-              "description": "Minimum faces to form a person group",
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Min Faces Per Person",
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "202": {
             "content": {
@@ -8589,16 +8198,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Cluster Faces",
@@ -8609,7 +8208,7 @@
     },
     "/persons/merge": {
       "post": {
-        "description": "Merge two persons into one.\n\nMoves all faces from the source person to the target person.\nThe source person is effectively dissolved (no longer exists).\n\nUse cases:\n- Correct auto-clustering mistakes (same person split into two)\n- Manually consolidate duplicate persons\n\nArgs:\n    request: Request body with source and target person IDs\n\nReturns:\n    Merge result with number of faces moved.",
+        "description": "Merge the source person into the target person.\n\nThe target receives every face of the source and the source is dissolved; an undo of the\noperation in the library gives them back. `faces_merged` is the source's face count.",
         "operationId": "merge_persons_persons_merge_post",
         "requestBody": {
           "content": {
@@ -8651,7 +8250,7 @@
     },
     "/persons/{person_id}": {
       "delete": {
-        "description": "Delete a person.\n\nTwo modes:\n1. delete_faces=false (default): Dissolve the person group. Each face becomes\n   its own individual person with a unique person_id.\n2. delete_faces=true: Permanently delete all faces belonging to this person\n   from the index.\n\nUse cases:\n- Undo incorrect clustering (dissolve and re-cluster)\n- Remove unwanted person from library (delete faces)\n\nArgs:\n    person_id: The unique person identifier\n    delete_faces: Whether to delete faces or just unassign them\n\nReturns:\n    Deletion result with counts.",
+        "description": "Delete a person; the work is a queued erasure job (202).\n\n`delete_faces=false` (default) dissolves the person and keeps its faces, which become\nunassigned. `delete_faces=true` erases the faces with their vectors and files; the photos stay.\nThe answer carries the counts known before the job and the `job_id` to follow.",
         "operationId": "delete_person_persons__person_id__delete",
         "parameters": [
           {
@@ -8666,20 +8265,20 @@
             }
           },
           {
-            "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+            "description": "If true, erase the faces with the person. If false, they stay unassigned.",
             "in": "query",
             "name": "delete_faces",
             "required": false,
             "schema": {
               "default": false,
-              "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+              "description": "If true, erase the faces with the person. If false, they stay unassigned.",
               "title": "Delete Faces",
               "type": "boolean"
             }
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -8706,7 +8305,7 @@
         ]
       },
       "get": {
-        "description": "Get a single person with all their faces.\n\nRetrieves detailed information about a person including all associated\nfaces with their metadata, boxes, and thumbnails.\n\nArgs:\n    person_id: The unique person identifier\n\nReturns:\n    Person details with all associated faces.",
+        "description": "Get a single person with its faces (the first 1,000; `face_count` is the true number).\n\nA person merged into another answers as that one; 404 for an unknown, deleted or forgotten\nperson.",
         "operationId": "get_person_persons__person_id__get",
         "parameters": [
           {
@@ -8751,7 +8350,7 @@
     },
     "/persons/{person_id}/name": {
       "put": {
-        "description": "Assign or update a friendly name for a person.\n\nSets the person_name field on all faces belonging to this person.\nThis is useful for labeling people in a photo library (e.g., \"Mom\", \"John\").\n\nArgs:\n    person_id: The unique person identifier\n    request: Request body containing the new name\n\nReturns:\n    Rename result with number of faces updated.",
+        "description": "Assign or update the name of a person; `faces_updated` is the person's face count.",
         "operationId": "rename_person_persons__person_id__name_put",
         "parameters": [
           {
@@ -8806,7 +8405,7 @@
     },
     "/query/duplicates": {
       "get": {
-        "description": "List duplicate groups.\n\nReturns the groups of the current core run, written by the ``near_dup_core_group`` job\nafter ingestion. Each group has a primary image (the most central member) and duplicates.\n\nArgs:\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n    min_size: Minimum group size to include (default: 2)\n\nReturns:\n    Paginated list of duplicate groups.",
+        "description": "List duplicate groups, largest first.\n\nThe groups of the library's current near-duplicate run; each has a primary image (the most\ncentral member). `group_id` is the group's id in that run's lineage. A page is found by a\nkeyset walk, so `page * size` is at most 10,000; a deeper page is a 400. While no run exists\n(or the run was made in another encoder's space) the list is empty.",
         "operationId": "list_duplicate_groups_query_duplicates_get",
         "parameters": [
           {
@@ -8880,7 +8479,7 @@
     },
     "/query/duplicates/stats": {
       "get": {
-        "description": "Get duplicate detection statistics.\n\nReturns overall statistics about duplicate groups:\n- Total images and how many are grouped\n- Number of duplicate groups\n- Average group size\n\nReturns:\n    Duplicate detection statistics.",
+        "description": "Duplicate detection statistics of the library's current near-duplicate run: the photos, how\nmany sit in a duplicate group, the number of groups and their average size.",
         "operationId": "get_duplicate_stats_query_duplicates_stats_get",
         "responses": {
           "200": {
@@ -8902,7 +8501,7 @@
     },
     "/query/duplicates/{group_id}": {
       "get": {
-        "description": "Get members of a duplicate group.\n\nReturns all images in a duplicate group, sorted by:\n1. Primary first\n2. Then by similarity score (highest first)\n\nArgs:\n    group_id: Duplicate group ID\n\nReturns:\n    Group members with metadata.",
+        "description": "Members of a duplicate group: the primary first, then by similarity to it. A group the current\nrun does not hold answers `status` `not_found`.",
         "operationId": "get_duplicate_group_query_duplicates__group_id__get",
         "parameters": [
           {
@@ -9752,108 +9351,18 @@
         ]
       }
     },
-    "/v1/clusters/albums": {
-      "get": {
-        "description": "List auto-generated albums from global index clusters.\n\nAlbums are clusters of visually similar images. Each album is identified\nby its cluster_id, which can be used to retrieve members via\nGET /clusters/global/{cluster_id}.\n\nArgs:\n    min_size: Minimum images in album (default: 5)\n\nReturns:\n    List of albums sorted by size (largest first).",
-        "operationId": "list_albums_v1_clusters_albums_get",
-        "parameters": [
-          {
-            "description": "Minimum cluster size to include",
-            "in": "query",
-            "name": "min_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "description": "Minimum cluster size to include",
-              "minimum": 1,
-              "title": "Min Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAlbumsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Albums",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
-    "/v1/clusters/assign/{index}": {
-      "post": {
-        "description": "Assign clusters to unclustered documents.\n\nFinds documents without a cluster_id and assigns them to their nearest\ncluster centroid. Use this after ingesting new images to update cluster\nassignments without full retraining.\n\nRequires: Index must be trained first via POST /clusters/train/{index}\n\nArgs:\n    index: Index to process (global, vehicles, people, faces)\n\nReturns:\n    Assignment statistics.",
-        "operationId": "assign_unclustered_v1_clusters_assign__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssignResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Assign Unclustered",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/v1/clusters/balance/{index}": {
       "get": {
-        "description": "Check if clusters need rebalancing.\n\nAnalyzes cluster distribution and recommends rebalancing when:\n- Max cluster is >10x larger than min cluster\n- Empty clusters exceed 10% of total\n- Significant new data added since training\n\nArgs:\n    index: Index to check (global, vehicles, people, faces)\n\nReturns:\n    Balance assessment with recommendation.",
+        "description": "Whether the serving run still fits the index.\n\nA new run is advised when the largest cluster is over 10 times the smallest, or when the items\nof the category outside the run's clusters exceed half of those inside (`vectors_since_training`\ncounts them: items added since the run, or left unclustered by it). `empty_ratio` is 0: a\ncluster of a run is never empty. The beat tick starts new runs by itself.",
         "operationId": "check_cluster_balance_v1_clusters_balance__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -9888,60 +9397,18 @@
         ]
       }
     },
-    "/v1/clusters/rebalance/{index}": {
-      "post": {
-        "description": "Force rebalance clusters by re-training.\n\nRe-trains the FAISS index from current data. Use when:\n- Cluster distribution has become uneven\n- Significant new data has been added since training\n- Manual rebalancing is needed\n\nThis is equivalent to calling train with auto-calculated parameters.\n\nArgs:\n    index: Index to rebalance (global, vehicles, people, faces)\n\nReturns:\n    Training statistics (same as /clusters/train).",
-        "operationId": "rebalance_clusters_v1_clusters_rebalance__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Rebalance Clusters",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/v1/clusters/stats/{index}": {
       "get": {
-        "description": "Get detailed cluster statistics.\n\nReturns FAISS index stats and OpenSearch cluster aggregations.\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n\nReturns:\n    Cluster statistics from both FAISS and OpenSearch.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_v1_clusters_stats__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -9976,99 +9443,18 @@
         ]
       }
     },
-    "/v1/clusters/train/{index}": {
-      "post": {
-        "description": "Train FAISS IVF clustering for an index.\n\nExtracts embeddings from OpenSearch and trains a FAISS IVF index.\nThis creates visual clusters that can be used as auto-generated albums.\n\nTraining time scales with embedding count:\n- 10K images: ~2s\n- 100K images: ~15s\n- 1M images: ~120s\n\nAfter training, all documents are assigned to their nearest cluster.\n\nArgs:\n    index: Index to train (global, vehicles, people, faces)\n    n_clusters: Number of clusters (auto-calculated if not provided)\n    max_samples: Maximum samples for training (all if not provided)\n\nReturns:\n    Training statistics and timing.",
-        "operationId": "train_clusters_v1_clusters_train__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Number of clusters (auto if not set)",
-            "in": "query",
-            "name": "n_clusters",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 8192,
-                  "minimum": 16,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Number of clusters (auto if not set)",
-              "title": "N Clusters"
-            }
-          },
-          {
-            "description": "Max samples for training (all if not set)",
-            "in": "query",
-            "name": "max_samples",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minimum": 100,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Max samples for training (all if not set)",
-              "title": "Max Samples"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Train Clusters",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/v1/clusters/{index}/{cluster_id}": {
       "get": {
-        "description": "Get members of a specific cluster (album view).\n\nRetrieves all images/detections assigned to a cluster, sorted by distance\nto the cluster centroid (closest first).\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n    cluster_id: Cluster ID to retrieve\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n\nReturns:\n    Paginated list of cluster members.",
+        "description": "Members of one cluster of the serving run, best score first.\n\n`cluster_distance` is the cosine distance (1 minus the score) to the cluster's nearest\nprototype, `score` the detector's confidence for the item. A page is found by a keyset walk,\nso `page * size` is at most 10,000; a deeper page is a 400. A run with no such cluster, or no\nrun, answers `status` `error`.",
         "operationId": "get_cluster_members_v1_clusters__index___cluster_id__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -10573,7 +9959,7 @@
     },
     "/v1/faces/identify": {
       "post": {
-        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search visual_search_faces index\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
+        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
         "operationId": "identify_faces_v1_faces_identify_post",
         "parameters": [
           {
@@ -10719,7 +10105,7 @@
     },
     "/v1/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Search visual_search_faces index via OpenSearch k-NN\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nRequires:\n    OpenSearch with visual_search_faces index populated via /ingest.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_v1_faces_search_post",
         "parameters": [
           {
@@ -11787,7 +11173,7 @@
     },
     "/v1/persons": {
       "get": {
-        "description": "List all persons with face counts.\n\nReturns a summary of each person including their ID, name (if assigned),\nface count, and reference face thumbnail for UI display.\n\nPersons are aggregated from the faces index by person_id.\n\nArgs:\n    limit: Maximum number of persons to return (default: 100)\n\nReturns:\n    List of person summaries sorted by face count (descending).",
+        "description": "List the persons that hold a photo, most photos first, with their face counts.\n\nHidden persons are left out. `reference_face_id` is the person's cover face.",
         "operationId": "list_persons_v1_persons_get",
         "parameters": [
           {
@@ -11836,7 +11222,7 @@
     },
     "/v1/persons/cluster": {
       "get": {
-        "description": "The face partition the last grouping run recorded; 404 before the first run.",
+        "description": "The last finished grouping run; 404 before the first run.",
         "operationId": "get_cluster_result_v1_persons_cluster_get",
         "responses": {
           "200": {
@@ -11857,38 +11243,8 @@
         ]
       },
       "post": {
-        "description": "Queue the grouping of all indexed faces into person groups.\n\nFaces with ArcFace cosine similarity >= the threshold are linked (exact range search) and\neach connected component is a person. Every face gets a person_id: a component smaller than\n`min_faces_per_person` splits into one-face persons. Re-runs keep ids: a group keeps the\nstored id it shares the most faces with. A person that was named or merged is locked: its\nfaces are never rewritten, and new matching faces join it.\n\nThe work runs in a worker (about 4 minutes at 200k faces on 8 threads, O(n^2)); the answer is\n202 with the job id, and `GET /persons/cluster` reads the partition the run recorded.\nA second request while one is queued or running is 409 `job_busy`.",
+        "description": "Queue the grouping of every indexed face into persons.\n\nThe grouping thresholds are fixed by the product, so the request takes no parameters. A named\nor merged person keeps its faces and new matching faces join it. The work runs in a worker;\nthe answer is 202 with the job id, and `GET /persons/cluster` reads the run once it finished.\nA second request while one is queued or running is 409 `job_busy`.",
         "operationId": "cluster_faces_v1_persons_cluster_post",
-        "parameters": [
-          {
-            "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-            "in": "query",
-            "name": "similarity_threshold",
-            "required": false,
-            "schema": {
-              "default": 0.7,
-              "description": "ArcFace cosine similarity threshold (0.7 = same person verification)",
-              "maximum": 0.9,
-              "minimum": 0.5,
-              "title": "Similarity Threshold",
-              "type": "number"
-            }
-          },
-          {
-            "description": "Minimum faces to form a person group",
-            "in": "query",
-            "name": "min_faces_per_person",
-            "required": false,
-            "schema": {
-              "default": 2,
-              "description": "Minimum faces to form a person group",
-              "maximum": 100,
-              "minimum": 1,
-              "title": "Min Faces Per Person",
-              "type": "integer"
-            }
-          }
-        ],
         "responses": {
           "202": {
             "content": {
@@ -11899,16 +11255,6 @@
               }
             },
             "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
           }
         },
         "summary": "Cluster Faces",
@@ -11920,7 +11266,7 @@
     },
     "/v1/persons/merge": {
       "post": {
-        "description": "Merge two persons into one.\n\nMoves all faces from the source person to the target person.\nThe source person is effectively dissolved (no longer exists).\n\nUse cases:\n- Correct auto-clustering mistakes (same person split into two)\n- Manually consolidate duplicate persons\n\nArgs:\n    request: Request body with source and target person IDs\n\nReturns:\n    Merge result with number of faces moved.",
+        "description": "Merge the source person into the target person.\n\nThe target receives every face of the source and the source is dissolved; an undo of the\noperation in the library gives them back. `faces_merged` is the source's face count.",
         "operationId": "merge_persons_v1_persons_merge_post",
         "requestBody": {
           "content": {
@@ -11963,7 +11309,7 @@
     },
     "/v1/persons/{person_id}": {
       "delete": {
-        "description": "Delete a person.\n\nTwo modes:\n1. delete_faces=false (default): Dissolve the person group. Each face becomes\n   its own individual person with a unique person_id.\n2. delete_faces=true: Permanently delete all faces belonging to this person\n   from the index.\n\nUse cases:\n- Undo incorrect clustering (dissolve and re-cluster)\n- Remove unwanted person from library (delete faces)\n\nArgs:\n    person_id: The unique person identifier\n    delete_faces: Whether to delete faces or just unassign them\n\nReturns:\n    Deletion result with counts.",
+        "description": "Delete a person; the work is a queued erasure job (202).\n\n`delete_faces=false` (default) dissolves the person and keeps its faces, which become\nunassigned. `delete_faces=true` erases the faces with their vectors and files; the photos stay.\nThe answer carries the counts known before the job and the `job_id` to follow.",
         "operationId": "delete_person_v1_persons__person_id__delete",
         "parameters": [
           {
@@ -11978,20 +11324,20 @@
             }
           },
           {
-            "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+            "description": "If true, erase the faces with the person. If false, they stay unassigned.",
             "in": "query",
             "name": "delete_faces",
             "required": false,
             "schema": {
               "default": false,
-              "description": "If true, delete all faces. If false, unassign faces (each becomes own person).",
+              "description": "If true, erase the faces with the person. If false, they stay unassigned.",
               "title": "Delete Faces",
               "type": "boolean"
             }
           }
         ],
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -12019,7 +11365,7 @@
         ]
       },
       "get": {
-        "description": "Get a single person with all their faces.\n\nRetrieves detailed information about a person including all associated\nfaces with their metadata, boxes, and thumbnails.\n\nArgs:\n    person_id: The unique person identifier\n\nReturns:\n    Person details with all associated faces.",
+        "description": "Get a single person with its faces (the first 1,000; `face_count` is the true number).\n\nA person merged into another answers as that one; 404 for an unknown, deleted or forgotten\nperson.",
         "operationId": "get_person_v1_persons__person_id__get",
         "parameters": [
           {
@@ -12065,7 +11411,7 @@
     },
     "/v1/persons/{person_id}/name": {
       "put": {
-        "description": "Assign or update a friendly name for a person.\n\nSets the person_name field on all faces belonging to this person.\nThis is useful for labeling people in a photo library (e.g., \"Mom\", \"John\").\n\nArgs:\n    person_id: The unique person identifier\n    request: Request body containing the new name\n\nReturns:\n    Rename result with number of faces updated.",
+        "description": "Assign or update the name of a person; `faces_updated` is the person's face count.",
         "operationId": "rename_person_v1_persons__person_id__name_put",
         "parameters": [
           {
@@ -12121,7 +11467,7 @@
     },
     "/v1/query/duplicates": {
       "get": {
-        "description": "List duplicate groups.\n\nReturns the groups of the current core run, written by the ``near_dup_core_group`` job\nafter ingestion. Each group has a primary image (the most central member) and duplicates.\n\nArgs:\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n    min_size: Minimum group size to include (default: 2)\n\nReturns:\n    Paginated list of duplicate groups.",
+        "description": "List duplicate groups, largest first.\n\nThe groups of the library's current near-duplicate run; each has a primary image (the most\ncentral member). `group_id` is the group's id in that run's lineage. A page is found by a\nkeyset walk, so `page * size` is at most 10,000; a deeper page is a 400. While no run exists\n(or the run was made in another encoder's space) the list is empty.",
         "operationId": "list_duplicate_groups_v1_query_duplicates_get",
         "parameters": [
           {
@@ -12196,7 +11542,7 @@
     },
     "/v1/query/duplicates/stats": {
       "get": {
-        "description": "Get duplicate detection statistics.\n\nReturns overall statistics about duplicate groups:\n- Total images and how many are grouped\n- Number of duplicate groups\n- Average group size\n\nReturns:\n    Duplicate detection statistics.",
+        "description": "Duplicate detection statistics of the library's current near-duplicate run: the photos, how\nmany sit in a duplicate group, the number of groups and their average size.",
         "operationId": "get_duplicate_stats_v1_query_duplicates_stats_get",
         "responses": {
           "200": {
@@ -12219,7 +11565,7 @@
     },
     "/v1/query/duplicates/{group_id}": {
       "get": {
-        "description": "Get members of a duplicate group.\n\nReturns all images in a duplicate group, sorted by:\n1. Primary first\n2. Then by similarity score (highest first)\n\nArgs:\n    group_id: Duplicate group ID\n\nReturns:\n    Group members with metadata.",
+        "description": "Members of a duplicate group: the primary first, then by similarity to it. A group the current\nrun does not hold answers `status` `not_found`.",
         "operationId": "get_duplicate_group_v1_query_duplicates__group_id__get",
         "parameters": [
           {

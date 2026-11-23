@@ -24,7 +24,6 @@ src/config/curation_accessors.py	1	suppressions recorded when the ratchet landed
 src/config/gpu_arbiter.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/project_context.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/config/region_state.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/core/dependencies.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/migrations/env.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/repos/events.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/repos/records.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
@@ -63,7 +62,6 @@ src/services/projects/guard_errors.py	3	suppressions recorded when the ratchet l
 src/services/projects/guard_policy.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/lifecycle.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/registry.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/visual_search/clustering.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/tasks/runtime/gpu_app.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/tasks/runtime/hooks.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/tasks/runtime/register.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

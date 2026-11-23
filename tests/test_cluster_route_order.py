@@ -21,9 +21,9 @@ def _first_match(path: str, method: str = 'GET') -> str:
 
 
 def test_literal_two_segment_routes_win_over_the_member_listing() -> None:
-    assert _first_match('/clusters/balance/global') == '/clusters/balance/{index}'
-    assert _first_match('/clusters/stats/faces') == '/clusters/stats/{index}'
+    assert _first_match('/clusters/balance/vehicles') == '/clusters/balance/{index}'
+    assert _first_match('/clusters/stats/people') == '/clusters/stats/{index}'
 
 
 def test_the_member_listing_still_serves_its_own_paths() -> None:
-    assert _first_match('/clusters/global/3') == '/clusters/{index}/{cluster_id}'
+    assert _first_match('/clusters/vehicles/3') == '/clusters/{index}/{cluster_id}'

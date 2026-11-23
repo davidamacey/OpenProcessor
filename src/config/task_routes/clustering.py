@@ -9,5 +9,4 @@ ROUTES: dict[str, str] = {
     'op.clustering.run': TaskQueues.CLUSTER,
     'op.clustering.fill': TaskQueues.JOBS,
     'op.clustering.region_fp_centroids': TaskQueues.JOBS,
-    'op.clustering.persons_cluster': TaskQueues.JOBS,
 }

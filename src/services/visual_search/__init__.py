@@ -24,19 +24,16 @@ Usage:
     results = await service.search_vehicles(query_embedding, top_k=10)
     results = await service.search_people(query_embedding, top_k=10)
 
-The service is assembled from per-concern mixins: ``lifecycle`` and ``clusters`` (lane K3a
-retires both with the search service).
+The service is one per-concern mixin: ``lifecycle`` (lane K3a retires it with the search service).
 """
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.services.inference import InferenceService
-from src.services.visual_search.clusters import ClusterMixin
 from src.services.visual_search.lifecycle import IndexLifecycleMixin
 
 
 class VisualSearchService(
     IndexLifecycleMixin,
-    ClusterMixin,
 ):
     """
     Service for visual search operations combining inference and OpenSearch.
