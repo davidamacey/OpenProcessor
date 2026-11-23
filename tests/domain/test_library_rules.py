@@ -15,8 +15,12 @@ from src.domain.library_rules import MAX_CONDITIONS, MAX_DEPTH, RuleError, valid
 from src.domain.library_rules_schema import RuleFieldSpecRow
 
 
+PERSON = str(uuid.uuid4())
 SCOPE = LibraryScope(
-    project_id=uuid.uuid4(), location_policy='store', class_families={'car': (3, 7), 'boat': ()}
+    project_id=uuid.uuid4(),
+    location_policy='store',
+    class_families={'car': (3, 7), 'boat': ()},
+    person_keys={PERSON: 11},
 )
 # one valid value per value kind (the pick field takes its closed list)
 SAMPLES: dict[str, Any] = {
@@ -42,6 +46,7 @@ SERVED = {
     'pick': ('string_list', ('in',)),
     'place': ('string_list', ('contains_any', 'contains_none')),
     'text': ('text', ('matches',)),
+    'person': ('string_list', ('contains_any', 'contains_all', 'contains_none')),
 }
 
 
@@ -52,6 +57,8 @@ def _value(row: RuleFieldSpecRow) -> Any:
         return ['2019']
     if row.field == 'place':
         return ['country:PT']
+    if row.field == 'person':
+        return [PERSON]
     return SAMPLES[row.value_kind]
 
 
@@ -135,7 +142,11 @@ def test_a_forgotten_person_is_accepted_and_matches_nothing() -> None:
     rule = _rule(_cond('person', 'contains_any', ['forgotten']), match='any')
     validate_rule(rule, rule_fields(), kind='smart_album')
     assert compile_rule(rule, SCOPE, Binder()) == '(FALSE)'
-    assert _fault(_rule(_cond('person', 'contains_any', ['p1']))).path == 'rules[0].field'
+    unserved = {f: r for f, r in rule_fields().items() if f != 'person'}
+    validate_rule(rule, unserved, kind='smart_album')
+    assert _fault(_rule(_cond('person', 'contains_any', ['p1'])), fields=unserved).path == (
+        'rules[0].field'
+    )
 
 
 def test_any_is_or_and_none_is_not_of_or() -> None:
