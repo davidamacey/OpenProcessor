@@ -104,11 +104,14 @@ def image_response(result: IngestResult) -> IngestImageResponse:
 
 
 def batch_response(
-    batch_result: BatchIngestResult | None, failed_early: Sequence[IngestImageResponse]
+    batch_result: BatchIngestResult | None,
+    failed_early: Sequence[IngestImageResponse],
+    already_erased: Sequence[IngestImageResponse] = (),
 ) -> CurationBatchIngestResponse:
-    """Merge per-item pre-flight failures with a service ``BatchIngestResult``."""
-    results = list(failed_early)
-    summary = BatchIngestSummaryResponse(failed=len(failed_early))
+    """Merge per-item pre-flight failures, and the files whose content was erased earlier (answered
+    ``duplicate`` with no ``image_id``), with a service ``BatchIngestResult``."""
+    results = [*failed_early, *already_erased]
+    summary = BatchIngestSummaryResponse(failed=len(failed_early), duplicates=len(already_erased))
     if batch_result is not None:
         results.extend(image_response(r) for r in batch_result.results)
         summary.successful += batch_result.summary.successful

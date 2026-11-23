@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
 from src.config.job_kinds import KINDS
-from src.db.repos import erasure as repo, privacy_purges
+from src.db.repos import erased_originals, erasure as repo, privacy_purges
 from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
 from src.db.repos.items import item_keys_of_photos, lock_items
@@ -43,7 +43,7 @@ from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.library_organise import KeptForModels, TrashEmptyJobResult
-from src.services.erasure import catalogue, copies, files, kept
+from src.services.erasure import catalogue, copies, files, kept, media
 from src.services.erasure.catalogue import vector_delete_statement
 from src.services.jobs.service import start_job
 from src.services.privacy_audit import record_purge
@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 CHUNK = 1_000
 ACTOR = 'erasure_runner'
 _REASON = 'the erasure runner deletes a subject and, later, its copies in other projects'
-PHOTO_COUNTS = ('photos', 'items', 'faces', 'files')
+PHOTO_COUNTS = ('photos', 'items', 'faces', 'files', 'videos', 'tracks', 'track_points')
 PERSON_COUNTS = ('persons', 'faces', 'faces_unassigned', 'files', 'operations', 'smart_albums')
 RENDER_SWEEP = 'library_render_sweep'
 """Chapter 5's job kind (lane L-C4b); started by name only when registered."""
@@ -106,6 +106,9 @@ class ErasureResult:
     n_faces: int
     n_files: int
     kept_for_models: KeptForModels
+    n_videos: int = 0
+    n_tracks: int = 0
+    n_track_points: int = 0
 
 
 async def _project(project_id: uuid.UUID) -> ProjectRow:
@@ -152,10 +155,23 @@ async def _chunk_keys(
 
 
 async def _erase_rows(
-    session: AsyncSession, project: ProjectRow, keys: list[int]
+    session: AsyncSession, project: ProjectRow, keys: list[int], *, tombstone: bool = True
 ) -> tuple[repo.ChunkRows, list[str]]:
     """Steps (c) to (h) of a chunk whose photos are locked: the rows go, the file entries are
-    returned for the pending list."""
+    returned for the pending list. A photo whose original sits in a source folder leaves a tombstone
+    (owner ruling M13) so a rescan does not bring it back; an import undo leaves none."""
+    if tombstone:
+        await erased_originals.record(
+            session,
+            project.id,
+            await erased_originals.photo_sources(
+                session,
+                project.id,
+                keys,
+                source_prefix=files.SOURCE,
+                upload_prefix=files.upload_prefix(project.slug),
+            ),
+        )
     await lock_items(session, await item_keys_of_photos(session, keys))
     rows = await repo.chunk_rows(session, project.id, keys)
     spaces = await repo.vector_spaces(session, project.id)
@@ -199,7 +215,9 @@ async def _photo_chunk(
             if kept_n:
                 await repo.finish_chunk(session, project.id, row.id, counts, [])
             return dataclasses.replace(row, counts=counts), more
-        rows, entries = await _erase_rows(session, project, keys)
+        rows, entries = await _erase_rows(
+            session, project, keys, tombstone=not isinstance(subject, ImportPhotos)
+        )
         for name, n in (
             ('photos', len(rows.photo_keys)),
             ('items', len(rows.item_keys)),
@@ -251,6 +269,9 @@ def _answer(totals: Mapping[str, int], kept_for_models: KeptForModels) -> Erasur
         n_faces=totals['faces'],
         n_files=totals['files'],
         kept_for_models=kept_for_models,
+        n_videos=totals['videos'],
+        n_tracks=totals['tracks'],
+        n_track_points=totals['track_points'],
     )
 
 
@@ -299,12 +320,16 @@ async def erase_photos(
         if reach_copies:
             await copies.finish_pending(job_id, project_id, _erase_copy_chunk)
         row = await _settle(job_id, project, row, reach_copies=reach_copies)
+        if isinstance(subject, TrashedBefore) and reach_copies:
+            row = await media.erase_media_chunks(project, row, subject.watermark)
         more = True
         while more:
             row, more = await _photo_chunk(project, row, subject)
             row = await _settle(job_id, project, row, reach_copies=reach_copies)
         await _finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
+        if isinstance(subject, TrashedBefore) and reach_copies:
+            await media.start_cache_reap(job_id)
     return await _result(job_id)
 
 
@@ -524,6 +549,9 @@ def job_result(result: ErasureResult) -> dict[str, Any]:
         n_photos=result.n_photos,
         n_items=result.n_items,
         n_faces=result.n_faces,
+        n_videos=result.n_videos,
+        n_tracks=result.n_tracks,
+        n_track_points=result.n_track_points,
         kept_for_models=result.kept_for_models,
     ).model_dump(mode='json')
 

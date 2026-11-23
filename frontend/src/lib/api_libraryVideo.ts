@@ -6,6 +6,7 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  MediaTrashResponse,
   PlaybackPlan,
   PlaybackQuery,
   PlaybackRequest,
@@ -77,5 +78,31 @@ export function postPlayback(
     `${scoped()}/library/videos/${id(videoId)}/playback`,
     { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
     signal,
+  );
+}
+
+/** `POST {L}/videos/trash` or `/videos/restore`: move videos to or out of the trash as one operation. */
+export function moveVideos(ids: string[], trash: boolean): Promise<MediaTrashResponse> {
+  return moveMedia('videos', ids, trash);
+}
+
+/** `POST {L}/tracks/trash` or `/tracks/restore`: the same for GPX tracks (a track read from a video
+ *  goes with its video: `422 embedded_track`). */
+export function moveTracks(ids: string[], trash: boolean): Promise<MediaTrashResponse> {
+  return moveMedia('tracks', ids, trash);
+}
+
+function moveMedia(
+  resource: 'videos' | 'tracks',
+  ids: string[],
+  trash: boolean,
+): Promise<MediaTrashResponse> {
+  return apiFetch<MediaTrashResponse>(
+    `${scoped()}/library/${resource}/${trash ? 'trash' : 'restore'}`,
+    {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ ids, dry_run: false }),
+    },
   );
 }

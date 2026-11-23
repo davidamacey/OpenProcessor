@@ -331,9 +331,11 @@ COLUMNS_NOW = {
     **{t: (*c, *ADDED_COLUMNS_0019.get(t, ())) for t, c in COLUMNS_0011.items()},
     **COLUMNS_0016B,
     **COLUMNS_0017A,
-    **library.COLUMNS,
+    **{t: (*c, *library.COLUMNS_0019F.get(t, ())) for t, c in library.COLUMNS.items()},
 }
-TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A | library.TABLES
+TABLES_NOW = (
+    TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A | library.TABLES | library.TABLES_0019F
+)
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
 PARTIAL_INDEXES_0011 = {

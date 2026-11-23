@@ -193,6 +193,9 @@ def test_the_job_result_carries_the_runners_kept_answer_and_the_watermark(
         'n_photos': 2,
         'n_items': 3,
         'n_faces': 4,
+        'n_videos': 0,
+        'n_tracks': 0,
+        'n_track_points': 0,
         'kept_for_models': KEPT.model_dump(mode='json'),
     }
     assert seen == [(world.project, runner.TrashedBefore(mark), {'reach_copies': True})]

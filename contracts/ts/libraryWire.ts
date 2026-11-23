@@ -393,6 +393,17 @@ export interface MediaSelection {
   filter: MediaFilter | null;
 }
 
+export interface MediaTrashRequest {
+  ids: string[];
+  dry_run: boolean;
+}
+
+export interface MediaTrashResponse {
+  n_changed: number;
+  dry_run: boolean;
+  op_id: string | null;
+}
+
 export interface MetadataErrorDetail {
   error: string;
   message: string;
@@ -1100,6 +1111,9 @@ export interface TrashEmptyJobResult {
   n_photos: number;
   n_items: number;
   n_faces: number;
+  n_videos: number;
+  n_tracks: number;
+  n_track_points: number;
   kept_for_models: KeptForModels;
 }
 
@@ -1113,6 +1127,9 @@ export interface TrashEmptyResponse {
   n_photos: number;
   n_items: number;
   n_faces: number;
+  n_videos: number;
+  n_tracks: number;
+  n_track_points: number;
   kept_for_models: KeptForModels;
   job_id: string | null;
 }
@@ -1123,7 +1140,17 @@ export interface TrashPage {
   total_capped: boolean;
   total_unknown: boolean;
   photos: TrashTile[];
+  videos: TrashVideoTile[];
+  tracks: TrashTrackTile[];
+  n_videos: number;
+  n_tracks: number;
   retention_days: number;
+}
+
+export interface TrashQuery {
+  cursor: string | null;
+  limit: number;
+  kind: string;
 }
 
 export interface TrashRequest {
@@ -1141,6 +1168,24 @@ export interface TrashTile {
   pick: string;
   badges: string[];
   alt: string;
+  trashed_at: string;
+  days_left: number;
+}
+
+export interface TrashTrackTile {
+  track_id: string;
+  file_name: string;
+  start_utc: string | null;
+  n_points: number;
+  trashed_at: string;
+  days_left: number;
+}
+
+export interface TrashVideoTile {
+  video_id: string;
+  file_name: string;
+  start_utc: string | null;
+  duration_s: number | null;
   trashed_at: string;
   days_left: number;
 }

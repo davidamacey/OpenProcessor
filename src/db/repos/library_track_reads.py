@@ -38,6 +38,10 @@ VIDEO_SORT = sort_spec(
 )
 PHOTOS_ALONG_MAX = 200
 
+_JOIN_VIDEO = 'LEFT JOIN library_videos v ON v.video_key = t.video_key '
+VISIBLE = 't.trashed_at IS NULL AND v.trashed_at IS NULL'
+"""A track is shown when it is not in the trash and, for an embedded one, neither is its video."""
+
 _CARD = (
     't.track_key, t.track_id, t.source_kind, t.device, t.file_name, t.start_utc, t.end_utc, '
     't.n_points, t.min_lon, t.min_lat, t.max_lon, t.max_lat, v.video_id'
@@ -66,8 +70,8 @@ async def track_total(
     """The tracks in range, counted to the cap inside the budget (``unknown`` when it ran over)."""
     where, params = _track_filter(time_from, time_to)
     statement = text(
-        'SELECT count(*) FROM (SELECT 1 FROM media_tracks t WHERE t.project_id = :project '  # nosec B608  fixed column lists, the sort's own text and bound parameters
-        f'{where} LIMIT :cap) c'
+        f'SELECT count(*) FROM (SELECT 1 FROM media_tracks t {_JOIN_VIDEO}'  # nosec B608  fixed column lists, the sort's own text and bound parameters
+        f'WHERE t.project_id = :project AND {VISIBLE} {where} LIMIT :cap) c'
     )
     counted = await scalar_in_budget(
         session, statement, {'project': project_id, 'cap': TOTAL_CAP + 1, **params}, COUNT_BUDGET_MS
@@ -90,8 +94,8 @@ async def tracks_page(
     rows = await session.execute(
         text(
             f'SELECT {_CARD}, {TRACK_SORT.select_list()} FROM media_tracks t '  # nosec B608  fixed column lists, the sort's own text and bound parameters
-            'LEFT JOIN library_videos v ON v.video_key = t.video_key '
-            f'WHERE t.project_id = :project {where} {"AND " + keyset.sql if keyset.sql else ""} '
+            f'{_JOIN_VIDEO}'
+            f'WHERE t.project_id = :project AND {VISIBLE} {where} {"AND " + keyset.sql if keyset.sql else ""} '
             f'ORDER BY {order_terms(TRACK_SORT)} LIMIT :limit'
         ),
         {'project': project_id, 'limit': limit, **params, **keyset.params},
@@ -107,8 +111,8 @@ async def track_by_id(
         await session.execute(
             text(
                 f'SELECT {_CARD}, t.simplified FROM media_tracks t '  # nosec B608  fixed column lists, the sort's own text and bound parameters
-                'LEFT JOIN library_videos v ON v.video_key = t.video_key '
-                'WHERE t.project_id = :project AND t.track_id = :track_id'
+                f'{_JOIN_VIDEO}'
+                f'WHERE t.project_id = :project AND t.track_id = :track_id AND {VISIBLE}'
             ),
             {'project': project_id, 'track_id': track_id},
         )
@@ -124,8 +128,8 @@ async def cards_by_keys(
         return []
     rows = await session.execute(
         text(
-            f'SELECT {_CARD} FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '  # nosec B608  fixed column lists, the sort's own text and bound parameters
-            'WHERE t.project_id = :project AND t.track_key = ANY(:keys) '
+            f'SELECT {_CARD} FROM media_tracks t {_JOIN_VIDEO}'  # nosec B608  fixed column lists, the sort's own text and bound parameters
+            f'WHERE t.project_id = :project AND t.track_key = ANY(:keys) AND {VISIBLE} '
             'ORDER BY t.start_utc DESC, t.track_key DESC'
         ),
         {'project': project_id, 'keys': list(track_keys)},
@@ -186,7 +190,7 @@ async def video_total(session: AsyncSession, project_id: uuid.UUID) -> Total:
     """The videos, counted to the cap inside the budget."""
     statement = text(
         'SELECT count(*) FROM (SELECT 1 FROM library_videos v WHERE v.project_id = :project '
-        'LIMIT :cap) c'
+        'AND v.trashed_at IS NULL LIMIT :cap) c'
     )
     counted = await scalar_in_budget(
         session, statement, {'project': project_id, 'cap': TOTAL_CAP + 1}, COUNT_BUDGET_MS
@@ -203,7 +207,7 @@ async def videos_page(
         text(
             f"SELECT v.video_id, v.path, v.capture ->> 'taken_local' AS taken_local, v.duration_s, "  # nosec B608  fixed column lists, the sort's own text and bound parameters
             f'v.codec, v.has_track, {VIDEO_SORT.select_list()} FROM library_videos v '
-            f'WHERE v.project_id = :project {"AND " + keyset.sql if keyset.sql else ""} '
+            f'WHERE v.project_id = :project AND v.trashed_at IS NULL {"AND " + keyset.sql if keyset.sql else ""} '
             f'ORDER BY {order_terms(VIDEO_SORT)} LIMIT :limit'
         ),
         {'project': project_id, 'limit': limit, **keyset.params},

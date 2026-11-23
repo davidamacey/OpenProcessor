@@ -22,10 +22,11 @@ from src.schemas.curation.library_organise import (
     TrashEmptyRequest,
     TrashEmptyResponse,
     TrashPage,
+    TrashQuery,
     TrashRequest,
 )
 from src.services.curation.list_cursor import CursorError
-from src.services.library import operations, trash
+from src.services.library import media_trash, operations, trash
 from src.services.library.annotations import (
     PhotoAct,
     annotate_act,
@@ -76,11 +77,12 @@ async def restore_photos(request: TrashRequest) -> LibraryOpResponse:
 
 
 @router.get('/library/trash', response_model=TrashPage, dependencies=[LibraryGuard])
-async def list_trash(session: DbSessionDep, page: Annotated[PageQuery, Query()]) -> TrashPage:
-    """The trash, newest trashed first, with the days each photo has left."""
+async def list_trash(session: DbSessionDep, page: Annotated[TrashQuery, Query()]) -> TrashPage:
+    """The trash of one kind (`kind`: photo, video or track; photo by default), newest trashed first,
+    with the days each row has left and the number of trashed videos and tracks for the tabs."""
     try:
-        return await trash.list_trash(
-            session, current_project_id(), cursor=page.cursor, limit=page.limit
+        return await media_trash.list_trash_by_kind(
+            session, current_project_id(), page.kind, cursor=page.cursor, limit=page.limit
         )
     except CursorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -88,8 +90,9 @@ async def list_trash(session: DbSessionDep, page: Annotated[PageQuery, Query()])
 
 @router.post('/library/trash/empty', response_model=TrashEmptyResponse, dependencies=[LibraryGuard])
 async def empty_trash(request: TrashEmptyRequest) -> TrashEmptyResponse:
-    """Erase everything in the trash for good. A dry run answers the counts and the copies a trained
-    model keeps; the real call needs `confirm_count` (409 when the trash changed) and starts a job."""
+    """Erase everything in the trash for good: photos, videos and GPS tracks. A dry run answers the
+    counts and the copies a trained model keeps; the real call needs `confirm_count` (photos plus videos
+    plus tracks; 409 when the trash changed) and starts a job."""
     try:
         return await trash.empty_trash(
             current_project_id(), dry_run=request.dry_run, confirm_count=request.confirm_count

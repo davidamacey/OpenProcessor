@@ -1,7 +1,7 @@
 """Kept data sizes: the counter table, its triggers, and the first count.
 
 Revision ID: 0019g_project_data_sizes
-Revises: 0019e_operations_kind_index
+Revises: 0019f_media_trash
 
 Chapter 4 stage 3, fix lane FX-K1A (ruling M16). ``GET /query/stats`` reported sizes by apportioning
 ``pg_total_relation_size`` of shared tables. This revision adds ``project_data_sizes(project_id, kind,
@@ -31,7 +31,7 @@ from src.db.size_counters import DROP_FUNCTIONS, FUNCTIONS, ROW_SIZES, trigger_s
 
 
 revision = '0019g_project_data_sizes'
-down_revision = '0019e_operations_kind_index'
+down_revision = '0019f_media_trash'
 branch_labels = None
 depends_on = None
 

@@ -474,6 +474,8 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('PUT', '/library/smart_albums/{smart_album_id}'): lambda _p: {'json': _SMART_ALBUM},
     # lane L-M2: keywords (the media and track routes are proven in tests/library/test_media_selection.py
     # and test_geotag.py: POSTGRES_BACKED_PREFIXES)
+    # lane L-V4: the video and track trash routes are under POSTGRES_BACKED_PREFIXES; another project's id is
+    # skipped, never changed (tests/library/test_media_trash.py)
     ('POST', '/library/keywords'): lambda _p: {'json': {'name': 'sweep-new'}},
     ('PATCH', '/library/keywords/{keyword_id}'): lambda _p: {'json': {'name': 'sweep-renamed'}},
     # lane L-A1: marks, trash and restore name the world's first photo

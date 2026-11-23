@@ -70,6 +70,14 @@ describe('collection routes', () => {
     expect(call(3).url.pathname).toBe('/curation/projects/holiday/library/rules/schema');
   });
 
+  it('asks the trash for one kind, photos by default', async () => {
+    await listTrash(null);
+    await listTrash('c1', undefined, 'video');
+    expect(call(0).url.searchParams.get('kind')).toBe('photo');
+    expect(call(1).url.searchParams.get('kind')).toBe('video');
+    expect(call(1).url.searchParams.get('cursor')).toBe('c1');
+  });
+
   it('sends the count the person saw when the trash is emptied', async () => {
     await restorePhotos({
       selection: { image_ids: ['p1'], filter: null, buckets: null },

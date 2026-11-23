@@ -7,6 +7,7 @@
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import MoveToTrashButton from '$components/library/MoveToTrashButton.svelte';
   import VideoOnMap from '$components/library/video/VideoOnMap.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
@@ -56,6 +57,7 @@
       {#if source}<Chip>{source}</Chip>{/if}
     {/snippet}
     {#snippet actions()}
+      {#if video}<MoveToTrashButton kind="video" id={videoId} />{/if}
       <a
         class="btn max-md:min-h-11"
         href={resolve(libraryHref('/library/places?view=tracks') as '/')}>All tracks</a

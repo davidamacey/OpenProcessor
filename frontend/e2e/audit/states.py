@@ -26,6 +26,7 @@ import baseline
 import confirm_views
 import export_views
 import project_views
+import trash_views
 import video_views
 
 
@@ -1407,6 +1408,7 @@ def all_views() -> list[View]:
         + project_views.build()
         + export_views.build()
         + video_views.build()
+        + trash_views.build()
     )
 
 

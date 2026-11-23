@@ -14,6 +14,7 @@ stored and unchanged, so every slice that reads anything moves the scan forward.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import itertools
 import time
 from dataclasses import asdict, dataclass, field
@@ -44,6 +45,7 @@ from src.services.curation.bulk_ingest.sources import list_sources, source_queue
 from src.services.curation.bulk_ingest.walk import WalkStats
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.jobs.bound import bound_job_project
+from src.services.library.erased_originals import erased_new_files, gpx_erased
 from src.services.library.metadata.aae import AaeError, parse_aae
 from src.services.library.metadata.bundles import (
     ROLE_BY_SUFFIX,
@@ -86,6 +88,7 @@ class ScanCounts:
     clips_adopted: int = 0
     missing: int = 0
     refused: int = 0
+    erased: int = 0
     failed: int = 0
 
     def add(self, other: ScanCounts) -> None:
@@ -202,6 +205,15 @@ async def _scan_videos(
             counts.unchanged += 1
         else:
             todo.append((entry, key))
+    async with ctx.session() as session:
+        erased = await erased_new_files(
+            session,
+            client,
+            project_id,
+            [(key, entry.size) for entry, key in todo if key not in known],
+        )
+    counts.erased += len(erased)
+    todo = [(entry, key) for entry, key in todo if key not in erased]
     reads = await read_videos(client, [(key, entry.size) for entry, key in todo])
     async with ctx.session() as session:
         good = []
@@ -270,7 +282,11 @@ async def _scan_gpx(
     except GpxRefusedError:
         counts.refused += 1
         return
+    digest = hashlib.sha256(data).digest()
     async with ctx.session() as session:
+        if await gpx_erased(session, project_id, digest):
+            counts.erased += 1
+            return
         counts.segments += len(
             await store_segments(
                 session,
@@ -281,6 +297,7 @@ async def _scan_gpx(
                 device=creator,
                 segments=segments,
                 policy=policy,
+                source_sha256=digest,
             )
         )
     counts.gpx_files += 1
