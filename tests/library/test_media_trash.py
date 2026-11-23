@@ -98,6 +98,13 @@ def test_a_gpx_track_goes_to_the_trash_and_an_embedded_track_is_refused(world: M
     assert not world.trashed('media_tracks', 'track_key', world.track_keys[1]), 'nothing moved'
     assert not world.trashed('media_tracks', 'track_key', world.embedded_track_keys[0])
     assert _move(world, 'track', [world.track_ids[0]], trash_it=False).n_changed == 1
+    assert _move(world, 'track', [world.other_track_id], trash_it=True).n_changed == 0, (
+        "another project's track is skipped"
+    )
+    assert not world.rows(
+        'SELECT 1 FROM media_tracks WHERE track_id = %s AND trashed_at IS NOT NULL',
+        world.other_track_id,
+    )
 
 
 @pytest.mark.asyncio

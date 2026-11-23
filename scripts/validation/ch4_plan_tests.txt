@@ -17,3 +17,4 @@ tests/db/test_library_people_plans.py
 tests/db/test_library_send_plans.py
 tests/db/test_library_places_plans.py
 tests/db/test_core_library_plans.py
+tests/db/test_media_trash_plans.py
