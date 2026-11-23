@@ -23,6 +23,7 @@ from src.config.task_routes import (
     library_organise,
     library_people,
     library_scan,
+    library_send,
     library_video,
     near_dup,
     near_dup_core,
@@ -61,6 +62,7 @@ _MODULES = (
     library_metadata,
     library_people,
     library_organise,
+    library_send,
 )
 
 

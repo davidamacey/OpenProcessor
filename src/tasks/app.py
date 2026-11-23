@@ -45,6 +45,7 @@ TASK_MODULES = (
     'src.tasks.library_metadata',
     'src.tasks.library_people',
     'src.tasks.library_organise',
+    'src.tasks.library_send',
 )
 
 app = build_app(TASK_MODULES)

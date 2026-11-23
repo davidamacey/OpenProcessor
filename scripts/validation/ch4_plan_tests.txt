@@ -10,3 +10,4 @@ tests/db/test_library_video_plans.py
 tests/db/test_library_metadata_plans.py
 tests/db/test_face_identity_plans.py
 tests/db/test_library_organise_plans.py
+tests/db/test_library_send_plans.py

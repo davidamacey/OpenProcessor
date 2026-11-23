@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from src.db.repos import combine_reads
 from src.db.repos.fold_load import load_registry
@@ -26,10 +26,18 @@ from src.schemas.curation.library_people import (
     SendToProjectRequest,
     SendToProjectResponse,
 )
+from src.services.curation.dataset_import.mapping import ClassMappingEntry
+from src.services.jobs.service import start_job
 from src.services.library import query
 from src.services.library.annotations import selection_scope
+from src.services.projects import lifecycle
+from src.services.projects.combine import runs
+from src.services.projects.combine.execute import mapping_document
+from src.services.projects.combine.mapping import resolve_combine_mapping
+from src.services.projects.combine.models import CombineRequest, CombineSource, CombineTarget
 from src.services.projects.combine.page_plan import is_box
-from src.services.projects.combine.target import require_existing_target, slug_problem
+from src.services.projects.combine.selection import SendSelection
+from src.services.projects.combine.target import SEND_ORIGIN, require_existing_target, slug_problem
 from src.services.projects.registry import get_project_registry
 from src.services.rejections import rejection
 
@@ -37,6 +45,7 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.config.projects import ProjectRecord
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
 
@@ -187,13 +196,129 @@ async def send_to_project(
     counts = await count_send(
         project, target_id, resolved.keys, include_items=request.include_items
     )
-    if not request.dry_run:
-        raise NotImplementedError
+    job_id = None
+    if not request.dry_run and counts.new_keys:
+        job_id = await _start_send(project, request, resolved, counts)
     return SendToProjectResponse(
-        dry_run=True,
+        dry_run=request.dry_run,
         n_photos=len(counts.new_keys),
         n_items=counts.n_items,
         classes=object_counts(counts.classes),
         n_left_out_by_rules=resolved.n_left_out_by_rules,
-        job_id=None,
+        job_id=job_id,
     )
+
+
+def _library_record(project: uuid.UUID) -> ProjectRecord:
+    for record in get_project_registry().snapshot().values():
+        if record.id == project:
+            return record
+    raise rejection(404, 'project_not_found', 'the library is not registered')
+
+
+def _send_request(
+    library: ProjectRecord, slug: str, display_name: str, names: list[str]
+) -> CombineRequest:
+    """The combine request of a send: one source (the library), every class crossing by its own
+    name, no test holdout carried (a library has none)."""
+    rows = [ClassMappingEntry(dataset_class=n, action='create', new_class_name=n) for n in names]
+    return CombineRequest(
+        target=CombineTarget(slug=slug, display_name=display_name),
+        sources=[CombineSource(project=library.slug)],
+        class_mapping={library.slug: rows},
+        holdout='none',
+    )
+
+
+@dataclass(frozen=True)
+class SendPlan:
+    """A send ready to queue: the job parameters (the photo keys, the mapping document), the document
+    for the combine run's row, and the target."""
+
+    library: ProjectRecord
+    target: ProjectRecord
+    params: dict[str, Any]
+    document: dict[str, Any]
+    claimed: bool
+    """The target was claimed by this send (a ``building`` row its job makes active)."""
+
+
+async def plan_send(
+    project: uuid.UUID,
+    request: SendToProjectRequest,
+    resolved: PhotosToSend,
+    counts: SendCounts,
+) -> SendPlan:
+    """Claim a new target (a ``building`` row whose first job makes it active) or take the existing
+    one, and build the job parameters: the photo keys travel in them, so a resumed job copies what
+    the dry run counted, and every class crosses by its own name."""
+    library = _library_record(project)
+    claimed = False
+    if isinstance(request.target, ExistingProjectTarget):
+        target = await require_existing_target(request.target.slug)
+    else:
+        new = request.target.new
+        target = await lifecycle.claim_project(
+            slug=new.slug,
+            display_name=new.display_name,
+            origin={'kind': SEND_ORIGIN, 'sources': [library.slug]},
+        )
+        claimed = True
+    names = sorted(counts.classes)
+    combine = _send_request(library, target.slug, target.display_name, names)
+    mapping = resolve_combine_mapping(
+        combine, {library.slug: counts.classes}, {library.slug: set(names)}
+    )
+    if mapping.errors:
+        raise rejection(422, 'validation_failed', 'the classes cannot cross by name')
+    selection = SendSelection(
+        photo_keys=counts.new_keys,
+        include_items=request.include_items,
+        existing_target=not claimed,
+        n_left_out_by_rules=resolved.n_left_out_by_rules,
+    )
+    document = mapping_document(mapping, len(counts.new_keys))
+    params = {
+        **combine.model_dump(mode='json'),
+        'send': selection.to_params(),
+        'target_slug': target.slug,
+        'document': document,
+    }
+    return SendPlan(library, target, params, document, claimed)
+
+
+async def _start_send(
+    project: uuid.UUID,
+    request: SendToProjectRequest,
+    resolved: PhotosToSend,
+    counts: SendCounts,
+) -> str:
+    """Queue the ``library_send`` job in the library's scope, with its combine run beside it: the
+    provenance rows of the copied photos point at that run (``combine_job_id``)."""
+    plan = await plan_send(project, request, resolved, counts)
+
+    async def with_rows(session: Any, job: Any) -> None:
+        await runs.insert_rows(
+            session,
+            job,
+            target=plan.target,
+            sources=[plan.library],
+            holdout='none',
+            document=plan.document,
+        )
+
+    try:
+        async with async_session_factory()() as session:
+            started = await start_job(
+                session,
+                'library_send',
+                project,
+                params=plan.params,
+                requested_by='api',
+                with_rows=with_rows,
+            )
+    except BaseException:
+        if plan.claimed:
+            await lifecycle.finish_building(plan.target, ok=False)
+        raise
+    return str(started.job.id)

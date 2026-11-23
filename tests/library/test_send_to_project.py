@@ -8,13 +8,18 @@ service does not check on the source side (the route's ``require_library`` guard
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import uuid
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fixtures.job_rows import insert_row, sql
+from psycopg.types.json import Jsonb
 
 from src.core.exceptions import RequestRejectedError
+from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_organise import LibrarySelection
 from src.schemas.curation.library_people import (
     ExistingProjectTarget,
@@ -22,11 +27,14 @@ from src.schemas.curation.library_people import (
     NewProjectTarget,
     SendToProjectRequest,
 )
+from src.services.classes import registry as class_registry
 from src.services.library import send_to_project as send
-from tests.projects.combine.world import RecordWorld
+from src.services.projects.combine.job import run_send_job
+from tests.projects.combine.world import FakeJobContext, RecordWorld
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
     from pathlib import Path
 
 pytestmark = pytest.mark.db
@@ -174,11 +182,148 @@ async def test_a_selection_over_the_bound_is_refused_and_a_photo_without_content
     with pytest.raises(RequestRejectedError) as large:
         await send.send_to_project(library, request)
     monkeypatch.setattr(send, 'MAX_SEND_PHOTOS', 50_000)
-    from fixtures.job_rows import sql
-
     sql(world.pg, 'UPDATE photos SET content_sha256 = NULL WHERE project_id = %s', library)
     with pytest.raises(RequestRejectedError) as unhashed:
         await send.send_to_project(library, request)
 
     assert (large.value.detail['reason'], large.value.detail['limit']) == ('send_too_large', 2)
     assert unhashed.value.detail['reason'] == 'photo_unhashed'
+
+
+class _SendCtx(FakeJobContext):
+    """The fake job context with the one thing the send job reads from the database: its session."""
+
+    @asynccontextmanager
+    async def session(self) -> AsyncIterator[Any]:
+        async with async_session_factory()() as session, project_tx(session, self.project_id):
+            yield session
+
+
+async def _run_part(
+    world: RecordWorld, target: str, image_ids: list[str], *, then_status: str | None = None
+) -> tuple[send.SendCounts, dict[str, Any] | None, _SendCtx]:
+    """One part of a send as the worker runs it: the plan the request makes, a ``jobs`` row in the
+    library's scope with the combine run beside it, then the job body."""
+    library = _id(world, 'lib')
+    # the job creates the target's classes through the production registry
+    world.monkeypatch.setattr(class_registry, '_project_ids', {})
+    world.monkeypatch.setitem(
+        class_registry._registries, target, class_registry.ClassRegistry(target)
+    )
+    request = SendToProjectRequest(
+        selection=LibrarySelection(image_ids=image_ids),
+        target=ExistingProjectTarget(slug=target),
+        dry_run=False,
+    )
+    resolved = await send.resolve_photos_to_send(library, request.selection)
+    counts = await send.count_send(library, _id(world, target), resolved.keys, include_items=True)
+    plan = await send.plan_send(library, request, resolved, counts)
+    if then_status is not None:  # the target changed between the request and the job
+        world.records[target] = dataclasses.replace(world.records[target], status=then_status)  # type: ignore[arg-type]
+    job_id = insert_row(world.pg, library, 'running', kind='library_send')
+    sql(
+        world.pg,
+        'INSERT INTO combine_runs (job_id, target_project_id, holdout_mode, class_mapping) '
+        'VALUES (%s, %s, %s, %s)',
+        job_id,
+        plan.target.id,
+        'drop',
+        Jsonb(plan.document),
+    )
+    ctx = _SendCtx(plan.params, job_id=job_id, project_id=library, project_slug='lib')
+    return counts, await run_send_job(ctx), ctx  # type: ignore[arg-type]
+
+
+def _held(world: RecordWorld, slug: str) -> dict[str, int]:
+    project = _id(world, slug)
+    return {
+        'photos': sql(world.pg, 'SELECT count(*) FROM photos WHERE project_id = %s', project)[0][0],
+        'items': sql(world.pg, 'SELECT count(*) FROM items WHERE project_id = %s', project)[0][0],
+    }
+
+
+@pytest.mark.asyncio
+async def test_the_job_copies_what_the_dry_run_counted_with_provenance_and_names(
+    world: RecordWorld,
+) -> None:
+    await _library(world)
+    await world.project('cars', ['truck'])  # lacks 'car': it crosses by name
+    await world.add_image('cars', seed=3, items=[])  # photo 3 is already there by content
+    before = world.snapshot('lib')
+    ids = list(world.images('lib'))
+
+    counts, result, _ = await _run_part(world, 'cars', ids)
+
+    assert result == {
+        'n_photos_copied': len(counts.new_keys),
+        'n_items_copied': counts.n_items,
+        'n_classes_copied': len(counts.classes),
+        'n_left_out_by_rules': 0,
+    }
+    assert (result['n_photos_copied'], result['n_items_copied']) == (2, 3)
+    assert _held(world, 'cars') == {'photos': 3, 'items': 3}
+    assert set(world.registry_ids('cars')) >= {'car', 'truck'}
+    origins = sql(
+        world.pg,
+        "SELECT origin_project_slug, count(*) FROM photo_provenance WHERE project_id = %s AND kind = 'combine' "
+        'GROUP BY origin_project_slug',
+        _id(world, 'cars'),
+    )
+    assert origins == [('lib', 2)]
+    assert world.snapshot('lib') == before
+
+
+@pytest.mark.asyncio
+async def test_two_parts_with_overlapping_photos_land_each_photo_once(world: RecordWorld) -> None:
+    await _library(world)
+    await world.project('cars', [])
+    ids = list(world.images('lib'))
+
+    (_, one, _), (_, two, _) = await asyncio.gather(
+        _run_part(world, 'cars', ids[:2]), _run_part(world, 'cars', ids[1:])
+    )
+
+    assert one is not None
+    assert two is not None
+    assert _held(world, 'cars') == {'photos': 3, 'items': 4}
+    assert one['n_photos_copied'] + two['n_photos_copied'] == 3
+    assert set(world.registry_ids('cars')) == {'car', 'truck'}
+
+
+@pytest.mark.asyncio
+async def test_a_part_posted_while_the_project_is_being_made_waits_for_it_then_copies(
+    world: RecordWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.projects.combine import job
+
+    await _library(world)
+    target = await world.project('cars', [], status='building')
+    world.records['cars'] = dataclasses.replace(target, origin={'kind': 'send', 'sources': ['lib']})
+    waits: list[float] = []
+
+    async def made_active(delay: float) -> None:
+        waits.append(delay)
+        world.records['cars'] = dataclasses.replace(world.records['cars'], status='active')
+
+    monkeypatch.setattr(job.asyncio, 'sleep', made_active)
+
+    _, result, ctx = await _run_part(world, 'cars', list(world.images('lib')))
+
+    assert waits == [2.0]
+    assert 'waiting_for_target' in ctx.stages
+    assert result is not None
+    assert result['n_photos_copied'] == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('status', ['failed', 'deleting'])
+async def test_a_part_whose_target_failed_or_is_being_deleted_fails_with_that_reason(
+    world: RecordWorld, status: str
+) -> None:
+    from src.services.projects.combine.job import CombineJobError
+
+    await _library(world)
+    await world.project('cars', [])
+
+    with pytest.raises(CombineJobError, match=status):
+        await _run_part(world, 'cars', list(world.images('lib')), then_status=status)

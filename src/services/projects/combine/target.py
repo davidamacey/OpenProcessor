@@ -3,8 +3,9 @@
 A project-to-project combine always makes its own target and never reads this module. A send
 (:mod:`src.services.library.send_to_project`) either makes a new target through the combine's own
 claim or names an existing one, and the existing one must be a workspace project that is ``active``:
-never a library, never one still ``building`` (its copy is not finished), ``deleting``, ``archived``
-or ``failed``.
+never a library, ``deleting``, ``archived`` or ``failed``. A project still ``building`` is accepted
+only when an earlier part of a send claimed it (``origin.kind`` ``send``): the job of this part waits
+until that part's job has made it active (ruling K5c).
 """
 
 from __future__ import annotations
@@ -20,6 +21,9 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
     from src.schemas.curation.config_common import ErrorCode
+
+SEND_ORIGIN = 'send'
+"""``origin.kind`` of a project a send claimed: its first part's job is building it."""
 
 _REFUSED_STATUS: dict[str, tuple[ErrorCode, str]] = {
     'building': ('project_building', 'is still being created'),
@@ -60,7 +64,8 @@ async def require_existing_target(slug: str) -> ProjectRecord:
             project=slug,
             reason='target_is_library',
         )
-    refused = _REFUSED_STATUS.get(record.status)
+    made_by_send = record.status == 'building' and (record.origin or {}).get('kind') == SEND_ORIGIN
+    refused = None if made_by_send else _REFUSED_STATUS.get(record.status)
     if refused is not None:
         code, words = refused
         raise rejection(409, code, f"project '{slug}' {words}", project=slug)
