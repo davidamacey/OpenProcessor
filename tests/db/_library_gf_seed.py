@@ -93,19 +93,20 @@ def seed_gallery(conn: Any) -> Gallery:
     """A library of :data:`GF_ROWS` photos and its claim log, beside a neighbour's photos and claims."""
     from _research_seed import make_project
 
-    project = make_project(conn, f'gf-{uuid.uuid4().hex[:8]}')
-    conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
-    library(conn, project, GF_ROWS)
-    seed.library_state(conn, project, GF_ROWS)
-    other = neighbour(conn)
-    photos_only(conn, other, seed.NEIGHBOUR_PHOTOS)
-    seed.library_state(conn, other, 40_000)
-    album = conn.execute(
-        "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') RETURNING entity_key",
-        (project,),
-    ).fetchone()[0]
-    _claims(conn, project, album)
-    _favourites(conn, other, every=2)
+    with seed.unchecked_loading(conn):
+        project = make_project(conn, f'gf-{uuid.uuid4().hex[:8]}')
+        conn.execute("UPDATE projects SET kind = 'library' WHERE id = %s", (project,))
+        library(conn, project, GF_ROWS)
+        seed.library_state(conn, project, GF_ROWS)
+        other = neighbour(conn)
+        photos_only(conn, other, seed.NEIGHBOUR_PHOTOS)
+        seed.library_state(conn, other, 40_000)
+        album = conn.execute(
+            "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') RETURNING entity_key",
+            (project,),
+        ).fetchone()[0]
+        _claims(conn, project, album)
+        _favourites(conn, other, every=2)
     analyse(conn, 'photos', 'claims', 'entities', 'entity_state', 'photo_state', 'membership_state')
     keys = [
         r[0]

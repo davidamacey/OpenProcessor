@@ -18,6 +18,7 @@ from typing import Any
 import _library_gf_seed as seed
 import psycopg
 import pytest
+from _library_seed import unchecked_loading
 
 from src.db.repos import erasure
 
@@ -60,61 +61,62 @@ def planner(pg):
     ) as conn:
         gallery = seed.seed_gallery(conn)
         project = gallery.project
-        # one folder source per project that holds photos (this library and its neighbour), a file
-        # row for every photo
-        conn.execute(
-            'INSERT INTO ingest_sources (project_id, name, kind, config, schedule) '
-            "SELECT DISTINCT project_id, 'folder', 'directory', '{}'::jsonb, '{}'::jsonb FROM photos "
-            'ON CONFLICT DO NOTHING'
-        )
-        conn.execute(
-            'INSERT INTO ingest_source_files (source_id, file_key, status, image_id) '
-            "SELECT s.id, 'f/' || p.photo_key, 'done', replace(p.image_id::text, '-', '') "
-            "FROM photos p JOIN ingest_sources s ON s.project_id = p.project_id AND s.name = 'folder' "
-            'ON CONFLICT DO NOTHING'
-        )
-        det = conn.execute('SELECT min(analyser_id) FROM analysers').fetchone()
-        conn.execute(
-            'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
-            "det_score) SELECT %s, photo_key, gen_random_uuid(), %s, '{0.1,0.2,0.3,0.4}', "
-            "'{0,0,0,0,0,0,0,0,0,0}', 0.9 FROM photos WHERE project_id = %s "
-            'ORDER BY photo_key LIMIT %s',
-            (project, det[0] if det else None, project, FACES),
-        )
-        persons = [
-            r[0]
-            for r in conn.execute(
-                "INSERT INTO entities (project_id, kind) SELECT %s, 'person' "
-                'FROM generate_series(1, 200) RETURNING entity_key',
-                (project,),
+        with unchecked_loading(conn):
+            # one folder source per project that holds photos (this library and its neighbour), a file
+            # row for every photo
+            conn.execute(
+                'INSERT INTO ingest_sources (project_id, name, kind, config, schedule) '
+                "SELECT DISTINCT project_id, 'folder', 'directory', '{}'::jsonb, '{}'::jsonb FROM photos "
+                'ON CONFLICT DO NOTHING'
             )
-        ]
-        conn.execute(
-            'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
-            'SELECT face_key, project_id, CASE WHEN face_key %% %s = 0 '
-            'THEN (%s::bigint[])[1 + face_key %% 200] END, CASE WHEN face_key %% %s = 0 '
-            "THEN 'assigned' ELSE 'unassigned' END FROM faces WHERE project_id = %s",
-            (PERSON_EVERY, persons, PERSON_EVERY, project),
-        )
-        # an import that brought in every photo of the library: its ledger and provenance rows
-        created = conn.execute(
-            'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
-            "VALUES (%s, 'src', 'yolo', '[]', '{}') RETURNING id",
-            (project,),
-        ).fetchone()
-        assert created is not None
-        import_id = created[0]
-        conn.execute(
-            'INSERT INTO dataset_import_images (import_id, image_key, photo_key, status, detail) '
-            "SELECT %s, 'k' || photo_key, photo_key, 'written', jsonb_build_object('image_created', true) "
-            'FROM photos WHERE project_id = %s',
-            (import_id, project),
-        )
-        conn.execute(
-            'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id) '
-            "SELECT photo_key, project_id, 'import', %s FROM photos WHERE project_id = %s",
-            (import_id, project),
-        )
+            conn.execute(
+                'INSERT INTO ingest_source_files (source_id, file_key, status, image_id) '
+                "SELECT s.id, 'f/' || p.photo_key, 'done', replace(p.image_id::text, '-', '') "
+                "FROM photos p JOIN ingest_sources s ON s.project_id = p.project_id AND s.name = 'folder' "
+                'ON CONFLICT DO NOTHING'
+            )
+            det = conn.execute('SELECT min(analyser_id) FROM analysers').fetchone()
+            conn.execute(
+                'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+                "det_score) SELECT %s, photo_key, gen_random_uuid(), %s, '{0.1,0.2,0.3,0.4}', "
+                "'{0,0,0,0,0,0,0,0,0,0}', 0.9 FROM photos WHERE project_id = %s "
+                'ORDER BY photo_key LIMIT %s',
+                (project, det[0] if det else None, project, FACES),
+            )
+            persons = [
+                r[0]
+                for r in conn.execute(
+                    "INSERT INTO entities (project_id, kind) SELECT %s, 'person' "
+                    'FROM generate_series(1, 200) RETURNING entity_key',
+                    (project,),
+                )
+            ]
+            conn.execute(
+                'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+                'SELECT face_key, project_id, CASE WHEN face_key %% %s = 0 '
+                'THEN (%s::bigint[])[1 + face_key %% 200] END, CASE WHEN face_key %% %s = 0 '
+                "THEN 'assigned' ELSE 'unassigned' END FROM faces WHERE project_id = %s",
+                (PERSON_EVERY, persons, PERSON_EVERY, project),
+            )
+            # an import that brought in every photo of the library: its ledger and provenance rows
+            created = conn.execute(
+                'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+                "VALUES (%s, 'src', 'yolo', '[]', '{}') RETURNING id",
+                (project,),
+            ).fetchone()
+            assert created is not None
+            import_id = created[0]
+            conn.execute(
+                'INSERT INTO dataset_import_images (import_id, image_key, photo_key, status, detail) '
+                "SELECT %s, 'k' || photo_key, photo_key, 'written', jsonb_build_object('image_created', true) "
+                'FROM photos WHERE project_id = %s',
+                (import_id, project),
+            )
+            conn.execute(
+                'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id) '
+                "SELECT photo_key, project_id, 'import', %s FROM photos WHERE project_id = %s",
+                (import_id, project),
+            )
         conn.execute(
             'ANALYZE ingest_sources, ingest_source_files, faces, face_state, entities, '
             'photos, photo_files, photo_state, claims, entity_edges, dataset_import_images, '
