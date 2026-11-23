@@ -168,7 +168,7 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
                 (
                     'embedded tracks of a video',
                     'ix_media_tracks_video',
-                    library_videos.delete_embedded_tracks(session, video_key or 0),
+                    library_videos.delete_embedded_tracks(session, [video_key or 0]),
                 ),
                 (
                     'tracks to coarsen',

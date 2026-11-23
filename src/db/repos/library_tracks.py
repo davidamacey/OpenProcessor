@@ -53,62 +53,74 @@ class NewPoint:
     t_media_s: float | None
 
 
-async def insert_track(
+async def insert_tracks(
     session: AsyncSession,
     project_id: uuid.UUID,
-    track: NewTrack,
-    points: Sequence[NewPoint],
-) -> int:
-    """The row and its points (``seq`` from 0, in the order given); the key of the row."""
-    west, south, east, north = track.bbox
-    track_key = (
-        await session.execute(
-            insert(MediaTrack)
-            .values(
-                project_id=project_id,
-                source_kind=track.source_kind,
-                video_key=track.video_key,
-                file_name=track.file_name,
-                device=track.device,
-                start_utc=track.start_utc,
-                end_utc=track.end_utc,
-                n_points=track.n_points,
-                min_lat=south,
-                min_lon=west,
-                max_lat=north,
-                max_lon=east,
-                simplified=track.simplified,
-                policy_applied=track.policy_applied,
+    tracks: Sequence[tuple[NewTrack, Sequence[NewPoint]]],
+) -> list[int]:
+    """The rows and their points (``seq`` from 0, in the order given), in as few statements as the
+    driver's batching allows (SQLAlchemy 2.1 "insertmanyvalues", ``sort_by_parameter_order`` so the
+    keys come back in the order of ``tracks``); the keys of the rows."""
+    if not tracks:
+        return []
+    keys = [
+        int(key)
+        for key in (
+            await session.execute(
+                insert(MediaTrack).returning(MediaTrack.track_key, sort_by_parameter_order=True),
+                [_row_values(project_id, track) for track, _points in tracks],
             )
-            .returning(MediaTrack.track_key)
-        )
-    ).scalar_one()
-    await _insert_points(session, project_id, int(track_key), points)
-    return int(track_key)
+        ).scalars()
+    ]
+    await _insert_points(session, project_id, list(zip(keys, (p for _t, p in tracks), strict=True)))
+    return keys
+
+
+def _row_values(project_id: uuid.UUID, track: NewTrack) -> dict[str, Any]:
+    west, south, east, north = track.bbox
+    return {
+        'project_id': project_id,
+        'source_kind': track.source_kind,
+        'video_key': track.video_key,
+        'file_name': track.file_name,
+        'device': track.device,
+        'start_utc': track.start_utc,
+        'end_utc': track.end_utc,
+        'n_points': track.n_points,
+        'min_lat': south,
+        'min_lon': west,
+        'max_lat': north,
+        'max_lon': east,
+        'simplified': track.simplified,
+        'policy_applied': track.policy_applied,
+    }
 
 
 async def _insert_points(
-    session: AsyncSession, project_id: uuid.UUID, track_key: int, points: Sequence[NewPoint]
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    tracks: Sequence[tuple[int, Sequence[NewPoint]]],
 ) -> None:
-    for start in range(0, len(points), POINT_CHUNK):
-        await session.execute(
-            insert(MediaTrackPoint),
-            [
-                {
-                    'track_key': track_key,
-                    'project_id': project_id,
-                    'seq': start + offset,
-                    't_utc': p.t_utc,
-                    'lat': p.lat,
-                    'lon': p.lon,
-                    'alt_m': p.alt_m,
-                    'speed_mps': p.speed_mps,
-                    'heading_deg': p.heading_deg,
-                    't_media_s': p.t_media_s,
-                }
-                for offset, p in enumerate(points[start : start + POINT_CHUNK])
-            ],
-        )
+    """The points of each ``(track_key, points)``, numbered from 0, :data:`POINT_CHUNK` rows a statement
+    across all the tracks."""
+    rows = [
+        {
+            'track_key': track_key,
+            'project_id': project_id,
+            'seq': seq,
+            't_utc': p.t_utc,
+            'lat': p.lat,
+            'lon': p.lon,
+            'alt_m': p.alt_m,
+            'speed_mps': p.speed_mps,
+            'heading_deg': p.heading_deg,
+            't_media_s': p.t_media_s,
+        }
+        for track_key, points in tracks
+        for seq, p in enumerate(points)
+    ]
+    for start in range(0, len(rows), POINT_CHUNK):
+        await session.execute(insert(MediaTrackPoint), rows[start : start + POINT_CHUNK])
 
 
 async def delete_file_segments(
@@ -189,7 +201,7 @@ async def replace_points(
     for the new ones, in the caller's transaction."""
     west, south, east, north = track.bbox
     await session.execute(delete(MediaTrackPoint).where(MediaTrackPoint.track_key == track_key))
-    await _insert_points(session, project_id, track_key, points)
+    await _insert_points(session, project_id, [(track_key, points)])
     await session.execute(
         update(MediaTrack)
         .where(MediaTrack.track_key == track_key)

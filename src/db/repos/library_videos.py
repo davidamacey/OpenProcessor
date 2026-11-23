@@ -85,24 +85,41 @@ async def known_videos(
     return {r.content_key: KnownVideo(r.video_key, r.size_bytes, r.scanned_at) for r in rows}
 
 
-async def upsert_video(session: AsyncSession, project_id: uuid.UUID, video: NewVideo) -> int:
-    """Store the video, or replace what a changed file's earlier scan stored; the key of its row.
-
-    ``source_state`` goes back to ``present`` and ``scanned_at`` to now: the file was just read."""
-    values = {'project_id': project_id, **video.__dict__}
-    insert = pg_insert(LibraryVideo).values(values)
-    statement = insert.on_conflict_do_update(
-        constraint='uq_library_videos_content_key',
-        set_={
-            **{name: insert.excluded[name] for name in _REPLACED},
-            'source_state': 'present',
-            'scanned_at': dt.datetime.now(dt.UTC),
-        },
-    ).returning(LibraryVideo.video_key)
-    return int((await session.execute(statement)).scalar_one())
+VIDEO_CHUNK = 500
+"""Videos per statement: 18 columns each stay far below the 65,535-parameter limit."""
 
 
-async def delete_embedded_tracks(session: AsyncSession, video_key: int) -> None:
-    """The embedded tracks of a video (their points go with them, ``ON DELETE CASCADE``): a
-    re-scan writes the file's tracks again."""
-    await session.execute(delete(MediaTrack).where(MediaTrack.video_key == video_key))
+async def upsert_videos(
+    session: AsyncSession, project_id: uuid.UUID, videos: Sequence[NewVideo]
+) -> dict[str, int]:
+    """Store the videos, or replace what a changed file's earlier scan stored; ``{content_key:
+    video_key}``. One multi-row statement per :data:`VIDEO_CHUNK` videos (``ON CONFLICT DO UPDATE``
+    cannot touch a row twice, so a ``content_key`` named twice keeps its last video).
+
+    ``source_state`` goes back to ``present`` and ``scanned_at`` to now: the files were just read."""
+    last = {video.content_key: video for video in videos}
+    wanted = list(last.values())
+    keys: dict[str, int] = {}
+    for start in range(0, len(wanted), VIDEO_CHUNK):
+        insert = pg_insert(LibraryVideo).values(
+            [{'project_id': project_id, **v.__dict__} for v in wanted[start : start + VIDEO_CHUNK]]
+        )
+        statement = insert.on_conflict_do_update(
+            constraint='uq_library_videos_content_key',
+            set_={
+                **{name: insert.excluded[name] for name in _REPLACED},
+                'source_state': 'present',
+                'scanned_at': dt.datetime.now(dt.UTC),
+            },
+        ).returning(LibraryVideo.content_key, LibraryVideo.video_key)
+        keys.update({r.content_key: int(r.video_key) for r in await session.execute(statement)})
+    return keys
+
+
+async def delete_embedded_tracks(session: AsyncSession, video_keys: Sequence[int]) -> None:
+    """The embedded tracks of these videos, one statement (their points go with them, ``ON DELETE
+    CASCADE``): a re-scan writes the files' tracks again."""
+    if video_keys:
+        await session.execute(
+            delete(MediaTrack).where(any_of(MediaTrack.video_key, sorted(set(video_keys))))
+        )

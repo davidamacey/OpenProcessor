@@ -31,7 +31,7 @@ from src.clients.photo_path import (
 from src.config.project_context import current_project_key
 from src.core.upload_limits import GPX_MAX_BYTES
 from src.db.repos.library_files import orphans_page, photos_after
-from src.db.repos.library_videos import NewVideo, known_videos, upsert_video
+from src.db.repos.library_videos import NewVideo, known_videos, upsert_videos
 from src.domain.gps_track import GpxRefusedError, parse_gpx, video_clock
 from src.domain.location_policy import apply_location_policy
 from src.services.curation.bulk_ingest.folder_scan import (
@@ -52,7 +52,7 @@ from src.services.library.metadata.bundles import (
     edited_candidates,
     link_members,
 )
-from src.services.library.metadata.tracks import store_segments
+from src.services.library.metadata.tracks import FileSegments, store_files, store_segments
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
@@ -216,32 +216,39 @@ async def _scan_videos(
             for entry, key, read in good
         ]
         pairs = await link_members(session, project_id, lock_key, clips)
-        for entry, key, read in good:
-            if key in pairs.linked:
-                counts.linked += 1  # the clip of a Live Photo: a member, never a video of its own
-                continue
-            await _store_video(session, project_id, policy, entry, key, read)
-            counts.videos += 1
+        counts.linked += sum(key in pairs.linked for _entry, key, _read in good)
+        # the clip of a Live Photo is a member, never a video of its own
+        stored = [(entry, key, read) for entry, key, read in good if key not in pairs.linked]
+        await _store_videos(session, project_id, policy, stored)
+        counts.videos += len(stored)
 
 
-async def _store_video(
+async def _store_videos(
     session: AsyncSession,
     project_id: uuid.UUID,
     policy: str,
-    entry: MediaEntry,
-    key: str,
-    read: VideoRead,
+    stored: Sequence[tuple[MediaEntry, str, VideoRead]],
 ) -> None:
-    video_key = await upsert_video(session, project_id, video_row(key, entry.size, read, policy))
-    await store_segments(
+    """The video rows of a page and their embedded tracks, written as a set."""
+    video_keys = await upsert_videos(
         session,
         project_id,
-        source_kind='video_embedded',
-        video_key=video_key,
-        file_name=entry.path.name,
-        device=read.tracks.device,
-        segments=read.tracks.segments,
-        policy=policy,
+        [video_row(key, entry.size, read, policy) for entry, key, read in stored],
+    )
+    await store_files(
+        session,
+        project_id,
+        [
+            FileSegments(
+                'video_embedded',
+                video_keys[key],
+                entry.path.name,
+                read.tracks.device,
+                read.tracks.segments,
+            )
+            for entry, key, read in stored
+        ],
+        policy,
     )
 
 

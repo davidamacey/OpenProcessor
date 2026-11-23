@@ -243,6 +243,59 @@ async def test_a_video_becomes_a_row_and_a_track_and_never_a_photo(
     assert {(r[2], r[3], r[4]) for r in seqs} == {(2, 'video_embedded', True)}
 
 
+class _PerFileClient(_Client):
+    """A track of its own for each file: its first point's latitude is the file's number."""
+
+    async def tracks(self, key: str, size: int) -> Any:
+        number = int(Path(key).stem.removeprefix('clip'))
+        return _read([_fix(8, 8.0, lat=40.0 + number), _fix(9, 9.0, lat=40.0 + number)]).tracks
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine', 'keyed')
+async def test_a_page_of_videos_is_written_with_one_statement_per_table(
+    pg: PgDatabase, project: uuid.UUID, tmp_path: Path
+) -> None:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    entries = [_entry(tmp_path, f'clip{n}.mp4') for n in range(1, 7)]
+    written: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        head = statement.lstrip().upper()
+        if head.startswith(
+            ('INSERT INTO LIBRARY_VIDEOS', 'INSERT INTO MEDIA_TRACK', 'DELETE FROM MEDIA_TRACKS')
+        ):
+            written.append(' '.join(head.split()[:3]))
+
+    event.listen(Engine, 'before_cursor_execute', capture)
+    try:
+        counts = await _scan(_Ctx(project), _PerFileClient(), project, 'store', entries)
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+
+    assert counts.videos == 6
+    assert sorted(written) == [
+        'DELETE FROM MEDIA_TRACKS',
+        'INSERT INTO LIBRARY_VIDEOS',
+        'INSERT INTO MEDIA_TRACKS',
+        'INSERT INTO MEDIA_TRACK_POINTS',
+    ], 'one statement of each kind for six videos'
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        rows = conn.execute(
+            'SELECT v.path, count(p.seq), min(p.lat), max(p.lat) FROM library_videos v '
+            'JOIN media_tracks t ON t.video_key = v.video_key '
+            'JOIN media_track_points p ON p.track_key = t.track_key '
+            'WHERE v.project_id = %s GROUP BY v.path ORDER BY v.path',
+            (project,),
+        ).fetchall()
+    assert rows == [(f'source/media/clip{n}.mp4', 2, 40.0 + n, 40.0 + n) for n in range(1, 7)], (
+        'each track has its own video and its own points'
+    )
+
+
 @pytest.mark.db
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine', 'keyed')
