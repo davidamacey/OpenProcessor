@@ -1,4 +1,4 @@
--- alembic revision: 0019_library
+-- alembic revision: 0019e_operations_kind_index
 --
 -- PostgreSQL database dump
 --
@@ -157,17 +157,17 @@ CREATE FUNCTION public.cluster_children_ready_immutable() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO 'public', 'pg_temp'
     AS $$
-      DECLARE
-        parent_status text;
-      BEGIN
-        SELECT status INTO parent_status FROM cluster_partitions WHERE id = OLD.partition_id;
-        IF parent_status IS NULL OR parent_status <> 'ready'
-           OR (TG_OP = 'DELETE' AND op_project_delete_allows(OLD.project_id)) THEN
-          RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
-        END IF;
-        RAISE EXCEPTION 'cluster_partition_immutable: % of a row of a ready partition', TG_OP
-          USING ERRCODE = 'integrity_constraint_violation';
-      END $$;
+  DECLARE
+    parent_status text;
+  BEGIN
+    SELECT status INTO parent_status FROM cluster_partitions WHERE id = OLD.partition_id;
+    IF parent_status IS NULL OR parent_status <> 'ready'
+       OR (TG_OP = 'DELETE' AND (op_project_delete_allows(OLD.project_id) OR op_erasure_allows(OLD.project_id))) THEN
+      RETURN CASE TG_OP WHEN 'DELETE' THEN OLD ELSE NEW END;
+    END IF;
+    RAISE EXCEPTION 'cluster_partition_immutable: % of a row of a ready partition', TG_OP
+      USING ERRCODE = 'integrity_constraint_violation';
+  END $$;
 
 
 --
@@ -1719,6 +1719,7 @@ CREATE TABLE public.entities (
     cluster_uid uuid,
     geonames_id integer,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    machine_name text,
     CONSTRAINT ck_entities_kind CHECK ((kind = ANY (ARRAY['person'::text, 'place'::text, 'event'::text, 'trip'::text, 'album'::text, 'keyword'::text, 'memory'::text])))
 );
 
@@ -6009,6 +6010,13 @@ CREATE INDEX ix_image_contents_imohash ON public.image_contents USING btree (pro
 
 
 --
+-- Name: ix_ingest_source_files_image; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_ingest_source_files_image ON public.ingest_source_files USING btree (source_id, image_id);
+
+
+--
 -- Name: ix_ingest_source_files_pending; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6226,6 +6234,13 @@ CREATE INDEX ix_label_operations_dataset_import_id ON public.label_operations US
 
 
 --
+-- Name: ix_label_operations_project_kind; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_label_operations_project_kind ON public.label_operations USING btree (project_id, kind);
+
+
+--
 -- Name: ix_label_operations_recent; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6261,6 +6276,13 @@ CREATE INDEX ix_media_track_points_time ON public.media_track_points USING btree
 
 
 --
+-- Name: ix_media_tracks_span; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_media_tracks_span ON public.media_tracks USING gist (tstzrange(start_utc, end_utc, '[]'::text));
+
+
+--
 -- Name: ix_media_tracks_start; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6272,6 +6294,13 @@ CREATE INDEX ix_media_tracks_start ON public.media_tracks USING btree (project_i
 --
 
 CREATE INDEX ix_media_tracks_video ON public.media_tracks USING btree (video_key);
+
+
+--
+-- Name: ix_membership_state_position; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_membership_state_position ON public.membership_state USING btree (entity_key, "position", subject_key) WHERE (subject_kind = 'photo'::text);
 
 
 --
