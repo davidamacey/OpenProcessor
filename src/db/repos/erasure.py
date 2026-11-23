@@ -1,0 +1,399 @@
+"""The erasure runner's rows and statements (15a section 8): its ``erasure_jobs`` rows, the guard,
+the lock of a chunk's photos, the chunk deletes of the catalogue's explicit entries and the pending
+file list.
+
+Every function takes the caller's session (a deployment-wide transaction of
+:mod:`src.services.erasure.runner`) and the ``project_id`` it acts in, and never commits. One
+``erasure_jobs`` row exists per (job, project): ``op_erasure_allows`` is true only for a ``running``
+row of the project whose rows are deleted, so a job that deletes in two projects needs two rows.
+Every read and delete is by set (``= ANY``): one statement per table however many photos.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
+from sqlalchemy.dialects.postgresql import UUID
+
+from src.db.models import ErasureJob
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+_KEYS = ARRAY(BigInteger())
+_UUIDS = ARRAY(UUID(as_uuid=True))
+_TEXTS = ARRAY(Text())
+RUNNING = 'running'
+
+
+@dataclass(frozen=True)
+class JobRow:
+    """One ``erasure_jobs`` row of a job: its project, state, numbers and files still to remove."""
+
+    id: uuid.UUID
+    project_id: uuid.UUID
+    state: str
+    counts: Mapping[str, int]
+    pending_files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ChunkRows:
+    """What a chunk of photos holds, read once under the chunk's locks: the keys every delete of the
+    chunk is by, the wire ids the text-keyed entries name, and the storage keys of its files."""
+
+    photo_keys: tuple[int, ...]
+    item_keys: tuple[int, ...]
+    box_keys: tuple[int, ...]
+    face_keys: tuple[int, ...]
+    image_ids: tuple[uuid.UUID, ...]
+    crop_ids: tuple[uuid.UUID, ...]
+    photo_storage_keys: tuple[str, ...]
+    file_storage_keys: tuple[str, ...]
+    """``photo_files.storage_key`` of the chunk's member files."""
+
+    @property
+    def wire_ids(self) -> tuple[str, ...]:
+        """The image and crop ids as the text columns store them (32 hex digits)."""
+        return tuple(i.hex for i in (*self.image_ids, *self.crop_ids))
+
+
+def _job_row(r: Any) -> JobRow:
+    return JobRow(r.id, r.project_id, r.state, dict(r.counts or {}), tuple(r.pending_files or ()))
+
+
+_JOB_COLUMNS = (
+    ErasureJob.id,
+    ErasureJob.project_id,
+    ErasureJob.state,
+    ErasureJob.counts,
+    ErasureJob.pending_files,
+)
+
+
+async def open_job(
+    session: AsyncSession,
+    job_id: uuid.UUID,
+    project_id: uuid.UUID,
+    subject_kind: str,
+    *,
+    photo_keys: Sequence[int] | None = None,
+    entity_key: int | None = None,
+) -> JobRow:
+    """The job's row in ``project_id``, created ``running`` when the job has none there yet (a
+    resumed job finds the row of its first attempt, with its numbers and pending files)."""
+    found = (
+        await session.execute(
+            select(*_JOB_COLUMNS).where(
+                ErasureJob.job_id == job_id, ErasureJob.project_id == project_id
+            )
+        )
+    ).first()
+    if found is not None:
+        return _job_row(found)
+    created = (
+        await session.execute(
+            insert(ErasureJob)
+            .values(
+                project_id=project_id,
+                subject_kind=subject_kind,
+                state=RUNNING,
+                job_id=job_id,
+                photo_keys=None if photo_keys is None else sorted(photo_keys),
+                entity_key=entity_key,
+            )
+            .returning(*_JOB_COLUMNS)
+        )
+    ).one()
+    return _job_row(created)
+
+
+async def job_rows(session: AsyncSession, job_id: uuid.UUID) -> list[JobRow]:
+    """Every row of the job, in every project it deletes in (``fk_index`` on ``job_id``)."""
+    rows = await session.execute(
+        select(*_JOB_COLUMNS).where(ErasureJob.job_id == job_id).order_by(ErasureJob.created_at)
+    )
+    return [_job_row(r) for r in rows]
+
+
+_GUARD = text("SELECT set_config('op.erasure_job', :row, true)")
+
+
+async def set_guard(session: AsyncSession, row_id: uuid.UUID) -> None:
+    """Name the job's row of the project the transaction deletes in: transaction-local, so it ends
+    with the commit (https://www.postgresql.org/docs/18/functions-admin.html, ``set_config``)."""
+    await session.execute(_GUARD, {'row': str(row_id)})
+
+
+# The first photos of the trash up to the watermark, oldest first (ix_photo_state_trashed, read
+# backwards). Erased photos are gone, so each chunk reads from the start: no cursor.
+_TRASHED_PAGE = text(
+    """SELECT photo_key FROM photo_state
+WHERE project_id = :p AND trashed_at IS NOT NULL AND trashed_at <= :watermark
+ORDER BY trashed_at, photo_key LIMIT :n"""
+)
+# Which of the locked photos are still in the trash: a read after the lock, so an untrash that
+# committed before it keeps its photo (the photo_state writer folds under the same lock).
+_STILL_TRASHED = text(
+    """SELECT photo_key FROM photo_state
+WHERE project_id = :p AND photo_key = ANY(:keys)
+  AND trashed_at IS NOT NULL AND trashed_at <= :watermark
+ORDER BY photo_key"""
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def trashed_page(
+    session: AsyncSession, project_id: uuid.UUID, watermark: dt.datetime, limit: int
+) -> list[int]:
+    rows = await session.execute(
+        _TRASHED_PAGE, {'p': project_id, 'watermark': watermark, 'n': limit}
+    )
+    return [r.photo_key for r in rows]
+
+
+async def still_trashed(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int], watermark: dt.datetime
+) -> list[int]:
+    rows = await session.execute(
+        _STILL_TRASHED, {'p': project_id, 'keys': sorted(set(photo_keys)), 'watermark': watermark}
+    )
+    return [r.photo_key for r in rows]
+
+
+# Rank 5 of the lock order (15a section 7), FOR UPDATE because the chunk deletes the rows: a FOR NO
+# KEY UPDATE lock would have to be upgraded at the delete.
+_LOCK_PHOTOS = text(
+    """SELECT photo_key FROM photos WHERE project_id = :p AND photo_key = ANY(:keys)
+ORDER BY photo_key FOR UPDATE"""
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def lock_photos_for_erase(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """Lock the project's photos among ``photo_keys`` in key order; the keys that still exist."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return []
+    rows = await session.execute(_LOCK_PHOTOS, {'p': project_id, 'keys': wanted})
+    return [r.photo_key for r in rows]
+
+
+# Everything a chunk deletes by, in one statement: the photos (wire id, original), their member
+# files, items (crop id), faces and region boxes. Each branch is a foreign-key index scan.
+_CHUNK_ROWS = text(
+    """SELECT 'photo' AS kind, photo_key AS key, image_id AS wire, storage_key FROM photos
+  WHERE project_id = :p AND photo_key = ANY(:photos)
+UNION ALL SELECT 'file', photo_key, NULL, storage_key FROM photo_files
+  WHERE project_id = :p AND photo_key = ANY(:photos)
+UNION ALL SELECT 'item', item_key, crop_id, NULL FROM items
+  WHERE project_id = :p AND photo_key = ANY(:photos)
+UNION ALL SELECT 'face', face_key, face_id, NULL FROM faces
+  WHERE project_id = :p AND photo_key = ANY(:photos)
+UNION ALL SELECT 'box', b.box_key, NULL, NULL FROM region_boxes b JOIN items i ON i.item_key = b.item_key
+  WHERE i.project_id = :p AND i.photo_key = ANY(:photos)"""
+).bindparams(bindparam('photos', type_=_KEYS))
+
+
+async def chunk_rows(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> ChunkRows:
+    found: dict[str, list[Any]] = {'photo': [], 'file': [], 'item': [], 'face': [], 'box': []}
+    for r in await session.execute(
+        _CHUNK_ROWS, {'p': project_id, 'photos': sorted(set(photo_keys))}
+    ):
+        found[r.kind].append(r)
+
+    def keys(kind: str) -> tuple[int, ...]:
+        return tuple(sorted({r.key for r in found[kind]}))
+
+    return ChunkRows(
+        photo_keys=keys('photo'),
+        item_keys=keys('item'),
+        box_keys=keys('box'),
+        face_keys=keys('face'),
+        image_ids=tuple(r.wire for r in found['photo']),
+        crop_ids=tuple(r.wire for r in found['item']),
+        photo_storage_keys=tuple(r.storage_key for r in found['photo']),
+        file_storage_keys=tuple(r.storage_key for r in found['file']),
+    )
+
+
+# The project's spaces whose vector table exists now (a pending space may have none yet; a retired
+# one was dropped): the primary key of embedding_spaces is not needed, the project's rows are few.
+_VECTOR_SPACES = text(
+    """SELECT target, space_key FROM embedding_spaces
+WHERE project_id = :p AND to_regclass(vector_table) IS NOT NULL ORDER BY target, space_key"""
+)
+
+
+async def vector_spaces(session: AsyncSession, project_id: uuid.UUID) -> list[tuple[str, str]]:
+    """``(target, space_key)`` of each of the project's spaces that has a vector table."""
+    rows = await session.execute(_VECTOR_SPACES, {'p': project_id})
+    return [(r.target, r.space_key) for r in rows]
+
+
+async def delete_vectors(
+    session: AsyncSession, statements: Sequence[tuple[str, Sequence[int]]]
+) -> int:
+    """Run each vector delete (a statement of ``catalogue.vector_delete_statement``, one per space)
+    with its subject keys; the vectors deleted."""
+    deleted = 0
+    for statement, keys in statements:
+        if keys:
+            result = await session.execute(
+                text(statement).bindparams(bindparam('keys', type_=_KEYS)), {'keys': list(keys)}
+            )
+            deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return deleted
+
+
+# The explicit entries of the catalogue (no foreign key by design), one set-based delete each.
+# ``membership_state`` is not here: its writer (lane GF) drops a photo's rows inside
+# ``store_states(delete_photos=...)``; ``sum_deltas`` leaves through the compactor.
+_EXPLICIT: dict[str, Any] = {
+    # ix_entity_edges_subject, one range per subject kind
+    'entity_edges': text(
+        """DELETE FROM entity_edges WHERE project_id = :p AND (
+  (subject_kind = 'photo' AND subject_key = ANY(:photos))
+  OR (subject_kind = 'item' AND subject_key = ANY(:items))
+  OR (subject_kind = 'face' AND subject_key = ANY(:faces)))"""
+    ),
+    # the primary key (space_id, subject_key), each space with the keys of its target
+    'vector_gaps': text(
+        """DELETE FROM vector_gaps g USING embedding_spaces s
+WHERE s.id = g.space_id AND s.project_id = :p AND g.project_id = :p
+  AND g.subject_key = ANY(CASE s.target WHEN 'item' THEN :items WHEN 'item_text' THEN :items
+                          WHEN 'box' THEN :boxes WHEN 'face' THEN :faces ELSE :photos END)"""
+    ),
+    # the primary key (partition_id, subject_key), each partition with the keys of its target
+    'cluster_memberships': text(
+        """DELETE FROM cluster_memberships m USING cluster_partitions c
+WHERE c.id = m.partition_id AND c.project_id = :p AND m.project_id = :p
+  AND m.subject_key = ANY(CASE c.target WHEN 'item' THEN :items WHEN 'region_box' THEN :boxes
+                          WHEN 'face' THEN :faces ELSE :photos END)"""
+    ),
+    # the primary key (run_id, purpose, member_id): a photo at the image level, an item at the item level
+    'near_dup_members': text(
+        """DELETE FROM near_dup_members m USING near_dup_runs r
+WHERE r.id = m.run_id AND r.project_id = :p AND m.project_id = :p
+  AND m.member_id = ANY(CASE r.level WHEN 'image' THEN :photos ELSE :items END)"""
+    ),
+    # the pair's unique index serves a_id, ix_near_dup_edges_b serves b_id
+    'near_dup_edges': text(
+        """DELETE FROM near_dup_edges WHERE project_id = :p AND (
+  (level = 'image' AND (a_id = ANY(:photos) OR b_id = ANY(:photos)))
+  OR (level = 'item' AND (a_id = ANY(:items) OR b_id = ANY(:items))))"""
+    ),
+    # uq_near_dup_pending_member
+    'near_dup_pending': text(
+        """DELETE FROM near_dup_pending WHERE project_id = :p AND (
+  (level = 'image' AND member_id = ANY(:photos)) OR (level = 'item' AND member_id = ANY(:items)))"""
+    ),
+    # uq_holdout_near_dup_moves_item
+    'holdout_near_dup_moves': text(
+        'DELETE FROM holdout_near_dup_moves WHERE project_id = :p AND item_id = ANY(:items)'
+    ),
+    # the project's sources, then their files by the photo's wire id
+    'ingest_source_files': text(
+        """DELETE FROM ingest_source_files f USING ingest_sources s
+WHERE s.id = f.source_id AND s.project_id = :p AND f.image_id = ANY(:wire_texts)"""
+    ),
+    # the project's jobs, then uq_job_items_job_id_item_id
+    'job_items': text(
+        """DELETE FROM job_items i USING jobs j
+WHERE j.id = i.job_id AND j.project_id = :p AND i.item_id = ANY(:wire_texts)"""
+    ),
+    # a duplicate verdict names its second member only by wire id (ix_claims_dup_verdict)
+    'claims': text(
+        """DELETE FROM claims WHERE project_id = :p AND kind = 'duplicate_verdict'
+  AND (subject_pair_id = ANY(:wires) OR subject_crop_id = ANY(:wires))"""
+    ),
+}
+_EXPLICIT = {
+    name: statement.bindparams(
+        *(
+            bindparam(p, type_=_KEYS)
+            for p in ('photos', 'items', 'boxes', 'faces')
+            if f':{p}' in str(statement)
+        ),
+        *([bindparam('wires', type_=_UUIDS)] if ':wires' in str(statement) else []),
+        *([bindparam('wire_texts', type_=_TEXTS)] if ':wire_texts' in str(statement) else []),
+    )
+    for name, statement in _EXPLICIT.items()
+}
+
+
+async def delete_explicit(
+    session: AsyncSession, project_id: uuid.UUID, rows: ChunkRows
+) -> dict[str, int]:
+    """Delete the chunk's rows of every explicit entry; the rows deleted per table."""
+    params = {
+        'p': project_id,
+        'photos': list(rows.photo_keys),
+        'items': list(rows.item_keys),
+        'boxes': list(rows.box_keys),
+        'faces': list(rows.face_keys),
+        'wires': [*rows.image_ids, *rows.crop_ids],
+        'wire_texts': list(rows.wire_ids),
+    }
+    deleted: dict[str, int] = {}
+    for name, statement in _EXPLICIT.items():
+        result = await session.execute(statement, params)
+        deleted[name] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return deleted
+
+
+_DELETE_PHOTOS = text(
+    'DELETE FROM photos WHERE project_id = :p AND photo_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def delete_photos(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> int:
+    """The root delete of the chunk's photos (the caller holds them); the cascades follow."""
+    result = await session.execute(
+        _DELETE_PHOTOS, {'p': project_id, 'keys': sorted(set(photo_keys))}
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+_APPEND_FILES = text(
+    """UPDATE erasure_jobs SET counts = CAST(:counts AS jsonb), pending_files = pending_files || :files
+WHERE id = :row AND project_id = :p"""
+).bindparams(bindparam('files', type_=_TEXTS))
+
+
+async def finish_chunk(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    row_id: uuid.UUID,
+    counts: Mapping[str, int],
+    files: Sequence[str],
+) -> None:
+    """Store the row's numbers after the chunk and append its file entries to the pending list, in
+    the chunk's transaction (the job is exclusive: no other writer moves the numbers)."""
+    await session.execute(
+        _APPEND_FILES,
+        {'row': row_id, 'p': project_id, 'counts': json.dumps(dict(counts)), 'files': list(files)},
+    )
+
+
+_FINISH_JOB = text(
+    """UPDATE erasure_jobs SET state = 'done', finished_at = now(), photo_keys = NULL, entity_key = NULL
+WHERE job_id = :job AND state = 'running'"""
+)
+
+
+async def finish_job(session: AsyncSession, job_id: uuid.UUID) -> None:
+    """Every row of the job to ``done``, its subject columns nulled (the catalogue's comment)."""
+    await session.execute(_FINISH_JOB, {'job': job_id})
