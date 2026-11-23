@@ -189,3 +189,57 @@ def test_a_face_without_a_stored_crop_has_no_thumbnail_and_no_engine_call(
     monkeypatch.setattr(core_face_thumbs, 'derived_bytes', missing)
     assert asyncio.run(core_face_thumbs.stored_thumbnails([('f1', IMAGE, BOX)])) == {}
     assert asyncio.run(core_face_thumbs.stored_thumbnails([])) == {}
+
+
+def test_a_person_detail_names_each_face_by_the_client_id_with_its_stored_crop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+    import datetime as dt
+    from types import SimpleNamespace
+    from typing import Any
+
+    from src.db.repos import core_people_reads, core_reads
+
+    person = SimpleNamespace(
+        entity_key=5, person_id=uuid.UUID(int=5), name='Ana', cover_face_id=None
+    )
+    kept = core_people_reads.PersonFaceRow(uuid.UUID(int=1), BOX, 0.9, 0.7, 10)
+    lost = core_people_reads.PersonFaceRow(uuid.UUID(int=2), BOX, 0.9, None, 11)
+    photo = core_reads.PhotoRow(
+        10, uuid.UUID(int=10), 'mine-10', {'image_path': '/a/10.jpg'}, 64, 48, 5,
+        dt.datetime(2026, 1, 1, tzinfo=dt.UTC), b'', 'k',
+    )  # fmt: skip
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: object, _p: object) -> Any:
+        yield
+
+    async def require(_s: object, _p: object, _id: str) -> Any:
+        return person
+
+    async def counts(_s: object, _p: object, _k: list[int]) -> dict[int, int]:
+        return {5: 2}
+
+    async def faces(*_a: object) -> list[Any]:
+        return [kept, lost]
+
+    async def photos(_s: object, _p: object, _k: list[int]) -> dict[int, Any]:
+        return {10: photo}
+
+    async def thumbs(_f: list[Any]) -> dict[str, str]:
+        return {uuid.UUID(int=1).hex: 'dGh1bWI='}
+
+    monkeypatch.setattr(core_people, 'project_tx', tx)
+    monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_people.listing, 'require_person', require)
+    monkeypatch.setattr(core_people.listing, 'person_wire', lambda p: str(p))
+    monkeypatch.setattr(core_people.reads, 'face_counts_of_persons', counts)
+    monkeypatch.setattr(core_people.reads, 'faces_of_person_page', faces)
+    monkeypatch.setattr(core_people.photo_reads, 'photos_by_keys', photos)
+    monkeypatch.setattr(core_people, 'stored_thumbnails', thumbs)
+    detail = asyncio.run(core_people.person_detail(None, 'p'))  # type: ignore[arg-type]
+    assert (detail.name, detail.face_count) == ('Ana', 2)
+    [face] = detail.faces
+    assert (face.image_id, face.image_path) == ('mine-10', '/a/10.jpg')
+    assert (face.thumbnail_b64, face.quality) == ('dGh1bWI=', 0.7)

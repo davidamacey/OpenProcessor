@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from src.config.faces import require_faces
 from src.core.db_session import get_db
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import core_reads
 from src.routers.core_binding import bind_core
 from src.services import core_face_search, engine_inference
 
@@ -115,3 +116,57 @@ def test_a_photo_with_no_face_is_a_400_from_the_engine_answer(
             )
         )
     assert raised.value.status_code == 400
+
+
+def test_a_hit_below_the_minimum_score_or_with_no_visible_photo_is_not_a_match(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import contextlib
+    import datetime as dt
+    import uuid
+    from types import SimpleNamespace
+
+    photo = core_reads.PhotoRow(
+        10,
+        uuid.UUID(int=10),
+        'mine-10',
+        None,
+        640,
+        480,
+        5,
+        dt.datetime(2026, 1, 1, tzinfo=dt.UTC),
+        b'',
+        'k',
+    )
+    face = core_reads.FaceRow(1, uuid.UUID(int=1), 10, [0.1, 0.1, 0.5, 0.5], 0.9, None, None)
+    hidden = core_reads.FaceRow(2, uuid.UUID(int=2), 11, [0.1, 0.1, 0.5, 0.5], 0.9, None, None)
+    low = core_reads.FaceRow(3, uuid.UUID(int=3), 10, [0.1, 0.1, 0.5, 0.5], 0.9, None, None)
+    hits = [SimpleNamespace(item_key=k, score=s) for k, s in ((1, 0.95), (2, 0.9), (3, 0.5))]
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: object, _project: object) -> Any:
+        yield
+
+    async def space(_target: object) -> object:
+        return object()
+
+    async def found(*_a: Any, **_k: Any) -> Any:
+        return SimpleNamespace(hits=hits)
+
+    async def faces(_s: object, _p: object, keys: list[int]) -> dict[int, Any]:
+        return {k: f for k, f in ((1, face), (2, hidden), (3, low)) if k in keys}
+
+    async def photos(_s: object, _p: object, keys: list[int]) -> dict[int, Any]:
+        return {10: photo} if 10 in keys else {}
+
+    monkeypatch.setattr(core_face_search, 'project_tx', tx)
+    monkeypatch.setattr(core_face_search, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_face_search, 'embedding_space', space)
+    monkeypatch.setattr(core_face_search, 'search_space', found)
+    monkeypatch.setattr(core_reads, 'faces_by_keys', faces)
+    monkeypatch.setattr(core_reads, 'photos_by_keys', photos)
+    got = asyncio.run(
+        core_face_search._matches(cast('AsyncSession', None), [0.1] * 4, top_k=5, min_score=0.7)
+    )
+    assert [m.face_id for m in got] == [uuid.UUID(int=1).hex]
+    assert got[0].image_id == 'mine-10'
