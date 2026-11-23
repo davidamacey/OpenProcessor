@@ -83,26 +83,25 @@ export function postPlayback(
 
 /** `POST {L}/videos/trash` or `/videos/restore`: move videos to or out of the trash as one operation. */
 export function moveVideos(ids: string[], trash: boolean): Promise<MediaTrashResponse> {
-  return moveMedia('videos', ids, trash);
+  return postMove(
+    trash ? `${scoped()}/library/videos/trash` : `${scoped()}/library/videos/restore`,
+    ids,
+  );
 }
 
 /** `POST {L}/tracks/trash` or `/tracks/restore`: the same for GPX tracks (a track read from a video
  *  goes with its video: `422 embedded_track`). */
 export function moveTracks(ids: string[], trash: boolean): Promise<MediaTrashResponse> {
-  return moveMedia('tracks', ids, trash);
+  return postMove(
+    trash ? `${scoped()}/library/tracks/trash` : `${scoped()}/library/tracks/restore`,
+    ids,
+  );
 }
 
-function moveMedia(
-  resource: 'videos' | 'tracks',
-  ids: string[],
-  trash: boolean,
-): Promise<MediaTrashResponse> {
-  return apiFetch<MediaTrashResponse>(
-    `${scoped()}/library/${resource}/${trash ? 'trash' : 'restore'}`,
-    {
-      method: 'POST',
-      headers: JSON_HEADERS,
-      body: JSON.stringify({ ids, dry_run: false }),
-    },
-  );
+function postMove(url: string, ids: string[]): Promise<MediaTrashResponse> {
+  return apiFetch<MediaTrashResponse>(url, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ ids, dry_run: false }),
+  });
 }
