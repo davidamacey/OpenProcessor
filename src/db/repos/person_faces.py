@@ -99,10 +99,13 @@ _UNDER_FORGET = text(
     "WHERE project_id = :p AND subject_kind = 'person' AND state = 'running' "
     'AND entity_key IS NOT NULL'
 )
-# The reference faces of every person (ix_entity_edges_subject on project and subject kind).
+# The reference faces of every person with each face's state now (ix_entity_edges_subject on
+# project and subject kind; the face's state by pk_face_state).
 _PROTOTYPES = text(
-    """SELECT e.subject_key, e.entity_key FROM entity_edges e
+    """SELECT e.subject_key, e.entity_key, fs.person_entity_key, fs.person_state
+FROM entity_edges e
 JOIN analysers a ON a.analyser_id = e.analyser_id
+JOIN face_state fs ON fs.face_key = e.subject_key
 WHERE e.project_id = :p AND e.subject_kind = 'face' AND a.kind = 'face_grouping'
   AND a.name = 'face_prototype'"""
 )
@@ -200,10 +203,23 @@ async def persons_under_forget(session: AsyncSession, project: uuid.UUID) -> set
     return {r.entity_key for r in await session.execute(_UNDER_FORGET, {'p': project})}
 
 
-async def prototypes(session: AsyncSession, project: uuid.UUID) -> list[tuple[int, int]]:
-    """``(face_key, person_key)`` of every reference face of the project."""
+@dataclass(frozen=True)
+class Prototype:
+    """A reference face: the person its edge names, and the person and state ``face_state`` holds
+    now (a person's reject or move since the run that chose it shows here first)."""
+
+    face_key: int
+    person_key: int
+    state_person: int | None
+    state: str
+
+
+async def prototypes(session: AsyncSession, project: uuid.UUID) -> list[Prototype]:
+    """Every reference face of the project with its face's current state."""
     rows = await session.execute(_PROTOTYPES, {'p': project})
-    return [(r.subject_key, r.entity_key) for r in rows]
+    return [
+        Prototype(r.subject_key, r.entity_key, r.person_entity_key, r.person_state) for r in rows
+    ]
 
 
 async def replace_face_edges(

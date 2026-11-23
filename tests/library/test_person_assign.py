@@ -166,3 +166,22 @@ def test_a_face_that_has_a_person_is_left_alone(w: PeopleWorld) -> None:
     _assign(w, [w.photo(1)])
     assert w.state(face) == (q, 'confirmed')
     assert p not in {person for person, _ in _edges(w, face)}
+
+
+@pytest.mark.parametrize('decision', ['rejected', 'moved'])
+def test_a_reference_face_the_person_took_away_steers_no_new_face(
+    w: PeopleWorld, decision: str
+) -> None:
+    p = w.person()
+    *kept, taken = put_faces(w, [(look(0), 100), (look(0), 101), (look(4), 102)])
+    for face in (*kept, taken):
+        w.assign(face, p)
+        w.prototype(face, p)
+    if decision == 'rejected':
+        w.reject(taken, p)
+    else:  # a split: the face moved to another person
+        w.claim(taken, w.person(), 'face_confirmed')
+    (new,) = put_faces(w, [(look(4), 1)])  # the very look of the face taken away
+    _assign(w, [w.photo(1)])
+    assert p not in {person for person, _ in _edges(w, new)}
+    assert w.state(new) == (None, 'unassigned')

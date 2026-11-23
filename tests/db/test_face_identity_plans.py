@@ -35,7 +35,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('faces of photos', 'ix_faces_photo_key', ('faces',), _psycopg(repo._FACES_OF_PHOTOS)),
     ('faces with a person', 'ix_face_state', ('face_state',), _psycopg(repo._FACE_PEOPLE)),
     ('state of faces', 'pk_face_state', ('face_state',), _psycopg(repo._PEOPLE_OF_FACES)),
-    ('reference faces', 'ix_entity_edges_subject', ('entity_edges',), _psycopg(repo._PROTOTYPES)),
+    ('reference faces', 'ix_entity_edges_subject', ('entity_edges', 'face_state'), _psycopg(repo._PROTOTYPES)),
     ('edge deletes by face', 'ix_entity_edges_subject', ('entity_edges',), _psycopg(repo._DELETE_EDGES)),
     ('work list', 'ix_analysis_ledger_open', ('analysis_ledger',), _psycopg(repo._PENDING)),
     ('open rows of photos', 'ix_analysis_ledger_open', ('analysis_ledger',), _psycopg(repo._OPEN_OF_PHOTOS)),

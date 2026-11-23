@@ -62,10 +62,16 @@ class AssignOutcome:
 async def _references(
     session: AsyncSession, project: uuid.UUID, merged: dict[int, int], closed: set[int]
 ) -> tuple[list[int], dict[int, np.ndarray]]:
-    """The reference faces' persons (chain ends, persons under a forget left out) and vectors."""
+    """The reference faces' persons (chain ends, persons under a forget left out) and vectors. A
+    reference face counts only while its person still owns it: a reject or a move to another
+    person since the run that chose it takes it out at once (prototype edges change only at the
+    next grouping run)."""
     pairs = [
-        (face, rules.chain_end(person, merged))
-        for face, person in await repo.prototypes(session, project)
+        (proto.face_key, rules.chain_end(proto.person_key, merged))
+        for proto in await repo.prototypes(session, project)
+        if proto.state in repo.OWNING
+        and proto.state_person is not None
+        and rules.chain_end(proto.state_person, merged) == rules.chain_end(proto.person_key, merged)
     ]
     pairs = [(f, p) for f, p in pairs if p not in closed]
     vectors = await face_vectors(session, project, [f for f, _ in pairs])
