@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _route_helpers import api_routes
+from fastapi import Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,6 +67,8 @@ def _argument(name: str, annotation: Any, session: Any) -> Any:
     )
     if base is AsyncSession:
         return session
+    if base is Request:
+        return MagicMock(spec=Request)
     if isinstance(base, type) and issubclass(base, BaseModel):
         extra = base.model_config.get('json_schema_extra')
         examples = extra.get('examples') if isinstance(extra, dict) else None

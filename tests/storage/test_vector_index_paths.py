@@ -23,6 +23,7 @@ from src.services.vector_index.search import best_per_item, search_space
 PROJECT = uuid.uuid4()
 TABLE = 'vec.v7_i_pe_item_v1'
 BOX_TABLE = 'vec.v7_b_pe_box_v1'
+FRAME_TABLE = 'vec.v7_f_pe_frame_v1'
 
 
 class _Result:
@@ -170,7 +171,7 @@ def test_the_score_is_one_minus_the_cosine_distance() -> None:
     assert Hit(1, 0.25).score == pytest.approx(0.75)
 
 
-@pytest.mark.parametrize('name', ['items', 'vec.v7_i_x; DROP TABLE items', 'vec.v7_x_pe_item_v1'])
+@pytest.mark.parametrize('name', ['items', 'vec.v7_i_x; DROP TABLE items', 'vec.v7_z_pe_item_v1'])
 def test_a_table_name_outside_the_form_never_reaches_a_statement(name: str) -> None:
     session = _Session(counts=[1])
     with pytest.raises(VectorDdlError):
@@ -189,15 +190,47 @@ def test_a_table_name_outside_the_form_never_reaches_a_statement(name: str) -> N
 
 
 def test_a_target_that_is_not_an_item_or_box_space_is_refused() -> None:
-    with pytest.raises(ValueError, match='item or a box space'):
+    with pytest.raises(ValueError, match='not face'):
         asyncio.run(
             vector_search.count_filtered(
                 cast('Any', _Session([1])),
                 PROJECT,
-                target=Target.FRAME,
+                target=Target.FACE,
                 table=TABLE,
                 where='',
                 params={},
                 cap=5,
             )
         )
+
+
+def test_a_frame_space_is_searched_over_photo_state_by_photo_key() -> None:
+    """The library filter (conjuncts over ``photo_state s``) runs inside the vector search."""
+    session = _Session(counts=[5, 2], rows=[_row(12, 0.1), _row(11, 0.4)])
+    where = FilterSql('s.favourite AND s.photo_key <> :flt7', {'flt7': 3})
+    out = _run(session, _space(Target.FRAME, FRAME_TABLE), where=where, excluded_key=9)
+    count_sql, _ = session.statements[0]
+    assert 'FROM photo_state s WHERE' in count_sql
+    assert f'EXISTS (SELECT 1 FROM {FRAME_TABLE} v WHERE v.subject_key = s.photo_key)' in count_sql
+    missing_sql, _ = session.statements[1]
+    assert 'FROM photo_state s WHERE' in missing_sql
+    assert 'item_state' not in missing_sql
+    sql, values = session.statements[-1]
+    assert 'FROM photo_state s JOIN' in sql
+    assert f'JOIN {FRAME_TABLE} v ON v.subject_key = s.photo_key' in sql
+    assert 's.photo_key AS item_key' in sql
+    assert 's.favourite AND s.photo_key <> :flt7' in sql
+    assert 's.photo_key <> :search_excluded' in sql
+    assert 'item_state' not in sql
+    assert values['flt7'] == 3
+    assert values['search_excluded'] == 9
+    assert [h.item_key for h in out.hits] == [12, 11]
+    assert out.unembedded == 2
+
+
+def test_a_frame_space_reads_depth_hits_and_each_photo_once() -> None:
+    session = _Session(counts=[5, 0], rows=[_row(k, k / 100) for k in range(1, 30)])
+    out = _run(session, _space(Target.FRAME, FRAME_TABLE))
+    assert len(out.hits) == 10
+    sql_values = session.statements[-1][1]
+    assert sql_values['search_limit'] == 10

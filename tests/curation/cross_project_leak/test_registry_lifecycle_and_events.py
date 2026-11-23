@@ -63,12 +63,13 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     """M6: create and a real (non-dry-run) delete, neither of which the
     sweep reaches (they're not under {SCOPED}), must not leak into
     alpha's or beta's indexes, dirs or events."""
+    from src.services.erasure import runner as erasure_runner
     from src.services.projects import delete as delete_mod
 
     photo_path = MagicMock()
     photo_path.forget_originals = AsyncMock(return_value=0)
     photo_path.forget_derived = AsyncMock(return_value=0)
-    monkeypatch.setattr(delete_mod, 'get_photo_path_client', lambda: photo_path)
+    monkeypatch.setattr(erasure_runner, 'get_photo_path_client', lambda: photo_path)
 
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     before_alpha_dirs = _dir_digest(leak_env.own_dirs['alpha'])

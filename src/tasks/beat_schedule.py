@@ -33,6 +33,7 @@ SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
 VIDEO_CACHE_INTERVAL_S = 10 * 60
 KEYWORD_IMPORT_INTERVAL_S = 10 * 60
 LIBRARY_TRASH_EXPIRE_INTERVAL_S = 24 * 60 * 60
+LIBRARY_SOURCE_SCAN_INTERVAL_S = 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -86,6 +87,10 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_trash_expire'] = _every(
         'op.periodic.library_trash_expire', LIBRARY_TRASH_EXPIRE_INTERVAL_S
     )
+    schedule['library_source_scan'] = _every(
+        'op.periodic.library_source_scan', LIBRARY_SOURCE_SCAN_INTERVAL_S
+    )
+    schedule['library_places'] = _every('op.periodic.library_places', 30)
     return schedule
 
 

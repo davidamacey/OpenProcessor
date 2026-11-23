@@ -180,7 +180,7 @@ async def search_where(
     return FilterSql(where, params)
 
 
-async def _text_vectors(
+async def text_vectors(
     pe_encoder: Any, executor: Any, query: str, spaces: Sequence[ResolvedSpace]
 ) -> dict[str, QueryVector]:
     """Encode ``query`` once per text model the spaces need, refusing (422) a space whose text
@@ -264,7 +264,7 @@ async def semantic_text_search(
         hide_near_duplicates=hide_near_duplicates,
         include_test=include_test,
     )
-    vectors = await _text_vectors(pe_encoder, executor, query, spaces)
+    vectors = await text_vectors(pe_encoder, executor, query, spaces)
     async with project_tx(session, project_id):
         where = await search_where(session, project_id, flt)
         return await run_search(

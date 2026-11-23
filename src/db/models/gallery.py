@@ -169,6 +169,14 @@ Index(
     MembershipState.subject_kind,
     MembershipState.subject_key,
 )
+# L-A5 (0019d): an album's photos in the person's order
+Index(
+    'ix_membership_state_position',
+    MembershipState.entity_key,
+    MembershipState.position,
+    MembershipState.subject_key,
+    postgresql_where=text("subject_kind = 'photo'"),
+)
 
 
 class FaceState(Base):

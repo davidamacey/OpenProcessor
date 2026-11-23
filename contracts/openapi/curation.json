@@ -681,6 +681,204 @@
         "title": "AdoptDetectorResponse",
         "type": "object"
       },
+      "Album": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+            "kind": "manual",
+            "member_count": 120,
+            "revision": 3,
+            "sort": "position",
+            "title": "Portugal 2019"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "kind": {
+            "description": "`favourites` is served and cannot be edited or deleted.",
+            "enum": [
+              "manual",
+              "favourites"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sort": {
+            "enum": [
+              "position",
+              "taken_asc",
+              "taken_desc"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id",
+          "kind",
+          "title",
+          "description",
+          "cover_url",
+          "sort",
+          "member_count",
+          "revision"
+        ],
+        "title": "Album",
+        "type": "object"
+      },
+      "AlbumCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "sort": "position",
+            "title": "Portugal 2019"
+          }
+        ],
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "sort": {
+            "default": "position",
+            "enum": [
+              "position",
+              "taken_asc",
+              "taken_desc"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "AlbumCreate",
+        "type": "object"
+      },
+      "AlbumPatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "expected_revision": 3,
+            "title": "Lisbon"
+          }
+        ],
+        "properties": {
+          "cover_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Image Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "position",
+                  "taken_asc",
+                  "taken_desc"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sort"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "AlbumPatch",
+        "type": "object"
+      },
       "AlbumRef": {
         "additionalProperties": false,
         "examples": [
@@ -704,6 +902,118 @@
           "title"
         ],
         "title": "AlbumRef",
+        "type": "object"
+      },
+      "AlbumReorderRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "expected_revision": 3,
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "after_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Place them after this photo; null puts them first.",
+            "title": "After Image Id"
+          },
+          "expected_revision": {
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids",
+          "after_image_id",
+          "expected_revision"
+        ],
+        "title": "AlbumReorderRequest",
+        "type": "object"
+      },
+      "Albums": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "albums": [
+              {
+                "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa",
+                "kind": "manual",
+                "member_count": 120,
+                "revision": 3,
+                "sort": "position",
+                "title": "Portugal 2019"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "albums": {
+            "items": {
+              "$ref": "#/components/schemas/Album"
+            },
+            "title": "Albums",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "albums"
+        ],
+        "title": "Albums",
         "type": "object"
       },
       "AnnotationSet": {
@@ -8563,6 +8873,8 @@
               "keyword_has_children",
               "location_forbidden",
               "not_found",
+              "playable_not_ready",
+              "sidecars_beside_disabled",
               "crop_not_embedded",
               "box_not_found",
               "box_not_embedded",
@@ -13523,6 +13835,25 @@
           "reasons"
         ],
         "title": "ExcludeReasonList",
+        "type": "object"
+      },
+      "ExistingProjectTarget": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "slug": "cars"
+          }
+        ],
+        "properties": {
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug"
+        ],
+        "title": "ExistingProjectTarget",
         "type": "object"
       },
       "ExportClassSplitCounts": {
@@ -22789,6 +23120,87 @@
         "title": "LibraryRule",
         "type": "object"
       },
+      "LibrarySearch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "score": 0.41,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "query_echo": "beach",
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/SearchTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "query_echo": {
+            "description": "The query as it was understood.",
+            "title": "Query Echo",
+            "type": "string"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos",
+          "query_echo"
+        ],
+        "title": "LibrarySearch",
+        "type": "object"
+      },
       "LibrarySelection": {
         "additionalProperties": false,
         "description": "The photos an act applies to: named ids, all a filter (and its buckets) matches, or both at\nonce (their union, one operation). Never an exclusion list.",
@@ -27003,6 +27415,52 @@
         "title": "NewClassVotes",
         "type": "object"
       },
+      "NewProject": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "display_name": "Cars",
+            "slug": "cars"
+          }
+        ],
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "slug",
+          "display_name"
+        ],
+        "title": "NewProject",
+        "type": "object"
+      },
+      "NewProjectTarget": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "new": {
+              "display_name": "Cars",
+              "slug": "cars"
+            }
+          }
+        ],
+        "properties": {
+          "new": {
+            "$ref": "#/components/schemas/NewProject"
+          }
+        },
+        "required": [
+          "new"
+        ],
+        "title": "NewProjectTarget",
+        "type": "object"
+      },
       "NextStep": {
         "properties": {
           "action": {
@@ -30298,6 +30756,50 @@
         "title": "PipelinePauseState",
         "type": "object"
       },
+      "PlaceEntry": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "key": "country:PT",
+            "name": "Portugal",
+            "photo_count": 1200
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "photo_count",
+          "cover_url"
+        ],
+        "title": "PlaceEntry",
+        "type": "object"
+      },
       "PlaceRef": {
         "additionalProperties": false,
         "examples": [
@@ -30387,6 +30889,242 @@
           "label"
         ],
         "title": "PlaceWire",
+        "type": "object"
+      },
+      "Places": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "level": "country",
+            "places": [
+              {
+                "cover_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "key": "country:PT",
+                "name": "Portugal",
+                "photo_count": 1200
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "country",
+              "admin1",
+              "locality"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "places": {
+            "items": {
+              "$ref": "#/components/schemas/PlaceEntry"
+            },
+            "title": "Places",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "level",
+          "places"
+        ],
+        "title": "Places",
+        "type": "object"
+      },
+      "PlaybackPlan": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "can_retry": false,
+            "duration_s": 245.3,
+            "media": "video",
+            "mime": "video/mp4",
+            "mode": "remux",
+            "note": "Preparing this video for your browser.",
+            "retry_after_s": 2,
+            "state": "preparing",
+            "url": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/remux"
+          }
+        ],
+        "properties": {
+          "can_retry": {
+            "description": "A failed preparation may be asked again now.",
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video",
+                  "hls"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which media element to mount.",
+            "title": "Media"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "mode": {
+            "enum": [
+              "direct",
+              "remux",
+              "transcode",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for the state.",
+            "title": "Note",
+            "type": "string"
+          },
+          "ready_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds ready while preparing, read from the playlist.",
+            "title": "Ready S"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Poll interval while preparing.",
+            "title": "Retry After S"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_started",
+              "preparing",
+              "failed",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "mode",
+          "state",
+          "media",
+          "url",
+          "mime",
+          "ready_s",
+          "duration_s",
+          "retry_after_s",
+          "can_retry",
+          "note"
+        ],
+        "title": "PlaybackPlan",
+        "type": "object"
+      },
+      "PlaybackRequest": {
+        "additionalProperties": false,
+        "description": "``POST .../playback``: start or join the preparation of one mode.",
+        "examples": [
+          {
+            "mode": "remux"
+          }
+        ],
+        "properties": {
+          "mode": {
+            "enum": [
+              "remux",
+              "transcode"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "PlaybackRequest",
         "type": "object"
       },
       "PolicyPreviewClass": {
@@ -43471,6 +44209,38 @@
         "title": "SearchSimilarResponse",
         "type": "object"
       },
+      "SearchSuggest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "items": [
+              {
+                "filter": {
+                  "place": [
+                    "country:PT"
+                  ]
+                },
+                "kind": "place",
+                "label": "Portugal"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestItem"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "SearchSuggest",
+        "type": "object"
+      },
       "SearchTarget": {
         "description": "``item``: the crop's own vector (``pe_embedding``). ``box``: the per-box vectors inside\nan item (``region_box_embeddings``); the page is still one card per item.",
         "enum": [
@@ -43530,6 +44300,116 @@
           "unembedded_in_scope"
         ],
         "title": "SearchTextResponse",
+        "type": "object"
+      },
+      "SearchTile": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "score": 0.41,
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "score"
+        ],
+        "title": "SearchTile",
         "type": "object"
       },
       "SecretRef": {
@@ -44020,6 +44900,123 @@
         "title": "SelectionSummary",
         "type": "object"
       },
+      "SendToProjectRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/send_to_project``: copy a selection into a workspace project.",
+        "examples": [
+          {
+            "dry_run": true,
+            "include_items": true,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "target": {
+              "slug": "cars"
+            }
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "include_items": {
+            "default": true,
+            "title": "Include Items",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExistingProjectTarget"
+              },
+              {
+                "$ref": "#/components/schemas/NewProjectTarget"
+              }
+            ],
+            "title": "Target"
+          }
+        },
+        "required": [
+          "selection",
+          "target"
+        ],
+        "title": "SendToProjectRequest",
+        "type": "object"
+      },
+      "SendToProjectResponse": {
+        "additionalProperties": false,
+        "description": "The dry-run counts of a send, or the copy job.",
+        "examples": [
+          {
+            "classes": [
+              {
+                "class_name": "car",
+                "count": 2
+              }
+            ],
+            "dry_run": true,
+            "n_items": 180,
+            "n_left_out_by_rules": 0,
+            "n_photos": 120
+          }
+        ],
+        "properties": {
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/ObjectCount"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a dry run.",
+            "title": "Job Id"
+          },
+          "n_items": {
+            "title": "N Items",
+            "type": "integer"
+          },
+          "n_left_out_by_rules": {
+            "default": 0,
+            "description": "Photos left out by rules; 0 until the rules of chapter 5 exist.",
+            "title": "N Left Out By Rules",
+            "type": "integer"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_photos",
+          "n_items",
+          "classes",
+          "n_left_out_by_rules",
+          "job_id"
+        ],
+        "title": "SendToProjectResponse",
+        "type": "object"
+      },
       "ServingActivateRequest": {
         "additionalProperties": false,
         "properties": {
@@ -44100,6 +45097,40 @@
           "active"
         ],
         "title": "ServingActiveState",
+        "type": "object"
+      },
+      "SidecarExportRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/sidecars/export``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "destination": "mirror"
+          }
+        ],
+        "properties": {
+          "destination": {
+            "default": "mirror",
+            "description": "`beside_original` is refused unless the operator enabled it.",
+            "enum": [
+              "mirror",
+              "beside_original"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null means every edited medium."
+          }
+        },
+        "title": "SidecarExportRequest",
         "type": "object"
       },
       "SingleClassSplitCounts": {
@@ -45136,6 +46167,50 @@
           "precision"
         ],
         "title": "StratumMetrics",
+        "type": "object"
+      },
+      "SuggestItem": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "filter": {
+              "place": [
+                "country:PT"
+              ]
+            },
+            "kind": "place",
+            "label": "Portugal"
+          }
+        ],
+        "properties": {
+          "filter": {
+            "$ref": "#/components/schemas/LibraryFilter",
+            "description": "The filter to apply when the person picks it."
+          },
+          "kind": {
+            "enum": [
+              "place",
+              "keyword",
+              "album",
+              "class",
+              "camera",
+              "text",
+              "person"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "filter"
+        ],
+        "title": "SuggestItem",
         "type": "object"
       },
       "TableCell": {
@@ -68558,6 +69633,567 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/albums": {
+      "get": {
+        "description": "The albums: the Favourites album first (on the first page, besides `limit` albums), then the\nalbums with the most photos.",
+        "operationId": "list_albums_curation_projects__project__library_albums_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Albums"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Albums",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      },
+      "post": {
+        "description": "Make an album, as one operation `album_edit`.",
+        "operationId": "create_album_curation_projects__project__library_albums_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Album",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/albums/{album_id}": {
+      "delete": {
+        "description": "Hide the album and take its photos out of it (the photos stay in the library); one operation\n`album_edit` that undo brings back. Answers the album as it was.",
+        "operationId": "delete_album_curation_projects__project__library_albums__album_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Album",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      },
+      "get": {
+        "description": "One album (404 for an unknown or deleted one).",
+        "operationId": "get_album_curation_projects__project__library_albums__album_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Album",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      },
+      "patch": {
+        "description": "Rename, describe, set the cover (one of its photos) or the sort. 409 `revision_conflict` when\n`expected_revision` is behind; 409 `read_only` for the Favourites album.",
+        "operationId": "patch_album_curation_projects__project__library_albums__album_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Album",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/albums/{album_id}/photos": {
+      "get": {
+        "description": "The album's photos in the album's sort, a page at a time (`bucket` is empty: an album is one\nlist).",
+        "operationId": "list_album_photos_curation_projects__project__library_albums__album_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Album Photos",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      },
+      "post": {
+        "description": "Add a selection to the end of the album, as one operation `album_add`; a photo already in it is\nleft alone. More than 200 photos run as a job (`job_id`).",
+        "operationId": "add_album_photos_curation_projects__project__library_albums__album_id__photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Album Photos",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/albums/{album_id}/photos/remove": {
+      "post": {
+        "description": "Take a selection out of the album, as one operation `album_remove`. More than 200 photos run\nas a job (`job_id`).",
+        "operationId": "remove_album_photos_curation_projects__project__library_albums__album_id__photos_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Album Photos",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/albums/{album_id}/photos/reorder": {
+      "post": {
+        "description": "Move photos of the album to just after `after_image_id` (null: to the front). Only the moved\nphotos are written. 422 for a photo that is not in the album or when the space between two\npositions is used up; 409 `revision_conflict` when `expected_revision` is behind.",
+        "operationId": "reorder_album_photos_curation_projects__project__library_albums__album_id__photos_reorder_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "album_id",
+            "required": true,
+            "schema": {
+              "title": "Album Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlbumReorderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Album"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reorder Album Photos",
+        "tags": [
+          "Curation",
+          "Library albums"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/faces/{face_id}/thumbnail": {
       "get": {
         "description": "The crop of one face, a square-ish JPEG with a margin around the box, at most `size` pixels\nlong. Written once on its first request and kept; no database session is open while the image\nengine works, a busy engine answers 503 with `Retry-After`.",
@@ -69293,6 +70929,486 @@
         "tags": [
           "Curation",
           "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/map": {
+      "get": {
+        "description": "Whether the library has a map (a position and a policy that allows it), the box around its\npositions and the tile template the browser draws with.",
+        "operationId": "get_library_map_curation_projects__project__library_map_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapMeta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Map",
+        "tags": [
+          "Curation",
+          "Library map"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/map/cells": {
+      "get": {
+        "description": "Grid cells of the photos the filter keeps that have a position, as GeoJSON Points at each\ncell's centroid. Capped at 5000 cells (`truncated`: zoom in).",
+        "operationId": "get_library_map_cells_curation_projects__project__library_map_cells_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The map zoom; cells are finer at higher zoom.",
+            "in": "query",
+            "name": "zoom",
+            "required": true,
+            "schema": {
+              "description": "The map zoom; cells are finer at higher zoom.",
+              "maximum": 22,
+              "minimum": 0,
+              "title": "Zoom",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "west,south,east,north in degrees; west > east crosses the antimeridian.",
+            "in": "query",
+            "name": "bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "west,south,east,north in degrees; west > east crosses the antimeridian.",
+              "title": "Bbox"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/geo+json": {},
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapCellCollection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Map Cells",
+        "tags": [
+          "Curation",
+          "Library map"
         ]
       }
     },
@@ -71293,6 +73409,473 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/places": {
+      "get": {
+        "description": "The places at `level` (country, region or town) under the filter, most photos first; `parent`\nis the `key` of the place to drill into. Each `key` is a value of the `place` filter.",
+        "operationId": "get_library_places_curation_projects__project__library_places_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "level",
+            "required": false,
+            "schema": {
+              "default": "country",
+              "enum": [
+                "country",
+                "admin1",
+                "locality"
+              ],
+              "title": "Level",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `key` of the place to drill into.",
+            "in": "query",
+            "name": "parent",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `key` of the place to drill into.",
+              "title": "Parent"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Places"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Places",
+        "tags": [
+          "Curation",
+          "Library places"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/rules/schema": {
       "get": {
         "description": "The fields a rule may test, their operators and value editors, and the limits.",
@@ -71334,6 +73917,637 @@
         "tags": [
           "Curation",
           "Library smart albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/search": {
+      "get": {
+        "description": "Photos ranked by the words and the meaning of `q` (or like `example_image_id`) inside the\nlibrary filter; a photo below the search floor of the library's image model is left out.",
+        "operationId": "get_library_search_curation_projects__project__library_search_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Find photos like this one.",
+            "in": "query",
+            "name": "example_image_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Find photos like this one.",
+              "title": "Example Image Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySearch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Search",
+        "tags": [
+          "Curation",
+          "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/search/suggest": {
+      "get": {
+        "description": "Places, keywords, albums, classes and the words themselves that start with the typed text.",
+        "operationId": "get_search_suggest_curation_projects__project__library_search_suggest_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchSuggest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Search Suggest",
+        "tags": [
+          "Curation",
+          "Library search"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/send_to_project": {
+      "post": {
+        "description": "Copy a selection into a workspace project (new, or an existing active one). A dry run\nanswers how many photos, objects and classes (by name) would be copied; without `dry_run` it\nanswers the job that copies them (`job_id`, followed with `GET /jobs/{job_id}`). Photos whose\ncontent the project already holds are not copied again. Faces and people do not cross.",
+        "operationId": "send_selection_to_project_curation_projects__project__library_send_to_project_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendToProjectRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SendToProjectResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Selection To Project",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/sidecars/export": {
+      "post": {
+        "description": "Queue the export of XMP sidecars of the selected photos, or of every photo a person edited.\nThe files are made by ExifTool under the library's derived folder, never beside an original (409\n`sidecars_beside_disabled`); 409 `job_busy` while another export runs. Sidecars are for photos:\na video id of the selection is not exported.",
+        "operationId": "export_sidecars_curation_projects__project__library_sidecars_export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidecarExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Sidecars",
+        "tags": [
+          "Curation",
+          "Library metadata"
         ]
       }
     },
@@ -74138,6 +77352,307 @@
           }
         },
         "summary": "Get Video File Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/hls/index.m3u8": {
+      "get": {
+        "description": "The HLS playlist: every segment listed from the first second, `#EXT-X-ENDLIST` at the end, so a\nplayer plays it from 0 with the true duration. 404 until the job has written it.",
+        "operationId": "get_video_hls_playlist_route_curation_projects__project__library_videos__video_id__hls_index_m3u8_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Hls Playlist Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/hls/{name}": {
+      "get": {
+        "description": "`init.mp4` or one `seg_NNNNN.m4s`. A part the job has not written yet answers 503 with\n`Retry-After` while the job is alive (a player retries a 5xx) and 404 once it is not; any other\nname is 404.",
+        "operationId": "get_video_hls_file_route_curation_projects__project__library_videos__video_id__hls__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Hls File Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/playback": {
+      "get": {
+        "description": "How to play this video for what the browser said it can play: the original as it is, a remux,\nor an HLS version made on the server's graphics card, with the state of that version and a served\nsentence. Writes nothing. 404 for an id this library does not hold.",
+        "operationId": "get_playback_route_curation_projects__project__library_videos__video_id__playback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The probe keys the browser said yes to.",
+            "in": "query",
+            "name": "supported",
+            "required": true,
+            "schema": {
+              "description": "The probe keys the browser said yes to.",
+              "items": {
+                "enum": [
+                  "original",
+                  "remux",
+                  "transcode"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Supported",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Keys that gave no picture: an error, or a width of 0 after the metadata.",
+            "in": "query",
+            "name": "failed",
+            "required": false,
+            "schema": {
+              "description": "Keys that gave no picture: an error, or a width of 0 after the metadata.",
+              "items": {
+                "enum": [
+                  "original",
+                  "remux",
+                  "transcode"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Failed",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Playback Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      },
+      "post": {
+        "description": "Start the preparation of `remux` or `transcode`, or join the one that is running (a repeat\nstarts nothing new), and record that the video is being played so the cache keeps it. A mode the\nrules refuse answers the `none` plan and starts nothing. 404 for an id this library does not hold.",
+        "operationId": "post_playback_route_curation_projects__project__library_videos__video_id__playback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Playback Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/remux": {
+      "get": {
+        "description": "The remuxed MP4 (the video stream copied into a file a browser opens), with byte ranges as the\noriginal's file route. 404 until the version is ready.",
+        "operationId": "get_video_remux_route_curation_projects__project__library_videos__video_id__remux_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Remux Route",
         "tags": [
           "Curation",
           "Library tracks"

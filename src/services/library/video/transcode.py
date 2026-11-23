@@ -1,0 +1,363 @@
+"""The transcode job (Jellyfin's "transcode"): one whole video to HLS with fMP4 segments, on the GPU.
+
+The browser cannot play the original or a remux of it (an HEVC clip on a browser without a hardware
+HEVC decoder), so the server writes a version it can play once, for every viewer: H.264 from
+``h264_nvenc``, AAC stereo, HDR tone-mapped to SDR, at most 1080 lines on the shorter side. The
+output is a VOD playlist (RFC 8216, <https://www.rfc-editor.org/rfc/rfc8216>) with every segment
+listed from the first second, written by this job before ffmpeg starts, so hls.js plays it from 0
+with its true duration; a segment ffmpeg has not written yet answers 503 and hls.js retries. ffmpeg
+writes its own ``ffmpeg.m3u8`` (``-hls_playlist_type event``, ``temp_file``: ffmpeg-formats, "hls"),
+which only this job reads, to learn how much is playable (``ready_s``). When ffmpeg ends, ``index.m3u8``
+is replaced by ffmpeg's final segment list under the same header.
+
+The filter chain and the NVIDIA options follow Jellyfin's ``EncodingHelper.cs`` (release 10.11:
+``GetNvidiaVidFiltersPrefered``, ``GetHwTonemapFilter``, ``GetHwScaleFilter``,
+``GetVideoTransposeDirection``, ``GetInputHdrParam``, and the ``-hwaccel cuda`` argument of
+``GetHwDecoderName``/``GetInputVideoHwaccelArgs``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import re
+import time
+from typing import TYPE_CHECKING, Any, Final
+
+from src.config.queue import TaskQueues
+from src.db.repos import worker_liveness
+from src.domain import video_keys
+from src.domain.video_codec import (
+    DEFAULT_FRAME_RATE,
+    H264_FOURCCS,
+    HEVC_FOURCCS,
+    TRANSCODE_BITRATE,
+    VideoFacts,
+    transcode_size,
+)
+from src.services.library.video import ffmpeg, job_common
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from src.db.repos import video_playables as repo
+    from src.tasks.runtime.context import JobContext
+
+logger = logging.getLogger(__name__)
+
+MODE: Final = 'transcode'
+SOFT_LIMIT_S: Final = 7_200
+LIMIT_MARGIN_S: Final = 120
+SEGMENT_S: Final = 6
+INDEX_NAME: Final = 'index.m3u8'
+_NVDEC_FOURCCS: Final = frozenset({'vp09', 'av01'}) | H264_FOURCCS | HEVC_FOURCCS
+#: The H.264 profile_idc values NVDEC decodes (8-bit 4:2:0): Baseline, Main, Extended, High.
+_NVDEC_H264_PROFILES: Final = frozenset({66, 77, 88, 100})
+#: HEVC general_profile_idc: Main and Main 10 (4:2:0). Range extensions (4) carry 4:2:2 and 4:4:4.
+_NVDEC_HEVC_PROFILES: Final = frozenset({1, 2})
+#: ``-force_key_frames`` expression: an IDR at every segment boundary on a constant frame rate.
+_KEYFRAMES: Final = f'expr:gte(t,n_forced*{SEGMENT_S})'
+#: transpose_cuda ``dir`` for the clockwise rotation a display matrix asks for (Jellyfin's
+#: ``GetVideoTransposeDirection`` is written for ffprobe's counter-clockwise sign).
+_TRANSPOSE: Final = {90: 'clock', 180: 'reversal', 270: 'cclock'}
+_HDR_PARAMS: Final = {
+    'hlg': 'setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc',
+    'pq': 'setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc',
+}
+_SDR_PARAMS: Final = 'setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709'
+_TONEMAP: Final = (
+    'tonemap_cuda=format=yuv420p:p=bt709:t=bt709:m=bt709:tonemap=bt2390:peak=100:desat=0'
+)
+_EXTINF: Final = re.compile(r'#EXTINF:([0-9]+(?:\.[0-9]+)?)')
+
+
+# --- the pure parts --------------------------------------------------------------------------
+
+
+def hardware_decodable(facts: VideoFacts) -> bool:
+    """Whether NVDEC takes this stream: H.264 8-bit 4:2:0, HEVC Main and Main 10, VP9 profile 0 and 2,
+    AV1 Main. Never ProRes and never 4:2:2 (the Ampere NVDEC has neither: NVIDIA's video
+    encode and decode support matrix). The codec string stores the profile; no string means no."""
+    if facts.codec not in _NVDEC_FOURCCS or not facts.codec_string:
+        return False
+    parts = facts.codec_string.split('.')
+    profile = parts[1] if len(parts) > 1 else ''
+    if facts.codec in H264_FOURCCS:
+        # avc1.PPCCLL: the profile_idc is the first hex byte
+        return (
+            facts.bit_depth in (None, 8)
+            and len(profile) >= 2
+            and _hex(profile[:2]) in _NVDEC_H264_PROFILES
+        )
+    if facts.codec in HEVC_FOURCCS:
+        return profile.isdigit() and int(profile) in _NVDEC_HEVC_PROFILES
+    if facts.codec == 'vp09':
+        return profile.isdigit() and int(profile) in (0, 2)
+    return profile == '0'  # av01.0.<level><tier>.<depth>
+
+
+def _hex(text: str) -> int:
+    try:
+        return int(text, 16)
+    except ValueError:
+        return -1
+
+
+def _frame_rate(facts: VideoFacts) -> str:
+    return f'{round(facts.frame_rate or DEFAULT_FRAME_RATE, 3):g}'
+
+
+def video_filter(facts: VideoFacts, *, hardware_decode: bool) -> str:
+    """The ``-vf`` chain: colour tags, (upload), rotation, tone map, scale to 8-bit 4:2:0 on the card.
+
+    A software-decoded stream is uploaded first (``format=p010le|nv12`` then ``hwupload_cuda``), so
+    every later step runs on the card as it does for a hardware-decoded one.
+    """
+    hdr = _HDR_PARAMS.get(facts.transfer or '')
+    chain = [hdr or _SDR_PARAMS]
+    if not hardware_decode:
+        deep = hdr is not None or (facts.bit_depth or 8) >= 10
+        chain += [f'format={"p010le" if deep else "nv12"}', 'hwupload_cuda']
+    direction = _TRANSPOSE.get(facts.rotation_deg or 0)
+    if direction:
+        chain.append(f'transpose_cuda=dir={direction}')
+    if hdr:
+        chain.append(_TONEMAP)
+    size = transcode_size(facts)
+    sized = f'w={size[0]}:h={size[1]}:' if size else ''
+    chain.append(f'scale_cuda={sized}format=yuv420p')
+    return ','.join(chain)
+
+
+def hls_argv(facts: VideoFacts, src: Path, out_dir: Path, nvdec: bool) -> list[str]:
+    """The ffmpeg argv that writes ``out_dir``'s ``ffmpeg.m3u8``, ``init.mp4`` and ``seg_NNNNN.m4s``.
+
+    ``nvdec`` is the worker's proven hardware decode; it applies only to streams
+    :func:`hardware_decodable` takes. The output starts at the original's time 0 (no ``-ss``), so a
+    GPS marker's ``t_s`` and the player's ``currentTime`` agree. The display matrix is neutralised
+    on input (``-noautorotate``, ``-display_rotation 0``) because ``transpose_cuda`` rotates the
+    pixels: leaving the matrix in the fMP4 header would rotate the picture twice.
+
+    Raises:
+        ffmpeg.InputRefusedError: the scan stored no container, or ``src`` is not absolute.
+    """
+    hardware = nvdec and hardware_decodable(facts)
+    decode = ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda'] if hardware else []
+    rotated = (facts.rotation_deg or 0) in _TRANSPOSE
+    orient = ['-noautorotate', *(['-display_rotation', '0'] if rotated else [])]
+    return [
+        '-y',
+        *decode,
+        *orient,
+        *ffmpeg.input_args(facts.container, src),
+        '-map', '0:v:0', '-map', '0:a:0?',
+        '-fps_mode', 'cfr', '-r', _frame_rate(facts),
+        *(['-noautoscale'] if hardware else []),
+        '-vf', video_filter(facts, hardware_decode=hardware),
+        '-c:v', 'h264_nvenc', '-preset', 'p5', '-profile:v', 'high',
+        '-rc', 'vbr', '-cq', '23',
+        '-maxrate', str(TRANSCODE_BITRATE), '-bufsize', str(2 * TRANSCODE_BITRATE),
+        '-force_key_frames', _KEYFRAMES, '-forced-idr', '1',
+        '-c:a', 'aac', '-b:a', '160k', '-ac', '2',
+        '-f', 'hls', '-hls_time', str(SEGMENT_S), '-hls_playlist_type', 'event',
+        '-hls_segment_type', 'fmp4', '-hls_fmp4_init_filename', 'init.mp4',
+        '-hls_segment_filename', str(out_dir / 'seg_%05d.m4s'),
+        '-hls_flags', 'independent_segments+temp_file',
+        str(out_dir / video_keys.FFMPEG_PLAYLIST),
+    ]  # fmt: skip
+
+
+def _header(target_s: int) -> list[str]:
+    return [
+        '#EXTM3U',
+        '#EXT-X-VERSION:7',
+        f'#EXT-X-TARGETDURATION:{target_s}',
+        '#EXT-X-PLAYLIST-TYPE:VOD',
+        '#EXT-X-INDEPENDENT-SEGMENTS',
+        '#EXT-X-MAP:URI="init.mp4"',
+    ]
+
+
+def _entry(index: int, seconds: float) -> list[str]:
+    return [f'#EXTINF:{seconds:.3f},', f'seg_{index:05d}.m4s']
+
+
+def vod_playlist(duration_s: float) -> str:
+    """The complete VOD playlist written before ffmpeg starts: ``ceil(duration / 6)`` segments of
+    6 s (the last one the remainder) and ``#EXT-X-ENDLIST``.
+
+    Raises:
+        ValueError: ``duration_s`` is not above 0.
+    """
+    if not duration_s > 0:
+        raise ValueError('a video with no duration has no playlist')
+    count = math.ceil(duration_s / SEGMENT_S)
+    lines = _header(SEGMENT_S)
+    for index in range(count):
+        lines += _entry(index, min(SEGMENT_S, duration_s - index * SEGMENT_S))
+    return '\n'.join([*lines, '#EXT-X-ENDLIST']) + '\n'
+
+
+def _segments(playlist_text: str) -> list[float]:
+    """The durations of the segments a playlist lists: an ``#EXTINF`` counts only when its segment
+    line follows."""
+    found: list[float] = []
+    pending: float | None = None
+    for raw in playlist_text.splitlines():
+        line = raw.strip()
+        match = _EXTINF.match(line)
+        if match:
+            pending = float(match.group(1))
+        elif line and not line.startswith('#') and pending is not None:
+            found.append(pending)
+            pending = None
+    return found
+
+
+def ready_seconds(ffmpeg_playlist_text: str) -> float:
+    """The playable seconds: the sum of the listed ``#EXTINF`` of ffmpeg's own playlist."""
+    return sum(_segments(ffmpeg_playlist_text))
+
+
+def final_playlist(ffmpeg_playlist_text: str) -> str:
+    """ffmpeg's final segment list (true durations) under the VOD header.
+
+    Raises:
+        ValueError: ffmpeg listed no segment.
+    """
+    durations = _segments(ffmpeg_playlist_text)
+    if not durations:
+        raise ValueError('ffmpeg wrote no segment')
+    target = max(SEGMENT_S, round(max(durations)))
+    lines = _header(target)
+    for index, seconds in enumerate(durations):
+        lines += _entry(index, seconds)
+    return '\n'.join([*lines, '#EXT-X-ENDLIST']) + '\n'
+
+
+# --- the job ---------------------------------------------------------------------------------
+
+
+def _read_text(path: Path) -> str:
+    try:
+        return path.read_text(encoding='utf-8', errors='replace')
+    except FileNotFoundError:
+        return ''
+
+
+def _measure(progress_path: Path, out_dir: Path) -> job_common.Measure:
+    """What a progress write records: the seconds ffmpeg's playlist lists and the folder's bytes."""
+
+    def measure(_encoded_s: float) -> tuple[float, int]:
+        return ready_seconds(_read_text(progress_path)), job_common.path_bytes(out_dir)
+
+    return measure
+
+
+async def _nvdec_proven(ctx: JobContext) -> bool:
+    async with ctx.session() as session:
+        return await worker_liveness.live_capable(session, TaskQueues.MEDIA_TRANSCODE, 'nvdec')
+
+
+def _timeout_s(started: float) -> float:
+    return max(1.0, SOFT_LIMIT_S - LIMIT_MARGIN_S - (time.monotonic() - started))
+
+
+def _log_failure(ctx: JobContext, result: ffmpeg.RunResult) -> None:
+    logger.warning(
+        'transcode_failed job_id=%s returncode=%s stderr=%s',
+        ctx.job_id,
+        result.returncode,
+        result.stderr_tail[-500:],
+    )
+
+
+async def _convert(
+    ctx: JobContext,
+    playable: repo.JobPlayable,
+    folder: str,
+    store: job_common.Store,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult],
+    nvdec: bool | None,
+) -> dict[str, Any]:
+    src = job_common.source_path(store, playable)
+    duration = playable.facts.duration_s
+    if not duration or duration <= 0:
+        raise ffmpeg.InputRefusedError('the scan stored no duration for this video')
+    index_key = video_keys.hls_file(folder, INDEX_NAME)
+    progress_key = video_keys.hls_file(folder, video_keys.FFMPEG_PLAYLIST)
+    playlist = vod_playlist(duration).encode()
+    started = time.monotonic()
+    hardware = await _nvdec_proven(ctx) if nvdec is None else nvdec
+    while True:
+        await asyncio.to_thread(store.write_atomic, index_key, playlist)
+        progress_path = store.reserve_path(progress_key)
+        out_dir = progress_path.parent
+        argv = hls_argv(playable.facts, src, out_dir, hardware)
+        progress = job_common.Progress(ctx, playable.playable_key, _measure(progress_path, out_dir))
+        if not await progress.write(0.0, 0):  # the row was replaced while the job waited
+            raise job_common.failure('cancelled')
+        # the job runs now: the plan stops saying "waiting"
+        result = await asyncio.to_thread(
+            run_ffmpeg,
+            argv,
+            timeout_s=_timeout_s(started),
+            on_progress=progress,
+            cancelled=progress.stop_requested,
+        )
+        if result.ok:
+            break
+        _log_failure(ctx, result)
+        reason = ffmpeg.classify(
+            result.returncode, result.stderr_tail, result.timed_out, result.cancelled
+        )
+        first_segment = out_dir / 'seg_00000.m4s'
+        if hardware and reason == 'unsupported_input' and not first_segment.exists():
+            hardware = False  # a decode error before any output: once more with software decode
+            await asyncio.to_thread(store.delete_prefix, folder)
+            continue
+        raise job_common.failure(reason)
+    final = final_playlist(_read_text(progress_path)).encode()
+    await asyncio.to_thread(store.write_atomic, index_key, final)
+    return {
+        'bytes': job_common.path_bytes(out_dir),
+        'ready_s': ready_seconds(_read_text(progress_path)),
+    }
+
+
+async def execute(
+    ctx: JobContext,
+    *,
+    project_key: int,
+    store: job_common.Store,
+    run_ffmpeg: Callable[..., ffmpeg.RunResult] = ffmpeg.run,
+    nvdec: bool | None = None,
+) -> dict[str, Any]:
+    """Prepare the HLS version the job was started for and store the row's outcome.
+
+    ``nvdec`` is the worker's proven hardware decode; ``None`` reads it from the worker's
+    capability row.
+    """
+    return await job_common.execute(
+        ctx,
+        mode=MODE,
+        project_key=project_key,
+        store=store,
+        convert=lambda ctx, playable, folder, store: _convert(
+            ctx, playable, folder, store, run_ffmpeg, nvdec
+        ),
+    )
+
+
+async def run(ctx: JobContext) -> dict[str, Any]:
+    """The body of job kind ``library_video_transcode``."""
+    return await job_common.run_bound(
+        ctx,
+        mode=MODE,
+        convert=lambda ctx, playable, folder, store: _convert(
+            ctx, playable, folder, store, ffmpeg.run, None
+        ),
+    )

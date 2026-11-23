@@ -55,6 +55,7 @@ from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.curation.list_cursor import (
     CursorError,
+    cursor_carry,
     cursor_for_row,
     decode_cursor,
     decode_cursor_state,
@@ -92,6 +93,9 @@ class ListSpec:
     buckets: tuple[BucketRange, ...] | None = None
     max_key: int | None = None
     rule: Mapping[str, Any] | None = None
+    album_key: int | None = None
+    """The key of the album an order with a join term (``album_position``) lists: that order needs
+    it, any other refuses it."""
 
 
 @dataclass(frozen=True)
@@ -104,6 +108,8 @@ class BuiltList:
     params: Mapping[str, Any]
     sort: SortSpec
     segments: tuple[Segment, ...]
+    joins: str = ''
+    """The join term of the order (bound), empty for an order over ``photo_state`` alone."""
 
     def statement(
         self, seg: Segment, after: Sequence[Any] | None, limit: int
@@ -112,7 +118,7 @@ class BuiltList:
         keyset = keyset_clause(self.sort, after, seg)
         where = [*self.where, *([keyset.sql] if keyset.sql else [])]
         params = {**self.params, **keyset.params, 'lim': limit}
-        return page_sql(where, self.sort, seg, limit_param='lim'), params
+        return page_sql(where, self.sort, seg, limit_param='lim', joins=self.joins), params
 
 
 @dataclass(frozen=True)
@@ -235,7 +241,17 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
     if order is None:
         msg = f'order: {spec.order!r} is not one of {", ".join(ORDERS)}'
         raise ValueError(msg)
+    if (order.join is None) != (spec.album_key is None):
+        msg = (
+            f'order {spec.order!r} lists one album: give album_key'
+            if order.join is not None
+            else f'album_key belongs to an order over an album, not {spec.order!r}'
+        )
+        raise ValueError(msg)
     b = Binder(prefix=prefix)
+    joins = (
+        '' if order.join is None else order.join.format(album=b.bind(spec.album_key, cast='bigint'))
+    )
     where = filter_conjuncts(spec.filter, scope, b)
     if spec.rule is not None:
         where.append(compile_rule(spec.rule, scope, b))
@@ -244,7 +260,7 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
         where.append(buckets_clause(spec.buckets, b))
     if spec.max_key is not None:
         where.append(f's.photo_key <= {b.bind(spec.max_key, cast="bigint")}')
-    return BuiltList(tuple(where), dict(b.params), order.sort, _segments(spec, order.sort))
+    return BuiltList(tuple(where), dict(b.params), order.sort, _segments(spec, order.sort), joins)
 
 
 async def walk_rows(
@@ -347,11 +363,25 @@ async def count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> To
     if exact is not None:
         return exact
     built = build(scope, spec)
-    statement = text(capped_count_sql(built.where, cap_param='cap_plus'))
+    statement = text(capped_count_sql(built.where, cap_param='cap_plus', joins=built.joins))
     n = await scalar_in_budget(
         session, statement, {**built.params, 'cap_plus': TOTAL_CAP + 1}, COUNT_BUDGET_MS
     )
     return Total.not_counted() if n is None else Total.of_count(int(n), TOTAL_CAP)
+
+
+def carried_total(cursor: str | None, sort_id: str) -> Total | None:
+    """The total the first page counted and ``cursor`` carries, ``None`` when this page has to count.
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another sort.
+    """
+    if cursor is None:
+        return None
+    carry = cursor_carry(cursor, sort_id=sort_id)
+    if carry is None:
+        return None
+    return Total(int(carry['total']), bool(carry['total_capped']), bool(carry['total_unknown']))
 
 
 async def selection_watermark(session: AsyncSession, project_id: uuid.UUID) -> int | None:

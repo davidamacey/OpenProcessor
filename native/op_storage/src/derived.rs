@@ -36,7 +36,15 @@ pub const CACHE_ROOT_KEY: &str = "OP_STORAGE_CACHE_ROOT";
 const OBJECT_SEGMENTS: usize = 5;
 /// Fewest segments of a prefix that may be deleted: project and `derived`.
 const PREFIX_SEGMENTS: usize = 2;
-const KINDS: [&str; 5] = ["crops", "thumbs", "exports", "training", "snapshots"];
+const KINDS: [&str; 7] = [
+    "crops",
+    "thumbs",
+    "exports",
+    "training",
+    "snapshots",
+    "video",
+    "sidecars",
+];
 
 /// Derived files of one durable store.
 #[derive(Debug)]
@@ -267,5 +275,34 @@ fn check_derived(key: &StorageKey, min_segments: usize) -> Result<(), StorageErr
             key: key.to_string(),
             reason: "not a derived file's key (projects/<id>/derived/<kind>/<image id>/<name>)",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::KINDS;
+    use crate::keys::DerivedKind;
+
+    #[test]
+    fn the_kinds_check_lists_every_derived_kind() {
+        let every = [
+            DerivedKind::Crops,
+            DerivedKind::Thumbs,
+            DerivedKind::Exports,
+            DerivedKind::Training,
+            DerivedKind::Snapshots,
+            DerivedKind::Video,
+            DerivedKind::Sidecars,
+        ];
+        assert_eq!(every.map(DerivedKind::as_str), KINDS);
+        match every[0] {
+            DerivedKind::Crops
+            | DerivedKind::Thumbs
+            | DerivedKind::Exports
+            | DerivedKind::Training
+            | DerivedKind::Snapshots
+            | DerivedKind::Video
+            | DerivedKind::Sidecars => {}
+        }
     }
 }

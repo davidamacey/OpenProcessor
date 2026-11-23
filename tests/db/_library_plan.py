@@ -168,6 +168,8 @@ PLAIN_INDEXES = {
 }  # fmt: skip
 # revision 0019c (lane L-A2): the track covering a moment
 INDEXES_0019C = {'ix_media_tracks_span'}
+# revision 0019d (lane L-A5): an album's photos in the person's order (partial: photo members)
+INDEXES_0019D = {'ix_membership_state_position'}
 # the first four are built CONCURRENTLY in their own autocommit blocks, before the revision's transaction
 CONCURRENT_INDEXES = (
     'ix_claims_entity_fields',

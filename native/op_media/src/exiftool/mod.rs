@@ -59,6 +59,11 @@ pub enum ExifToolError {
     /// The path cannot be sent: it is empty, holds a line break or a NUL byte, or starts with `-`
     /// or `#`, which ExifTool would read as an option or a comment.
     InvalidPath,
+    /// A tag assignment of a write holds a line break or a NUL byte, which would split it into
+    /// two arguments.
+    InvalidArgument,
+    /// ExifTool wrote no file: it refused the request (an unknown tag, an existing output file).
+    NotCreated,
     /// Every process is busy and the read may not wait (any longer).
     Busy(Busy),
     /// The pool was closed.
@@ -86,6 +91,8 @@ impl std::fmt::Display for ExifToolError {
             Self::EmptyOutput => write!(f, "exiftool printed nothing for the file"),
             Self::BadOutput => write!(f, "exiftool's answer was not the expected JSON, twice"),
             Self::InvalidPath => write!(f, "the path cannot be sent to exiftool"),
+            Self::InvalidArgument => write!(f, "a tag assignment cannot be sent to exiftool"),
+            Self::NotCreated => write!(f, "exiftool did not create the file"),
             Self::Busy(Busy::QueueFull) => {
                 write!(
                     f,
@@ -166,6 +173,34 @@ impl ExifToolPool {
             .await
     }
 
+    /// Create a new XMP file at `out` from the tag assignments `assignments` alone (each
+    /// `<tag>=<value>` or `<tag><=<file>`), with no source file: ExifTool's `-o` creates "certain
+    /// types of files from scratch" when no file is given and the output name has an XMP
+    /// extension (<https://exiftool.org/exiftool_pod.html#o-OUTFILE>). ExifTool never overwrites
+    /// an existing output file, so `out` must not exist. The write is tried once: a process that
+    /// died may have made the file already, so the caller repeats it with a fresh `out`.
+    ///
+    /// # Errors
+    ///
+    /// [`ExifToolError::InvalidPath`] or [`ExifToolError::InvalidArgument`] for what cannot be
+    /// sent, [`ExifToolError::NotCreated`] when ExifTool did not report the file created, else
+    /// as [`ExifToolPool::read`].
+    pub async fn write_new_xmp(
+        &self,
+        out: &Path,
+        assignments: &[String],
+    ) -> Result<(), ExifToolError> {
+        let request = request_lines_write(out, assignments)?;
+        self.run_with(
+            &request,
+            self.settings.read_timeout,
+            MAX_OUTPUT,
+            1,
+            parse_created,
+        )
+        .await
+    }
+
     /// Read `tags` of the file at `path` like [`ExifToolPool::read`], but within `bound` instead
     /// of `OP_EXIFTOOL_READ_TIMEOUT_S`, and with `-u` and `-b`: a tag ExifTool does not decode (for
     /// example the `hvcC` and `esds` boxes of a video track) is answered as `base64:<bytes>`, so
@@ -212,6 +247,20 @@ impl ExifToolPool {
         bound: Duration,
         max_output: usize,
     ) -> Result<Tags, ExifToolError> {
+        self.run_with(request, bound, max_output, 2, parse_answer)
+            .await
+    }
+
+    /// One request on a process, tried up to `attempts` times on fresh processes, its answer
+    /// turned into a value by `parse`.
+    async fn run_with<T>(
+        &self,
+        request: &[Vec<u8>],
+        bound: Duration,
+        max_output: usize,
+        attempts: usize,
+        parse: fn(&[u8]) -> Result<T, ExifToolError>,
+    ) -> Result<T, ExifToolError> {
         let lines: Vec<&[u8]> = request.iter().map(Vec::as_slice).collect();
         let _admitted = self.admission.try_acquire().map_err(|e| match e {
             TryAcquireError::NoPermits => ExifToolError::Busy(Busy::QueueFull),
@@ -223,17 +272,17 @@ impl ExifToolPool {
             Err(_) => return Err(ExifToolError::Busy(Busy::WaitedTooLong)),
         };
         let mut last = ExifToolError::Failed;
-        for _ in 0..2 {
+        for _ in 0..attempts {
             let mut child = self.checkout().await?;
             match child.execute(&lines, bound, max_output).await {
-                Ok(answer) => match parse_answer(&answer) {
-                    Ok(tags) => {
+                Ok(answer) => match parse(&answer) {
+                    Ok(parsed) => {
                         self.give_back(child).await;
-                        return Ok(tags);
+                        return Ok(parsed);
                     }
-                    Err(ExifToolError::EmptyOutput) => {
+                    Err(clean @ (ExifToolError::EmptyOutput | ExifToolError::NotCreated)) => {
                         self.give_back(child).await;
-                        return Err(ExifToolError::EmptyOutput);
+                        return Err(clean);
                     }
                     Err(error) => last = error,
                 },
@@ -346,6 +395,31 @@ fn request_lines_embedded(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, Ex
     request(path, &["-j", "-G3:4", "-a", "-ee3"], tags)
 }
 
+/// The lines of [`ExifToolPool::write_new_xmp`]: `-o <out>` then the assignments. No `-j`: a
+/// write prints a one-line summary, not JSON.
+fn request_lines_write(out: &Path, assignments: &[String]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    let out = path_argument(out)?;
+    let mut lines = vec![b"-o".to_vec(), out.to_vec()];
+    for assignment in assignments {
+        let bytes = assignment.as_bytes();
+        if bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) || !assignment.starts_with('-') {
+            return Err(ExifToolError::InvalidArgument);
+        }
+        lines.push(bytes.to_vec());
+    }
+    Ok(lines)
+}
+
+/// ExifTool prints `    1 image files created` when it made the one file.
+fn parse_created(answer: &[u8]) -> Result<(), ExifToolError> {
+    let text = String::from_utf8_lossy(answer);
+    if text.lines().any(|l| l.trim() == "1 image files created") {
+        Ok(())
+    } else {
+        Err(ExifToolError::NotCreated)
+    }
+}
+
 /// The first object of ExifTool's JSON list.
 fn parse_answer(answer: &[u8]) -> Result<Tags, ExifToolError> {
     if answer.iter().all(u8::is_ascii_whitespace) {
@@ -358,5 +432,55 @@ fn parse_answer(answer: &[u8]) -> Result<Tags, ExifToolError> {
             Some(_) => Err(ExifToolError::BadOutput),
         },
         _ => Err(ExifToolError::BadOutput),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_write_request_is_the_output_then_the_assignments_and_nothing_that_splits() {
+        let lines = request_lines_write(
+            Path::new("/scratch/out.xmp"),
+            &[
+                "-XMP-dc:Title=x".to_owned(),
+                "-XMP-dc:Subject=#y".to_owned(),
+            ],
+        )
+        .unwrap();
+        let text: Vec<&[u8]> = lines.iter().map(Vec::as_slice).collect();
+        assert_eq!(
+            text,
+            [
+                &b"-o"[..],
+                b"/scratch/out.xmp",
+                b"-XMP-dc:Title=x",
+                b"-XMP-dc:Subject=#y"
+            ]
+        );
+        for bad in [
+            "-XMP-dc:Title=a\nb",
+            "-XMP-dc:Title=a\rb",
+            "-XMP-dc:Title=a\0b",
+            "XMP-dc:Title=x",
+        ] {
+            assert_eq!(
+                request_lines_write(Path::new("/s/o.xmp"), &[bad.to_owned()]),
+                Err(ExifToolError::InvalidArgument)
+            );
+        }
+        assert_eq!(
+            request_lines_write(Path::new("-o.xmp"), &[]),
+            Err(ExifToolError::InvalidPath)
+        );
+    }
+
+    #[test]
+    fn only_the_created_summary_is_a_written_file() {
+        assert_eq!(parse_created(b"    1 image files created\n"), Ok(()));
+        for other in [&b""[..], b"    0 image files created\n", b"Error: no\n"] {
+            assert_eq!(parse_created(other), Err(ExifToolError::NotCreated));
+        }
     }
 }

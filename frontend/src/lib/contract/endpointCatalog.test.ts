@@ -271,6 +271,12 @@ const MANUAL_OVERRIDES: Array<{
     marker: 'export function getFacets(',
     queryParams: [...LIBRARY_FILTER_KEYS, 'fields', 'limit'],
   },
+  {
+    // `qs({ ...query })` of a Pick of the generated PeopleQuery; the keys are its members.
+    file: 'lib/api_libraryPeople.ts',
+    marker: 'export function getPeople(',
+    queryParams: ['cursor', 'limit', 'include_hidden', 'named', 'sort'],
+  },
 ];
 
 interface ResolvedCall {
@@ -553,6 +559,10 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
+  // A spread of the typed `PlaybackQuery` (`supported` and `failed`, repeated keys).
+  'lib/api_libraryVideo.ts GET /library/videos/*/playback',
+  // A spread of the library filter and the search terms (`SearchQuery`).
+  'lib/api_libraryPlaces.ts GET /library/search',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -570,27 +580,8 @@ const FRONT_ROUTES = new Set<string>(
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
 const PENDING_LIBRARY_ROUTES = new Set<string>([
-  'POST /library/photos/annotations',
-  'POST /library/photos/trash',
-  'POST /library/operations/*/undo',
-  'POST /library/send_to_project',
-  'POST /library/sidecars/export',
   'GET /library/people/grouping/status',
   'POST /library/people/grouping/runs',
-  'DELETE /library/albums/*',
-  'GET /library/albums',
-  'GET /library/albums/*',
-  'GET /library/trash',
-  'PATCH /library/albums/*',
-  'POST /library/albums',
-  'POST /library/albums/*/photos/remove',
-  'POST /library/photos/restore',
-  'POST /library/trash/empty',
-  'GET /library/places',
-  'GET /library/search',
-  'GET /library/search/suggest',
-  'GET /library/videos/*/playback',
-  'POST /library/videos/*/playback',
 ]);
 
 function describeCalls(

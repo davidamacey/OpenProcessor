@@ -22,12 +22,15 @@ if TYPE_CHECKING:
 
 Direction = Literal['asc', 'desc']
 Segment = Literal['v', 'n']
-ValueKind = Literal['timestamptz', 'timestamp', 'real', 'bigint', 'uuid', 'text', 'boolean']
+ValueKind = Literal[
+    'timestamptz', 'timestamp', 'real', 'numeric', 'bigint', 'uuid', 'text', 'boolean'
+]
 
 _SQL_TYPE: dict[str, str] = {
     'timestamptz': 'timestamptz',
     'timestamp': 'timestamp',
     'real': 'real',
+    'numeric': 'numeric',
     'bigint': 'bigint',
     'uuid': 'uuid',
     'text': 'text',
@@ -38,12 +41,16 @@ _SQL_TYPE: dict[str, str] = {
 @dataclass(frozen=True)
 class SortKey:
     """One key of a sort: a SQL expression over the page's aliases, the type its cursor value is
-    bound with, and its direction. A nullable key sorts its missing rows last."""
+    bound with, and its direction. A nullable key sorts its missing rows last. ``nulls_first``
+    says the index serving the sort stores a missing key first in the key's own direction (the
+    timeline index read backwards): only the planner's matching of an ORDER BY to the index reads it,
+    never the row order, because the present rows are a segment of their own."""
 
     expr: str
     kind: ValueKind
     direction: Direction
     nullable: bool = False
+    nulls_first: bool = False
 
 
 @dataclass(frozen=True)

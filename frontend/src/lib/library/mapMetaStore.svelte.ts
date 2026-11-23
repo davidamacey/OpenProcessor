@@ -4,7 +4,7 @@
  * map share it.
  */
 import { apiErrorText } from '$lib/api_errors';
-import { getMapMeta } from '$lib/api_map';
+import { getLibraryMapMeta } from '$lib/api_map';
 import type { MapMeta } from '$lib/types_map';
 
 export class MapMetaStore {
@@ -19,7 +19,7 @@ export class MapMetaStore {
     const ctrl = (this.#ctrl = new AbortController());
     this.status = 'loading';
     try {
-      const meta = await getMapMeta(ctrl.signal);
+      const meta = await getLibraryMapMeta(ctrl.signal);
       if (ctrl.signal.aborted) return;
       this.meta = meta;
       this.status = 'ready';

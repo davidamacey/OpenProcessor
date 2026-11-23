@@ -52,3 +52,21 @@ def test_the_keyboard_moves_a_year_and_to_the_end(stub, page, app_url):
     expect(page.locator(f'[data-bucket="{lib.months[-1].key}"]')).to_be_visible()
     page.keyboard.press('Home')
     expect(bar).to_have_attribute('aria-valuetext', lib.months[0].label)
+
+
+def test_the_undated_bucket_has_no_year_mark_but_keeps_its_place(stub, page, app_url):
+    lib = serve_library(stub, total=4_000, n_months=40, undated=30)
+    bar = _open(page, app_url)
+    assert lib.months[-1].key == 'undated'
+    years = bar.locator('span.tabular-nums')
+    years.first.wait_for(state='attached')
+    marks = [t.strip() for t in years.all_inner_texts()]
+    assert marks and all(m.isdigit() and len(m) == 4 for m in marks), marks
+    assert not any(m.startswith('unda') for m in marks), marks
+    bar.focus()
+    page.keyboard.press('End')
+    expect(page.locator('[data-bucket="undated"]')).to_be_visible()
+    expect(bar).to_have_attribute('aria-valuetext', 'No date')
+    expect(bar).to_have_attribute('aria-valuenow', str(len(lib.months) - 1))
+    page.keyboard.press('ArrowUp')
+    expect(bar).to_have_attribute('aria-valuetext', lib.months[-2].label)

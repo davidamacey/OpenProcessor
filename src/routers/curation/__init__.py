@@ -62,12 +62,17 @@ import src.routers.curation.ingest_sources
 import src.routers.curation.jobs
 import src.routers.curation.keymap
 import src.routers.curation.label_ops
+import src.routers.curation.library_albums
 import src.routers.curation.library_metadata
 import src.routers.curation.library_organise
 import src.routers.curation.library_people
 import src.routers.curation.library_photos
+import src.routers.curation.library_places
+import src.routers.curation.library_search
+import src.routers.curation.library_send
 import src.routers.curation.library_timeline
 import src.routers.curation.library_tracks
+import src.routers.curation.library_video_playback
 import src.routers.curation.library_videos
 import src.routers.curation.location_policy
 import src.routers.curation.map

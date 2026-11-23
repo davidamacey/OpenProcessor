@@ -31,4 +31,19 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='library_video_cache',
         maintenance=True,
     ),
+    # The card comes from MEDIA_GPU_ID in compose: 'any_card' would mean "the router picks a Triton
+    # server" (src/tasks/runtime/hooks.py), which this worker is not.
+    JobKind(
+        name='library_video_transcode',
+        task_name='op.library_video.transcode',
+        queue=TaskQueues.MEDIA_TRANSCODE,
+        project_scope='project',
+        soft_limit_s=2 * 60 * 60,
+        hard_limit_s=2 * 60 * 60 + 5 * 60,
+        # one transcode ahead at concurrency 1 must not fail the next by the reaper's queue-wait rule
+        max_queue_wait_s=2 * 60 * 60 + 10 * 60,
+        exclusive_group='library_video_transcode',
+        exclusive_scope='video_id',
+        gpu_affinity='none',
+    ),
 )

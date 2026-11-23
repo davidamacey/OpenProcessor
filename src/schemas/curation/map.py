@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from src.domain.geo_box import GeoBox
+from src.schemas.curation.library_organise import LibraryFilter
 
 
 class MapMeta(BaseModel):
@@ -74,4 +75,14 @@ class MapCellCollection(BaseModel):
         default=0,
         description='Photos without a position that match the request filter: they are not on '
         'the map.',
+    )
+
+
+class LibraryMapCellsQuery(LibraryFilter):
+    """`GET {L}/map/cells`: the library filter, the zoom and the viewport."""
+
+    zoom: int = Field(ge=0, le=22, description='The map zoom; cells are finer at higher zoom.')
+    bbox: str | None = Field(
+        default=None,
+        description='west,south,east,north in degrees; west > east crosses the antimeridian.',
     )

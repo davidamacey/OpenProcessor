@@ -75,12 +75,13 @@ def _tile(row: RowMapping, prefix: str, *, serves_positions: bool) -> PhotoTile:
     )
 
 
-async def tiles_for(
+async def keyed_tiles_for(
     session: AsyncSession, scope: FilterScope, photo_keys: Sequence[int]
-) -> list[PhotoTile]:
-    """The tiles of ``photo_keys`` in the input order (a key of another project or with no row is
-    left out), read in one statement. ``scope`` carries the project and its ``location_policy``:
-    the ``location`` badge is served only where the policy serves positions (not ``drop``)."""
+) -> list[tuple[int, PhotoTile]]:
+    """``(photo key, tile)`` of ``photo_keys`` in the input order (a key of another project or with no
+    row is left out), read in one statement. ``scope`` carries the project and its
+    ``location_policy``: the ``location`` badge is served only where the policy serves positions
+    (not ``drop``)."""
     if not photo_keys:
         return []
     rows = await session.execute(
@@ -89,7 +90,16 @@ async def tiles_for(
     by_key = {r['photo_key']: r for r in rows.mappings()}
     prefix = project_api_base()
     serves = scope.location_policy != 'drop'
-    return [_tile(by_key[k], prefix, serves_positions=serves) for k in photo_keys if k in by_key]
+    return [
+        (k, _tile(by_key[k], prefix, serves_positions=serves)) for k in photo_keys if k in by_key
+    ]
 
 
-__all__ = ['TILES_SQL', 'tiles_for']
+async def tiles_for(
+    session: AsyncSession, scope: FilterScope, photo_keys: Sequence[int]
+) -> list[PhotoTile]:
+    """The tiles of ``photo_keys`` in the input order: :func:`keyed_tiles_for` without the keys."""
+    return [tile for _key, tile in await keyed_tiles_for(session, scope, photo_keys)]
+
+
+__all__ = ['TILES_SQL', 'keyed_tiles_for', 'tiles_for']

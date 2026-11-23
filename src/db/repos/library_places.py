@@ -1,0 +1,207 @@
+"""The place job's statements and the loader's: nearest town, positions, ``photo_places``, ``geo_places``.
+
+The work list is the open ``geocoder`` ledger rows (``ix_analysis_ledger_open``: ``state <> 'done'``
+rows only, ordered by ``photo_key`` inside a project). The nearest town is one statement for a whole
+batch: a lateral subquery per photo position orders ``geo_places`` by ``point(lon, lat) <-> point(...)``,
+which the GiST index ``ix_geo_places_point`` serves as a nearest-neighbour scan
+(https://www.postgresql.org/docs/18/gist.html, built-in operator classes: ``point_ops`` orders by
+``<->``). The ``<->`` of a ``point`` is planar in degrees, so the eight nearest by it are re-ordered
+by the great-circle distance and the first is the answer; the antimeridian is not wrapped.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import ARRAY, BigInteger, Float, bindparam, delete, text
+
+from src.db.models.gallery import PhotoPlace
+from src.db.repos.upserts import any_of, upsert_distinct
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+EARTH_RADIUS_KM = 6371.0088
+CANDIDATES = 8
+SEED_CHUNK = 50_000
+GEO_CHUNK = 5_000
+
+_PENDING = text(
+    "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'geocoder' "
+    "AND state <> 'done' AND photo_key > :after ORDER BY photo_key LIMIT :n"
+)
+_POSITIONS = text(
+    'SELECT photo_key, lat, lon FROM photo_state WHERE photo_key = ANY(:keys) AND lat IS NOT NULL'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+NEAREST = text(
+    f"""
+    SELECT t.photo_key, g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin2_name, g.km
+    FROM unnest(:keys, :lats, :lons) AS t(photo_key, lat, lon)
+    LEFT JOIN LATERAL (
+      SELECT c.*, {EARTH_RADIUS_KM} * 2 * asin(sqrt(least(1.0,
+          power(sin(radians(c.lat - t.lat) / 2), 2)
+          + cos(radians(t.lat)) * cos(radians(c.lat)) * power(sin(radians(c.lon - t.lon) / 2), 2)
+        ))) AS km
+      FROM (
+        SELECT g0.geonames_id, g0.name, g0.country_code, g0.admin1_code, g0.admin2_name,
+               g0.lat, g0.lon
+        FROM geo_places g0
+        ORDER BY point(g0.lon, g0.lat) <-> point(t.lon, t.lat)
+        LIMIT {CANDIDATES}
+      ) c
+      ORDER BY km
+      LIMIT 1
+    ) g ON TRUE
+    """  # nosec B608  constants only; the positions are bound
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())),
+    bindparam('lats', type_=ARRAY(Float(53))),
+    bindparam('lons', type_=ARRAY(Float(53))),
+)
+_DATASET = text('SELECT dataset_version FROM geo_places LIMIT 1')
+_SEED = text(
+    """
+    INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state)
+    SELECT s.photo_key, s.project_id, 'geocoder', :analyser, 'pending'
+    FROM photo_state s
+    WHERE s.lat IS NOT NULL AND s.photo_key > :after AND s.photo_key <= :upto
+    ON CONFLICT (photo_key, kind) DO UPDATE SET analyser_id = :analyser, state = 'pending',
+        updated_at = now()
+    WHERE analysis_ledger.analyser_id <> :analyser AND analysis_ledger.state = 'done'
+    """
+)
+_MAX_PHOTO_KEY = text('SELECT max(photo_key) FROM photo_state')
+_UPSERT_GEO = text(
+    """
+    INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, admin1_name,
+                            admin2_name, lat, lon, population, dataset_version)
+    SELECT * FROM unnest(CAST(:ids AS integer[]), CAST(:names AS text[]), CAST(:ascii AS text[]),
+                         CAST(:countries AS text[]), CAST(:admin1 AS text[]),
+                         CAST(:admin1_names AS text[]), CAST(:admin2_names AS text[]),
+                         CAST(:lats AS float8[]), CAST(:lons AS float8[]),
+                         CAST(:pops AS integer[]), CAST(:versions AS text[]))
+    ON CONFLICT (geonames_id) DO UPDATE SET name = excluded.name, ascii_name = excluded.ascii_name,
+        country_code = excluded.country_code, admin1_code = excluded.admin1_code,
+        admin1_name = excluded.admin1_name, admin2_name = excluded.admin2_name,
+        lat = excluded.lat, lon = excluded.lon, population = excluded.population,
+        dataset_version = excluded.dataset_version
+    """
+)
+_DELETE_OTHER_VERSIONS = text('DELETE FROM geo_places WHERE dataset_version <> :version')
+
+
+@dataclass(frozen=True)
+class NearestPlace:
+    geonames_id: int
+    name: str
+    country_code: str
+    admin1_code: str | None
+    admin2_name: str | None
+    km: float
+
+
+async def pending_photos(
+    session: AsyncSession, project: uuid.UUID, *, after: int, limit: int
+) -> list[int]:
+    """The next photos after ``after`` whose ``geocoder`` ledger row is open (``ix_analysis_ledger_open``)."""
+    rows = await session.execute(_PENDING, {'p': project, 'after': after, 'n': limit})
+    return [r.photo_key for r in rows]
+
+
+async def positions(
+    session: AsyncSession, photo_keys: Sequence[int]
+) -> dict[int, tuple[float, float]]:
+    """``(lat, lon)`` of each photo that has an effective position (``photo_state`` primary key)."""
+    if not photo_keys:
+        return {}
+    rows = await session.execute(_POSITIONS, {'keys': sorted(set(photo_keys))})
+    return {r.photo_key: (r.lat, r.lon) for r in rows}
+
+
+async def nearest_places(
+    session: AsyncSession, located: Mapping[int, tuple[float, float]]
+) -> dict[int, NearestPlace | None]:
+    """The nearest town of each position in one statement; ``None`` when ``geo_places`` is empty."""
+    if not located:
+        return {}
+    keys = sorted(located)
+    rows = await session.execute(
+        NEAREST,
+        {
+            'keys': keys,
+            'lats': [located[k][0] for k in keys],
+            'lons': [located[k][1] for k in keys],
+        },
+    )
+    out: dict[int, NearestPlace | None] = {}
+    for r in rows:
+        out[r.photo_key] = (
+            None
+            if r.geonames_id is None
+            else NearestPlace(
+                r.geonames_id, r.name, r.country_code, r.admin1_code, r.admin2_name, r.km
+            )
+        )
+    return out
+
+
+async def dataset_version(session: AsyncSession) -> str | None:
+    """The version of the loaded data set, ``None`` while ``geo_places`` is empty."""
+    return (await session.execute(_DATASET)).scalar_one_or_none()
+
+
+async def write_places(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> int:
+    """Upsert ``photo_places`` rows (each with ``photo_key`` and ``analyser_id``); the rows changed."""
+    return await upsert_distinct(
+        session, PhotoPlace, [{'project_id': project, **r} for r in rows], key=('photo_key',)
+    )
+
+
+async def clear_places(session: AsyncSession, photo_keys: Sequence[int]) -> int:
+    """Delete the places of the photos (no position left, or a policy that keeps none)."""
+    if not photo_keys:
+        return 0
+    result = await session.execute(
+        delete(PhotoPlace).where(any_of(PhotoPlace.photo_key, photo_keys))
+    )
+    return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def seed_pending(session: AsyncSession, analyser_id: int, *, after: int, upto: int) -> int:
+    """Open a ``geocoder`` ledger row for every located photo in ``(after, upto]`` that has none or
+    whose row is ``done`` for another analyser (a new data set); the rows written."""
+    result = await session.execute(_SEED, {'analyser': analyser_id, 'after': after, 'upto': upto})
+    return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def max_photo_key(session: AsyncSession) -> int:
+    """The highest ``photo_state`` key of the deployment (0 when there is none): the end of a seed."""
+    return int((await session.execute(_MAX_PHOTO_KEY)).scalar_one_or_none() or 0)
+
+
+async def upsert_geo_places(session: AsyncSession, rows: Sequence[Sequence[Any]]) -> None:
+    """Upsert one chunk of ``geo_places`` rows given as tuples in column order (id, name, ascii,
+    country, admin1 code, admin1 name, admin2 name, lat, lon, population, version)."""
+    ids, names, ascii_names, countries, a1, a1n, a2n, lats, lons, pops, versions = (
+        [r[i] for r in rows] for i in range(11)
+    )
+    await session.execute(
+        _UPSERT_GEO,
+        {
+            'ids': ids, 'names': names, 'ascii': ascii_names, 'countries': countries,
+            'admin1': a1, 'admin1_names': a1n, 'admin2_names': a2n, 'lats': lats, 'lons': lons,
+            'pops': pops, 'versions': versions,
+        },
+    )  # fmt: skip
+
+
+async def delete_other_versions(session: AsyncSession, version: str) -> int:
+    result = await session.execute(_DELETE_OTHER_VERSIONS, {'version': version})
+    return int(getattr(result, 'rowcount', 0) or 0)

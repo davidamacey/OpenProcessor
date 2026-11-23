@@ -36,6 +36,9 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/library/media',
     '/library/tracks',
     '/library/videos',
+    # lane L-A5: albums; a delete hides the sweep's one album, so the isolation is proven in
+    # tests/library/test_albums.py
+    '/library/albums',
     '/library/people',
     '/library/faces',
 )
@@ -484,13 +487,28 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'json': {'selection': {'image_ids': [p['image_id']]}}
     },
     ('POST', '/library/trash/empty'): lambda _p: {'json': {'dry_run': True}},
+    # lane L-P3: a dry run of a send of the world's first photo into a workspace of the sweep (alpha)
+    ('POST', '/library/send_to_project'): lambda p: {
+        'json': {
+            'selection': {'image_ids': [p['image_id']]},
+            'target': {'slug': 'alpha'},
+            'dry_run': True,
+        }
+    },
+    # lane L-A6: the library map and search suggestions
+    ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
+    ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
 }
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/smart_albums/preview'): 'a read with a rule in its body (READ_ONLY_POST)',
     ('POST', '/library/trash/empty'): 'dry run: the counts and the copies a model keeps',
     ('POST', '/library/photos/restore'): 'restores what the trash holds; the world has none yet',
+    ('POST', '/library/send_to_project'): 'dry run: the counts of what a send would copy',
     ('POST', '/library/operations/{op_id}/undo'): (
         "the world's operation holds no claim: the route only marks it undone"
+    ),
+    ('POST', '/library/sidecars/export'): (
+        'queues a job (a row of jobs); the sidecar files are made by the front in the store'
     ),
 }

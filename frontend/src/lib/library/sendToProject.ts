@@ -1,8 +1,10 @@
 /**
  * Sending a library selection to a project, as the dialog drives it. A selection is a list of
  * parts (single photos, chosen months) and the server takes one part per request, so a dry run
- * is one call per part, summed, and the copy is one job per part, followed one after another.
- * A new project is made by the first request; the rest add to it.
+ * is one call per part, summed, and the copy is one job per part. A new project is claimed by the
+ * first request and the rest add to it straight away: the server runs the parts side by side and a
+ * part waits for the project to be made, so every part is posted at once and the jobs are followed
+ * together, as one progress.
  */
 import type {
   LibrarySelection,
@@ -64,8 +66,16 @@ export type Sent =
   | { ok: true; total: SendToProjectJobResult; slug: string }
   | { ok: false; message: string };
 
-/** Starts the copy of every part and follows each job to its end. `onStatus` is told the job's
- *  status as it moves. */
+/** One status for the jobs of all parts: running while any part runs, then queued, else the first. */
+export function combinedStatus(statuses: readonly string[]): string {
+  for (const wanted of ['running', 'queued', 'cancelling']) {
+    if (statuses.includes(wanted)) return wanted;
+  }
+  return statuses[0] ?? 'queued';
+}
+
+/** Starts the copy of every part, then follows all the jobs to their end. `onStatus` is told the
+ *  combined status as any job moves. */
 export async function sendParts(
   parts: readonly LibrarySelection[],
   target: SendTarget,
@@ -90,8 +100,18 @@ export async function sendParts(
       });
       if (answer.job_id) jobs.push(answer.job_id);
     }
-    for (const id of jobs) {
-      const job = await followJob(id, { onUpdate: (j) => onStatus(j.status) });
+    const statuses = new Map<string, string>();
+    const finished = await Promise.all(
+      jobs.map((id) =>
+        followJob(id, {
+          onUpdate: (j) => {
+            statuses.set(id, j.status);
+            onStatus(combinedStatus([...statuses.values()]));
+          },
+        }),
+      ),
+    );
+    for (const job of finished) {
       if (job.status !== 'completed' && job.status !== 'completed_with_errors') {
         return {
           ok: false,

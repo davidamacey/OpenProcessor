@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
-import { getMapCells, getMapMeta } from '$lib/api_map';
+import {
+  getLibraryMapCells,
+  getLibraryMapMeta,
+  getMapCells,
+  getMapMeta,
+} from '$lib/api_map';
 
 const fetchMock = vi.fn();
 
@@ -47,5 +52,17 @@ describe('map wrappers', () => {
       }),
     );
     expect(await getMapCells({ zoom: 6, bbox: '7,46,9,48' }, {})).toEqual(body);
+  });
+
+  it('reads a library map from the library routes, not the workspace ones', async () => {
+    fetchMock.mockResolvedValue(ok({ available: true }));
+    await getLibraryMapMeta();
+    expect(fetchMock.mock.calls[0][0]).toBe('/curation/projects/default/library/map');
+    fetchMock.mockResolvedValue(ok({ type: 'FeatureCollection', features: [] }));
+    await getLibraryMapCells({ zoom: 4, bbox: '1,2,3,4' });
+    const url = new URL(fetchMock.mock.calls[1][0], 'http://x');
+    expect(url.pathname).toBe('/curation/projects/default/library/map/cells');
+    expect(url.searchParams.get('zoom')).toBe('4');
+    expect(url.searchParams.get('bbox')).toBe('1,2,3,4');
   });
 });

@@ -99,6 +99,8 @@ pub enum DerivedKind {
     Snapshots,
     /// Playable versions of a library video (prepared by the media workers).
     Video,
+    /// Exported XMP sidecar copies of edited photos' metadata.
+    Sidecars,
 }
 
 impl DerivedKind {
@@ -112,6 +114,7 @@ impl DerivedKind {
             Self::Training => "training",
             Self::Snapshots => "snapshots",
             Self::Video => "video",
+            Self::Sidecars => "sidecars",
         }
     }
 }
@@ -327,6 +330,7 @@ mod tests {
             DerivedKind::Training,
             DerivedKind::Snapshots,
             DerivedKind::Video,
+            DerivedKind::Sidecars,
         ]
         .map(DerivedKind::as_str)
         .into();
@@ -338,7 +342,8 @@ mod tests {
                 "exports",
                 "training",
                 "snapshots",
-                "video"
+                "video",
+                "sidecars"
             ]
         );
     }

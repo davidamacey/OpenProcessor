@@ -14,6 +14,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_metadata import (
     CaptureTimeRequest,
     GeotagRequest,
@@ -27,11 +28,12 @@ from src.schemas.curation.library_metadata import (
     MediaSelection,
     MetadataOpResponse,
     MetadataReport,
+    SidecarExportRequest,
     TextRequest,
 )
 from src.schemas.curation.library_organise import DEFAULT_PAGE, MAX_PAGE
 from src.services.curation.list_cursor import CursorError
-from src.services.library.metadata import batch_edit, geotag, keywords, report, view
+from src.services.library.metadata import batch_edit, geotag, keywords, report, sidecars, view
 from src.services.library.scope import require_library
 from src.services.record.human import KeywordExistsError
 
@@ -195,3 +197,18 @@ async def geotag_from_track(
         return await geotag.run_geotag(session, current_project_id(), track_id, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post(
+    '/library/sidecars/export',
+    status_code=202,
+    response_model=JobRefWire,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def export_sidecars(body: SidecarExportRequest, session: DbSessionDep) -> JobRefWire:
+    """Queue the export of XMP sidecars of the selected photos, or of every photo a person edited.
+    The files are made by ExifTool under the library's derived folder, never beside an original (409
+    `sidecars_beside_disabled`); 409 `job_busy` while another export runs. Sidecars are for photos:
+    a video id of the selection is not exported."""
+    return await sidecars.start_export(session, current_project_id(), body)

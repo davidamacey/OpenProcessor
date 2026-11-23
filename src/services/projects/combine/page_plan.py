@@ -89,7 +89,7 @@ def split_page(
     return PagePlan(tuple(new), tuple(duplicate), tuple(replayed), tuple(failed))
 
 
-def _is_box(value: object) -> bool:
+def is_box(value: object) -> bool:
     return (
         isinstance(value, list | tuple)
         and len(value) == 4
@@ -108,7 +108,7 @@ def item_actions(
     for photo in photos:
         for item in photo.items:
             crop = item.keys.crop_id
-            if not _is_box(item.state.bbox):
+            if not is_box(item.state.bbox):
                 actions[crop] = Action('skip')
             elif item.class_name is None:
                 actions[crop] = Action('copy')
@@ -195,6 +195,7 @@ __all__ = [
     'Matched',
     'PagePlan',
     'counts_of',
+    'is_box',
     'item_actions',
     'merge_plan',
     'probe_of',

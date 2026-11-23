@@ -18,11 +18,16 @@ from src.config.task_routes import (
     gpu_export,
     gpu_train,
     infra,
+    library_albums,
     library_erasure,
     library_metadata,
     library_organise,
     library_people,
+    library_places,
     library_scan,
+    library_send,
+    library_sidecar,
+    library_source_scan,
     library_video,
     near_dup,
     near_dup_core,
@@ -61,6 +66,11 @@ _MODULES = (
     library_metadata,
     library_people,
     library_organise,
+    library_source_scan,
+    library_sidecar,
+    library_albums,
+    library_send,
+    library_places,
 )
 
 

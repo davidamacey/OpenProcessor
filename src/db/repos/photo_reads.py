@@ -449,22 +449,33 @@ async def analyser_names(
     return {r.analyser_id: (r.name, r.version) for r in result}
 
 
-def map_grid_statement(*, box_sql: str, where: Sequence[str], coarse: bool, with_pin: bool) -> str:
+def map_grid_statement(
+    *,
+    box_sql: str,
+    where: Sequence[str],
+    coarse: bool,
+    with_pin: bool,
+    source: str = 'photo_capture',
+    alias: str = 'c',
+) -> str:
     """P15: the cells of the zoom ``:z`` over the located photos matching ``where`` (conjuncts over
-    ``c``), inside ``box_sql`` (a condition over ``c``), at most ``:cells + 1`` of them. A coarse
-    policy rounds the centroids in the statement. ``with_pin`` adds the photo of a cell
-    (``pin``, meaningful when the cell holds one: the finest zoom)."""
-    lat, lon = 'avg(c.lat)', 'avg(c.lon)'
+    ``alias``), inside ``box_sql`` (a condition over ``alias``), at most ``:cells + 1`` of them. A
+    coarse policy rounds the centroids in the statement. ``with_pin`` adds the photo of a cell
+    (``pin``, meaningful when the cell holds one: the finest zoom). ``source`` is the table read:
+    ``photo_capture`` (the position the file carried) or, for the library, ``photo_state`` (the
+    position after the edits and geotags), ``alias`` its name in ``where``."""
+    c = alias
+    lat, lon = f'avg({c}.lat)', f'avg({c}.lon)'
     if coarse:
         lat, lon = f'round({lat}::numeric, 2)::float8', f'round({lon}::numeric, 2)::float8'
-    pin = 'min(c.photo_key)' if with_pin else 'NULL::bigint'
-    conds = ['c.project_id = :project', 'c.lat IS NOT NULL', box_sql, *where]
-    cell = 'floor((c.lon + 180) / 360 * pow(2, :z))::int AS x, '
-    cell += 'floor((1 - ln(tan(radians(c.lat)) + 1 / cos(radians(c.lat))) / pi()) / 2 '
+    pin = f'min({c}.photo_key)' if with_pin else 'NULL::bigint'
+    conds = [f'{c}.project_id = :project', f'{c}.lat IS NOT NULL', box_sql, *where]
+    cell = f'floor(({c}.lon + 180) / 360 * pow(2, :z))::int AS x, '
+    cell += f'floor((1 - ln(tan(radians({c}.lat)) + 1 / cos(radians({c}.lat))) / pi()) / 2 '
     cell += '* pow(2, :z))::int AS y'
     where = ' AND '.join(conds)
     select = f'SELECT {cell}, count(*) AS n, {lat} AS clat, {lon} AS clon, {pin} AS pin '
-    return select + f'FROM photo_capture c WHERE {where} GROUP BY 1, 2 LIMIT :cells'  # nosec B608
+    return select + f'FROM {source} {c} WHERE {where} GROUP BY 1, 2 LIMIT :cells'  # nosec B608
 
 
 @dataclass(frozen=True)

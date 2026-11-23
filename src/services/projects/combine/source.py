@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
     from src.domain.claims import Claim
     from src.services.projects.combine.models import LabelStates
+    from src.services.projects.combine.selection import SendSelection
 
 READ_ONLY_SNAPSHOT: Mapping[str, Any] = {
     'isolation_level': 'REPEATABLE READ',
@@ -223,32 +224,38 @@ async def read_page(
     limit: int,
     include: LabelStates,
     with_vectors: bool,
+    selection: SendSelection | None = None,
 ) -> SourcePage:
     """The next page of the source after photo key ``after``: up to ``limit`` photos in key order,
     with the items, claims, results and (when asked) vectors of the photos the include setting
     keeps. A photo without a content hash refuses the page (the record holds one photo per
-    content). Fails closed on a record without a database identity."""
+    content). Fails closed on a record without a database identity.
+
+    A send passes its ``selection``: only those keys are read (the same ascending walk), and the
+    items stay behind when the send does not copy them."""
     if record.id is None:
         raise CombineSourceError(
             'combine_source_unbound', f"project '{record.slug}' has no database identity"
         )
     async with async_session_factory()() as session, project_tx(session, record.id):
         await session.connection(execution_options=dict(READ_ONLY_SNAPSHOT))
-        return await _read(session, record.id, record.slug, after, limit, include, with_vectors)
+        return await _read(
+            session, record.id, record.slug, (after, limit), include, with_vectors, selection
+        )
 
 
 async def _read(
     session: AsyncSession,
     project_id: uuid.UUID,
     slug: str,
-    after: int,
-    limit: int,
+    window: tuple[int, int],
     include: LabelStates,
     with_vectors: bool,
+    selection: SendSelection | None,
 ) -> SourcePage:
-    rows = await combine_reads.source_photo_rows(session, project_id, after=after, limit=limit)
+    rows, last, exhausted = await _photo_rows(session, project_id, window, selection)
     if not rows:
-        return SourcePage((), after, True)
+        return SourcePage((), last, exhausted)
     unhashed = next((r for r in rows if r.content_sha256 is None), None)
     if unhashed is not None:
         raise CombineSourceError(
@@ -256,8 +263,11 @@ async def _read(
             f"project '{slug}' photo {to_wire(unhashed.image_id)} has no content hash",
         )
     keys = [r.photo_key for r in rows]
-    item_rows, states = await combine_reads.source_items(session, project_id, keys)
-    claims = await load_subject_claims_of_photos(session, keys)
+    items_wanted = selection is None or selection.include_items
+    item_rows, states = (
+        await combine_reads.source_items(session, project_id, keys) if items_wanted else ({}, [])
+    )
+    claims = await load_subject_claims_of_photos(session, keys) if states else {}
     live = {k: _by_crop(split_claims(cs).live) for k, cs in claims.items()}
     provenance = _group(
         list(
@@ -287,9 +297,8 @@ async def _read(
         for r in rows
     ]
     photos = [p for p in candidates if included(p, include)]
-    last = rows[-1].photo_key
     if not photos:
-        return SourcePage((), last, len(rows) < limit)
+        return SourcePage((), last, exhausted)
     photo_keys = [p.photo_key for p in photos]
     kept = [i for p in photos for i in p.items]
     results = await combine_reads.result_rows(session, project_id, [i.keys.item_key for i in kept])
@@ -308,7 +317,24 @@ async def _read(
     vectors: dict[Target, SourceVectors] = {}
     if with_vectors:
         vectors = await _vectors(session, project_id, list(full.values()), photo_keys)
-    return SourcePage(tuple(photos), last, len(rows) < limit, vectors)
+    return SourcePage(tuple(photos), last, exhausted, vectors)
+
+
+async def _photo_rows(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    window: tuple[int, int],
+    selection: SendSelection | None,
+) -> tuple[list[Any], int, bool]:
+    """``(the photo rows of the page, the last key READ, no page is left)``."""
+    after, limit = window
+    if selection is None:
+        rows = await combine_reads.source_photo_rows(session, project_id, after=after, limit=limit)
+        return rows, rows[-1].photo_key if rows else after, len(rows) < limit
+    keys, exhausted = selection.page(after, limit)
+    if not keys:
+        return [], after, True
+    return await combine_reads.source_photo_rows_of(session, project_id, keys), keys[-1], exhausted
 
 
 def _group_items(items: Sequence[SourceItem]) -> dict[int, tuple[SourceItem, ...]]:

@@ -17,7 +17,6 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config.projects import is_valid_slug
 from src.db.repos import combine_reads
 from src.db.repos.fold_load import load_registry
 from src.db.repos.photo_provenance import provenance_of_photos_statement
@@ -38,6 +37,7 @@ from src.services.projects.combine.models import (
 from src.services.projects.combine.page_plan import probe_of
 from src.services.projects.combine.source import CombineSourceError, read_page, split_and_negatives
 from src.services.projects.combine.storage import KeyPlan, byte_cost, target_key
+from src.services.projects.combine.target import slug_problem
 from src.services.projects.combine.warnings import embedding_model_mismatch, region_profiles_differ
 
 
@@ -198,19 +198,13 @@ async def check_target(
     """Target-side errors and warnings: the slug."""
     from src.services.projects.registry import get_project_registry
 
-    errors: list[CombineIssue] = []
-    warnings: list[CombineIssue] = []
     slug = request.target.slug
-    if not is_valid_slug(slug):
-        errors.append(CombineIssue(code='slug_invalid', message=f"'{slug}' is not a valid slug"))
-        return errors, warnings
     registry = get_project_registry()
     await registry.ensure_fresh()
-    if registry.get(slug) is not None or slug in registry.retired_slugs():
-        code = 'slug_retired' if slug in registry.retired_slugs() else 'slug_taken'
-        errors.append(CombineIssue(code=code, message=f"'{slug}' cannot be used"))
-        return errors, warnings
-    return errors, warnings
+    problem = slug_problem(
+        slug, taken=registry.get(slug) is not None, retired=slug in registry.retired_slugs()
+    )
+    return ([] if problem is None else [problem]), []
 
 
 # ------------------------------------------------------------------ analysis

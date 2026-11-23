@@ -4,7 +4,7 @@ vi.mock('$lib/api_librarySend', () => ({ postSendToProject: vi.fn() }));
 vi.mock('$lib/jobs/followJob', () => ({ followJob: vi.fn() }));
 import { postSendToProject } from '$lib/api_librarySend';
 import { followJob } from '$lib/jobs/followJob';
-import { sendParts, sumAnswers } from '$lib/library/sendToProject';
+import { combinedStatus, sendParts, sumAnswers } from '$lib/library/sendToProject';
 
 const part = (n: string) => ({ image_ids: [n], filter: null, buckets: null });
 const answer = (over: Record<string, unknown> = {}) => ({
@@ -43,6 +43,15 @@ describe('sumAnswers', () => {
       { class_name: 'dog', count: 3 },
       { class_name: 'cat', count: 4 },
     ]);
+  });
+});
+
+describe('combinedStatus', () => {
+  it('is running while any part runs, then queued, else the first status', () => {
+    expect(combinedStatus(['queued', 'running'])).toBe('running');
+    expect(combinedStatus(['completed', 'queued'])).toBe('queued');
+    expect(combinedStatus(['completed', 'failed'])).toBe('completed');
+    expect(combinedStatus([])).toBe('queued');
   });
 });
 
@@ -100,7 +109,7 @@ describe('sendParts', () => {
     expect(targets).toEqual([target, { slug: 'street-signs' }]);
   });
 
-  it('says what the job says when a copy fails, and copies no further', async () => {
+  it('says what the first failed job says when a copy fails', async () => {
     vi.mocked(postSendToProject).mockResolvedValue(
       answer({ dry_run: false, job_id: 'j' }),
     );
@@ -111,7 +120,21 @@ describe('sendParts', () => {
     } as never);
     const sent = await sendParts([part('a'), part('b')], { slug: 'cars' }, true, vi.fn());
     expect(sent).toEqual({ ok: false, message: 'The target project ran out of room.' });
-    expect(followJob).toHaveBeenCalledTimes(1);
+    expect(followJob).toHaveBeenCalledTimes(2);
+  });
+
+  it('follows every job together and reports one combined status', async () => {
+    vi.mocked(postSendToProject)
+      .mockResolvedValueOnce(answer({ dry_run: false, job_id: 'j1' }))
+      .mockResolvedValueOnce(answer({ dry_run: false, job_id: 'j2' }));
+    vi.mocked(followJob).mockImplementation(async (id, opts) => {
+      opts?.onUpdate?.({ status: id === 'j1' ? 'running' : 'queued' } as never);
+      return job({});
+    });
+    const seen: string[] = [];
+    await sendParts([part('a'), part('b')], { slug: 'cars' }, true, (s) => seen.push(s));
+    expect(seen).toEqual(['running', 'running']);
+    expect(vi.mocked(postSendToProject)).toHaveBeenCalledTimes(2);
   });
 
   it('shows the served reason when the server refuses to start', async () => {

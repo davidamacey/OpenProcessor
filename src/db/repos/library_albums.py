@@ -1,0 +1,209 @@
+"""Albums: their rows, the page of the album list, the members and their positions.
+
+Every function takes a session inside ``project_tx`` and never commits. An album is an entity of kind
+``album`` (``entity_state`` folds its title, description, cover and sort from claims); a photo in it is a
+``membership_state`` row of subject kind ``photo`` whose ``position`` is the person's order. Reads are by
+set or by keyset on an index: the list on ``ix_entity_state_list`` (project, kind, member count, key),
+a member by the primary key of ``membership_state``, and the order of the members, their first, last and
+neighbours on ``ix_membership_state_position`` (album, position, photo).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import ARRAY, BigInteger, bindparam, text
+
+from src.domain.wire_ids import to_wire
+
+
+if TYPE_CHECKING:
+    import decimal
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+_KEYS = ARRAY(BigInteger())
+# The cover is the person's pick, else the album's first photo in the person's order that the
+# library shows (a lateral probe of ix_membership_state_position, then the photo by its key).
+_ROWS = """SELECT es.entity_key, e.entity_id, es.name, es.description, es.sort, es.member_count,
+       es.revision, es.hidden, es.state, es.merged_into, COALESCE(cp.image_id, first.image_id) AS cover
+FROM {source} es
+JOIN entities e ON e.entity_key = es.entity_key
+LEFT JOIN photos cp ON cp.photo_key = es.cover_photo_key
+LEFT JOIN LATERAL (
+  SELECT p.image_id FROM membership_state m
+  JOIN photo_state s ON s.photo_key = m.subject_key AND s.project_id = es.project_id
+  JOIN photos p ON p.photo_key = m.subject_key
+  WHERE m.entity_key = es.entity_key AND m.subject_kind = 'photo'
+    AND s.trashed_at IS NULL AND NOT s.hidden
+  ORDER BY m.position, m.subject_key LIMIT 1
+) first ON true"""
+_BY_KEYS = text(
+    _ROWS.format(source='entity_state') + " WHERE es.entity_key = ANY(:keys) AND es.kind = 'album'"
+).bindparams(bindparam('keys', type_=_KEYS))
+_LIVE = (
+    "es.project_id = :project AND es.kind = 'album' AND es.merged_into IS NULL "
+    "AND es.state = 'active' AND NOT es.hidden"
+)
+_PAGE_AFTER = (
+    ' AND (es.member_count < :count OR (es.member_count = :count AND es.entity_key > :key))'
+)
+
+_MEMBERS = text(
+    """SELECT subject_key, position FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND source = 'human'
+  AND subject_key = ANY(:keys)"""
+).bindparams(bindparam('keys', type_=_KEYS))
+_MEMBER_PAGE = text(
+    """SELECT subject_key FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND subject_key > :after
+ORDER BY subject_key LIMIT :limit"""
+)
+# the first and the last member in the person's order (ix_membership_state_position, either way)
+_ENDS = {
+    'first': text(
+        """SELECT position FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
+  AND subject_key <> ALL(:moved)
+ORDER BY position, subject_key LIMIT 1"""
+    ),
+    'last': text(
+        """SELECT position FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
+  AND subject_key <> ALL(:moved)
+ORDER BY position DESC, subject_key DESC LIMIT 1"""
+    ),
+}
+_NEXT = text(
+    """SELECT position FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
+  AND (position, subject_key) > (:position, :key) AND subject_key <> ALL(:moved)
+ORDER BY position, subject_key LIMIT 1"""
+)
+# every positioned member in the person's order (ix_membership_state_position, no sort); a renumbering
+# reads the whole album once, ints only
+_IN_ORDER = text(
+    """SELECT subject_key, position FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
+ORDER BY position, subject_key"""
+)
+
+
+@dataclass(frozen=True)
+class AlbumRow:
+    entity_key: int
+    entity_id: str
+    name: str | None
+    description: str | None
+    sort: str | None
+    member_count: int
+    revision: int
+    hidden: bool
+    state: str
+    merged_into: int | None
+    cover: str | None
+    """The wire id of the cover photo, ``None`` for an empty album."""
+
+    @property
+    def visible(self) -> bool:
+        return not self.hidden and self.state == 'active' and self.merged_into is None
+
+
+def _row(r: Any) -> AlbumRow:
+    return AlbumRow(
+        r.entity_key,
+        str(r.entity_id),
+        r.name,
+        r.description,
+        r.sort,
+        r.member_count,
+        r.revision,
+        r.hidden,
+        r.state,
+        r.merged_into,
+        None if r.cover is None else to_wire(r.cover),
+    )
+
+
+async def album_rows(session: AsyncSession, keys: Sequence[int]) -> dict[int, AlbumRow]:
+    """The albums among ``keys`` (an entity of another kind is absent); one read for the set."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    return {r.entity_key: _row(r) for r in await session.execute(_BY_KEYS, {'keys': wanted})}
+
+
+async def album_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    after: tuple[int, int] | None,
+    limit: int,
+) -> list[AlbumRow]:
+    """The live albums, most photos first then oldest key first (``ix_entity_state_list``), after the
+    cursor's ``(member count, key)``; at most ``limit`` rows (the caller asks one more to know whether
+    a page follows). The cover is read for the page's rows only."""
+    params: dict[str, Any] = {'project': project, 'limit': limit}
+    more = ''
+    if after is not None:
+        params['count'], params['key'] = after
+        more = _PAGE_AFTER
+    inner = (
+        f'(SELECT es0.* FROM entity_state es0 WHERE {_LIVE.replace("es.", "es0.")}{more.replace("es.", "es0.")} '  # nosec B608  constant fragments; values are bound
+        'ORDER BY es0.member_count DESC, es0.entity_key LIMIT :limit)'
+    )
+    sql = _ROWS.format(source=inner) + ' ORDER BY es.member_count DESC, es.entity_key'  # nosec B608  constant fragments
+    return [_row(r) for r in await session.execute(text(sql), params)]
+
+
+async def member_positions(
+    session: AsyncSession, album: int, photo_keys: Sequence[int]
+) -> dict[int, decimal.Decimal | None]:
+    """The photos among ``photo_keys`` a person put in the album, with their positions (the primary
+    key of ``membership_state``)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(_MEMBERS, {'album': album, 'keys': wanted})
+    return {r.subject_key: r.position for r in rows}
+
+
+async def member_keys_after(session: AsyncSession, album: int, after: int, limit: int) -> list[int]:
+    """Up to ``limit`` member photo keys above ``after``, ascending (the primary key): the walk of an
+    album's delete."""
+    rows = await session.execute(_MEMBER_PAGE, {'album': album, 'after': after, 'limit': limit})
+    return [r.subject_key for r in rows]
+
+
+async def end_position(
+    session: AsyncSession, album: int, end: str, moved: Sequence[int] = ()
+) -> decimal.Decimal | None:
+    """The position of the album's ``first`` or ``last`` member in the person's order, leaving out the
+    photos ``moved``; ``None`` when no other member has one."""
+    row = await session.execute(_ENDS[end], {'album': album, 'moved': sorted(set(moved))})
+    return row.scalar_one_or_none()
+
+
+async def position_after(
+    session: AsyncSession,
+    album: int,
+    position: decimal.Decimal,
+    photo_key: int,
+    moved: Sequence[int],
+) -> decimal.Decimal | None:
+    """The position of the first member after ``(position, photo_key)`` in the person's order,
+    leaving out the photos ``moved``; ``None`` when it is the last."""
+    row = await session.execute(
+        _NEXT,
+        {'album': album, 'position': position, 'key': photo_key, 'moved': sorted(set(moved))},
+    )
+    return row.scalar_one_or_none()
+
+
+async def members_in_order(session: AsyncSession, album: int) -> list[tuple[int, decimal.Decimal]]:
+    """Every member of the album that has a position, as ``(photo key, position)`` in the person's
+    order. The whole album: only a renumbering reads it (one statement, ints only)."""
+    rows = await session.execute(_IN_ORDER, {'album': album})
+    return [(r.subject_key, r.position) for r in rows]

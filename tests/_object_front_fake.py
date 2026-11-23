@@ -96,6 +96,12 @@ class ObjectFront(FrontCalls):
             out.append(KeptFile(python_key(kept), len(data), True))
         return out
 
+    async def originals_present(
+        self, _project_key: int, keys: Sequence[str]
+    ) -> list[bool | PhotoPathError]:
+        # a Python key is ``store/<front key>``; the front's store is the folder ``keep`` writes into
+        return [self.store_dir.joinpath(*key.split('/')[1:]).is_file() for key in keys]
+
 
 def install_object_front(
     objects: FakeObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, project_key: int = 12
@@ -103,12 +109,13 @@ def install_object_front(
     """A local store under ``tmp_path`` (``OP_STORAGE_URL``) and a front over ``objects``; every
     caller of ``get_photo_path_client`` gets the front and the bound project has ``project_key``."""
     from src.clients import photo_path
-    from src.services.curation import object_ingest
+    from src.services.curation import ingest_index, object_ingest
 
     store_dir = tmp_path / 'store'
     store_dir.mkdir()
     monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_dir}')
     front = ObjectFront(objects, store_dir, project_key)
     monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+    monkeypatch.setattr(ingest_index, 'get_photo_path_client', lambda: front)
     monkeypatch.setattr(object_ingest, 'current_project_key', lambda: project_key)
     return front

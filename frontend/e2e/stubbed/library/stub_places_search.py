@@ -328,8 +328,8 @@ def serve_map(
         )
         return 200, body, 'application/geo+json'
 
-    stub.on('GET', r'/map$', (200, meta))
-    stub.on('GET', r'/map/cells(\?|$)', cells)
+    stub.on('GET', r'/library/map$', (200, meta))
+    stub.on('GET', r'/library/map/cells(\?|$)', cells)
     stub.page.route(
         '**/__tiles/**',
         lambda route, _r: route.fulfill(status=200, content_type='image/gif', body=TRANSPARENT_GIF),

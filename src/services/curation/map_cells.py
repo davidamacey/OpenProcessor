@@ -74,12 +74,34 @@ async def map_meta(
             if totals.located and policy != 'drop'
             else None
         )
+    return meta_of(
+        policy,
+        totals.located,
+        totals.unlocated,
+        extent,
+        tile_url=tile_url,
+        tile_attribution=tile_attribution,
+    )
+
+
+def meta_of(
+    policy: str,
+    located: int,
+    unlocated: int,
+    extent: tuple[float, float, float, float] | None,
+    *,
+    tile_url: str,
+    tile_attribution: str,
+) -> MapMeta:
+    """The page's gate from the counts and the extent of the positions: nothing is available under
+    ``drop`` (every photo counts as without a position) or without one. Shared by the workspace map
+    and the library map."""
     if policy == 'drop':
         return MapMeta(
             available=False,
             location_policy='drop',
             n_located=0,
-            n_without_location=totals.located + totals.unlocated,
+            n_without_location=located + unlocated,
             tile_url=tile_url,
             tile_attribution=tile_attribution,
             max_zoom=0,
@@ -90,10 +112,10 @@ async def map_meta(
         else GeoBox(west=extent[0], south=extent[1], east=extent[2], north=extent[3])
     )
     return MapMeta(
-        available=totals.located > 0,
+        available=located > 0,
         location_policy=cast('Literal["drop", "store_coarse", "store"]', policy),
-        n_located=totals.located,
-        n_without_location=totals.unlocated,
+        n_located=located,
+        n_without_location=unlocated,
         bounds=bounds,
         tile_url=tile_url,
         tile_attribution=tile_attribution,
@@ -101,7 +123,7 @@ async def map_meta(
     )
 
 
-def _cell_properties(
+def cell_properties(
     cell: photo_reads.MapCell, precision: int, policy: str, pins: dict[int, str], prefix: str
 ) -> MapCellProperties:
     last = 2**precision - 1
@@ -172,17 +194,41 @@ async def map_cells(
             session, [c.pin for c in kept if c.n == 1 and c.pin is not None]
         )
         located, unlocated = await _matching_counts(session, project_id, f, scope)
+    return collection_of(
+        kept,
+        precision,
+        policy,
+        pins,
+        prefix,
+        truncated=len(cells) > MAX_CELLS,
+        located=located,
+        unlocated=unlocated,
+    )
+
+
+def collection_of(
+    cells: list[photo_reads.MapCell],
+    precision: int,
+    policy: str,
+    pins: dict[int, str],
+    prefix: str,
+    *,
+    truncated: bool,
+    located: int,
+    unlocated: int,
+) -> MapCellCollection:
+    """The GeoJSON collection of ``cells`` (one Point each at its centroid)."""
     features = [
         MapCellFeature(
             geometry=MapCellGeometry(coordinates=(round(c.lon, 6), round(c.lat, 6))),
-            properties=_cell_properties(c, precision, policy, pins, prefix),
+            properties=cell_properties(c, precision, policy, pins, prefix),
         )
-        for c in kept
+        for c in cells
     ]
     return MapCellCollection(
         features=features,
         precision=precision,
-        truncated=len(cells) > MAX_CELLS,
+        truncated=truncated,
         n_located_matching=located,
         n_unlocated_matching=unlocated,
     )
@@ -212,7 +258,11 @@ __all__ = [
     'CELL_ZOOM_OFFSET',
     'MAX_CELLS',
     'MapQueryError',
+    'cell_properties',
+    'collection_of',
     'map_cells',
     'map_meta',
+    'max_precision',
+    'meta_of',
     'tile_box',
 ]
