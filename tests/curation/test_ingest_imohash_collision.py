@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import _content_fake
 import pytest
 from _content_fake import offline_file, offline_files
 
@@ -38,8 +39,8 @@ def _shared(data: bytes) -> ContentRef:
 
 @pytest.fixture(autouse=True)
 def _every_file_has_one_imohash(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The bytes a test gives are hashed by the service."""
-    monkeypatch.setattr('src.services.near_duplicates.content_key.content_ref_of', _shared)
+    """The bytes a test gives are hashed to the one shared ``imohash``."""
+    monkeypatch.setattr(_content_fake, 'content_of', _shared)
 
 
 @pytest.mark.asyncio

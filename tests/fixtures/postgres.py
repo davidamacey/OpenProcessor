@@ -393,7 +393,7 @@ def _refuse_unscoped_read(
     if match is not None and not conn.info.get(_SCOPED_KEY, False):
         msg = (
             f'unscoped read of row-level-secured table {match.group(1)!r} from {_callers()}: '
-            'open the session in project_tx, deployment_tx or core_tx. A read of an empty table '
+            'open the session in project_tx or deployment_tx. A read of an empty table '
             f'passes in PostgreSQL and fails in production.\nstatement: {statement[:300]}'
         )
         raise UnscopedReadError(msg)

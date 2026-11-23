@@ -62,16 +62,6 @@ def test_letterbox_is_timed_and_unchanged() -> None:
     assert _count('letterbox') - before == 1
 
 
-def test_file_hash_is_timed() -> None:
-    from src.services.near_duplicates.content_key import content_ref_of
-
-    data = _jpeg()
-    before, nbytes = _count('hash'), _bytes('hash')
-    assert content_ref_of(data) == content_ref_of(data)
-    assert _count('hash') - before == 2
-    assert _bytes('hash') - nbytes == 2 * len(data)
-
-
 def test_opensearch_serializer_is_timed_and_encodes_like_the_stock_one() -> None:
     from opensearchpy.serializer import JSONSerializer
 

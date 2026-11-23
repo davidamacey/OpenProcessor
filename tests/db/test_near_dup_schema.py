@@ -22,8 +22,6 @@ _RUN = (
     "CASE WHEN %s = 'building' THEN NULL ELSE now() END) RETURNING id"
 )
 _PROFILES: dict[uuid.UUID, tuple[uuid.UUID, int]] = {}
-_SHA = 'a' * 64
-_HASH = 'b' * 32
 
 
 def _run(conn, project, level='image', status='current'):
@@ -64,12 +62,11 @@ def test_only_one_building_run_per_project_and_level(conn, world) -> None:
         _run(conn, world['b'], 'image', 'building')
 
 
-def test_the_core_level_has_no_project_and_one_current_run(conn) -> None:
-    with pytest.raises(errors.CheckViolation):
+def test_a_run_needs_a_project_and_a_level_of_the_record(conn, world) -> None:
+    with pytest.raises(errors.NotNullViolation):
         _run(conn, None, 'image')
-    _run(conn, None, 'core')
-    with pytest.raises(errors.UniqueViolation, match='uq_near_dup_runs_current'):
-        _run(conn, None, 'core')
+    with pytest.raises(errors.CheckViolation, match='ck_near_dup_runs_level'):
+        _run(conn, world['a'], 'core')
 
 
 def test_groups_and_members_take_their_project_from_the_run(conn, world) -> None:
@@ -106,23 +103,6 @@ def test_one_representative_per_group(conn, world) -> None:
         conn.execute(sql, (run, 2, group))
 
 
-def test_an_imohash_may_repeat_and_a_sha256_is_stored_once_per_project(conn, world) -> None:
-    sql = (
-        'INSERT INTO image_contents (project_id, imohash, content_sha256, image_id, image_path, '
-        'size_bytes) VALUES (%s, %s, %s, %s, %s, 1) ON CONFLICT DO NOTHING RETURNING id'
-    )
-    assert conn.execute(sql, (None, _HASH, None, 'img-0', '/p')).fetchone() is not None
-    assert conn.execute(sql, (None, _HASH, None, 'dup-0', '/p')).fetchone() is not None
-    assert conn.execute(sql, (None, _HASH, _SHA, 'sha-0', '/p')).fetchone() is not None
-    assert conn.execute(sql, (None, _HASH, _SHA, 'again-0', '/p')).fetchone() is None
-    assert conn.execute(sql, (None, _HASH, None, 'img-0', '/p')).fetchone() is None
-    with pytest.raises(errors.CheckViolation):
-        conn.execute(sql, (None, 'not-a-hash', None, 'bad', '/p'))
-    # a project's photos are photos rows since 0012_ingest_cutover
-    with pytest.raises(errors.CheckViolation, match='ck_image_contents_core_only'):
-        conn.execute(sql, (world['a'], _HASH, None, 'img-1', '/p'))
-
-
 def test_a_pair_is_stored_in_order(conn, world) -> None:
     with pytest.raises(errors.CheckViolation):
         conn.execute(
@@ -154,7 +134,6 @@ def _visible(pg, table: str, kind: str, project=None) -> int:
 
 
 def test_a_project_scope_sees_only_its_rows_in_every_table(pg, conn, world) -> None:
-    _run(conn, None, 'core', 'superseded')
     for project in (world['a'], world['b']):
         run = _run(conn, project, 'image', 'superseded')
         group = conn.execute(
@@ -174,14 +153,11 @@ def test_a_project_scope_sees_only_its_rows_in_every_table(pg, conn, world) -> N
             "VALUES (%s, 'image', 9001, 'added') ON CONFLICT DO NOTHING",
             (owner,),
         )
-    # image_contents holds no project row since 0012_ingest_cutover (its CHECK)
     for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members', 'near_dup_pending'):
         total = _visible(pg, table, 'deployment')
         mine = _visible(pg, table, 'project', world['a'])
         theirs = _visible(pg, table, 'project', world['b'])
-        core = _visible(pg, table, 'core')
         assert mine + theirs <= total, table
-        assert core <= total, table
         assert mine < total, table
 
 

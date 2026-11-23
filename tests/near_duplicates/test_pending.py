@@ -6,12 +6,10 @@ import psycopg
 import pytest
 from sqlalchemy.exc import DBAPIError
 
-from src.db.repos import near_dup_pending as pending_repo
-from src.db.session import async_session_factory, core_tx, project_tx
-from src.services.near_duplicates.pending import PendingError, enqueue_core_pending, enqueue_keys
+from src.db.session import async_session_factory, project_tx
+from src.services.near_duplicates.pending import PendingError, enqueue_keys
 
 from .conftest import make_project
-from .engine import new_core_library
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -73,38 +71,3 @@ async def test_an_unknown_level_or_reason_is_refused(project) -> None:
         await _enqueue(project, 'frame', [1], 'added')
     with pytest.raises(PendingError):
         await _enqueue(project, 'item', [1], 'moved')
-
-
-async def test_core_rows_have_no_project_and_a_project_scope_cannot_write_them(pg, project) -> None:
-    lib = new_core_library(pg, {'a': [1.0, 0.0], 'b': [0.0, 1.0]})
-    a, b = lib.image_ids['a'], lib.image_ids['b']
-    async with async_session_factory()() as session, core_tx(session, 'test'):
-        assert await enqueue_core_pending(session, [b, a, a], 'added') == 2
-    async with async_session_factory()() as session, core_tx(session, 'test'):
-        await enqueue_core_pending(session, [a], 'deleted')  # the newest reason wins
-
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as c:
-        rows = c.execute(
-            'SELECT member_id, reason, project_id FROM near_dup_pending WHERE level = %s '
-            'AND member_id = ANY(%s) ORDER BY member_id',
-            ('core', [lib.keys['a'], lib.keys['b']]),
-        ).fetchall()
-    assert rows == [
-        (lib.keys['a'], 'deleted', None),
-        (lib.keys['b'], 'added', None),
-    ]
-
-    async with async_session_factory()() as session, project_tx(session, project):
-        # a project scope does not even read the core content row, so the service queues nothing
-        assert await enqueue_core_pending(session, [a], 'added') == 0
-        with pytest.raises(DBAPIError, match='row-level security'):
-            await pending_repo.enqueue_pending(session, None, 'core', [lib.keys['a']], 'added')
-        await session.rollback()
-    async with async_session_factory()() as session, core_tx(session, 'test'):
-        with pytest.raises(PendingError):
-            await enqueue_core_pending(session, [a], 'moved')
-
-
-async def test_an_image_id_with_no_content_row_enqueues_nothing(pg_registry) -> None:
-    async with async_session_factory()() as session, core_tx(session, 'test'):
-        assert await enqueue_core_pending(session, ['core-never-stored'], 'added') == 0

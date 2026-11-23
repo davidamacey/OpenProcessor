@@ -20,7 +20,6 @@ from sqlalchemy.exc import DBAPIError
 from src.db.repos import classes as repo
 from src.db.session import (
     async_session_factory,
-    core_tx,
     deployment_tx,
     project_tx,
     sync_deployment_tx,
@@ -87,8 +86,6 @@ async def test_a_read_inside_each_scope_helper_passes(bound_async_engine) -> Non
     async with factory() as session, project_tx(session, project):
         await session.execute(_PROTECTED_READ)
     async with factory() as session, deployment_tx(session, 'guard test'):
-        await session.execute(_PROTECTED_READ)
-    async with factory() as session, core_tx(session, 'guard test'):
         await session.execute(_PROTECTED_READ)
 
 

@@ -1,10 +1,9 @@
 """Near-duplicate repository: pending rows, candidate edges, runs and groups (a verdict is a
 claim, :mod:`src.db.repos.duplicate_verdicts`).
 
-Every function takes a session already inside ``project_tx`` (or ``deployment_tx`` for the core
-index) and never commits. A pending row is written before the OpenSearch write it describes:
-an extra row is harmless because the rescore is idempotent per member, a missing one would be a
-silent stale group.
+Every function takes a session already inside ``project_tx`` and never commits. A pending row is
+written before the write it describes: an extra row is harmless because the rescore is idempotent
+per member, a missing one would be a silent stale group.
 """
 
 from __future__ import annotations
@@ -17,7 +16,6 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.items import Item
 from src.db.models.near_dup import (
-    ImageContent,
     NearDupEdge,
     NearDupGroup,
     NearDupMember,
@@ -42,10 +40,6 @@ GROUP_CHUNK = 2000
 MEMBER_CHUNK = 4000
 
 
-def _same_project(column: Any, project_id: uuid.UUID | None) -> Any:
-    return column.is_(None) if project_id is None else column == project_id
-
-
 async def member_wire_ids(
     session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
 ) -> dict[int, str]:
@@ -67,33 +61,6 @@ async def member_wire_ids(
             )
         )
     return {r.key: to_wire(r.wire) for r in rows}
-
-
-async def core_keys(session: AsyncSession, image_ids: Iterable[str]) -> dict[str, int]:
-    """``image id -> image_contents.id`` of the core global index (``uq_image_contents_image``):
-    the core level's member key. An image with no content row is absent."""
-    wanted = sorted(set(image_ids))
-    if not wanted:
-        return {}
-    rows = await session.execute(
-        select(ImageContent.image_id, ImageContent.id).where(
-            ImageContent.project_id.is_(None), any_of(ImageContent.image_id, wanted)
-        )
-    )
-    return {r.image_id: r.id for r in rows}
-
-
-async def core_image_ids(session: AsyncSession, keys: Iterable[int]) -> dict[int, str]:
-    """The inverse of :func:`core_keys` (``image_contents_pkey``)."""
-    wanted = sorted(set(keys))
-    if not wanted:
-        return {}
-    rows = await session.execute(
-        select(ImageContent.id, ImageContent.image_id).where(
-            ImageContent.project_id.is_(None), any_of(ImageContent.id, wanted)
-        )
-    )
-    return {r.id: r.image_id for r in rows}
 
 
 @dataclass(frozen=True)
@@ -230,7 +197,7 @@ async def count_without_vector(
 
 async def replace_edges(
     session: AsyncSession,
-    project_id: uuid.UUID | None,
+    project_id: uuid.UUID,
     level: str,
     space: str,
     member_ids: Sequence[int],
@@ -241,7 +208,7 @@ async def replace_edges(
         ids = member_ids[start : start + EDGE_CHUNK]
         await session.execute(
             delete(NearDupEdge).where(
-                _same_project(NearDupEdge.project_id, project_id),
+                NearDupEdge.project_id == project_id,
                 NearDupEdge.level == level,
                 NearDupEdge.space == space,
                 or_(NearDupEdge.a_id.in_(ids), NearDupEdge.b_id.in_(ids)),
@@ -271,12 +238,10 @@ async def replace_edges(
         )
 
 
-async def clear_edges(
-    session: AsyncSession, project_id: uuid.UUID | None, level: str, space: str
-) -> None:
+async def clear_edges(session: AsyncSession, project_id: uuid.UUID, level: str, space: str) -> None:
     await session.execute(
         delete(NearDupEdge).where(
-            _same_project(NearDupEdge.project_id, project_id),
+            NearDupEdge.project_id == project_id,
             NearDupEdge.level == level,
             NearDupEdge.space == space,
         )
@@ -285,7 +250,7 @@ async def clear_edges(
 
 async def load_edges(
     session: AsyncSession,
-    project_id: uuid.UUID | None,
+    project_id: uuid.UUID,
     level: str,
     space: str,
     *,
@@ -294,7 +259,7 @@ async def load_edges(
 ) -> list[tuple[int, int, float]]:
     """Stored edges at or above ``min_score``; with ``touching``, only those with an endpoint in it."""
     base = and_(
-        _same_project(NearDupEdge.project_id, project_id),
+        NearDupEdge.project_id == project_id,
         NearDupEdge.level == level,
         NearDupEdge.space == space,
         NearDupEdge.score >= min_score,
@@ -320,7 +285,7 @@ async def load_edges(
 @dataclass(frozen=True)
 class RunRow:
     id: uuid.UUID
-    project_id: uuid.UUID | None
+    project_id: uuid.UUID
     level: str
     mode: str
     status: str
@@ -349,12 +314,10 @@ def _run_row(r: NearDupRun) -> RunRow:
     )  # fmt: skip
 
 
-async def current_run(
-    session: AsyncSession, project_id: uuid.UUID | None, level: str
-) -> RunRow | None:
+async def current_run(session: AsyncSession, project_id: uuid.UUID, level: str) -> RunRow | None:
     row = await session.scalar(
         select(NearDupRun).where(
-            _same_project(NearDupRun.project_id, project_id),
+            NearDupRun.project_id == project_id,
             NearDupRun.level == level,
             NearDupRun.status == 'current',
         )
@@ -370,7 +333,7 @@ async def get_run(session: AsyncSession, run_id: uuid.UUID) -> RunRow | None:
 async def start_run(
     session: AsyncSession,
     *,
-    project_id: uuid.UUID | None,
+    project_id: uuid.UUID,
     level: str,
     mode: str,
     job_id: uuid.UUID | None,
@@ -399,11 +362,11 @@ async def start_run(
     return run.id
 
 
-async def discard_building(session: AsyncSession, project_id: uuid.UUID | None, level: str) -> int:
+async def discard_building(session: AsyncSession, project_id: uuid.UUID, level: str) -> int:
     """Delete the unfinished run a dead attempt left; the unique index allows one per level."""
     result = await session.execute(
         delete(NearDupRun).where(
-            _same_project(NearDupRun.project_id, project_id),
+            NearDupRun.project_id == project_id,
             NearDupRun.level == level,
             NearDupRun.status == 'building',
         )
@@ -521,13 +484,12 @@ async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str
     """Make ``run`` the one ``current`` run of its (project, level).
 
     The partial unique index makes two current runs impossible; the old one is superseded first
-    inside the same transaction. Readers join the members of the current run; only the core level
-    projects its run to the core index (``projection.apply_run``).
+    inside the same transaction. Readers join the members of the current run.
     """
     await session.execute(
         update(NearDupRun)
         .where(
-            _same_project(NearDupRun.project_id, run.project_id),
+            NearDupRun.project_id == run.project_id,
             NearDupRun.level == run.level,
             NearDupRun.status == 'current',
         )
@@ -538,13 +500,13 @@ async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str
 
 
 async def prune_runs(
-    session: AsyncSession, project_id: uuid.UUID | None, level: str, keep_superseded: int
+    session: AsyncSession, project_id: uuid.UUID, level: str, keep_superseded: int
 ) -> int:
     """Delete superseded runs beyond the newest ``keep_superseded`` (cascade: groups, members)."""
     old = (
         select(NearDupRun.id)
         .where(
-            _same_project(NearDupRun.project_id, project_id),
+            NearDupRun.project_id == project_id,
             NearDupRun.level == level,
             NearDupRun.status.in_(('superseded', 'failed')),
         )
@@ -555,62 +517,12 @@ async def prune_runs(
     return result.rowcount  # type: ignore[attr-defined,no-any-return]
 
 
-@dataclass(frozen=True)
-class MemberState:
-    """What a member shows on the index: its group lineage, role, group size and cosine to the
-    representative, per purpose."""
-
-    lineage_id: uuid.UUID
-    is_representative: bool
-    group_size: int
-    cosine_to_rep: float
-
-
-async def member_states(
-    session: AsyncSession, run_id: uuid.UUID
-) -> dict[tuple[str, int], MemberState]:
-    """``(purpose, member_id) -> state`` for every grouped member of one run."""
-    rows = await session.execute(
-        select(
-            NearDupMember.purpose,
-            NearDupMember.member_id,
-            NearDupGroup.lineage_id,
-            NearDupMember.is_representative,
-            NearDupGroup.member_count,
-            NearDupMember.cosine_to_rep,
-        )
-        .join(NearDupGroup, NearDupGroup.id == NearDupMember.group_id)
-        .where(NearDupMember.run_id == run_id)
-    )
-    return {
-        (r.purpose, r.member_id): MemberState(
-            r.lineage_id, r.is_representative, r.member_count, float(r.cosine_to_rep)
-        )
-        for r in rows
-    }
-
-
-async def parent_member_states(
-    session: AsyncSession, run_id: uuid.UUID, mode: str
-) -> dict[tuple[str, int], MemberState] | None:
-    """The parent run's member states for an incremental run; ``None`` for a full run, whose
-    projection rewrites everything and removes what is stale."""
-    if mode != 'incremental':
-        return None
-    parent_id = await session.scalar(
-        select(NearDupRun.parent_run_id).where(NearDupRun.id == run_id)
-    )
-    return None if parent_id is None else await member_states(session, parent_id)
-
-
-async def pending_count(session: AsyncSession, project_id: uuid.UUID | None, level: str) -> int:
+async def pending_count(session: AsyncSession, project_id: uuid.UUID, level: str) -> int:
     return int(
         await session.scalar(
             select(func.count())
             .select_from(NearDupPending)
-            .where(
-                _same_project(NearDupPending.project_id, project_id), NearDupPending.level == level
-            )
+            .where(NearDupPending.project_id == project_id, NearDupPending.level == level)
         )
         or 0
     )

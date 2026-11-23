@@ -45,28 +45,6 @@ def test_search_result_accepts_identical_vector_score():
     assert SearchResult(image_id='a', score=rows[0]['score']).score == 1.0
 
 
-def test_near_duplicate_candidate_accepts_identical_vector():
-    vec = np.random.default_rng(0).normal(size=(3, 512)).astype(np.float32)[2]
-    unit = candidates.unit_rows([vec])[0]
-    stored = vec.tolist()
-    hit = {'_id': 'b', '_source': {'global_embedding': stored}}
-    client = _Client([hit])
-    members = {'a': unit}
-    edges = asyncio.run(
-        candidates.knn_edges(
-            cast('AsyncOpenSearch', client),
-            index='i',
-            field='global_embedding',
-            members=members,
-            k=1,
-            min_cosine=0.9,
-        )
-    )
-    assert edges
-    cosine = edges[0][2]
-    assert cosine <= 1.0
-
-
 def test_exact_edges_clamped(monkeypatch):
     class _Index:
         def add(self, mat):

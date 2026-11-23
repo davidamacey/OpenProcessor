@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from contextlib import AbstractAsyncContextManager
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.services.near_duplicates.plan import LevelPlan
@@ -30,30 +29,17 @@ type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
-class CoreSource:
-    """Where the core level reads its vectors and projects its groups: the core global index."""
-
-    client: AsyncOpenSearch
-    index: str
-    field: str
-
-
-@dataclass(frozen=True)
 class Env:
-    """Everything a run needs: how to open a scoped session, the plan, and where vectors come from.
+    """Everything a run needs: how to open a scoped session, the project, the plan and the profile.
 
-    A project level reads the record (its space's vector table, ``plan.vector_table``) and needs no
-    search client. The core level has no project and no profile (``None`` for both): its session is
-    a core or deployment scope, its plan is :func:`~src.services.near_duplicates.plan.core_plan`
-    and ``core`` names the core global index; only :func:`core_group.core_env` sets it.
+    A level reads the record (its space's vector table, ``plan.vector_table``).
     """
 
     scope: SessionScope
-    project_id: uuid.UUID | None
-    profile: ActiveProfile | None
+    project_id: uuid.UUID
+    profile: ActiveProfile
     plan: LevelPlan
     job_id: uuid.UUID | None
-    core: CoreSource | None = None
 
 
 @dataclass(frozen=True)
@@ -106,7 +92,7 @@ async def write_and_flip(
             mode=mode,
             job_id=env.job_id,
             parent_run_id=parent_run_id,
-            profile=None if env.profile is None else (env.profile.config_id, env.profile.revision),
+            profile=(env.profile.config_id, env.profile.revision),
             params=env.plan.params,
             space=env.plan.space_key,
             algorithm_version=rules.ALGORITHM_VERSION,
@@ -119,17 +105,15 @@ async def write_and_flip(
         await repo.prune_runs(session, env.project_id, env.plan.level, rules.KEPT_SUPERSEDED_RUNS)
         if env.plan.is_item:
             # After every run row: the absorb's item locks come last (lock order, absorb's doc).
-            assert env.project_id is not None  # an item run is always a project run
             counters['holdout_absorbed'] = await absorb(
                 session, project_id=env.project_id, run_id=run_id, leak=leak
             )
             if counters['holdout_absorbed']:
                 await repo.finish_run(session, run_id, counters, status='current')
-        if env.project_id is not None:  # a core run has no project stream to publish on
-            await apublish(
-                'near_dup.run',
-                {'run_id': str(run_id), 'level': env.plan.level, 'mode': mode, **counters},
-                project=env.project_id,
-                session=session,
-            )
+        await apublish(
+            'near_dup.run',
+            {'run_id': str(run_id), 'level': env.plan.level, 'mode': mode, **counters},
+            project=env.project_id,
+            session=session,
+        )
     return RunSummary(run_id=run_id, **counters)

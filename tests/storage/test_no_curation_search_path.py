@@ -55,12 +55,7 @@ BANNED_CALLS = frozenset(
 )
 BANNED_NAMES = frozenset({'TickOpenSearch', 'tick_opensearch'})
 
-ALLOWED: dict[str, str] = {
-    'scripts/purge_face_data.py': 'core global index, removed by chapter 4 lane K3',
-    'scripts/purge_ocr_data.py': 'core global index, removed by chapter 4 lane K3',
-    'src/services/near_duplicates/core_group.py': 'core global index, removed by chapter 4 lane K3',
-    'src/tasks/near_dup_core.py': 'core global index, removed by chapter 4 lane K3',
-}
+ALLOWED: dict[str, str] = {}
 
 
 def _in_module(module: str, banned: str) -> bool:

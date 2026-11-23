@@ -6,8 +6,7 @@ photo is its content-derived ``image_id`` (32 hex digits); the repository conver
 
 The duplicate check of ingest is the unique key itself: ``insert_photos`` answers the photos it
 stored, and a photo that already existed is absent from the answer (``ON CONFLICT DO NOTHING``).
-The sorted advisory locks on the imohash (#358) live here, rank 3 of the lock order; the core API's
-content key (``image_contents``) imports them back, so there is one copy. The locks on a stored
+The sorted advisory locks on the imohash (#358) live here, rank 3 of the lock order. The locks on a stored
 original's SHA-256 (class ``LIBRARY_ORIGINAL_HASH``) follow them, before any row lock.
 """
 
@@ -63,7 +62,6 @@ __all__ = [
     'known_source_identifiers_statement',
     'load_photos',
     'located_captures',
-    'lock_imohash',
     'lock_imohashes',
     'lock_original_hashes',
     'photo_added_since',
@@ -240,23 +238,15 @@ async def photo_names(
     return {key: (identifier, storage) for key, identifier, storage in rows.all()}
 
 
-def _lock_key(project_id: uuid.UUID | None, imohash: str) -> str:
-    return f'image_contents:{project_id}:{imohash}'
-
-
-async def lock_imohash(session: AsyncSession, project_id: uuid.UUID | None, imohash: str) -> None:
-    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash), held to the end of the
-    transaction. Two imohashes that share a hashed key only wait for each other."""
-    await session.execute(
-        text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),
-        {'key': _lock_key(project_id, imohash)},
-    )
+def _lock_key(project_id: uuid.UUID, imohash: str) -> str:
+    return f'imohash:{project_id}:{imohash}'
 
 
 async def lock_imohashes(
-    session: AsyncSession, project_id: uuid.UUID | None, imohashes: Sequence[str]
+    session: AsyncSession, project_id: uuid.UUID, imohashes: Sequence[str]
 ) -> None:
-    """:func:`lock_imohash` for every ``imohash``, taken one after the other in the order given
+    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash) for every ``imohash``, held to the end of the
+    transaction (two imohashes that share a hashed key only wait for each other), taken one after the other in the order given
     (callers pass them sorted, so two transactions that take several locks never wait on each
     other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks").
 

@@ -5,16 +5,16 @@ that names its members by wire id calls (curation ingest, re-embed, deletes, dat
 combine): the wire ids become member keys here, in one read; a wire id with no record row has no
 member to mark and is skipped. ``enqueue_keys`` takes the keys a writer already holds (a verdict,
 the item chain). The call goes
-before the OpenSearch write it describes: if the write then fails, the extra row costs one
-idempotent rescore; if the row were written after, a crash between the two would leave a stale
-group nobody knows about.
+before the write it describes: if the write then fails, the extra row costs one idempotent
+rescore; if the row were written after, a crash between the two would leave a stale group nobody
+knows about.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.db.repos import items, near_dup as repo, near_dup_pending as pending_repo, photos
+from src.db.repos import items, near_dup_pending as pending_repo, photos
 from src.db.session import async_session_factory, project_tx
 from src.domain import near_dup as rules
 from src.services.config_store.bound_project import bound_project_id
@@ -73,19 +73,6 @@ async def enqueue_pending(
     else:
         keys = await items.item_keys_by_crop_id(session, project, ids)
     return await pending_repo.enqueue_pending(session, project, level, keys.values(), reason)
-
-
-async def enqueue_core_pending(session: AsyncSession, image_ids: Iterable[str], reason: str) -> int:
-    """:func:`enqueue_pending` for the core global index: level ``core``, no project; the member
-    key is the image's content row (``image_contents.id``).
-
-    ``session`` is inside ``core_tx`` (or ``deployment_tx``): the rows belong to no project, and
-    row-level security refuses them to a project scope. The one entry point of core ingest, and
-    of the processing-plan executor when it takes core ingest over.
-    """
-    _check(rules.CORE, reason)
-    keys = await repo.core_keys(session, image_ids)
-    return await pending_repo.enqueue_pending(session, None, rules.CORE, keys.values(), reason)
 
 
 async def enqueue_pending_bound(level: str, member_ids: Iterable[str], reason: str) -> int:

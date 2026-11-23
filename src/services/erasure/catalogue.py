@@ -113,7 +113,6 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('holdout_near_dup_moves', 'item_id', 'explicit', 'items'),
     Entry('near_dup_pending', 'member_id', 'explicit'),
     Entry('ingest_source_files', 'image_id', 'explicit'),
-    Entry('image_contents', 'image_id', 'explicit'),
     Entry('job_items', 'item_id', 'explicit'),
     # a claim that names a photo only through a wire id (a duplicate verdict's second member)
     Entry('claims', 'subject_pair_id', 'explicit'),

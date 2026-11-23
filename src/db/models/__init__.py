@@ -104,7 +104,6 @@ from src.db.models.library import (
 )
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
-    ImageContent,
     NearDupEdge,
     NearDupGroup,
     NearDupMember,
@@ -205,7 +204,6 @@ __all__ = [
     'GpuReservation',
     'HoldoutFreeze',
     'HoldoutNearDupMove',
-    'ImageContent',
     'IngestSource',
     'IngestSourceFile',
     'Item',

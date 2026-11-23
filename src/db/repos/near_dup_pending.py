@@ -7,7 +7,7 @@ takes a session already inside the scope that owns the rows and never commits.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -25,17 +25,13 @@ if TYPE_CHECKING:
 CHUNK = 4000
 
 
-def same_project(column: Any, project_id: uuid.UUID | None) -> Any:
-    return column.is_(None) if project_id is None else column == project_id
-
-
 # 4 bound values per row against the 32767 parameter limit of the wire protocol.
 PENDING_CHUNK = 2000
 
 
 async def enqueue_pending(
     session: AsyncSession,
-    project_id: uuid.UUID | None,
+    project_id: uuid.UUID,
     level: str,
     member_ids: Iterable[int],
     reason: str,
@@ -75,7 +71,7 @@ class ClaimedMember:
 
 
 async def claim_pending(
-    session: AsyncSession, project_id: uuid.UUID | None, level: str, job_id: uuid.UUID, limit: int
+    session: AsyncSession, project_id: uuid.UUID, level: str, job_id: uuid.UUID, limit: int
 ) -> list[ClaimedMember]:
     """Claim the oldest pending rows of one (project, level) for ``job_id`` with ``SKIP LOCKED``.
 
@@ -84,7 +80,7 @@ async def claim_pending(
     """
     oldest = (
         select(NearDupPending.id)
-        .where(same_project(NearDupPending.project_id, project_id), NearDupPending.level == level)
+        .where(NearDupPending.project_id == project_id, NearDupPending.level == level)
         .order_by(NearDupPending.enqueued_at, NearDupPending.id)
         .limit(limit)
         .with_for_update(skip_locked=True)

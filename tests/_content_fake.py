@@ -1,5 +1,5 @@
-"""Stand-ins for the exact-content table (in memory, for the offline tier), for the Rust front's
-photo calls (over real files) and for the mounted photo roots of a deployment (``OfflinePhotos``)."""
+"""Stand-ins for the Rust front's photo calls (over real files) and for the mounted photo roots of a
+deployment (``OfflinePhotos``)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from src.clients import photo_path
 from src.clients.photo_path import Fingerprint, PhotoPathError, file_key
 from src.domain.capture_metadata import unknown_capture
 from src.domain.content_ref import ContentRef, PhotoFile
-from src.services.near_duplicates.content_key import CoreClaims, Verdict
 
 
 if TYPE_CHECKING:
@@ -22,71 +21,6 @@ if TYPE_CHECKING:
     import pytest
 
     from src.domain.capture_metadata import CaptureMetadata
-    from src.services.near_duplicates.content_key import CoreEntry
-
-
-class ContentRows:
-    """One test's rows with the bound calls the code makes.
-
-    ``rows`` maps a key to an image id: the ``imohash`` of the first image with it, and the
-    SHA-256 of a file that collided with a stored ``imohash``. A row seeded by a test has no
-    content, so a file with its ``imohash`` is a duplicate of it; a row a claim wrote keeps the
-    file's content, so the comparison the real key makes by SHA-256 happens here too.
-    """
-
-    def __init__(self) -> None:
-        self.rows: dict[str, str] = {}
-        self.files: dict[str, ContentRef] = {}
-        self.core_rows: dict[str, tuple[str, str, ContentRef | None]] = {}
-        """The core index's rows: key to ``(image id, path, content)``; a row a test seeds has no
-        content, so a file with its ``imohash`` is a duplicate of it."""
-
-    def _decide(self, content: ContentRef) -> Verdict:
-        holder = self.rows.get(content.imohash)
-        if holder is None:
-            return Verdict(None, content.imohash, content.sha256)
-        stored = self.files.get(holder)
-        sha = content.sha256
-        if stored is None or stored.sha256 == sha:
-            return Verdict(holder, content.imohash, sha)
-        return Verdict(self.rows.get(sha), sha, sha)
-
-    def _core_decide(self, content: ContentRef) -> Verdict:
-        held = self.core_rows.get(content.imohash)
-        if held is None:
-            return Verdict(None, content.imohash, content.sha256)
-        if held[2] is None or held[2].sha256 == content.sha256:
-            return Verdict(held[0], content.imohash, content.sha256, held[1])
-        other = self.core_rows.get(content.sha256)
-        return Verdict(
-            other[0] if other else None,
-            content.sha256,
-            content.sha256,
-            other[1] if other else None,
-        )
-
-    async def resolve_many_core(self, entries: Sequence[ContentRef]) -> list[Verdict]:
-        return [self._core_decide(content) for content in entries]
-
-    async def claim_many_core(self, entries: Sequence[CoreEntry]) -> CoreClaims:
-        duplicates: dict[str, Verdict] = {}
-        conflicts: dict[str, str] = {}
-        for entry in sorted(entries, key=lambda e: e.content.imohash):
-            verdict = self._core_decide(entry.content)
-            if verdict.holder is not None:
-                duplicates[entry.image_id] = verdict
-                continue
-            if any(row[0] == entry.image_id for row in self.core_rows.values()):
-                conflicts[entry.image_id] = f'image {entry.image_id} already holds other content'
-                continue
-            self.core_rows[verdict.key] = (entry.image_id, entry.image_path, entry.content)
-        return CoreClaims(duplicates, conflicts)
-
-    async def release_core(self, image_ids: object) -> int:
-        gone = set(image_ids)  # type: ignore[call-overload]
-        before = len(self.core_rows)
-        self.core_rows = {k: v for k, v in self.core_rows.items() if v[0] not in gone}
-        return before - len(self.core_rows)
 
 
 def _oriented_size(data: bytes) -> tuple[int, int]:
@@ -177,11 +111,9 @@ def serve_photos_from(monkeypatch: pytest.MonkeyPatch, root: Path) -> PhotoFront
     return front
 
 
-def _content_of(data: bytes) -> ContentRef:
-    """What the service itself would hash the bytes to."""
-    from src.services.near_duplicates import content_key
-
-    return content_key.content_ref_of(data)
+def content_of(data: bytes) -> ContentRef:
+    """What the service itself would hash the bytes to (a test patches this to force an ``imohash``)."""
+    return ContentRef.of_bytes(data)
 
 
 #: The root name of the keys :class:`OfflinePhotos` makes (no deployment has a root of that name).
@@ -224,7 +156,7 @@ class OfflinePhotos(FrontCalls):
         path.write_bytes(data)
         key = f'source/{OFFLINE_ROOT}/{len(self.paths)}'
         self.paths[key] = path
-        return PhotoFile(key, _content_of(data))
+        return PhotoFile(key, content_of(data))
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         real_key_path = photo_path.key_path

@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
 from _rls_seed import ids, seed_project
 from psycopg import errors
 
-from src.db import session as db_session
-from src.db.session import ScopeNotAllowedError, core_tx, sync_session_factory
 from src.domain import job_states as js
 
 
@@ -118,33 +116,6 @@ def test_a_core_job_can_be_created_under_the_core_scope_only(pg, world) -> None:
         _scope(conn, 'project', world['a'])
         with pytest.raises(errors.InsufficientPrivilege, match='row-level security'):
             conn.execute(_JOB, (uuid.uuid4(), None))
-
-
-def test_core_tx_outside_its_allowlist_raises() -> None:
-    code = compile('result = core_tx(session, "probe")', '/srv/app/src/services/rogue.py', 'exec')
-    namespace = {'__name__': 'src.services.rogue', 'core_tx': core_tx, 'session': object()}
-    with pytest.raises(ScopeNotAllowedError, match=r'src\.services\.rogue'):
-        exec(code, namespace)  # a caller frame with a chosen module name
-
-
-def test_core_tx_from_a_listed_module_opens_the_core_scope(pg_env) -> None:
-    code = compile('result = core_tx(session, "probe")', '/srv/app/src/routers/persons.py', 'exec')
-    with sync_session_factory()() as session:
-        namespace: dict[str, Any] = {
-            '__name__': 'src.routers.persons',
-            'core_tx': db_session.sync_core_tx,
-            'session': session,
-        }
-        exec(code, namespace)
-        with namespace['result']:
-            from sqlalchemy import text
-
-            row = session.execute(
-                text(
-                    "SELECT current_setting('op.scope', true), current_setting('op.project_id', true)"
-                )
-            ).one()
-    assert tuple(row) == ('core', '')
 
 
 def test_a_paused_job_needs_a_reason(pg, world) -> None:
