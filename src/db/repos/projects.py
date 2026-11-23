@@ -112,6 +112,7 @@ class NewProject:
     status: str = 'building'
     created_by_user_id: uuid.UUID | None = None
     kind: str = 'workspace'
+    reserved: bool = False
 
 
 # ---------------------------------------------------------------- reads
@@ -161,7 +162,7 @@ def list_projects_sync(session: Session) -> list[ProjectRow]:
 
 
 def _matching(statuses: Collection[str], q: str | None) -> list[Any]:
-    clauses: list[Any] = [Project.status.in_(list(statuses))]
+    clauses: list[Any] = [Project.status.in_(list(statuses)), Project.reserved.is_(False)]
     needle = (q or '').strip()
     if needle:
         clauses.append(
@@ -325,6 +326,7 @@ async def create_project(session: AsyncSession, new: NewProject) -> ProjectRow:
         'created_by': new.created_by,
         'created_by_user_id': new.created_by_user_id,
         'kind': new.kind,
+        'reserved': new.reserved,
     }
     project_id = await _insert_project_rows(session, values, new.created_by)
     row = await get_by_id(session, project_id)

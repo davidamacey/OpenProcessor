@@ -1,0 +1,3 @@
+tests/test_core_index_stamp.py::test_the_start_probe_passes_for_the_same_stamp_an_empty_index_and_a_missing_index	python: tests/test_core_library.py::test_an_empty_core_follows_the_setting_both_ways
+tests/test_core_index_stamp.py::test_the_start_probe_refuses_another_stamp_with_the_sentence	python: tests/test_core_library.py::test_a_core_with_photos_refuses_the_other_encoder_naming_both
+tests/test_core_index_stamp.py::test_the_start_probe_retries_when_opensearch_answers_an_error	gone: the start check reads the database, not OpenSearch; a database outage is the startup gate's own database probe

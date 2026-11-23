@@ -104,6 +104,14 @@ async def _report_stored_face_data() -> None:
         logger.warning('faces_disabled_with_stored_data', detail=stored_summary(counts))
 
 
+async def _ensure_core_library() -> None:
+    """The built-in ``core`` library exists and follows ``OP_CORE_ENCODER``; a ``core`` with photos
+    of the other encoder refuses the start with the sentence that names both and the way out."""
+    from src.services.core_library import ensure_core_library
+
+    await ensure_core_library()
+
+
 async def _start_background_tasks() -> None:
     """Project registry, ops gauges, curation indexes and the config store poll."""
     # Projects foundation (P1): default record + poll loop, best-effort.
@@ -312,6 +320,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     _preflight()
     await startup_gate.require_control_plane(settings)
     await _start_pools(settings)
+    await _ensure_core_library()
     await _start_background_tasks()
     await _start_event_listener()
     _warm_pe_encoder(app)

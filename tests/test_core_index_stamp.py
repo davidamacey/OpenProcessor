@@ -1,7 +1,7 @@
 """The core indexes are stamped with their encoder's space and never mixed.
 
 A fake OpenSearch client holds one index with a stamp and a document count; the real
-``_create_index`` and the real start-up probe run against it.
+``_create_index`` runs against it.
 """
 
 from __future__ import annotations
@@ -9,11 +9,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
-import httpx
 import pytest
 
 from scripts.opensearch import migrate
-from src.app import startup_gate
 from src.clients.opensearch.indexes import (
     CORE_REINDEX_STEP,
     CoreIndexEncoderMismatchError,
@@ -21,7 +19,6 @@ from src.clients.opensearch.indexes import (
     stamp_mismatch,
 )
 from src.config.settings import TritonModelConfig
-from src.db.schema_check import ProbeFailed
 from src.services.core_encoder import core_index_spec
 
 
@@ -151,52 +148,3 @@ def test_stamp_mismatch_is_none_for_equal_stamps_and_for_an_empty_index() -> Non
     assert stamp_mismatch(PE_FRAME, PE_FRAME, 'pe', documents=5) is None
     assert stamp_mismatch(None, PE_FRAME, 'pe', documents=0) is None
     assert stamp_mismatch(None, PE_FRAME, 'pe', documents=1) is not None
-
-
-class _Http:
-    """``httpx.get`` for the start-up probe: the global index's mapping and count."""
-
-    def __init__(self, stamp: str | None, documents: int, status: int = 200) -> None:
-        self.stamp, self.documents, self.status = stamp, documents, status
-
-    def __call__(self, url: str, timeout: float) -> httpx.Response:
-        req = httpx.Request('GET', url)
-        if self.status != 200:
-            return httpx.Response(self.status, request=req)
-        if url.endswith('/_count'):
-            return httpx.Response(200, json={'count': self.documents}, request=req)
-        meta = {'_meta': {'space': self.stamp}} if self.stamp else {}
-        body = {'visual_search_global': {'mappings': meta}}
-        return httpx.Response(200, json=body, request=req)
-
-
-def _probe(monkeypatch: pytest.MonkeyPatch, http: _Http) -> None:
-    monkeypatch.setattr(startup_gate.httpx, 'get', http)
-    startup_gate._core_index_encoder_probe('http://os:9200')()
-
-
-def test_the_start_probe_passes_for_the_same_stamp_an_empty_index_and_a_missing_index(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _set(monkeypatch, 'pe')
-    _probe(monkeypatch, _Http(PE_FRAME, 40))
-    _probe(monkeypatch, _Http(CLIP_FRAME, 0))
-    _probe(monkeypatch, _Http(None, 0, status=404))
-
-
-def test_the_start_probe_refuses_another_stamp_with_the_sentence(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _set(monkeypatch, 'pe')
-    with pytest.raises(
-        CoreIndexEncoderMismatchError, match='OP_CORE_ENCODER=pe makes pe_core_l14_336_v1'
-    ):
-        _probe(monkeypatch, _Http(CLIP_FRAME, 40))
-
-
-def test_the_start_probe_retries_when_opensearch_answers_an_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _set(monkeypatch, 'pe')
-    with pytest.raises(ProbeFailed):
-        _probe(monkeypatch, _Http(None, 0, status=503))
