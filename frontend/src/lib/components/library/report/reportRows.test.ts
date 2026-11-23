@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CameraRow } from '$contracts/ts/libraryWire';
-import {
-  breakdown,
-  cameraName,
-  isEmptyReport,
-  OFFSET_LABELS,
-  SOURCE_LABELS,
-} from './reportRows';
+import { breakdown, cameraName, isEmptyReport } from './reportRows';
+
+// the plain words the backend serves with the report (`time_source_labels`, `offset_labels`)
+const SOURCE_LABELS = { exif_original: 'Camera clock', gps_utc: 'GPS time' };
+const OFFSET_LABELS = { none: 'Not recorded' };
 
 const row: CameraRow = {
   make: 'Fujifilm',
@@ -59,6 +57,10 @@ describe('isEmptyReport', () => {
     with_location: 0,
     tracks: 0,
     parser: 'p',
+    time_source_labels: {},
+    offset_labels: {},
+    computed_at: null,
+    refreshing: false,
   };
   it('is empty only with no cameras and no counts', () => {
     expect(isEmptyReport(base)).toBe(true);

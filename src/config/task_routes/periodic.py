@@ -24,4 +24,5 @@ ROUTES: dict[str, str] = {
     'op.periodic.sum_compact': TaskQueues.PERIODIC,
     'op.periodic.sum_drift_check': TaskQueues.PERIODIC,
     'op.periodic.video_cache': TaskQueues.PERIODIC,
+    'op.periodic.keyword_import': TaskQueues.PERIODIC,
 }

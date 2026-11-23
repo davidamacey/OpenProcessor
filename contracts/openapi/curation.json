@@ -4913,6 +4913,123 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CameraRow": {
+        "additionalProperties": false,
+        "description": "One camera found in the library; the serial is shown as its last 4 characters.",
+        "examples": [
+          {
+            "first_taken": "2016-05-01T09:00:00",
+            "last_taken": "2019-08-31T21:10:00",
+            "make": "Fujifilm",
+            "model": "X-T3",
+            "offsets": {
+              "+01:00": 1100,
+              "none": 100
+            },
+            "photos": 1200,
+            "serial_suffix": "4821",
+            "time_sources": {
+              "exif_original": 1190,
+              "gps_utc": 10
+            },
+            "videos": 14
+          }
+        ],
+        "properties": {
+          "first_taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Taken"
+          },
+          "last_taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Taken"
+          },
+          "make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Make"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "offsets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos by the UTC offset found.",
+            "title": "Offsets",
+            "type": "object"
+          },
+          "photos": {
+            "title": "Photos",
+            "type": "integer"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial Suffix"
+          },
+          "time_sources": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos by where their time came from.",
+            "title": "Time Sources",
+            "type": "object"
+          },
+          "videos": {
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "make",
+          "model",
+          "serial_suffix",
+          "photos",
+          "videos",
+          "time_sources",
+          "offsets",
+          "first_taken",
+          "last_taken"
+        ],
+        "title": "CameraRow",
+        "type": "object"
+      },
       "CampaignRunSpec": {
         "additionalProperties": false,
         "description": "One row inside a campaign payload.",
@@ -5102,6 +5219,72 @@
           "datum"
         ],
         "title": "CaptureLocationWire",
+        "type": "object"
+      },
+      "CaptureTimeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/capture_time``: shift the time, set a UTC offset, or set the time.",
+        "examples": [
+          {
+            "dry_run": true,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "shift_minutes": 60
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          },
+          "set_offset_minutes": {
+            "anyOf": [
+              {
+                "maximum": 840.0,
+                "minimum": -720.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Set Offset Minutes"
+          },
+          "set_taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601 local time, no zone.",
+            "title": "Set Taken Local"
+          },
+          "shift_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Minutes"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "CaptureTimeRequest",
         "type": "object"
       },
       "CaptureWire": {
@@ -8279,6 +8462,9 @@
               "model_name_reserved",
               "internal_isolation_error",
               "revision_conflict",
+              "keyword_exists",
+              "keyword_has_children",
+              "location_forbidden",
               "not_found",
               "crop_not_embedded",
               "box_not_found",
@@ -14774,6 +14960,48 @@
         "title": "GeometryWritten",
         "type": "object"
       },
+      "GeotagRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/tracks/{track_id}/geotag``: place photos that have no position from the track.",
+        "examples": [
+          {
+            "camera_offset_minutes": -60,
+            "dry_run": true,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "camera_offset_minutes": {
+            "default": 0,
+            "maximum": 1440.0,
+            "minimum": -1440.0,
+            "title": "Camera Offset Minutes",
+            "type": "integer"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null means every photo with no position in the track's time range."
+          }
+        },
+        "title": "GeotagRequest",
+        "type": "object"
+      },
       "GlobalHealthResponse": {
         "description": "Deployment facts only -- nothing here depends on a project. The\nscoped ``{prefix}/health`` serves the same facts plus the bound\nproject's.",
         "properties": {
@@ -20818,6 +21046,278 @@
         "title": "KeymapValidateResponse",
         "type": "object"
       },
+      "Keyword": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "count": 212,
+            "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+            "name": "Portugal",
+            "path": "Travel/Portugal",
+            "source": "user"
+          }
+        ],
+        "properties": {
+          "count": {
+            "description": "Media with this keyword, descendants included.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "keyword_id": {
+            "title": "Keyword Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "description": "Whether the files carried it or a person made it.",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword_id",
+          "name",
+          "parent_id",
+          "path",
+          "count",
+          "source"
+        ],
+        "title": "Keyword",
+        "type": "object"
+      },
+      "KeywordCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Portugal"
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "KeywordCreate",
+        "type": "object"
+      },
+      "KeywordPatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Lisbon"
+          }
+        ],
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "title": "KeywordPatch",
+        "type": "object"
+      },
+      "KeywordRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+            "path": "Travel/Portugal",
+            "source": "user"
+          }
+        ],
+        "properties": {
+          "keyword_id": {
+            "title": "Keyword Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "description": "Whether the file carried it or a person added it.",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword_id",
+          "path",
+          "source"
+        ],
+        "title": "KeywordRef",
+        "type": "object"
+      },
+      "KeywordTree": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keywords": [
+              {
+                "count": 212,
+                "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+                "name": "Portugal",
+                "path": "Travel/Portugal",
+                "source": "user"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/Keyword"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "keywords"
+        ],
+        "title": "KeywordTree",
+        "type": "object"
+      },
+      "KeywordsRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/keywords``: keyword paths such as ``Travel/Portugal``.",
+        "examples": [
+          {
+            "add": [
+              "Travel/Portugal"
+            ],
+            "dry_run": true,
+            "remove": [],
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "add": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Add",
+            "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "remove": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Remove",
+            "type": "array"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "KeywordsRequest",
+        "type": "object"
+      },
       "LabelOp": {
         "description": "One recorded bulk label or move. Class ids are never served: identity is the name.",
         "properties": {
@@ -21582,6 +22082,62 @@
           "expected_revision"
         ],
         "title": "LocationPolicyUpdate",
+        "type": "object"
+      },
+      "LocationRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/location``; the location policy decides what is kept.",
+        "examples": [
+          {
+            "dry_run": true,
+            "lat": 38.7223,
+            "lon": -9.1393,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "altitude_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Altitude M"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          }
+        },
+        "required": [
+          "selection",
+          "lat",
+          "lon"
+        ],
+        "title": "LocationRequest",
         "type": "object"
       },
       "LogTailResponse": {
@@ -23488,6 +24044,483 @@
         "title": "MatrixModel",
         "type": "object"
       },
+      "MediaFilter": {
+        "additionalProperties": false,
+        "description": "The terms that pick media without naming them; every term narrows.",
+        "examples": [
+          {
+            "camera_model": "X-T3",
+            "has_location": false,
+            "serial_suffix": "4821"
+          }
+        ],
+        "properties": {
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Model"
+          },
+          "folder_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Prefix"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Location"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The last 4 characters of the serial.",
+            "title": "Serial Suffix"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          }
+        },
+        "title": "MediaFilter",
+        "type": "object"
+      },
+      "MediaMetadata": {
+        "additionalProperties": false,
+        "description": "``GET {L}/media/{media_id}/metadata``: what the file says beside what is served.",
+        "examples": [
+          {
+            "effective": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
+            },
+            "keywords": [
+              {
+                "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+                "path": "Travel/Portugal",
+                "source": "user"
+              }
+            ],
+            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "overrides": [
+              {
+                "field": "taken_local",
+                "op_id": "op-7",
+                "value": "2019-06-14T18:22:05"
+              }
+            ],
+            "read": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
+            }
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/CaptureWire"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordRef"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/OverrideRow"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "read": {
+            "$ref": "#/components/schemas/CaptureWire"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "media_id",
+          "read",
+          "effective",
+          "overrides",
+          "title",
+          "caption",
+          "keywords",
+          "track_id"
+        ],
+        "title": "MediaMetadata",
+        "type": "object"
+      },
+      "MediaSelection": {
+        "additionalProperties": false,
+        "description": "The media an edit applies to: named ids, or all a filter matches. Never an exclusion list.",
+        "examples": [
+          {
+            "media_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "media_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media Ids"
+          }
+        },
+        "title": "MediaSelection",
+        "type": "object"
+      },
+      "MetadataOpResponse": {
+        "additionalProperties": false,
+        "description": "The answer of an edit: what a dry run would change, or the recorded operation.",
+        "examples": [
+          {
+            "dry_run": true,
+            "n_media": 40,
+            "samples": [
+              {
+                "after": {
+                  "taken_local": "2019-06-14T19:22:05"
+                },
+                "before": {
+                  "taken_local": "2019-06-14T18:22:05"
+                },
+                "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that finishes a large edit; null when inline.",
+            "title": "Job Id"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "samples": {
+            "description": "A bounded sample of the changes.",
+            "items": {
+              "$ref": "#/components/schemas/OpSample"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_media",
+          "samples",
+          "op_id",
+          "job_id"
+        ],
+        "title": "MetadataOpResponse",
+        "type": "object"
+      },
+      "MetadataReport": {
+        "additionalProperties": false,
+        "description": "``GET {L}/metadata/report``.",
+        "examples": [
+          {
+            "cameras": [
+              {
+                "first_taken": "2016-05-01T09:00:00",
+                "last_taken": "2019-08-31T21:10:00",
+                "make": "Fujifilm",
+                "model": "X-T3",
+                "offsets": {
+                  "+01:00": 1100,
+                  "none": 100
+                },
+                "photos": 1200,
+                "serial_suffix": "4821",
+                "time_sources": {
+                  "exif_original": 1190,
+                  "gps_utc": 10
+                },
+                "videos": 14
+              }
+            ],
+            "computed_at": "2026-11-20T10:00:00Z",
+            "offset_labels": {
+              "none": "Not recorded"
+            },
+            "parser": "capture@2",
+            "refreshing": false,
+            "time_source_labels": {
+              "exif_original": "Camera clock",
+              "gps_utc": "GPS time"
+            },
+            "tracks": 4,
+            "undated": 12,
+            "unreadable": 1,
+            "with_location": 800
+          }
+        ],
+        "properties": {
+          "cameras": {
+            "items": {
+              "$ref": "#/components/schemas/CameraRow"
+            },
+            "title": "Cameras",
+            "type": "array"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the job that made this report ran; null while there is none.",
+            "title": "Computed At"
+          },
+          "offset_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The plain words for each key of any `offsets` that is not an offset itself (a UTC offset such as `+01:00` stands for itself).",
+            "title": "Offset Labels",
+            "type": "object"
+          },
+          "parser": {
+            "description": "The capture reader version that made these values.",
+            "title": "Parser",
+            "type": "string"
+          },
+          "refreshing": {
+            "default": false,
+            "description": "A newer report is being computed; this one may be out of date.",
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "time_source_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The plain words for each key of any `time_sources`.",
+            "title": "Time Source Labels",
+            "type": "object"
+          },
+          "tracks": {
+            "title": "Tracks",
+            "type": "integer"
+          },
+          "undated": {
+            "description": "Files with no capture time.",
+            "title": "Undated",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "with_location": {
+            "title": "With Location",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cameras",
+          "undated",
+          "unreadable",
+          "with_location",
+          "tracks",
+          "parser",
+          "time_source_labels",
+          "offset_labels",
+          "computed_at",
+          "refreshing"
+        ],
+        "title": "MetadataReport",
+        "type": "object"
+      },
       "MethodAxis": {
         "description": "One axis's served copy:\nCropwright's dropdown/blurb text for an axis, instead of a\nclient-side hardcoded string per axis id.",
         "properties": {
@@ -25327,6 +26360,80 @@
         "title": "OcrModelEntry",
         "type": "object"
       },
+      "OpSample": {
+        "additionalProperties": false,
+        "description": "One medium of a dry run, before and after.",
+        "examples": [
+          {
+            "after": {
+              "taken_local": "2019-06-14T19:22:05"
+            },
+            "before": {
+              "taken_local": "2019-06-14T18:22:05"
+            },
+            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "after": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "After",
+            "type": "object"
+          },
+          "before": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Before",
+            "type": "object"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id",
+          "before",
+          "after"
+        ],
+        "title": "OpSample",
+        "type": "object"
+      },
       "OpenVocabActivateRequest": {
         "properties": {
           "expected_active": {
@@ -26444,6 +27551,48 @@
           "gate_reasons"
         ],
         "title": "OpenVocabVocabulary",
+        "type": "object"
+      },
+      "OverrideRow": {
+        "additionalProperties": false,
+        "description": "One value a person set over what the file says.",
+        "examples": [
+          {
+            "field": "taken_local",
+            "op_id": "op-7",
+            "value": "2019-06-14T18:22:05"
+          }
+        ],
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "op_id"
+        ],
+        "title": "OverrideRow",
         "type": "object"
       },
       "PackTestCropResult": {
@@ -43019,6 +44168,60 @@
           "needs_ocr"
         ],
         "title": "TextReaderModeEntry",
+        "type": "object"
+      },
+      "TextRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/text``: an empty string clears the field, null leaves it.",
+        "examples": [
+          {
+            "dry_run": true,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "title": "Lisbon"
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "TextRequest",
         "type": "object"
       },
       "TimelineBucket": {
@@ -66099,6 +67302,557 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/keywords": {
+      "get": {
+        "description": "The keyword tree, a page at a time in (parent, name) order, each keyword with the photos\nunder it (its subtree included).",
+        "operationId": "list_keywords_curation_projects__project__library_keywords_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordTree"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Keywords",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      },
+      "post": {
+        "description": "A keyword under a parent (409 `keyword_exists` for a name taken under it).",
+        "operationId": "create_keyword_curation_projects__project__library_keywords_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Keyword"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Keyword",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/keywords/{keyword_id}": {
+      "delete": {
+        "description": "Remove a keyword from every photo and answer it as it was (409 `keyword_has_children`\nwhile it has children).",
+        "operationId": "delete_keyword_curation_projects__project__library_keywords__keyword_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "keyword_id",
+            "required": true,
+            "schema": {
+              "title": "Keyword Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Keyword"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Keyword",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      },
+      "patch": {
+        "description": "Rename and/or move a keyword (409 `keyword_exists`); its photos keep it.",
+        "operationId": "patch_keyword_curation_projects__project__library_keywords__keyword_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "keyword_id",
+            "required": true,
+            "schema": {
+              "title": "Keyword Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Keyword"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Keyword",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/media/capture_time": {
+      "post": {
+        "description": "Shift the capture time, set the UTC offset, or set the time of the selected photos. The\nfile's time stays; a correction is a claim over it. `dry_run` shows a sample before and after;\nmore than 200 photos run as a job (`job_id`).",
+        "operationId": "edit_capture_time_curation_projects__project__library_media_capture_time_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaptureTimeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Capture Time",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/media/keywords": {
+      "post": {
+        "description": "Tag the selected photos with keyword paths (created when missing) and take others off.",
+        "operationId": "edit_keywords_curation_projects__project__library_media_keywords_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Keywords",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/media/location": {
+      "post": {
+        "description": "Put the selected photos at a position (409 `location_forbidden` under the `drop` policy).",
+        "operationId": "edit_location_curation_projects__project__library_media_location_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Location",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/media/text": {
+      "post": {
+        "description": "Set the title and/or caption of the selected photos; an empty string clears a field.",
+        "operationId": "edit_text_curation_projects__project__library_media_text_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Text",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/media/{media_id}/metadata": {
+      "get": {
+        "description": "The photo's file values, served values, the corrections over them, title, caption and\nkeywords. 404 for a photo of another project or one that is gone.",
+        "operationId": "get_media_metadata_curation_projects__project__library_media__media_id__metadata_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "title": "Media Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaMetadata"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Metadata",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/metadata/report": {
+      "get": {
+        "description": "The cameras of the library and where each photo's time came from, as the last report job\nstored it. A missing or old report starts the job and answers with `refreshing: true`.",
+        "operationId": "get_metadata_report_curation_projects__project__library_metadata_report_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Metadata Report",
+        "tags": [
+          "Curation",
+          "Library metadata"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/photos/by_content/{image_id}": {
       "get": {
         "description": "Whether this library holds the photo with that image id. The id derives from the bytes, so a\nworkspace project's image has the same id here when this library has the same file.",
@@ -69155,6 +70909,69 @@
         "tags": [
           "Curation",
           "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/tracks/{track_id}/geotag": {
+      "post": {
+        "description": "Place photos that have no position from the track (ExifTool's interpolation and\nextrapolation limits). 404 for a track of another project; 409 `location_forbidden`.",
+        "operationId": "geotag_from_track_curation_projects__project__library_tracks__track_id__geotag_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GeotagRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Geotag From Track",
+        "tags": [
+          "Curation",
+          "Library metadata"
         ]
       }
     },

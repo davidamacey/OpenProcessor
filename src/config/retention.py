@@ -13,4 +13,5 @@ EVENTS_MAX_AGE = timedelta(hours=24)
 TERMINAL_JOBS_MAX_AGE = timedelta(days=90)
 WORKER_CAPABILITIES_MAX_AGE = timedelta(days=1)
 GPU_DEVICES_MAX_AGE = timedelta(days=1)
+METADATA_REPORT_MAX_AGE = timedelta(minutes=10)
 DELETE_BATCH = 10_000

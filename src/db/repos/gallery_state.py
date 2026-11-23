@@ -27,6 +27,7 @@ from src.db.models.gallery import Entity, EntityState, FaceState, MembershipStat
 from src.db.repos.claims import load_entity_claims, load_face_claims, load_member_claims
 from src.db.repos.entities import EntityRef, entity_keys_by_id, lock_entities
 from src.db.repos.faces import face_refs
+from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_distinct, upsert_returning
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import deciding, split_claims
@@ -65,7 +66,7 @@ WHERE subject_kind = 'photo' AND entity_key = ANY(:entities) AND subject_key = A
 _DELETE_MEMBERS = text(
     """DELETE FROM membership_state m USING unnest(:entities, :photos) AS u(e, s)
 WHERE m.entity_key = u.e AND m.subject_kind = 'photo' AND m.subject_key = u.s
-RETURNING m.entity_key"""
+RETURNING m.entity_key, m.subject_key"""
 ).bindparams(bindparam('photos', type_=_KEYS), bindparam('entities', type_=_KEYS))
 # Every membership of the erased photos (ix_membership_state_subject).
 _DELETE_PHOTO_MEMBERS = text(
@@ -80,6 +81,15 @@ FROM unnest(:entities, :moves) AS u(e, d) WHERE s.entity_key = u.e"""
 # The keyword children of renamed keywords (the foreign-key index on parent_key).
 _CHILDREN = text(
     "SELECT entity_key FROM entity_state WHERE parent_key = ANY(:keys) AND kind = 'keyword'"
+).bindparams(bindparam('keys', type_=_KEYS))
+# Which of the entities are keywords (the primary key), and the photos tagged with keywords
+# (the membership primary key leads with the entity): the word-search copy shows keyword names.
+_KEYWORD_KEYS = text(
+    "SELECT entity_key FROM entity_state WHERE entity_key = ANY(:keys) AND kind = 'keyword'"
+).bindparams(bindparam('keys', type_=_KEYS))
+_KEYWORD_PHOTOS = text(
+    """SELECT DISTINCT subject_key FROM membership_state
+WHERE subject_kind = 'photo' AND entity_key = ANY(:keys)"""
 ).bindparams(bindparam('keys', type_=_KEYS))
 _MERGED_INTO = text(
     'SELECT entity_key, merged_into FROM entity_state '
@@ -208,6 +218,14 @@ def _parent_of(
     return None
 
 
+async def _refresh_keyword_photos(session: AsyncSession, keywords: Sequence[int]) -> None:
+    """Rebuild the search copy of every photo tagged with the keywords (a rename changed the words
+    those photos are found by), in the caller's transaction."""
+    if keywords:
+        rows = await session.execute(_KEYWORD_PHOTOS, {'keys': sorted(set(keywords))})
+        await refresh_search_copy(session, [r.subject_key for r in rows])
+
+
 async def _store_entities(
     session: AsyncSession, project: uuid.UUID, keys: Sequence[int], done: set[int]
 ) -> int:
@@ -243,10 +261,12 @@ async def _store_entities(
         returning={
             'k': 'new.entity_key',
             'moved': "new.kind = 'keyword' AND old.path IS DISTINCT FROM new.path",
+            'renamed': "new.kind = 'keyword' AND old.name IS DISTINCT FROM new.name",
         },
         no_compare=('updated_at',),
     )
     done |= set(folded)
+    await _refresh_keyword_photos(session, [r.k for r in written if r.renamed])
     moved = sorted(r.k for r in written if r.moved)
     if not moved:
         return len(written)
@@ -267,6 +287,15 @@ async def store_entity_states(
 
 
 # --- membership_state ------------------------------------------------------------------------------
+
+
+async def _refresh_tagged(session: AsyncSession, pairs: Sequence[tuple[int, int]]) -> None:
+    """Rebuild the search copy of the photos of the (entity, photo) pairs whose entity is a keyword."""
+    if not pairs:
+        return
+    found = await session.execute(_KEYWORD_KEYS, {'keys': sorted({e for e, _p in pairs})})
+    keywords = {r.entity_key for r in found}
+    await refresh_search_copy(session, [p for e, p in pairs if e in keywords])
 
 
 async def store_memberships(
@@ -312,7 +341,11 @@ async def store_memberships(
             for r in keep
         ],
         key=('entity_key', 'subject_kind', 'subject_key'),
-        returning={'e': 'new.entity_key', 'inserted': 'old.entity_key IS NULL'},
+        returning={
+            'e': 'new.entity_key',
+            'p': 'new.subject_key',
+            'inserted': 'old.entity_key IS NULL',
+        },
     )
     moves: Counter[int] = Counter(r.e for r in written if r.inserted)
     if drop:
@@ -326,6 +359,7 @@ async def store_memberships(
             _MOVE_COUNTS,
             {'entities': [e for e, _n in counted], 'moves': [n for _e, n in counted]},
         )
+    await _refresh_tagged(session, [*((r.e, r.p) for r in written), *drop])
     return len(written) + len(drop)
 
 
@@ -348,14 +382,6 @@ async def delete_photo_memberships(
             _MOVE_COUNTS, {'entities': entities, 'moves': [-lost[e] for e in entities]}
         )
     return sum(lost.values())
-
-
-async def refresh_membership(
-    session: AsyncSession, project: uuid.UUID, entity_key: int, photo_keys: Sequence[int]
-) -> int:
-    """After a machine writer replaced the photo edges of ``entity_key``: refold those pairs. The
-    caller holds the entity (rank 4), then the photos (rank 5)."""
-    return await store_memberships(session, project, [(entity_key, p) for p in photo_keys])
 
 
 async def create_machine_entity(

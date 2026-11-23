@@ -110,6 +110,10 @@ class MetadataReport(LibraryResponse):
         with_location=800,
         tracks=4,
         parser='capture@2',
+        time_source_labels={'exif_original': 'Camera clock', 'gps_utc': 'GPS time'},
+        offset_labels={'none': 'Not recorded'},
+        computed_at='2026-11-20T10:00:00Z',
+        refreshing=False,
     )
 
     cameras: list[CameraRow]
@@ -118,6 +122,19 @@ class MetadataReport(LibraryResponse):
     with_location: int
     tracks: int
     parser: str = Field(description='The capture reader version that made these values.')
+    time_source_labels: dict[str, str] = Field(
+        description='The plain words for each key of any `time_sources`.'
+    )
+    offset_labels: dict[str, str] = Field(
+        description='The plain words for each key of any `offsets` that is not an offset itself '
+        '(a UTC offset such as `+01:00` stands for itself).'
+    )
+    computed_at: str | None = Field(
+        description='When the job that made this report ran; null while there is none.'
+    )
+    refreshing: bool = Field(
+        default=False, description='A newer report is being computed; this one may be out of date.'
+    )
 
 
 class OverrideRow(LibraryResponse):

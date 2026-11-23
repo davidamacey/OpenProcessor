@@ -38,6 +38,9 @@ class LibraryFilterSpec:
     person: tuple[str, ...] | None = None
     person_any: tuple[str, ...] | None = None
     visibility: Visibility = 'default'
+    # terms of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
+    serial_suffix: str | None = None
+    folder_prefix: str | None = None
 
 
 FILTER_FIELDS: frozenset[str] = frozenset(f.name for f in fields(LibraryFilterSpec))

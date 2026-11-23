@@ -32,6 +32,7 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/near_dup_profiles',
     '/embedding',
     '/location_policy',
+    '/library/media',
     '/library/tracks',
     '/library/videos',
 )
@@ -465,6 +466,10 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     ('GET', '/library/facets'): lambda _p: {'params': {'fields': ['year', 'keyword']}},
     ('POST', '/library/smart_albums/preview'): lambda _p: {'json': {'rule': _RULE}},
     ('PUT', '/library/smart_albums/{smart_album_id}'): lambda _p: {'json': _SMART_ALBUM},
+    # lane L-M2: keywords (the media and track routes are proven in tests/library/test_media_selection.py
+    # and test_geotag.py: POSTGRES_BACKED_PREFIXES)
+    ('POST', '/library/keywords'): lambda _p: {'json': {'name': 'sweep-new'}},
+    ('PATCH', '/library/keywords/{keyword_id}'): lambda _p: {'json': {'name': 'sweep-renamed'}},
 }
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {

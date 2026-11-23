@@ -13,6 +13,7 @@ from src.services.periodic import (
     gpu_arbiter,
     ingest_dispatch,
     job_stats,
+    keyword_import,
     near_dup_ticks,
     open_vocab_sweep,
     reload_promoted,
@@ -127,3 +128,9 @@ def sum_drift_check_tick() -> None:
 def video_cache_tick() -> None:
     """Fail dead video preparations and evict prepared versions over the cache bound."""
     run_periodic('video_cache', video_cache.tick())
+
+
+@app.task(name='op.periodic.keyword_import', **_TICK)
+def keyword_import_tick() -> None:
+    """Start the read-keyword import of each library that has photos above its mark."""
+    run_periodic('keyword_import', keyword_import.tick())

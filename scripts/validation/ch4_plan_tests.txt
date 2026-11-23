@@ -6,3 +6,4 @@ tests/db/test_library_timeline_plans.py
 tests/db/test_library_photos_plans.py
 tests/db/test_erasure_plans.py
 tests/db/test_library_video_plans.py
+tests/db/test_library_metadata_plans.py

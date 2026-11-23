@@ -9,9 +9,17 @@
   import { formatDateOnly } from '$lib/format/date';
   import { middleTruncate } from '$lib/format/middleTruncate';
   import { formatLocalTime } from '$lib/library/metadataFormat';
-  import { breakdown, cameraName, OFFSET_LABELS, SOURCE_LABELS } from './reportRows';
+  import { breakdown, cameraName } from './reportRows';
 
-  let { cameras }: { cameras: CameraRow[] } = $props();
+  let {
+    cameras,
+    timeSourceLabels,
+    offsetLabels,
+  }: {
+    cameras: CameraRow[];
+    timeSourceLabels: Record<string, string>;
+    offsetLabels: Record<string, string>;
+  } = $props();
 
   const columns: Column<CameraRow>[] = [
     { id: 'camera', label: 'Camera', value: cameraName },
@@ -68,9 +76,9 @@
         >{formatDateOnly(row.last_taken)}</span
       >
     {:else if col.id === 'sources'}
-      {@render lines(row.time_sources, SOURCE_LABELS)}
+      {@render lines(row.time_sources, timeSourceLabels)}
     {:else}
-      {@render lines(row.offsets, OFFSET_LABELS)}
+      {@render lines(row.offsets, offsetLabels)}
     {/if}
   {/snippet}
 </DataTable>
