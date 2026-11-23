@@ -47,6 +47,7 @@ TASK_MODULES = (
     'src.tasks.library_organise',
     'src.tasks.library_source_scan',
     'src.tasks.library_sidecar',
+    'src.tasks.library_albums',
 )
 
 app = build_app(TASK_MODULES)

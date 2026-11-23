@@ -35,6 +35,7 @@ TASK_FAMILIES = (
     'library_organise',
     'library_source_scan',
     'library_sidecar',
+    'library_albums',
     'clustering',
     'embedding_reindex',
     'near_dup',

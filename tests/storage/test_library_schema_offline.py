@@ -349,3 +349,36 @@ def test_0019b_lets_the_erasure_job_delete_a_ready_partitions_rows_and_indexes_s
     assert {(i.name, tuple(c.name for c in i.columns)) for i in index} >= {
         ('ix_ingest_source_files_image', ('source_id', 'image_id'))
     }
+
+
+def test_0019d_builds_the_album_position_index_concurrently_and_models_it() -> None:
+    """The partial index an album page in the person's order reads; the downgrade drops it, and the
+    model carries the same columns and predicate."""
+    module = importlib.import_module('src.db.migrations.versions.0019d_album_position_index')
+    assert (module.revision, module.down_revision) == (
+        '0019d_album_position_index',
+        '0019c_media_track_span',
+    )
+    rendered = {}
+    for step in ('upgrade', 'downgrade'):
+        buffer = io.StringIO()
+        context = MigrationContext.configure(
+            dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': buffer}
+        )
+        with Operations.context(context):
+            getattr(module, step)()
+        rendered[step] = ' '.join(buffer.getvalue().split())
+    assert (
+        'CREATE INDEX CONCURRENTLY ix_membership_state_position ON membership_state '
+        "(entity_key, position, subject_key) WHERE subject_kind = 'photo';"
+    ) in rendered['upgrade']
+    assert (
+        'DROP INDEX CONCURRENTLY IF EXISTS ix_membership_state_position;' in rendered['downgrade']
+    )
+    modelled = next(
+        i
+        for i in Base.metadata.tables['membership_state'].indexes
+        if i.name == 'ix_membership_state_position'
+    )
+    assert [c.name for c in modelled.columns] == ['entity_key', 'position', 'subject_key']
+    assert str(modelled.dialect_options['postgresql']['where']) == "subject_kind = 'photo'"

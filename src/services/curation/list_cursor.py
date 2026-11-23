@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import binascii
 import datetime as dt
+import decimal
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -21,7 +22,7 @@ from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 class CursorError(ValueError):
@@ -36,7 +37,17 @@ def encode_value(kind: ValueKind, value: Any) -> Any:
         return value.isoformat(timespec='microseconds')
     if kind == 'uuid':
         return to_wire(value)
+    if kind == 'numeric':
+        return str(value)
     return value
+
+
+_SCALARS: dict[str, Callable[[Any], bool]] = {
+    'bigint': lambda v: isinstance(v, int) and not isinstance(v, bool),
+    'text': lambda v: isinstance(v, str),
+    'boolean': lambda v: isinstance(v, bool),
+}
+"""The key kinds whose cursor value is the JSON scalar itself, and what a valid one is."""
 
 
 def decode_value(kind: ValueKind, raw: Any) -> Any:
@@ -60,15 +71,15 @@ def decode_value(kind: ValueKind, raw: Any) -> Any:
             return to_uuid(raw)
         if kind == 'real':
             return float(raw)
-        if kind == 'bigint' and isinstance(raw, int) and not isinstance(raw, bool):
-            return raw
-        if kind == 'text' and isinstance(raw, str):
-            return raw
-        if kind == 'boolean' and isinstance(raw, bool):
+        if kind == 'numeric' and isinstance(raw, str):
+            number = decimal.Decimal(raw)
+            if number.is_finite():
+                return number
+        elif kind in _SCALARS and _SCALARS[kind](raw):
             return raw
     except CursorError:
         raise
-    except (TypeError, ValueError, WireIdError) as exc:
+    except (TypeError, ValueError, WireIdError, decimal.InvalidOperation) as exc:
         msg = 'cursor value is not one this route served'
         raise CursorError(msg) from exc
     msg = 'cursor value is not one this route served'
