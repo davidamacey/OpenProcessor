@@ -41,7 +41,8 @@ SCHEMA_VERSION=1
 # name:required(1|0): run order. Optional phases never set a non-zero exit
 # unless they were named in --only or --strict is given.
 PHASES=(
-    health:1 resource_links:1 docs_selfhosted:1 project_create:1 ingest:1 ingest_folder:0
+    health:1 resource_links:1 docs_selfhosted:1 project_create:1 library_ingest:0 send_to_project:0 ingest:1
+    ingest_folder:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
@@ -70,6 +71,7 @@ REPORT="acceptance-report.json"
 ONLY=""
 SKIP=""
 STRICT=0
+WITH_LIBRARY=0
 VLM_SWITCH_ID=""
 VLM_SWITCH_FORCE=0
 UPGRADE_VERSION=""
@@ -128,6 +130,9 @@ Options:
                          this the metrics phase accepts project="other" for the throwaway project's series
   --decode-fallback-max P  max percent of ingest decodes that fall back from the GPU route to the CPU (default 0.5)
   --label-ops-crops N    crops the label_ops phase relabels and undoes (default 10)
+  --with-library         fill the training project through a library: library_ingest uploads the images into
+                         a throwaway library project, send_to_project copies them all into the training
+                         project and ingest is skipped; both phases are then required
   --strict               optional-phase failures also fail the run
   --report PATH          JSON report path (default acceptance-report.json)
   --workdir DIR          scratch/evidence directory (default: mktemp)
@@ -165,6 +170,7 @@ while (($#)); do
         --decode-fallback-max) DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2 ;;
         --label-ops-crops) LABEL_OPS_CROPS="${2:?}"; shift 2 ;;
         --loop-min-root-size) LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2 ;;
+        --with-library) WITH_LIBRARY=1; shift ;;
         --strict) STRICT=1; shift ;;
         --report) REPORT="${2:?}"; shift 2 ;;
         --workdir) WORKDIR="${2:?}"; shift 2 ;;
@@ -208,6 +214,8 @@ source "${_ACC_DIR}/acceptance_phases.sh"
 source "${_ACC_DIR}/acceptance_phases_review.sh"
 # shellcheck source=scripts/release/acceptance_phases_import.sh
 source "${_ACC_DIR}/acceptance_phases_import.sh"
+# shellcheck source=scripts/release/acceptance_phases_library.sh
+source "${_ACC_DIR}/acceptance_phases_library.sh"
 
 
 # ===========================================================================
@@ -240,6 +248,7 @@ for entry in "${PHASES[@]}"; do
     fi
     [[ -n "$ONLY" ]] && required=1
     [[ "$name" == ingest_folder && -n "$SOURCE_DIR" ]] && required=1
+    [[ "$name" == library_ingest || "$name" == send_to_project ]] && ((WITH_LIBRARY)) && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
     ( "ph_${name}" ) >> "$WORKDIR/phase.${name}.out" 2>&1 &
