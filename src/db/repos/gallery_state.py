@@ -11,6 +11,12 @@ A keyword rename moves its descendants' paths: their rows are refolded after it.
 whole subtree (:func:`src.db.repos.entities.keyword_subtree`) as its entity keys, so the
 descendants are locked in rank 4 with the keyword before anything is read; the refold locks the
 children again before it reads their claims (free when held).
+
+A person's ``member_count`` is the number of distinct photos holding a face ``face_state`` gives it
+(``assigned`` or ``confirmed``): :func:`store_face_states` recounts the persons whose faces moved, an
+erasure of photos recounts the persons it takes faces from, and :func:`rebuild_person_counts` recounts
+the project. A person merged into another, or merged back out (a changed ``merged_into``), has its
+faces, and those of the persons merged into it, refolded so each face names the end of its chain.
 """
 
 from __future__ import annotations
@@ -21,19 +27,19 @@ from collections import Counter, defaultdict
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, insert, select, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
 
 from src.db.models.gallery import Entity, EntityState, FaceState, MembershipState
 from src.db.repos.claims import load_entity_claims, load_face_claims, load_member_claims
 from src.db.repos.entities import EntityRef, entity_keys_by_id, lock_entities
-from src.db.repos.faces import face_refs
+from src.db.repos.faces import face_refs, lock_faces
 from src.db.repos.search_copy import refresh as refresh_search_copy
-from src.db.repos.upserts import any_of, upsert_distinct, upsert_returning
+from src.db.repos.upserts import any_of, upsert_returning
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import deciding, split_claims
 from src.domain.claim_payloads import EntityMerged, EntityNamed
 from src.domain.fold_entity import ACTIVE, KEYWORD, entity_name_key, fold_entity, fold_membership
-from src.domain.fold_face import fold_face
+from src.domain.fold_face import ASSIGNED, CONFIRMED, fold_face
 from src.domain.fold_gallery_state import EdgeView, EntityStateRow, EntityView, MembershipRow
 
 
@@ -45,6 +51,11 @@ if TYPE_CHECKING:
     from src.domain.claims import Claim
 
 PHOTO = 'photo'
+PERSON = 'person'
+OWNING = (ASSIGNED, CONFIRMED)
+"""The ``face_state.person_state`` values that make a face its person's (a ``suggested`` one is a question)."""
+REFOLD_CHUNK = 1_000
+"""Faces refolded per statement group when a merge changes: each face's claims are loaded by set."""
 MERGE_CHAIN_LIMIT = 64
 """Merges followed at most: a longer chain is a writer's bug, refused rather than looped over."""
 MACHINE_BODY = frozenset({'analyser_id', 'geonames_id', 'cluster_uid', 'parent_key'})
@@ -101,6 +112,60 @@ _FACE_EDGES = text(
 FROM entity_edges e JOIN analysers a ON a.analyser_id = e.analyser_id
 WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:face_keys)"""
 ).bindparams(bindparam('face_keys', type_=_KEYS))
+# A person's photo count over its faces (the partial face_state index on person_entity_key, the
+# faces by primary key); :excluded are photos an erasure is about to delete.
+_RECOUNT = text(
+    """UPDATE entity_state e SET member_count = c.n
+FROM (
+  SELECT u.k, count(DISTINCT f.photo_key) AS n
+  FROM unnest(CAST(:persons AS bigint[])) AS u(k)
+  LEFT JOIN face_state fs ON fs.person_entity_key = u.k AND fs.person_state = ANY(:states)
+  LEFT JOIN faces f ON f.face_key = fs.face_key AND f.photo_key <> ALL(:excluded)
+  GROUP BY u.k
+) c
+WHERE e.entity_key = c.k AND e.kind = 'person' AND e.member_count IS DISTINCT FROM c.n"""
+).bindparams(
+    bindparam('persons', type_=_KEYS),
+    bindparam('states', type_=ARRAY(Text())),
+    bindparam('excluded', type_=_KEYS),
+)
+# The same over every person of the project: the rebuild (face_state by its project foreign-key index).
+_RECOUNT_ALL = text(
+    """WITH c AS (
+  SELECT fs.person_entity_key AS k, count(DISTINCT f.photo_key) AS n
+  FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
+  WHERE fs.project_id = :p AND fs.person_entity_key IS NOT NULL AND fs.person_state = ANY(:states)
+  GROUP BY 1
+)
+UPDATE entity_state e SET member_count = COALESCE(c.n, 0)
+FROM entity_state s LEFT JOIN c ON c.k = s.entity_key
+WHERE s.entity_key = e.entity_key AND e.project_id = :p AND e.kind = 'person'
+  AND e.member_count IS DISTINCT FROM COALESCE(c.n, 0)"""
+).bindparams(bindparam('states', type_=ARRAY(Text())))
+# The persons that were given to another person (ix_entity_state_list on project and kind).
+_PERSON_MERGES = text(
+    'SELECT entity_key, merged_into FROM entity_state '
+    "WHERE project_id = :p AND kind = 'person' AND merged_into IS NOT NULL"
+)
+# The faces that name a person: its state (the partial face_state index), its machine edges (the
+# primary key of entity_edges leads with the entity) and a person's decisions on it (ix_claims_entity,
+# the face by uq_faces_face_id).
+_FACES_OF_PERSONS = text(
+    """SELECT face_key FROM face_state WHERE person_entity_key = ANY(:persons)
+UNION
+SELECT subject_key FROM entity_edges WHERE entity_key = ANY(:persons) AND subject_kind = 'face'
+UNION
+SELECT f.face_key FROM claims c
+JOIN faces f ON f.project_id = c.project_id AND f.face_id = c.subject_face_id
+WHERE c.subject_entity_key = ANY(:persons) AND c.subject_kind = 'face'
+  AND c.kind IN ('face_confirmed', 'face_rejected')"""
+).bindparams(bindparam('persons', type_=_KEYS))
+# The persons holding a face of the erased photos (ix_faces_photo_key, then the face_state primary key).
+_PERSONS_OF_PHOTOS = text(
+    """SELECT DISTINCT fs.person_entity_key FROM faces f
+JOIN face_state fs ON fs.face_key = f.face_key
+WHERE f.photo_key = ANY(:photos) AND fs.person_entity_key IS NOT NULL"""
+).bindparams(bindparam('photos', type_=_KEYS))
 
 
 # --- entity_state ----------------------------------------------------------------------------------
@@ -262,11 +327,13 @@ async def _store_entities(
             'k': 'new.entity_key',
             'moved': "new.kind = 'keyword' AND old.path IS DISTINCT FROM new.path",
             'renamed': "new.kind = 'keyword' AND old.name IS DISTINCT FROM new.name",
+            'merge_changed': "new.kind = 'person' AND old.merged_into IS DISTINCT FROM new.merged_into",
         },
         no_compare=('updated_at',),
     )
     done |= set(folded)
     await _refresh_keyword_photos(session, [r.k for r in written if r.renamed])
+    await _refold_merged_persons(session, project, [r.k for r in written if r.merge_changed])
     moved = sorted(r.k for r in written if r.moved)
     if not moved:
         return len(written)
@@ -372,6 +439,8 @@ async def delete_photo_memberships(
     wanted = sorted(set(photo_keys))
     if not wanted:
         return 0
+    held = await session.execute(_PERSONS_OF_PHOTOS, {'photos': wanted})
+    await _recount_persons(session, [r.person_entity_key for r in held], excluded_photos=wanted)
     lost = Counter(
         r.entity_key
         for r in await session.execute(_DELETE_PHOTO_MEMBERS, {'p': project, 'photos': wanted})
@@ -442,6 +511,68 @@ async def _merge_ends(session: AsyncSession, persons: Iterable[int]) -> dict[int
     return await _chain_ends(session, first)
 
 
+async def _recount_persons(
+    session: AsyncSession, persons: Iterable[int], *, excluded_photos: Sequence[int] = ()
+) -> None:
+    wanted = sorted(set(persons))
+    if wanted:
+        await session.execute(
+            _RECOUNT,
+            {'persons': wanted, 'states': list(OWNING), 'excluded': sorted(set(excluded_photos))},
+        )
+
+
+async def _recount_moved(session: AsyncSession, written: Sequence[Any]) -> None:
+    """Recount the persons that gained or lost an owned face in the rows just written (a face that
+    only changed its score leaves every count as it was)."""
+    moved: set[int] = set()
+    for r in written:
+        before = r.old_person if r.old_state in OWNING else None
+        after = r.new_person if r.new_state in OWNING else None
+        if before != after:
+            moved.update(p for p in (before, after) if p is not None)
+    await _recount_persons(session, moved)
+
+
+async def rebuild_person_counts(session: AsyncSession, project: uuid.UUID) -> int:
+    """Recount every person of the project from ``face_state``; the rows changed. What a rebuild of
+    the gallery states runs after it has refolded the faces."""
+    result = await session.execute(_RECOUNT_ALL, {'p': project, 'states': list(OWNING)})
+    return int(getattr(result, 'rowcount', 0) or 0)
+
+
+def _chain_through(merged: Mapping[int, int], targets: set[int]) -> set[int]:
+    """The persons whose merge chain passes through one of ``targets`` (the targets included)."""
+    found = set(targets)
+    for person in merged:
+        seen, here = {person}, person
+        while here in merged and merged[here] not in seen:
+            here = merged[here]
+            seen.add(here)
+            if here in targets:
+                found.add(person)
+                break
+    return found
+
+
+async def _refold_merged_persons(
+    session: AsyncSession, project: uuid.UUID, persons: Sequence[int]
+) -> None:
+    """After persons were merged or merged back out: refold every face that names them, or a person
+    merged into them, so ``face_state`` names the end of each chain and the counts follow. The faces
+    are locked in rank 7 after the entities the act holds, in ascending key order, a chunk at a time."""
+    if not persons:
+        return
+    rows = await session.execute(_PERSON_MERGES, {'p': project})
+    merged = {r.entity_key: r.merged_into for r in rows}
+    affected = _chain_through(merged, set(persons))
+    found = await session.execute(_FACES_OF_PERSONS, {'persons': sorted(affected)})
+    face_keys = sorted(r.face_key for r in found)
+    for start in range(0, len(face_keys), REFOLD_CHUNK):
+        locked = await lock_faces(session, face_keys[start : start + REFOLD_CHUNK])
+        await store_face_states(session, project, locked)
+
+
 async def store_face_states(
     session: AsyncSession, project: uuid.UUID, face_keys: Sequence[int]
 ) -> int:
@@ -466,7 +597,20 @@ async def store_face_states(
         ref = refs[key]
         row = fold_face(ref, claims.get(ref.face_id, []), edges.get(key, []), merged)
         rows.append({'face_key': key, 'project_id': project, **dataclasses.asdict(row)})
-    return await upsert_distinct(session, FaceState, rows, key=('face_key',))
+    written = await upsert_returning(
+        session,
+        FaceState,
+        rows,
+        key=('face_key',),
+        returning={
+            'old_person': 'old.person_entity_key',
+            'new_person': 'new.person_entity_key',
+            'old_state': 'old.person_state',
+            'new_state': 'new.person_state',
+        },
+    )
+    await _recount_moved(session, written)
+    return len(written)
 
 
 async def entity_revisions(

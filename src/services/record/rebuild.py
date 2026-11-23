@@ -13,6 +13,9 @@ after each chunk and a pause, a cancel or a retry resumes above it.
 
 A chunk takes whole photos (an item's rank depends on its siblings), so a photo that straddles a chunk
 boundary is folded again by the next chunk, which writes nothing for it.
+
+A finished job also recounts every person's photos from ``face_state`` (ruling K4,
+:func:`src.db.repos.gallery_state.rebuild_person_counts`): a count is derived like the rows above.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
+from src.db.repos.gallery_state import rebuild_person_counts
 from src.db.repos.items import item_keys_after, photo_keys_of_items
 from src.db.repos.photo_locks import lock_photos
 from src.services.record.apply import apply
@@ -139,4 +143,6 @@ async def run(ctx: JobContext) -> JobResult | Paused:
         return JobResult({'cancelled': True, **counters})
     if not outcome.finished:
         return Paused()
+    async with ctx.session() as session:
+        await rebuild_person_counts(session, project)
     return JobResult(counters)
