@@ -283,22 +283,24 @@ def plan_people(world: World, closed: set[int]) -> Plan:
     )
     groups, keys = _person_groups(world, gated)
     slot_of_key = {k: g for g, k in keys.items() if k is not None}
-    refs = {
-        g: reference_rows(world.vectors, np.asarray(rows), rules.REFERENCE_FACE_LIMIT)
-        for g, rows in groups.items()
-    }
-    edges: list[PlannedEdge] = []
-    fixed: dict[int, int] = {}
-    for g, rows in groups.items():
-        for r in rows:
-            fixed[r] = g
-        edges += [PlannedEdge(faces[int(r)].face_key, g, repo.PROTOTYPE, None) for r in refs[g]]
+    fixed = {r: g for g, rows in groups.items() for r in rows}
     for r, f in enumerate(faces):
         anchor = world.anchors.get(f.face_key)
         if r not in fixed and anchor is not None and anchor in slot_of_key:
             fixed[r] = slot_of_key[anchor]
+    fixed = _one_face_per_photo(world, fixed, keys)
+    refs = {
+        g: reference_rows(world.vectors, np.asarray(kept), rules.REFERENCE_FACE_LIMIT)
+        for g, rows in groups.items()
+        if (kept := [r for r in rows if fixed.get(r) == g])
+    }
+    edges = [
+        PlannedEdge(faces[int(r)].face_key, g, repo.PROTOTYPE, None)
+        for g, rows in refs.items()
+        for r in rows
+    ]
     for r, g in fixed.items():
-        weight = float((world.vectors[refs[g]] @ world.vectors[r]).max())
+        weight = float((world.vectors[refs[g]] @ world.vectors[r]).max()) if g in refs else None
         edges.append(PlannedEdge(faces[r].face_key, g, 'face_grouping', weight))
     edges += _scored(world, fixed, refs, keys, closed)
     anchored_away = [
@@ -310,6 +312,26 @@ def plan_people(world: World, closed: set[int]) -> Plan:
     ]
     keys |= {e.slot: world.anchors[e.face_key] for e in anchored_away}
     return Plan(keys, edges + anchored_away, faces)
+
+
+def _one_face_per_photo(
+    world: World, fixed: dict[int, int], keys: dict[int, int | None]
+) -> dict[int, int]:
+    """The placed faces less each machine face whose photo already has a face in its person (note
+    line 18): anchored faces hold their ``(photo, person)`` first, then the members in row order.
+    An anchored face below the gate joins its person outside the merge, and two groups anchored to
+    one person may share a photo, so the merge's own rule does not cover these. A face dropped here
+    is scored instead, where the same rule holds."""
+    faces = world.faces
+    anchored = {r: g for r, g in fixed.items() if faces[r].face_key in world.anchors}
+    taken = {(faces[r].photo_key, _ident(g, keys)) for r, g in anchored.items()}
+    out = dict(anchored)
+    for r in sorted(set(fixed) - set(anchored)):
+        pair = (faces[r].photo_key, _ident(fixed[r], keys))
+        if pair not in taken:
+            taken.add(pair)
+            out[r] = fixed[r]
+    return out
 
 
 def _ident(slot: int, keys: dict[int, int | None]) -> int:

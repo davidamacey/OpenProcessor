@@ -127,6 +127,31 @@ def test_a_face_below_the_gate_never_takes_a_person_that_holds_its_photo() -> No
     assert _person_of(plan, twin) != person
 
 
+def test_an_anchored_face_below_the_gate_keeps_its_photo_from_the_machine_members() -> None:
+    faces = Faces()
+    confirmed = faces.add(_near(_look(0)), 10, POOR)  # in no group: placed by its anchor
+    m1, m2, m3 = faces.look(0, [10, 11, 12])
+    world = faces.world(
+        anchors={confirmed: 501}, previous={confirmed: 501, m1: 501, m2: 501, m3: 501}
+    )
+    plan = plan_people(world, set())
+    assert _person_of(plan, m2) == 501
+    assert _person_of(plan, m1) != 501
+    assert 501 not in _edges_of(plan, m1)
+
+
+def test_two_groups_of_one_person_never_hold_two_faces_of_one_photo() -> None:
+    # two groups anchored to 501 that the merge kept apart because they share photo 10
+    faces = Faces()
+    a = faces.look(0, [10, 11, 12])
+    b = faces.look(1, [10, 21, 22])
+    plan = plan_people(faces.world(anchors={a[1]: 501, b[1]: 501}), set())
+    assert _person_of(plan, a[1]) == _person_of(plan, b[1]) == 501
+    by_photo = [(f.photo_key, _person_of(plan, f.face_key)) for f in plan.faces]
+    held = [pair for pair in by_photo if pair[1] is not None]
+    assert len(held) == len(set(held)), f'a photo holds two faces of one person: {held}'
+
+
 # --- the gate --------------------------------------------------------------------------------------
 
 
