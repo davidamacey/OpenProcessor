@@ -116,6 +116,11 @@ FILES = (
     'training data copies under each run artifact_prefix',
 )
 
+# Plate and identity text (chapter 5): tables whose every row of a project goes when the project's
+# identity text is purged, as (table, key column) with the key the chunks are taken in. Empty in
+# chapter 4; later chapters append their own tables and nothing else.
+IDENTITY_TEXT_TABLES: tuple[Entry, ...] = ()
+
 # Deliberately kept (plan 15 section 13, open for the owner): a model trained on an erased photo keeps what it learned.
 NOT_ERASED = ('models', 'model_engines', 'run checkpoints')
 

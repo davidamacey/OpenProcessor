@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
+from src.config.job_kinds import KINDS
 from src.db.repos import erasure as repo, privacy_purges
 from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
@@ -40,8 +41,9 @@ from src.db.repos.projects import get_by_id
 from src.db.repos.state import store_states
 from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.library_organise import KeptForModels, TrashEmptyJobResult
-from src.services.erasure import files
+from src.services.erasure import catalogue, files
 from src.services.erasure.catalogue import vector_delete_statement
+from src.services.jobs.service import start_job
 from src.services.privacy_audit import record_purge
 
 
@@ -58,6 +60,8 @@ ACTOR = 'erasure_runner'
 _REASON = 'the erasure runner deletes a subject and, later, its copies in other projects'
 PHOTO_COUNTS = ('photos', 'items', 'faces', 'files')
 PERSON_COUNTS = ('persons', 'faces', 'faces_unassigned', 'files', 'operations', 'smart_albums')
+RENDER_SWEEP = 'library_render_sweep'
+"""Chapter 5's job kind (lane L-C4b); started by name only when registered."""
 
 
 @dataclass(frozen=True)
@@ -238,6 +242,7 @@ async def erase_photos(
             row, more = await _photo_chunk(project, row, subject)
             row = await files.remove_pending(project, row)
         await _finish(job_id, 'photos')
+        await sweep_renders(project_id, job_id)
     return await _result(job_id)
 
 
@@ -355,6 +360,52 @@ async def erase_person(
     return await _result(job_id)
 
 
+async def _text_chunk(
+    project_id: uuid.UUID, row: repo.JobRow, entry: catalogue.Entry
+) -> tuple[repo.JobRow, int]:
+    """One chunk of a listed table in one transaction, in the guard of the project's row; the row
+    with the deleted rows added under the table's name, and their number."""
+    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        await repo.set_guard(session, row.id)
+        n = await repo.delete_text_chunk(session, project_id, entry.table, entry.column, CHUNK)
+        if not n:
+            return row, 0
+        counts = _added(row.counts, **{entry.table: n})
+        await repo.finish_chunk(session, project_id, row.id, counts, [])
+    return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files), n
+
+
+async def erase_identity_text(job_id: uuid.UUID, project_id: uuid.UUID) -> ErasureResult:
+    """Purge the project's plate and identity text: every row of the tables listed in
+    ``catalogue.IDENTITY_TEXT_TABLES``, in chunks, then one counts-only audit row of kind
+    ``identity_text`` (a table name and its number per entry). Resumable from the job's row."""
+    row = await _open(job_id, project_id, 'identity_text')
+    entries = catalogue.IDENTITY_TEXT_TABLES
+    if row.state == repo.RUNNING:
+        for entry in entries:
+            n = 1
+            while n:
+                row, n = await _text_chunk(project_id, row, entry)
+        await _finish(job_id, 'identity_text', tuple(e.table for e in entries))
+    return await _result(job_id)
+
+
+async def sweep_renders(project_id: uuid.UUID, job_id: uuid.UUID) -> None:
+    """After a photo erase, start chapter 5's sweep of rendered text that may name an erased photo,
+    only when its job kind is registered (chapter 4 has none); once per erase job."""
+    if RENDER_SWEEP not in KINDS:
+        return
+    async with async_session_factory()() as session:
+        await start_job(
+            session,
+            RENDER_SWEEP,
+            project_id,
+            idempotency_key=f'library_erasure:{job_id}',
+            requested_by=ACTOR,
+            parent_job_id=job_id,
+        )
+
+
 async def erase_project_files(project_key: int) -> None:
     """A project delete's files: every kept original, then every derived file of the project (the
     front calls with no keys send ``all``). A front failure rises for the caller to answer."""
@@ -371,6 +422,7 @@ async def record_project_erased(totals: Mapping[str, int]) -> None:
 LIBRARY = 'library'
 TRASH = 'trash'
 PERSON = 'person'
+IDENTITY_TEXT = 'identity_text'
 
 
 class ErasureParamsError(ValueError):
@@ -414,6 +466,8 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             reach_copies=project.kind == LIBRARY,
         )
         return job_result(result)
+    if subject == IDENTITY_TEXT:
+        return job_result(await erase_identity_text(ctx.job_id, ctx.project_id))
     if subject == PERSON:
         key = await _person_key(ctx.job_id, ctx.project_id, ctx.params.get('person_entity_id'))
         keep = ctx.params.get('keep_faces', False)

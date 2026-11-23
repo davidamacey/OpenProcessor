@@ -377,3 +377,87 @@ def test_an_erase_removes_the_memberships_of_a_ready_partition_and_keeps_it_read
     assert _rows(pg, left, (partition,)) == [(items[1],)]
     status = 'SELECT status FROM cluster_partitions WHERE id = %s'
     assert _rows(pg, status, (partition,)) == [('ready',)]
+
+
+# --- identity text (step 7) ------------------------------------------------------------------------
+
+
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+@pytest.mark.parametrize('registered', [True, False])
+def test_the_render_sweep_is_enqueued_only_when_its_kind_is_registered(
+    registered: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = AsyncMock()
+    kinds = {runner.RENDER_SWEEP: object()} if registered else {}
+    monkeypatch.setattr(runner, 'KINDS', kinds)
+    monkeypatch.setattr(runner, 'start_job', start)
+    monkeypatch.setattr(runner, 'async_session_factory', lambda: _Session)
+    project, job = uuid.uuid4(), uuid.uuid4()
+
+    asyncio.run(runner.sweep_renders(project, job))
+
+    if registered:
+        start.assert_awaited_once()
+        call = start.await_args
+        assert call is not None
+        args, kwargs = call
+        assert args[1:] == (runner.RENDER_SWEEP, project)
+        assert kwargs['idempotency_key'] == f'library_erasure:{job}'
+        assert kwargs['parent_job_id'] == job
+    else:
+        start.assert_not_awaited()
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_identity_text_purges_the_listed_tables_in_chunks_and_writes_counts_only(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import psycopg
+    from _library_gf_seed import library_project
+
+    from src.services.erasure import catalogue
+
+    project, neighbour = library_project(pg, 'idtext'), library_project(pg, 'idtext-n')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for owner, n in ((project, 3), (neighbour, 1)):
+            for i in range(n):
+                conn.execute(
+                    'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, '
+                    "revision) VALUES (%s, %s, 'smart_album', %s, 1, 1)",
+                    (owner, f'plate {i}', json.dumps({'match': 'all', 'rules': []})),
+                )
+    # chapter 5 lists its own tables; a project-keyed table stands in for one here
+    stand_in = catalogue.Entry('smart_albums', 'smart_album_key', 'explicit', 'projects')
+    monkeypatch.setattr(catalogue, 'IDENTITY_TEXT_TABLES', (stand_in,))
+    monkeypatch.setattr(runner, 'CHUNK', 2)
+    job = _job(pg, project)
+
+    async def scenario() -> runner.ErasureResult:
+        async with asyncio.timeout(TIMEOUT_S):
+            first = await runner.erase_identity_text(job, project)
+            assert await runner.erase_identity_text(job, project) == first
+        return first
+
+    result = asyncio.run(scenario())
+
+    assert result.n_photos == 0
+    left = 'SELECT project_id FROM smart_albums WHERE project_id = ANY(%s)'
+    assert _rows(pg, left, ([project, neighbour],)) == [(neighbour,)]
+    ((counts,),) = _rows(
+        pg,
+        "SELECT counts FROM privacy_purges WHERE kind = 'identity_text' ORDER BY at DESC LIMIT 1",
+        (),
+    )
+    assert counts == {'smart_albums': 3}
+    jobs = 'SELECT subject_kind, state FROM erasure_jobs WHERE project_id = %s'
+    assert _rows(pg, jobs, (project,)) == [('identity_text', 'done')]

@@ -16,7 +16,18 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Text,
+    bindparam,
+    column,
+    delete,
+    insert,
+    select,
+    table,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
@@ -275,7 +286,7 @@ async def delete_vectors(
 
 # The explicit entries of the catalogue (no foreign key by design), one set-based delete each.
 # ``membership_state`` is not here: its writer (lane GF) drops a photo's rows inside
-# ``store_states(delete_photos=...)``; ``sum_deltas`` leaves through the compactor.
+# ``store_states(delete_photos=...)``; the pending count deltas leave through the compactor.
 _EXPLICIT: dict[str, Any] = {
     # ix_entity_edges_subject, one range per subject kind
     'entity_edges': text(
@@ -782,4 +793,24 @@ async def delete_entities(
     """The root delete of the set (the caller holds it): ``entity_state``, ``entity_edges``,
     ``membership_state`` and every claim of the entities cascade; the rows deleted."""
     result = await session.execute(_DELETE_ENTITIES, {'p': project_id, 'keys': sorted(entity_keys)})
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+# --- identity text (step 7) ------------------------------------------------------------------------
+
+
+async def delete_text_chunk(
+    session: AsyncSession, project_id: uuid.UUID, table_name: str, key_column: str, limit: int
+) -> int:
+    """Delete the first ``limit`` rows of the project in a listed identity-text table, in key order
+    (the table's index on ``(project_id, key)``, which the listing chapter adds with the table); the
+    rows deleted. The names come from ``catalogue.IDENTITY_TEXT_TABLES``, never from a caller."""
+    t = table(table_name, column('project_id'), column(key_column))
+    first = (
+        select(t.c[key_column])
+        .where(t.c.project_id == project_id)
+        .order_by(t.c[key_column])
+        .limit(limit)
+    )
+    result = await session.execute(delete(t).where(t.c[key_column].in_(first.scalar_subquery())))
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
