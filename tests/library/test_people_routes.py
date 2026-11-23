@@ -397,6 +397,42 @@ def test_the_person_filter_the_facet_and_the_suggestions_serve_visible_people_wi
 
 
 @pytest.mark.db
+def test_the_grouping_status_counts_stop_at_the_list_cap(
+    world: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.db.repos import library_people_reads as reads
+
+    w = world
+    ada = w.person()
+    own = put_faces(w, [(look(0), n) for n in (1, 2, 3, 4)])
+    w.assign(own[0], ada)
+    monkeypatch.setattr(reads, 'TOTAL_CAP', 2)
+    with w.bound():
+        got = w.run(lambda s: grouping.status(s, w.project))
+    assert (got.faces_total, got.faces_total_capped) == (2, True)
+    assert (got.faces_unassigned, got.faces_unassigned_capped) == (2, True)
+
+
+@pytest.mark.db
+def test_a_status_count_that_runs_over_its_budget_is_unknown(
+    world: PeopleWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.db.repos import library_people_reads as reads
+
+    w = world
+    put_faces(w, [(look(0), 1)])
+
+    async def over_budget(*_args: object) -> None:
+        return None
+
+    monkeypatch.setattr(reads, 'scalar_in_budget', over_budget)
+    with w.bound():
+        got = w.run(lambda s: grouping.status(s, w.project))
+    assert got.faces_unassigned_unknown
+    assert got.faces_total == 1
+
+
+@pytest.mark.db
 def test_the_grouping_status_counts_faces_and_names_the_model_and_the_last_finish(
     world: PeopleWorld,
 ) -> None:
@@ -413,6 +449,11 @@ def test_the_grouping_status_counts_faces_and_names_the_model_and_the_last_finis
 
     got = status()
     assert (got.faces_total, got.faces_unassigned, got.last_run_at) == (3, 1, None)
+    assert (got.faces_total_capped, got.faces_unassigned_capped, got.faces_unassigned_unknown) == (
+        False,
+        False,
+        False,
+    )
     assert got.thresholds == {'assign': 0.45, 'suggest': 0.30}
     assert got.model == w.space.space_key.rsplit('_v', 1)[0]
     w.sql(

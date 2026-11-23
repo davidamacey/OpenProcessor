@@ -74,7 +74,7 @@ instead of forget. The UI states both.
 | `POST {L}/people/{person_id}/forget` | `{dry_run, confirm_count?}` | `ForgetResponse {n_faces, n_photos, n_rules, n_memories, job_id}` |
 | `GET {L}/faces/{face_id}/thumbnail` | `size` | bytes, from the grid or preview tier with padding |
 | `POST {L}/people/grouping/runs` | `{mode: Literal['incremental','full']}` | `JobRef` |
-| `GET {L}/people/grouping/status` | | `GroupingStatus {last_run_at, faces_total, faces_unassigned, thresholds, model}` |
+| `GET {L}/people/grouping/status` | | `GroupingStatus {last_run_at, faces_total, faces_total_capped, faces_unassigned, faces_unassigned_capped, faces_unassigned_unknown, thresholds, model}` |
 | `POST {L}/send_to_project` | `{selection, target: {slug} \| {new: {slug, display_name}}, include_items: bool = true, dry_run}` | `SendToProjectResponse {n_photos, n_items, classes: list[{class_name, count}], n_left_out_by_rules, job_id}` (combine copy path with a selection source; P2b fills `n_left_out_by_rules`) |
 
 P2a-1 models change: `LibraryFilter.person` (all of) and `person_any`; rule field `person`
