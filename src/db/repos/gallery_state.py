@@ -359,12 +359,17 @@ async def refresh_membership(
 
 
 async def create_machine_entity(
-    session: AsyncSession, project: uuid.UUID, kind: str, name: str, body: Mapping[str, Any]
+    session: AsyncSession,
+    project: uuid.UUID,
+    kind: str,
+    name: str | None,
+    body: Mapping[str, Any],
 ) -> EntityRef:
     """Insert an entity a machine made (a keyword read from a file, a place), its ``name`` kept on
     the identity row (``machine_name``, the base its human claims override), and its state row. ``body`` holds the identity columns
     the machine sets: ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``, and
-    ``parent_key`` for a keyword under another (its path follows the parent's)."""
+    ``parent_key`` for a keyword under another (its path follows the parent's). A person the face
+    grouping found has no ``name`` until a person names it."""
     unknown = sorted(set(body) - MACHINE_BODY)
     if unknown or body.get('analyser_id') is None:
         msg = f'a machine entity needs analyser_id and takes only {sorted(MACHINE_BODY)}: {unknown}'
@@ -380,14 +385,14 @@ async def create_machine_entity(
     ).one()
     parent = (await _stored_states(session, [parent_key])).get(parent_key) if parent_key else None
     above = None if parent is None else parent.path
-    path = (name if above is None else f'{above}/{name}') if kind == KEYWORD else None
+    path = (name if above is None else f'{above}/{name}') if kind == KEYWORD and name else None
     await session.execute(
         insert(EntityState).values(
             entity_key=row.entity_key,
             project_id=project,
             kind=kind,
             name=name,
-            name_key=entity_name_key(name),
+            name_key=None if name is None else entity_name_key(name),
             parent_key=None if parent is None else parent.entity_key,
             path=path,
             state=ACTIVE,

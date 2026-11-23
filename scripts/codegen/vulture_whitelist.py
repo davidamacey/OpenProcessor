@@ -293,7 +293,6 @@ _.keyword_key_by_name  # src/db/repos/entities.py keyword lookup by name: first 
 _.create_entity  # src/db/repos/entities.py identity row of a new entity: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_keys_by_id  # src/db/repos/entities.py entity wire ids to keys: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.refresh_membership  # src/db/repos/gallery_state.py refold after machine edges: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.create_machine_entity  # src/db/repos/gallery_state.py entity a machine made: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_created  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.entity_named  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.member_added  # src/domain/claim_builders_entity.py builder: first caller lane L-M2 (chapter 4); entry removed by that lane
@@ -306,3 +305,5 @@ _.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lan
 _.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.person_chain  # src/services/face_identity/persons.py a person and the persons merged into it: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.faces_of_person  # src/services/face_identity/persons.py the faces forget counts and erases: first caller lane L-P2 (chapter 4); entry removed by that lane

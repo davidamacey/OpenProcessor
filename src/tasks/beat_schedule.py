@@ -79,6 +79,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['sum_compact'] = _every('op.periodic.sum_compact', SUM_COMPACT_INTERVAL_S)
     schedule['sum_drift_check'] = _every('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_INTERVAL_S)
     schedule['video_cache'] = _every('op.periodic.video_cache', VIDEO_CACHE_INTERVAL_S)
+    schedule['library_person_assign'] = _every('op.periodic.library_person_assign', 15)
     return schedule
 
 

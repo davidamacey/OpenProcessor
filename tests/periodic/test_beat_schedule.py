@@ -31,6 +31,7 @@ EXPECTED = {
     'sum_compact',
     'sum_drift_check',
     'video_cache',
+    'library_person_assign',
 }
 
 

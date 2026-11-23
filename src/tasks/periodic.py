@@ -13,6 +13,7 @@ from src.services.periodic import (
     gpu_arbiter,
     ingest_dispatch,
     job_stats,
+    library_person_assign,
     near_dup_ticks,
     open_vocab_sweep,
     reload_promoted,
@@ -127,3 +128,9 @@ def sum_drift_check_tick() -> None:
 def video_cache_tick() -> None:
     """Fail dead video preparations and evict prepared versions over the cache bound."""
     run_periodic('video_cache', video_cache.tick())
+
+
+@app.task(name='op.periodic.library_person_assign', **_TICK)
+def library_person_assign_tick() -> None:
+    """Start the assignment of new faces in every library project with photos waiting."""
+    run_periodic('library_person_assign', library_person_assign.tick())

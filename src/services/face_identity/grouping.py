@@ -1,0 +1,398 @@
+"""The batch grouping of a library's faces into persons (job ``library_people_group``).
+
+Run R1's method (``docs/research/face_identity_eval.md`` lines 15-21, 37-40): the exact graph of
+every pair of gated faces at cosine 0.45, the merge-only average linkage with the same-photo rule,
+groups of three faces or more are persons, up to ten reference faces each, and every face scored
+by its best cosine to a person's reference faces (0.45 assigns, 0.30 asks).
+
+A person's decisions are read first and win: a confirmed face anchors its person; a face of a
+person a person named, or that persons were merged into, anchors it too; a live ``face_rejected``
+refuses a person for good; merge chains are followed to their live end; a person whose forget is
+running is left alone (its faces are not touched and it gets no new face). ``face_state`` is
+written only by GF's :func:`~src.db.repos.gallery_state.store_face_states`, which folds the
+claims over the edges, so a person's confirm or reject beats every edge written here.
+
+Three phases: one short transaction reads (:func:`read_world`); the plan is computed with no
+session (:func:`plan_people`); the writes go in chunks of about 1,000 faces, each a transaction
+under the people lock (:func:`write_chunk`).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from src.config.project_context import current_project_key
+from src.db.repos import person_faces as repo
+from src.db.repos.analysers import (
+    LedgerEntry,
+    face_grouping_analyser,
+    get_or_create_analyser,
+    record_ledger,
+)
+from src.db.repos.claims import load_face_claims
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.faces import lock_faces
+from src.db.repos.gallery_state import create_machine_entity, store_face_states
+from src.db.repos.vector_stream import read_vectors_by_keys
+from src.domain import person_identity as rules
+from src.domain.embedding_spaces import Target
+from src.domain.face_merge import merge_average, reference_rows
+from src.domain.job_failure import JobFailedError
+from src.services.face_identity.graph import face_edges, reference_hits
+from src.services.jobs.bound import bound_job_project
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.tasks.runtime.context import JobContext
+
+CHUNK_FACES = 1_000
+CLAIMS_CHUNK = 1_000
+PERSON = 'person'
+
+
+class NoFaceSpaceError(JobFailedError):
+    """The project has no primary face space to read the vectors from (the job's ``error_code``)."""
+
+    def __init__(self, project: uuid.UUID) -> None:
+        super().__init__('no_face_space', f'project {project} has no primary face space')
+
+
+@dataclass
+class World:
+    """What one run reads: the faces with a vector (rows of ``vectors``) and the decisions."""
+
+    faces: list[repo.FaceRow]
+    vectors: np.ndarray
+    anchors: dict[int, int] = field(default_factory=dict)
+    previous: dict[int, int] = field(default_factory=dict)
+    refused: dict[int, set[int]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PlannedEdge:
+    face_key: int
+    slot: int
+    analyser: str
+    weight: float | None
+
+
+@dataclass
+class Plan:
+    """Slots are the persons of this run: an existing person's key, or ``None`` for a new one."""
+
+    keys: dict[int, int | None]
+    edges: list[PlannedEdge]
+    faces: list[repo.FaceRow]
+
+
+@dataclass(frozen=True)
+class Analysers:
+    by_name: dict[str, int]
+
+
+async def people_analysers(session: AsyncSession) -> Analysers:
+    """The three analysers of the people service: G0b's ``face_grouping`` identity, and the review
+    and reference-face analysers of the same kind and version."""
+    params = {'auto_cosine': rules.AUTO_COSINE, 'review_cosine': rules.REVIEW_COSINE}
+    review = await get_or_create_analyser(
+        session,
+        kind=repo.GROUPING_KIND,
+        name='face_review',
+        version=rules.FACE_MODEL,
+        params=params,
+    )
+    prototype = await get_or_create_analyser(
+        session,
+        kind=repo.GROUPING_KIND,
+        name=repo.PROTOTYPE,
+        version=rules.FACE_MODEL,
+        params={
+            **params,
+            'reference_face_limit': rules.REFERENCE_FACE_LIMIT,
+            'gate_min_det_score': rules.GATE_MIN_DET_SCORE,
+            'gate_min_side_px': rules.GATE_MIN_SIDE_PX,
+        },
+    )
+    grouping = await face_grouping_analyser(session)
+    return Analysers({'face_grouping': grouping, 'face_review': review, repo.PROTOTYPE: prototype})
+
+
+async def face_vectors(
+    session: AsyncSession, project: uuid.UUID, face_keys: Sequence[int]
+) -> dict[int, np.ndarray]:
+    """The faces' unit vectors from the project's primary face space (ruling 3)."""
+    space = await get_primary_space(session, project, Target.FACE)
+    if space is None:
+        raise NoFaceSpaceError(project)
+    found = await read_vectors_by_keys(
+        session, project, table=space.vector_table, dim=space.dim, keys=face_keys
+    )
+    out = {}
+    for key, vec in found.items():
+        v = np.asarray(vec, dtype=np.float32)
+        norm = float(np.linalg.norm(v))
+        if norm > 0:
+            out[key] = v / norm  # the store keeps half floats: renormalise
+    return out
+
+
+@dataclass(frozen=True)
+class Decisions:
+    """A project's persons as the person left them: merge chains, anchors, closed persons."""
+
+    merged: dict[int, int]
+    anchored_persons: set[int]
+    closed: set[int]
+
+
+async def read_decisions(session: AsyncSession, project: uuid.UUID) -> Decisions:
+    persons = await repo.persons(session, project)
+    merged = {p.entity_key: p.merged_into for p in persons if p.merged_into is not None}
+    ends = {rules.chain_end(k, merged) for k in merged}
+    named = {rules.chain_end(p.entity_key, merged) for p in persons if p.named}
+    closed = {rules.chain_end(k, merged) for k in await repo.persons_under_forget(session, project)}
+    return Decisions(merged, named | ends, closed)
+
+
+async def refusals(
+    session: AsyncSession, faces: Sequence[repo.FaceRow], merged: dict[int, int]
+) -> dict[int, set[int]]:
+    """Each face's refused persons, from its live claims (GF's loader, by photo, by set)."""
+    out: dict[int, set[int]] = {}
+    for lo in range(0, len(faces), CLAIMS_CHUNK):
+        part = faces[lo : lo + CLAIMS_CHUNK]
+        claims = await load_face_claims(
+            session, {f.photo_key for f in part}, [f.face_id for f in part]
+        )
+        for f in part:
+            refused = rules.refused_persons(claims.get(f.face_id, []), merged)
+            if refused:
+                out[f.face_key] = refused
+    return out
+
+
+async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decisions) -> World:
+    """The faces, vectors and decisions of one run, in the caller's (short) transaction. Faces of a
+    person under a running forget are left out: nothing about them changes."""
+    people = await repo.face_people(session, project)
+    end = {fp.face_key: rules.chain_end(fp.person_key, decisions.merged) for fp in people}
+    owning = {fp.face_key for fp in people if fp.state in repo.OWNING}
+    frozen = {f for f in owning if end[f] in decisions.closed}
+    faces = [f for f in await repo.project_faces(session, project) if f.face_key not in frozen]
+    vectors = await face_vectors(session, project, [f.face_key for f in faces])
+    faces = [f for f in faces if f.face_key in vectors]
+    world = World(
+        faces,
+        np.stack([vectors[f.face_key] for f in faces]) if faces else np.zeros((0, 1), np.float32),
+    )
+    for fp in people:
+        if fp.face_key not in end or fp.face_key in frozen:
+            continue
+        person = end[fp.face_key]
+        if fp.state in repo.OWNING:
+            world.previous[fp.face_key] = person
+        if fp.state == 'confirmed' or (
+            fp.state == 'assigned' and person in decisions.anchored_persons
+        ):
+            world.anchors[fp.face_key] = person
+    world.refused = await refusals(session, faces, decisions.merged)
+    return world
+
+
+def _person_groups(
+    world: World, gated: np.ndarray
+) -> tuple[dict[int, list[int]], dict[int, int | None]]:
+    """Rows of each person group of the gated faces and its key (stable across runs)."""
+    keys_of = [world.faces[r].face_key for r in gated]
+    x = world.vectors[gated]
+    tag = {i: world.anchors[k] for i, k in enumerate(keys_of) if k in world.anchors}
+    refused = {i: world.refused[k] for i, k in enumerate(keys_of) if k in world.refused}
+    labels = merge_average(
+        x,
+        face_edges(x, rules.GROUPING_FLOOR),
+        rules.GROUPING_FLOOR,
+        photo=[world.faces[r].photo_key for r in gated],
+        anchor=tag,
+        refused=refused,
+    )
+    groups = {
+        g: [int(gated[i]) for i in rows]
+        for g, rows in rules.group_members(labels.tolist()).items()
+        if len(rows) >= rules.MIN_PERSON_FACES or any(i in tag for i in rows)
+    }
+    faces = {g: [world.faces[r].face_key for r in rows] for g, rows in groups.items()}
+    gated_keys = set(keys_of)
+    previous = {f: p for f, p in world.previous.items() if f in gated_keys}
+    return groups, rules.stable_person_keys(faces, previous, world.anchors)
+
+
+def plan_people(world: World, closed: set[int]) -> Plan:
+    """The persons and edges of one run, from the world alone (no session)."""
+    faces = world.faces
+    gated = np.array(
+        [i for i, f in enumerate(faces) if rules.passes_gate(f.det_score, f.side_px)], np.int64
+    )
+    groups, keys = _person_groups(world, gated)
+    slot_of_key = {k: g for g, k in keys.items() if k is not None}
+    refs = {
+        g: reference_rows(world.vectors, np.asarray(rows), rules.REFERENCE_FACE_LIMIT)
+        for g, rows in groups.items()
+    }
+    edges: list[PlannedEdge] = []
+    fixed: dict[int, int] = {}
+    for g, rows in groups.items():
+        for r in rows:
+            fixed[r] = g
+        edges += [PlannedEdge(faces[int(r)].face_key, g, repo.PROTOTYPE, None) for r in refs[g]]
+    for r, f in enumerate(faces):
+        anchor = world.anchors.get(f.face_key)
+        if r not in fixed and anchor is not None and anchor in slot_of_key:
+            fixed[r] = slot_of_key[anchor]
+    for r, g in fixed.items():
+        weight = float((world.vectors[refs[g]] @ world.vectors[r]).max())
+        edges.append(PlannedEdge(faces[r].face_key, g, 'face_grouping', weight))
+    edges += _scored(world, fixed, refs, keys, closed)
+    anchored_away = [
+        PlannedEdge(f.face_key, -1 - i, 'face_grouping', None)
+        for i, f in enumerate(faces)
+        if f.face_key in world.anchors
+        and world.anchors[f.face_key] not in slot_of_key
+        and i not in fixed
+    ]
+    keys |= {e.slot: world.anchors[e.face_key] for e in anchored_away}
+    return Plan(keys, edges + anchored_away, faces)
+
+
+def _ident(slot: int, keys: dict[int, int | None]) -> int:
+    """A slot's person for the choice: its key, or a negative stand-in for a person not made yet
+    (two slots anchored to one person are one person)."""
+    key = keys[slot]
+    return -1 - slot if key is None else key
+
+
+def _scored(
+    world: World,
+    fixed: dict[int, int],
+    refs: dict[int, np.ndarray],
+    keys: dict[int, int | None],
+    closed: set[int],
+) -> list[PlannedEdge]:
+    """The best allowed person of every face that is neither a member nor anchored."""
+    faces = world.faces
+    order = sorted(refs)
+    ref_rows = np.concatenate([refs[g] for g in order]) if order else np.zeros(0, np.int64)
+    ref_slot = [g for g in order for _ in refs[g]]
+    free = [
+        r for r in range(len(faces)) if r not in fixed and faces[r].face_key not in world.anchors
+    ]
+    hits = reference_hits(world.vectors[free], world.vectors[ref_rows], rules.REVIEW_COSINE)
+    slot_of = {_ident(g, keys): g for g in sorted(refs, reverse=True)}
+    cands: list[tuple[int, int, float]] = []
+    for q, r in enumerate(free):
+        best: dict[int, float] = {}
+        for ref, sim in zip(*hits.of(q), strict=True):
+            person = _ident(ref_slot[int(ref)], keys)
+            best[person] = max(best.get(person, -1.0), float(sim))
+        cands += [(r, p, s) for p, s in best.items() if p not in closed]
+    refused = {r: world.refused.get(faces[r].face_key, set()) for r in free}
+    held = {(faces[r].photo_key, _ident(g, keys)) for r, g in fixed.items()}
+    photo_of = {r: f.photo_key for r, f in enumerate(faces)}
+    chosen = rules.choose_persons(cands, photo_of, held, refused)
+    names = {'accept': 'face_grouping', 'review': 'face_review'}
+    return [
+        PlannedEdge(faces[r].face_key, slot_of[c.person], names[c.band], c.score)
+        for r, c in chosen.items()
+    ]
+
+
+def chunks(faces: Sequence[repo.FaceRow], size: int = CHUNK_FACES) -> list[list[repo.FaceRow]]:
+    """The faces in chunks of about ``size``, a photo's faces never split across two."""
+    out: list[list[repo.FaceRow]] = []
+    current: list[repo.FaceRow] = []
+    for f in sorted(faces, key=lambda f: (f.photo_key, f.face_key)):
+        if len(current) >= size and current[-1].photo_key != f.photo_key:
+            out.append(current)
+            current = []
+        current.append(f)
+    if current:
+        out.append(current)
+    return out
+
+
+def _key(plan: Plan, slot: int) -> int:
+    key = plan.keys[slot]
+    if key is None:
+        msg = f'person slot {slot} has no entity: the chunk made it before writing'
+        raise RuntimeError(msg)
+    return key
+
+
+async def write_chunk(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    plan: Plan,
+    chunk: Sequence[repo.FaceRow],
+    analysers: Analysers,
+) -> int:
+    """Write one chunk under the people lock: new persons, the faces' edges, their folded state and
+    the ledger rows of their photos that were open. The edges a face's chunk does not hold are its
+    own; persons made here are kept in ``plan.keys`` for the next chunks. The rows changed."""
+    await repo.lock_person_assign(session, lock_key, wait=True)
+    face_keys = [f.face_key for f in chunk]
+    wanted = set(face_keys)
+    planned = [e for e in plan.edges if e.face_key in wanted]
+    for slot in sorted({e.slot for e in planned if plan.keys.get(e.slot) is None}):
+        made = await create_machine_entity(
+            session, project, PERSON, None, {'analyser_id': analysers.by_name['face_grouping']}
+        )
+        plan.keys[slot] = made.entity_key
+    writes = [
+        repo.EdgeWrite(e.face_key, _key(plan, e.slot), analysers.by_name[e.analyser], e.weight)
+        for e in planned
+    ]
+    locked = await lock_faces(session, face_keys)
+    changed = await repo.replace_face_edges(session, project, locked, repo.OWNED, writes)
+    changed += await store_face_states(session, project, locked)
+    grouping = analysers.by_name['face_grouping']
+    photos = await repo.open_grouping_photos(session, project, sorted({f.photo_key for f in chunk}))
+    await record_ledger(
+        session, project, [LedgerEntry(p, 'face_grouping', grouping, 'done') for p in photos]
+    )
+    return changed
+
+
+async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> dict[str, int]:
+    """One full grouping run of the bound project; the counts for the job result."""
+    async with ctx.session() as session:
+        analysers = await people_analysers(session)
+        decisions = await read_decisions(session, project)
+        world = await read_world(session, project, decisions)
+    plan = plan_people(world, decisions.closed)
+    parts = chunks(plan.faces)
+    changed = 0
+    for done, chunk in enumerate(parts, start=1):
+        async with ctx.session() as session:
+            changed += await write_chunk(session, project, lock_key, plan, chunk, analysers)
+        await ctx.progress(done, len(parts), 'write')
+    by_slot: defaultdict[int, int] = defaultdict(int)
+    for e in plan.edges:
+        if e.analyser == 'face_grouping':
+            by_slot[e.slot] += 1
+    return {'faces': len(plan.faces), 'persons': len(by_slot), 'rows_changed': changed}
+
+
+async def run_group_job(ctx: JobContext) -> dict[str, int]:
+    """``library_people_group``: group every face of the bound library project. A resumed job runs
+    again from the start: each written chunk is a previous membership the next run keeps."""
+    async with bound_job_project(ctx) as project:
+        return await run_grouping(ctx, project, current_project_key())
