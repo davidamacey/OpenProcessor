@@ -70,7 +70,8 @@ async def read_person(session: AsyncSession, project: uuid.UUID, row: reads.Pers
     )
 
 
-def _wire_id(person_id: str) -> uuid.UUID:
+def person_uuid(person_id: str) -> uuid.UUID:
+    """The uuid of a person's wire id; 404 for anything else."""
     try:
         return uuid.UUID(person_id)
     except ValueError:
@@ -82,7 +83,7 @@ async def require_people(
 ) -> list[reads.PersonRow]:
     """The live people the ids name, in order (the caller holds ``project_tx``): each the end of its
     merge chain, or 404 for an unknown, deleted or forgotten person. One set read for all of them."""
-    wanted = [_wire_id(i) for i in person_ids]
+    wanted = [person_uuid(i) for i in person_ids]
     found = await reads.live_persons(session, project, wanted)
     for given, key in zip(person_ids, wanted, strict=True):
         if found[key] is None:

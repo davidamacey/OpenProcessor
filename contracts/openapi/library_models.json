@@ -4651,6 +4651,313 @@
         "title": "PersonPatch",
         "type": "object"
       },
+      "PersonPhotosQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/{person_id}/photos``: the person's photos narrowed by any other filter term\n(a `person` term adds a person who must be in the photo too), newest first.",
+        "examples": [
+          {
+            "limit": 100,
+            "place": [
+              "country:PT"
+            ]
+          }
+        ],
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An `album_id`.",
+            "title": "Album"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Model"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these classes, by name.",
+            "title": "Class Name"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Favourite"
+          },
+          "geo_bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "West, south, east, north.",
+            "title": "Geo Bbox"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keyword paths, with descendants.",
+            "title": "Keyword"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lens Model"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "not_in_album": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Not In Album"
+          },
+          "on_this_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "On This Day"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these `person_id`s.",
+            "title": "Person"
+          },
+          "person_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `person_id`s.",
+            "title": "Person Any"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pick",
+                  "reject",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pick"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "title": "Place"
+          },
+          "smart_album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `smart_album_id`.",
+            "title": "Smart Album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Text read in the photo; quoted is exact.",
+            "title": "Text"
+          },
+          "visibility": {
+            "default": "default",
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "enum": [
+              "default",
+              "favourites",
+              "archived",
+              "hidden",
+              "trash"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "title": "PersonPhotosQuery",
+        "type": "object"
+      },
       "PhotoAlong": {
         "additionalProperties": false,
         "examples": [

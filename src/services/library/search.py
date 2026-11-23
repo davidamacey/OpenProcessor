@@ -13,8 +13,8 @@ meaning list made from its stored vector.
 The text is encoded before the database session opens (:func:`encode_query_text`), so no session is
 held across the encoder (LANE_RULES 3.10). The ranked lists are read to a bound (:data:`SEARCH_DEPTH`)
 and paged from it by a cursor holding the rank reached: a page never uses ``OFFSET`` and a search
-never reads more than the bound. A person is a slot lane L-P2 fills: a ``person`` filter refuses
-through the registry until then.
+never reads more than the bound. A ``person`` filter narrows both lists to the photos holding a face of
+that person (a merged person counts as the person it was merged into).
 """
 
 from __future__ import annotations
@@ -44,6 +44,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library import query, timeline
+from src.services.library.people.listing import person_wire
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
 from src.services.vector_index.search import search_space
@@ -216,8 +217,8 @@ async def search_library(
     """One page of the search ``q``: the photos of the filter ranked by words and meaning, or like
     the example photo; no photos when there is neither (the filter is still checked).
 
-    Raises 400 (``ValueError``) for a query with an example photo, a malformed filter value or
-    cursor, and for a ``person`` filter until lane L-P2.
+    Raises 400 (``ValueError``) for a query with both words and an example photo, a malformed filter
+    value (a person id included) or cursor.
     """
     words = _words_of(q.q)
     if words is not None and q.example_image_id is not None:
@@ -293,8 +294,8 @@ def _item(kind: Any, label: str, **fields: Any) -> SuggestItem:
 
 async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery) -> SearchSuggest:
     """What the typed prefix could mean: places the library holds, keywords, albums, classes, and the
-    words themselves as a text search. Each item carries the filter to apply. People are a slot of
-    lane L-P2; a camera is not suggested."""
+    words themselves as a text search; people are the named, visible ones with a photo. Each item
+    carries the filter to apply; a camera is not suggested."""
     prefix = q.q.strip()
     if not prefix:
         return SearchSuggest(items=[])
@@ -303,6 +304,7 @@ async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery)
         held = await reads.countries_held(session, project_id, [c for c, _n in countries])
         regions = await reads.suggest_regions(session, project_id, prefix)
         towns = await reads.suggest_towns(session, project_id, prefix)
+        people = await reads.suggest_people(session, project_id, prefix)
         keywords = await reads.suggest_keywords(session, project_id, prefix)
         albums = await reads.suggest_albums(session, project_id, prefix)
         classes = await reads.suggest_classes(session, project_id, prefix)
@@ -312,6 +314,7 @@ async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery)
         for c, code, name in regions
     ]
     items += [_item('place', name, place=[locality_key(gid)]) for gid, name, _c, _a, _an in towns]
+    items += [_item('person', name, person=[person_wire(pid)]) for pid, name in people]
     items += [_item('keyword', k, keyword=[k]) for k in keywords]
     items += [_item('album', title, album=to_wire(aid)) for aid, title in albums]
     items += [_item('class', name, class_name=[name]) for name in classes]

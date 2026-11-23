@@ -579,10 +579,7 @@ const FRONT_ROUTES = new Set<string>(
 /** Library routes the gallery screens are coded against, on stub data, before their routers land
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
-const PENDING_LIBRARY_ROUTES = new Set<string>([
-  'GET /library/people/grouping/status',
-  'POST /library/people/grouping/runs',
-]);
+const PENDING_LIBRARY_ROUTES = new Set<string>([]);
 
 function describeCalls(
   file: string,

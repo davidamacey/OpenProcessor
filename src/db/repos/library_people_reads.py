@@ -12,7 +12,10 @@ a list is paged by a served keyset cursor, never by ``OFFSET``, and every statem
   the photos by theirs; the page is a top-N sort over the person's faces;
 - the cover of a card: a face of the person on the cover photo (``ix_faces_photo_key``), else any face
   of the person (``ix_face_state_person_entity_key``);
-- a face by its wire id: ``uq_faces_face_id``.
+- a face by its wire id: ``uq_faces_face_id``;
+- the grouping status: the project's faces by ``uq_faces_face_id`` (``project_id`` is its first column,
+  an index-only count), the faces a person holds by the project's ``face_state`` index, and the last
+  finished grouping or assignment job by ``ix_jobs_project_recent``, one probe per kind.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Mapping, Sequence
 
@@ -120,6 +124,19 @@ _FACE_COUNTS = text(
     """SELECT person_state, count(*) AS n FROM face_state
 WHERE project_id = :p AND person_entity_key = :k GROUP BY person_state"""
 )
+_FACES_TOTAL = text('SELECT count(*) FROM faces WHERE project_id = :p')
+_FACES_OWNED = text(
+    'SELECT count(*) FROM face_state WHERE project_id = :p AND person_state = ANY(:states)'
+).bindparams(_STATES)
+_LAST_RUN = text(
+    """SELECT max(finished_at) FROM (
+  (SELECT finished_at FROM jobs WHERE project_id = :p AND kind = :group_kind AND status = 'completed'
+   ORDER BY created_at DESC LIMIT 1)
+  UNION ALL
+  (SELECT finished_at FROM jobs WHERE project_id = :p AND kind = :assign_kind AND status = 'completed'
+   ORDER BY created_at DESC LIMIT 1)
+) t"""
+)
 _FACE_FOR_CROP = text(
     'SELECT f.face_key, f.bbox, ph.image_id, ph.width, ph.height FROM faces f '
     'JOIN photos ph ON ph.photo_key = f.photo_key '
@@ -157,12 +174,15 @@ def person_row(m: Mapping[Any, Any]) -> PersonRow:
     )  # fmt: skip
 
 
-async def live_persons(
+async def person_end_keys(
     session: AsyncSession, project: uuid.UUID, person_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, PersonRow | None]:
-    """Each person id followed along its merges to the live end, in three set reads; ``None`` for an
-    unknown id, a deleted person or one that is not a person (a forgotten person's row is deleted)."""
+) -> dict[uuid.UUID, int | None]:
+    """The ``entity_key`` at the live end of each person's merge chain, in two set reads; ``None``
+    for an unknown id, a deleted person or one that is not a person (a forgotten person's row is
+    deleted). A merged-away id answers the key of the person it was merged into."""
     wanted = sorted(set(person_ids))
+    if not wanted:
+        return {}
     keys = {
         r.entity_id: r.entity_key
         for r in await session.execute(_PERSON_KEYS, {'p': project, 'ids': wanted})
@@ -175,16 +195,28 @@ async def live_persons(
             _CHAIN_ENDS, {'keys': sorted(keys.values()), 'max_depth': MERGE_CHAIN_MAX}
         )
     }
-    cards = {
-        m['entity_key']: person_row(m)
-        for m in (
-            r._mapping
-            for r in await session.execute(
-                _PERSONS, {'ks': sorted(set(ends.values())), 'p': project, 'states': list(OWNING)}
+    return {i: ends[keys[i]] if i in keys else None for i in wanted}
+
+
+async def live_persons(
+    session: AsyncSession, project: uuid.UUID, person_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, PersonRow | None]:
+    """Each person id followed along its merges to the live end, in three set reads; ``None`` for an
+    unknown id, a deleted person or one that is not a person (a forgotten person's row is deleted)."""
+    ends = await person_end_keys(session, project, person_ids)
+    live = sorted({k for k in ends.values() if k is not None})
+    cards = {}
+    if live:
+        cards = {
+            m['entity_key']: person_row(m)
+            for m in (
+                r._mapping
+                for r in await session.execute(
+                    _PERSONS, {'ks': live, 'p': project, 'states': list(OWNING)}
+                )
             )
-        )
-    }
-    return {i: cards.get(ends[keys[i]]) if i in keys else None for i in wanted}
+        }
+    return {i: None if k is None else cards.get(k) for i, k in ends.items()}
 
 
 async def owned_face_photo(
@@ -320,6 +352,26 @@ async def face_for_crop(
         return None
     x1, y1, x2, y2 = (float(v) for v in row.bbox)
     return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
+
+
+async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[int, int]:
+    """``(faces, faces a person holds)`` of the project: the faces ``assigned`` or ``confirmed``."""
+    total = (await session.execute(_FACES_TOTAL, {'p': project})).scalar_one()
+    owned = (
+        await session.execute(_FACES_OWNED, {'p': project, 'states': list(OWNING)})
+    ).scalar_one()
+    return int(total), int(owned)
+
+
+async def last_grouping_finish(
+    session: AsyncSession, project: uuid.UUID, group_kind: str, assign_kind: str
+) -> dt.datetime | None:
+    """When the latest completed job of either kind finished, or ``None`` when none has."""
+    row = await session.execute(
+        _LAST_RUN, {'p': project, 'group_kind': group_kind, 'assign_kind': assign_kind}
+    )
+    finished: dt.datetime | None = row.scalar_one()
+    return finished
 
 
 async def albums_naming_people(

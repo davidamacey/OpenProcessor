@@ -16,6 +16,7 @@ from fastapi import FastAPI, Query
 from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.db.queries import library_filter
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.library_filter import (
     FACET_PENDING,
@@ -103,6 +104,9 @@ async def test_one_statement_per_asked_field_and_pending_ones_refused(
     assert list(answer.fields) == ['year', 'camera_model']
     assert len(statements) == 2
     assert all(p['facet_lim'] == 5 for _s, p in statements)
+    monkeypatch.setattr(
+        library_filter, 'FACET_PENDING', {'person': 'people'}
+    )  # held back by its lane
     with pytest.raises(FilterNotMovedError):
         await facets.facets(session, PROJECT, FacetsQuery(fields=['year', 'person']))
     assert len(statements) == 2

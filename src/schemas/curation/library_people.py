@@ -21,6 +21,7 @@ from src.schemas.curation.library_organise import (
     PERSON_ID,
     CountedPage,
     KeptForModels,
+    LibraryFilter,
     LibraryResponse,
     LibrarySelection,
     LibraryWire,
@@ -50,6 +51,13 @@ class PeopleQuery(PageQuery):
     include_hidden: bool = False
     named: bool | None = Field(default=None, description='True: named people only; false: unnamed.')
     sort: PersonSort = 'photos'
+
+
+class PersonPhotosQuery(LibraryFilter, PageQuery):
+    """``GET {L}/people/{person_id}/photos``: the person's photos narrowed by any other filter term
+    (a `person` term adds a person who must be in the photo too), newest first."""
+
+    model_config = example(place=['country:PT'], limit=100)
 
 
 class PersonCard(LibraryResponse):

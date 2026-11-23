@@ -6,12 +6,11 @@ import uuid
 
 import pytest
 
-from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.item_filter.scope import FilterScope
 from src.db.queries.library_filter import FAMILIES, ORDERS, PENDING, known_fields, media
 from src.domain.library_filter import FILTER_FIELDS, LibraryFilterSpec
 from src.schemas.curation.library_organise import LibraryFilter
-from src.services.library.query import ListSpec, build, spec_of
+from src.services.library.query import ListSpec, build
 
 
 SCOPE = FilterScope(project_id=uuid.uuid4())
@@ -37,18 +36,9 @@ def test_no_rule_field_is_served_twice() -> None:
     assert len(served) == len(set(served))
 
 
-@pytest.mark.parametrize(
-    ('field', 'value'),
-    [
-        ('person', ['5d0b8a0e1c0e4f7e8d3a0a4c9a2b7e11']),
-        ('person_any', ['5d0b8a0e1c0e4f7e8d3a0a4c9a2b7e11']),
-    ],
-)
-def test_people_are_registered_refusals(field: str, value: object) -> None:
-    wire = LibraryFilter(**{field: value})
-    with pytest.raises(FilterNotMovedError) as refused:
-        build(SCOPE, ListSpec(spec_of(wire)))
-    assert refused.value.fields == (field,)
+def test_the_people_fields_are_answered_by_the_people_family_and_nothing_is_pending() -> None:
+    assert FAMILIES['people'].fields == frozenset({'person', 'person_any'})
+    assert not PENDING
 
 
 def test_an_empty_filter_builds_the_shown_list_of_the_project() -> None:
@@ -64,6 +54,8 @@ def test_the_orders_and_their_indexes() -> None:
         'taken': 'ix_photo_state_taken',
         'added': 'ix_photo_state_added',
         'trashed': 'ix_photo_state_trashed',
+        'taken_asc': 'ix_photo_state_taken',
+        'album_position': 'ix_membership_state_position',
     }
     assert build(SCOPE, ListSpec(LibraryFilterSpec(), 'added')).segments == ('v',)
 
