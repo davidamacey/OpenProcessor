@@ -19,7 +19,6 @@ under the people lock (:func:`write_chunk`).
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -515,11 +514,9 @@ async def run_grouping(ctx: JobContext, project: uuid.UUID, lock_key: int) -> di
         async with ctx.session() as session:
             changed += await write_chunk(session, project, lock_key, plan, chunk, analysers)
         await ctx.progress(done, len(parts), 'write')
-    by_slot: defaultdict[int, int] = defaultdict(int)
-    for e in plan.edges:
-        if e.analyser == 'face_grouping':
-            by_slot[e.slot] += 1
-    return {'faces': len(plan.faces), 'persons': len(by_slot), 'rows_changed': changed}
+    persons = {plan.keys.get(e.slot) for e in plan.edges if e.analyser == 'face_grouping'}
+    persons.discard(None)  # a slot whose every edge a chunk dropped made no person
+    return {'faces': len(plan.faces), 'persons': len(persons), 'rows_changed': changed}
 
 
 async def run_group_job(ctx: JobContext) -> dict[str, int]:
