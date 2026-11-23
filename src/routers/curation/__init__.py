@@ -67,6 +67,8 @@ import src.routers.curation.library_metadata
 import src.routers.curation.library_organise
 import src.routers.curation.library_people
 import src.routers.curation.library_photos
+import src.routers.curation.library_places
+import src.routers.curation.library_search
 import src.routers.curation.library_send
 import src.routers.curation.library_timeline
 import src.routers.curation.library_tracks

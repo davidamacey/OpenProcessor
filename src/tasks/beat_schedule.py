@@ -90,6 +90,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['library_source_scan'] = _every(
         'op.periodic.library_source_scan', LIBRARY_SOURCE_SCAN_INTERVAL_S
     )
+    schedule['library_places'] = _every('op.periodic.library_places', 30)
     return schedule
 
 

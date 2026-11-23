@@ -15,6 +15,7 @@ from src.services.periodic import (
     job_stats,
     keyword_import,
     library_person_assign,
+    library_places,
     library_source_scan,
     library_trash,
     near_dup_ticks,
@@ -155,3 +156,9 @@ def library_trash_expire_tick() -> None:
 def library_source_scan_tick() -> None:
     """Start the scan for moved and deleted source files in every library that has a folder source."""
     run_periodic('library_source_scan', library_source_scan.tick())
+
+
+@app.task(name='op.periodic.library_places', **_TICK)
+def library_places_tick() -> None:
+    """Start the place job in every library project with photos waiting for a place."""
+    run_periodic('library_places', library_places.tick())

@@ -104,7 +104,7 @@ async def test_one_statement_per_asked_field_and_pending_ones_refused(
     assert len(statements) == 2
     assert all(p['facet_lim'] == 5 for _s, p in statements)
     with pytest.raises(FilterNotMovedError):
-        await facets.facets(session, PROJECT, FacetsQuery(fields=['year', 'place_country']))
+        await facets.facets(session, PROJECT, FacetsQuery(fields=['year', 'person']))
     assert len(statements) == 2
 
 

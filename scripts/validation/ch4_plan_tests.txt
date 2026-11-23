@@ -15,3 +15,4 @@ tests/db/test_library_sidecar_plans.py
 tests/db/test_library_albums_plans.py
 tests/db/test_library_people_plans.py
 tests/db/test_library_send_plans.py
+tests/db/test_library_places_plans.py

@@ -276,7 +276,7 @@ async def test_a_refused_filter_never_reaches_the_encoder(monkeypatch: pytest.Mo
 
 
 def test_the_encode_call_is_never_inline_on_the_event_loop() -> None:
-    source = inspect.getsource(semantic_search._text_vectors)
+    source = inspect.getsource(semantic_search.text_vectors)
     assert 'run_in_executor_bound' in source
     assert 'pe_encoder.encode_text(' not in source
 

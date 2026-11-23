@@ -561,6 +561,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_viz.ts GET /viz/projection',
   // A spread of the typed `PlaybackQuery` (`supported` and `failed`, repeated keys).
   'lib/api_libraryVideo.ts GET /library/videos/*/playback',
+  // A spread of the library filter and the search terms (`SearchQuery`).
+  'lib/api_libraryPlaces.ts GET /library/search',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -580,9 +582,6 @@ const FRONT_ROUTES = new Set<string>(
 const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/people/grouping/status',
   'POST /library/people/grouping/runs',
-  'GET /library/places',
-  'GET /library/search',
-  'GET /library/search/suggest',
 ]);
 
 function describeCalls(

@@ -19,6 +19,7 @@ from src.db.repos import library_photo_reads as reads
 from src.db.repos.near_dup import photo_groups
 from src.db.repos.photo_reads import analyser_names
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.country_names import country_name
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
@@ -121,12 +122,13 @@ def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -
 
 async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
     """Where the photo was taken, level by level, from its ``photo_places`` row (``None`` when it has
-    none). The country is named by its code until lane L-A6's place data names it."""
+    none). The country is named from the GeoNames country names; a first-level name needs the town
+    (``geonames_id``), so a coarse place shows the code."""
     row = await reads.place_row(session, photo_key)
     if row is None:
         return None
     code, admin1, locality = row['country_code'], row['admin1'], row['locality']
-    country = None if code is None else PlaceRef(key=f'country:{code}', name=code)
+    country = None if code is None else PlaceRef(key=f'country:{code}', name=country_name(code))
     first = (
         None
         if code is None or admin1 is None

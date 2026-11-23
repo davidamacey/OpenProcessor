@@ -36,13 +36,15 @@ def _written(
     key: int, old: tuple[Any, ...] | None, new: tuple[Any, ...], *, text: bool | None = None
 ) -> Row:
     """An upsert ``RETURNING`` row: (taken_local, trashed_at, hidden, archived) before and after;
-    ``text``: a new row or a changed title or caption (a new row by default)."""
+    ``text``: a new row or a changed title or caption (a new row by default); no position
+    moved (the pending place work is proven against PostgreSQL in tests/library/test_places_job.py)."""
     columns = ('taken_local', 'trashed_at', 'hidden', 'archived')
     before = old or (None, None, False, False)
     return Row(
         k=key,
         inserted=old is None,
         text=old is None if text is None else text,
+        moved=False,
         **{f'o_{c}': v for c, v in zip(columns, before, strict=True)},
         **{f'n_{c}': v for c, v in zip(columns, new, strict=True)},
     )

@@ -35,6 +35,7 @@ EXPECTED = {
     'library_person_assign',
     'library_trash_expire',
     'library_source_scan',
+    'library_places',
 }
 
 

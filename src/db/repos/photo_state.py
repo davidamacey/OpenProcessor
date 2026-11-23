@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from src.db.models.gallery import PhotoState
 from src.db.models.photos import PhotoCapture
 from src.db.models.projects import Project
+from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.claims import load_photo_claims
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
@@ -57,6 +58,10 @@ _RETURNING = {
     'text': (
         'old.photo_key IS NULL OR old.title IS DISTINCT FROM new.title '
         'OR old.caption IS DISTINCT FROM new.caption'
+    ),
+    'moved': (
+        '(new.lat IS NOT NULL OR old.lat IS NOT NULL) AND (old.photo_key IS NULL '
+        'OR old.lat IS DISTINCT FROM new.lat OR old.lon IS DISTINCT FROM new.lon)'
     ),
     **{f'o_{c}': f'old.{c}' for c in _KEY_COLUMNS},
     **{f'n_{c}': f'new.{c}' for c in _KEY_COLUMNS},
@@ -120,7 +125,8 @@ async def store_photo_states(
     must hold no lock of a higher rank. Three reads (capture rows, claims, then the upsert's own
     ``RETURNING`` of the old and new month and visibility) and at most one delta insert; then the
     word-search copy of the photos inserted or whose title or caption changed
-    (:mod:`src.db.repos.search_copy`)."""
+    (:mod:`src.db.repos.search_copy`) and, for the photos whose position was set, moved or removed,
+    a ``pending`` ``geocoder`` ledger row each (the place job's work list)."""
     keys = sorted(set(photo_keys))
     if not keys:
         return 0
@@ -157,7 +163,22 @@ async def store_photo_states(
     texts = [r.k for r in written if r.text]
     if texts:
         await refresh_search_copy(session, texts)
+    moved = [r.k for r in written if r.moved]
+    if moved:
+        await _open_place_work(session, project, moved)
     return len(written)
+
+
+async def _open_place_work(
+    session: AsyncSession, project: uuid.UUID, photo_keys: list[int]
+) -> None:
+    """A ``pending`` ``geocoder`` ledger row for each photo whose effective position was set, moved
+    or removed, in the writer's own transaction: the place job reads these open rows
+    (``ix_analysis_ledger_open``) and recomputes the photos' places."""
+    analyser = await geocoder_analyser(session)
+    await record_ledger(
+        session, project, [LedgerEntry(k, 'geocoder', analyser, 'pending') for k in photo_keys]
+    )
 
 
 async def delete_photo_states(

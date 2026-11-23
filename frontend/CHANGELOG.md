@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Library, a video on the map: the words for where the route comes from ("GPS from the video", or "GPS from" the GPX file's name), for a library with no map and for a video with no route to show now come from the server with the route, and the page no longer reads the GPX track to find the file's name. The video page works against the real video routes (detail, track, videos along a track); the playback routes are still on stub data.
 
 - Library selection: single photos and whole months chosen together go to the server as one request, so a mixed selection is one write, one operation and one Undo (more than 5,000 single photos still go in requests of 5,000). The timeline scrubber no longer prints a year mark for the "No date" bucket; the bucket keeps its place on the bar and in the keyboard walk.
+- Library, Places: the map and the places list now read the library's own routes (`GET {L}/map`, `GET {L}/map/cells`, `GET {L}/places`), so a photo whose location you edited or took from a GPX track is on the map where it now is, and the places show countries, regions and towns from the photos' positions. The map and the places no longer depend on stub data.
 
 ### Removed
 

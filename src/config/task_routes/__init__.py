@@ -23,6 +23,7 @@ from src.config.task_routes import (
     library_metadata,
     library_organise,
     library_people,
+    library_places,
     library_scan,
     library_send,
     library_sidecar,
@@ -69,6 +70,7 @@ _MODULES = (
     library_sidecar,
     library_albums,
     library_send,
+    library_places,
 )
 
 

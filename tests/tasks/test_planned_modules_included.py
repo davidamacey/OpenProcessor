@@ -44,6 +44,7 @@ TASK_FAMILIES = (
     'source_backfill',
     'region_text',
     'record_derived',
+    'library_places',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.
 FILLED_RESEARCH_MODULES = frozenset(

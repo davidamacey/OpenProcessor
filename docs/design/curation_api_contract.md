@@ -2911,3 +2911,24 @@ A project has a `kind`, `workspace` or `library`: `CreateProjectRequest.kind` (d
 `PATCH {L}/people/{person_id}` (`name`, `hidden`, `cover_face_id`, `expected_revision`) names, hides or unhides a person and sets its cover to one of its own faces (`422` for another face); `POST {L}/people/merge` (`person_ids`, `into_person_id`, `expected_revisions` for every person named) merges people into the target, a person already merged into it being left as it is; `POST {L}/people/{person_id}/faces/confirm` and `/reject` (`face_ids`) say a face is, or is not, the person, and a rejected face is never added back by a grouping run; `POST {L}/people/{person_id}/split` (`face_ids` the person holds, `new_name`) moves faces to a new person and answers `{person, new_person}`. A stale revision is `409 revision_conflict`; a person whose forget runs is `409 in_use`; an unknown or deleted person or face is `404 not_found`. Each write is one library operation (`person_edit`, `person_merge`, `person_split`, `face_confirm`) undone by `POST {L}/operations/{op_id}/undo`; the acts hold the project's people lock first, so they wait for a running grouping chunk instead of racing it.
 
 `POST {L}/people/{person_id}/forget` (`dry_run`, `confirm_count`) answers `{dry_run, n_faces, n_photos, n_rules, n_memories, kept_for_models, job_id}`: the faces the person owns together with those of the people merged into it, the distinct photos holding them, the smart albums whose rule names any of them, `0` memories until chapter 5, and the empty `kept_for_models` (a person never reaches copies in other projects). Without `dry_run` the `confirm_count` must be the face count (`409 confirm_mismatch`) and the answer carries the `job_id` of the `library_erasure` job (subject `person`) that deletes the faces with their vectors and files and rewrites the rules to `forgotten`; the photos stay. A person under a running forget is `409 in_use`; a forgotten one is `404 not_found`. A person's `person_id` is a hyphenated uuid, as an album's or a keyword's.
+
+### Library search (lane L-A6)
+
+`GET {L}/search` (query `SearchQuery`: `q` or `example_image_id`, never both, the library filter, `cursor`, `limit`) answers
+`LibrarySearch`. The words go to `photo_search` (`websearch_to_tsquery('simple', ...)`, a quoted phrase matches in sequence), the
+meaning to the frame vector space with the library filter inside the vector search; the two ranked lists are fused by reciprocal
+rank (constant 60). A vector hit below the search floor of the library's frame model (`src/domain/search_floor.py`) is dropped; a
+model with no floor drops nothing and the words list is never cut. Each list is read to 500 photos, so a page cursor holds the rank
+reached and the total is `total_capped` when a list stopped at that bound. A `score` is the cosine of the meaning list, `0.0` for a
+photo only the words found. With neither `q` nor `example_image_id` the answer is an empty page (the filter is still checked).
+`GET {L}/search/suggest` (`SuggestQuery`) answers `SearchSuggest`: places the library holds, keywords, albums, classes and the
+typed words as a `text` item, each with the filter to apply; people are a slot of lane L-P2.
+
+### Library map (lane L-A6)
+
+`GET {L}/map` answers `MapMeta` and `GET {L}/map/cells` (query `LibraryMapCellsQuery`: the library filter, `zoom`, `bbox`) answers the
+GeoJSON `MapCellCollection` (`application/geo+json`), as the workspace map does, but from `photo_state`: the position after the
+edits and geotags, with the library filter (the families and the visibility list). Under `location_policy` `drop` nothing is served;
+under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
+`409 project_not_library`.
+

@@ -1,0 +1,107 @@
+"""The place job (``library_places``): the place of every photo whose position was set, moved or
+removed, from the GeoNames data set in ``geo_places`` and no network call.
+
+Work list: the open ``geocoder`` ledger rows of the bound library. Every writer of an effective
+position (:func:`src.db.repos.photo_state.store_photo_states`: ingest, a location edit, a track
+geotag, a location purge) opens one in its own transaction; the tick (``periodic.library_places``)
+starts this job where any is open. A batch is one transaction: the photos are locked (rank 5), their
+positions read, the nearest towns found in one statement, ``photo_places`` written or cleared and the
+ledger rows closed, so a position that changes meanwhile reopens its row and is not lost.
+
+The location policy (``src/domain/location_policy.py``): ``drop`` writes no place and clears any;
+``store_coarse`` keeps country, first and second level only (no town, no ``geonames_id``) and so
+names no more than the rounded coordinate already shows; ``store`` keeps the town. A position with
+no town within :data:`MAX_KM` (open sea, poles) has no place row.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import library_places as repo
+from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
+from src.db.repos.photo_locks import lock_photos
+from src.services.curation.location_policy_store import read_location_policy
+from src.services.jobs.bound import bound_job_project
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping
+
+    from src.tasks.runtime.context import JobContext
+
+BATCH = 1_000
+MAX_KM = 100.0
+"""How far the nearest town may be: beyond it the position names no place."""
+
+
+def place_row(
+    photo_key: int, analyser_id: int, found: repo.NearestPlace | None, policy: str
+) -> dict[str, Any] | None:
+    """The ``photo_places`` row of a photo under ``policy``, or ``None`` when it has no place."""
+    if policy == 'drop' or found is None or found.km > MAX_KM:
+        return None
+    coarse = policy != 'store'
+    return {
+        'photo_key': photo_key,
+        'analyser_id': analyser_id,
+        'geonames_id': None if coarse else found.geonames_id,
+        'country_code': found.country_code,
+        'admin1': found.admin1_code,
+        'admin2': found.admin2_name,
+        'locality': None if coarse else found.name,
+    }
+
+
+async def place_batch(
+    session: Any,
+    project: uuid.UUID,
+    keys: list[int],
+    *,
+    policy: str,
+    analyser_id: int,
+) -> Mapping[str, int]:
+    """Compute and write the places of ``keys`` in the caller's transaction and close their ledger
+    rows; the counts of rows ``placed`` and ``cleared``."""
+    held = await lock_photos(session, keys)
+    located = {} if policy == 'drop' else await repo.positions(session, held)
+    nearest = await repo.nearest_places(session, located)
+    rows = [
+        row for k in held if (row := place_row(k, analyser_id, nearest.get(k), policy)) is not None
+    ]
+    placed = {r['photo_key'] for r in rows}
+    await repo.write_places(session, project, rows)
+    cleared = await repo.clear_places(session, [k for k in held if k not in placed])
+    await record_ledger(
+        session, project, [LedgerEntry(k, 'geocoder', analyser_id, 'done') for k in held]
+    )
+    return {'placed': len(placed), 'cleared': cleared}
+
+
+async def run_places_job(ctx: JobContext) -> dict[str, Any]:
+    """``library_places``: the open ``geocoder`` rows of the bound library, 1,000 per transaction in
+    key order. With no data set loaded it ends at once and leaves the rows open."""
+    totals: dict[str, Any] = {'photos': 0, 'placed': 0, 'cleared': 0}
+    after = 0
+    async with bound_job_project(ctx) as project:
+        policy, _revision = await read_location_policy(fresh=True)
+        async with ctx.session() as session:
+            version = await repo.dataset_version(session)
+            if version is None:
+                return {**totals, 'reason': 'no_dataset'}
+            analyser_id = await geocoder_analyser(session, version)
+        while not ctx.cancelled():
+            async with ctx.session() as session:
+                keys = await repo.pending_photos(session, project, after=after, limit=BATCH)
+                if not keys:
+                    break
+                counts = await place_batch(
+                    session, project, keys, policy=policy, analyser_id=analyser_id
+                )
+            after = keys[-1]
+            totals['photos'] += len(keys)
+            totals['placed'] += counts['placed']
+            totals['cleared'] += counts['cleared']
+            await ctx.progress(totals['photos'], None, 'places', totals)
+    return totals

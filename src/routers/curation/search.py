@@ -12,11 +12,10 @@ the operator which flag to flip, same shape ``scores.py`` uses.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import HTTPException, Query, Request, Response
 
-from src.config.settings import TritonModelConfig
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
@@ -25,7 +24,12 @@ from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._page_models import SearchSimilarResponse, SearchTextResponse
-from src.routers.curation._search_params import SearchWindowQuery, require_search_enabled
+from src.routers.curation._search_params import (
+    SearchWindowQuery,
+    ready_text_encoder,
+    require_search_enabled,
+    search_executor,
+)
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search
@@ -33,14 +37,6 @@ from src.utils.search_timing import bind_search_timer
 
 
 logger = get_logger(__name__)
-
-
-def _get_pe_encoder(request: Request) -> Any:
-    """Same ``getattr(..., None)`` read ``health.py``'s ``/health/pe_text``
-    uses against ``request.app.state.pe_encoder`` — populated by the
-    ``src.main`` lifespan (non-fatal if the checkpoint never warmed; a
-    still-cold or absent encoder here surfaces as a 503, not a crash)."""
-    return getattr(request.app.state, 'pe_encoder', None)
 
 
 @router.get('/search/text', response_model=None, responses={200: {'model': SearchTextResponse}})
@@ -81,30 +77,10 @@ async def search_text(
     """
     require_search_enabled()
 
-    pe_encoder = _get_pe_encoder(request)
-    if pe_encoder is None or not pe_encoder.ensure_text_ready():
-        model = TritonModelConfig.PE_TEXT_MODEL if pe_encoder is None else pe_encoder.text_model
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"semantic search needs Triton's text model '{model}' and it is not ready: "
-                'install it with ./openprocessor models install and check GET /health/pe_text'
-            ),
-        )
+    pe_encoder = ready_text_encoder(request, 'semantic search')
 
     with bind_search_timer('text') as timer:
-        # Looked up at call time so a test replaces the accessor in one place
-        # (src.app.resources), not in every caller.
-        from src.app.resources import get_shared_executor
-
-        try:
-            executor = get_shared_executor()
-        except RuntimeError:
-            # Lifespan hasn't run (e.g. a router-only TestClient in tests) —
-            # fall back to the event loop's default executor. encode_text is
-            # still offloaded via run_in_executor either way; this only
-            # changes which thread pool it runs on.
-            executor = None
+        executor = search_executor()
 
         try:
             result = await semantic_search.semantic_text_search(

@@ -1,10 +1,12 @@
 """The SQL of a filtered vector search over one space's table (15a section 6.4, plan 15 section 7).
 
 Every function takes a session already inside ``project_tx`` and reads under the project's row
-security; the project predicate is written out as well. The filter is an ``item_state`` predicate
-(:func:`src.db.queries.item_filter.item_filter_sql`, alias ``s``), so a search is a join of the
-space's table with ``item_state`` (an item space) or with ``box_state`` and ``item_state`` (a box
-space, whose rows are keyed by ``box_key``). The query vector travels as pgvector text
+security; the project predicate is written out as well. The filter is a predicate over alias ``s``:
+an ``item_state`` predicate (:func:`src.db.queries.item_filter.item_filter_sql`) for an item space
+(the space's table joined with ``item_state``) or a box space (joined with ``box_state`` and
+``item_state``, rows keyed by ``box_key``), and a ``photo_state`` predicate (the conjuncts of
+:func:`src.services.library.query.build`) for a frame space, whose rows are keyed by ``photo_key``,
+so the library filter runs inside the vector search. The query vector travels as pgvector text
 (:func:`src.db.repos.vectors.vector_literal`). A table name reaches a statement only through
 :func:`src.db.vector_names.checked_table`; values are always bound.
 
@@ -50,6 +52,7 @@ class ScanSettings:
 
 _ITEM_FROM = 'item_state s'
 _BOX_FROM = 'box_state bs JOIN item_state s ON s.item_key = bs.item_key'
+_FRAME_FROM = 'photo_state s'
 _PROJECT = 's.project_id = :search_project'
 """The filter binds ``:flt_project`` too (the serving-partition probe of ``cluster_uids`` reads it), so
 every statement of a filtered search binds both names to the one project."""
@@ -57,8 +60,9 @@ every statement of a filtered search binds both names to the one project."""
 
 @dataclass(frozen=True)
 class Hit:
-    """One ranked subject: the item it belongs to, its cosine distance and, in a box space, the
-    box that matched and whether its vector was made from an older region revision."""
+    """One ranked subject: the item it belongs to (in a frame space the photo: ``item_key`` holds
+    its ``photo_key``), its cosine distance and, in a box space, the box that matched and whether its
+    vector was made from an older region revision."""
 
     item_key: int
     distance: float
@@ -102,8 +106,16 @@ def _from(target: Target) -> tuple[str, str]:
         return _ITEM_FROM, 's.item_key'
     if target is Target.BOX:
         return _BOX_FROM, 'bs.box_key'
-    msg = f'a search reads an item or a box space, not {target.value}'
+    if target is Target.FRAME:
+        return _FRAME_FROM, 's.photo_key'
+    msg = f'a search reads an item, a box or a frame space, not {target.value}'
     raise ValueError(msg)
+
+
+def _universe(source: str) -> str:
+    """What the unembedded count walks: every in-scope item of a box space (its ``FROM`` joins boxes
+    to items), else the target's own ``FROM``."""
+    return _ITEM_FROM if source == _BOX_FROM else source
 
 
 def _where(where: str, exclude: str | None) -> str:
@@ -114,10 +126,11 @@ def _where(where: str, exclude: str | None) -> str:
 
 
 def _exclusion(target: Target, *, excluded_key: int | None) -> tuple[str | None, dict[str, Any]]:
-    """Drop the query's own subject: the item (item space) or the query box (box space)."""
+    """Drop the query's own subject: the item (item space), the photo (frame space) or the query box
+    (box space)."""
     if excluded_key is None:
         return None, {}
-    column = 's.item_key' if target is Target.ITEM else 'bs.box_key'
+    column = _from(target)[1]
     return f'{column} <> :search_excluded', {'search_excluded': excluded_key}
 
 
@@ -159,8 +172,9 @@ async def count_unembedded(
 ) -> int:
     """The in-scope items the space cannot search, counting at most ``cap``: an item space's items
     with no vector in ``table``, a box space's items with no box that has one (an item with no box at
-    all is among them: the page says why it is empty, whatever the reason)."""
-    _source, subject = _from(target)  # refuses a target with no search
+    all is among them: the page says why it is empty, whatever the reason); a frame space's
+    photos with no vector in ``table``."""
+    source, subject = _from(target)  # refuses a target with no search
     vec = checked_table(table)
     if target is Target.BOX:
         absent = (
@@ -172,7 +186,7 @@ async def count_unembedded(
     row = await session.execute(
         text(
             'SELECT count(*) FROM (SELECT 1 '  # nosec B608  validated name, bound values
-            f'FROM {_ITEM_FROM} WHERE {_where(where, None)} AND {absent} '
+            f'FROM {_universe(source)} WHERE {_where(where, None)} AND {absent} '
             'LIMIT :search_cap) c'
         ),
         {**params, 'search_project': project_id, 'flt_project': project_id, 'search_cap': cap},
@@ -181,14 +195,17 @@ async def count_unembedded(
 
 
 def _columns(target: Target) -> str:
-    base = 's.item_key, v.embedding <=> CAST(:search_vector AS halfvec) AS d'
+    distance = 'v.embedding <=> CAST(:search_vector AS halfvec) AS d'
+    if target is Target.FRAME:
+        return f's.photo_key AS item_key, {distance}'
+    base = f's.item_key, {distance}'
     if target is Target.ITEM:
         return base
     return f'{base}, bs.box_id, (v.input_rev <> s.region_revision) AS stale'
 
 
 def _hits(rows: Sequence[Any], target: Target) -> list[Hit]:
-    if target is Target.ITEM:
+    if target is not Target.BOX:
         return [Hit(int(r.item_key), float(r.d)) for r in rows]
     return [Hit(int(r.item_key), float(r.d), str(r.box_id), bool(r.stale)) for r in rows]
 

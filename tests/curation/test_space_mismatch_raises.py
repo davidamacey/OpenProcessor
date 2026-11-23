@@ -76,7 +76,7 @@ async def test_a_vector_of_the_wrong_space_reaching_the_search_raises(
     async def wrong_space(*_a: Any) -> dict[str, QueryVector]:
         return {'pe_core_l14_336_v1': QueryVector('[0.1,0.2]', OTHER_ITEM.space_key)}
 
-    monkeypatch.setattr(semantic_search, '_text_vectors', wrong_space)
+    monkeypatch.setattr(semantic_search, 'text_vectors', wrong_space)
     with pytest.raises(EmbeddingSpaceMismatch):
         await _text()
 
