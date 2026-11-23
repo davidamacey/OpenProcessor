@@ -172,7 +172,7 @@ async def test_the_deployment_list_holds_only_jobs_without_a_project(app, pg, cl
     pid = project(app, pg, 'af-proj')
     insert_row(pg, pid, 'running')
     sql(pg, 'DELETE FROM jobs WHERE project_id IS NULL')
-    wide = insert_row(pg, None, 'queued', kind='directory_ingest')
+    wide = insert_row(pg, None, 'queued', kind='project_delete')
     reply = await client.get('/jobs')
     assert reply.status_code == 200
     items = reply.json()['items']

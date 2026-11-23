@@ -144,3 +144,12 @@ _.delete_image_everywhere  # src/services/image_admin.py: its last caller, the o
 _.fetch_image_data  # src/services/image_admin.py: same, the old GET /query/image; entry removed by lane K3a
 _.get_index_stats  # src/services/visual_search/lifecycle.py: its last caller, the old GET /query/stats, now reads PostgreSQL (lane K1a); entry removed by lane K3a
 _.inference  # src/services/visual_search/__init__.py, face_identity/__init__.py: the text encoder the removed search mixin used; entry removed by lane K3a
+_.bulk_index_faces  # src/clients/opensearch/bulk.py: the global ingest's last caller left with the Python /ingest routes (lane K1b); the OpenSearch client is deleted by lane K3a (chapter 4); entry removed there
+_.bulk_ingest  # src/clients/opensearch/bulk.py: same as bulk_index_faces
+_.index_face  # src/clients/opensearch/bulk.py: same as bulk_index_faces
+_.ingest_image  # src/clients/opensearch/ingest.py: same as bulk_index_faces
+_.index_ocr_results  # src/clients/opensearch/ocr.py: same as bulk_index_faces
+_.claim_many_core  # src/services/near_duplicates/content_key.py: the global ingest's exact-content claim; its callers left with the Python /ingest routes (lane K1b); deleted by lane K3a with the core near-duplicate modules; entry removed there
+_.content_ref_of  # src/services/near_duplicates/content_key.py: same as claim_many_core
+_.find_candidates  # src/services/near_duplicates/core_candidates.py: same as claim_many_core
+_.resolve_holders  # src/services/near_duplicates/core_content.py: same as claim_many_core

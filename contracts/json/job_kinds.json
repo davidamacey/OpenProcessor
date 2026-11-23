@@ -366,24 +366,6 @@
       "task_name": "op.families_b.dataset_upload_extract"
     },
     {
-      "auto_resume": false,
-      "exclusive_group": null,
-      "exclusive_scope": "",
-      "gpu_affinity": "any_card",
-      "hard_limit_s": 87300,
-      "maintenance": false,
-      "max_attempts": 3,
-      "max_queue_wait_s": 86400,
-      "name": "directory_ingest",
-      "pausable": false,
-      "project_scope": "deployment",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": null,
-      "soft_limit_s": 86400,
-      "task_name": "op.families_c.directory_ingest"
-    },
-    {
       "auto_resume": true,
       "exclusive_group": "embedding_reindex",
       "exclusive_scope": "space_key",

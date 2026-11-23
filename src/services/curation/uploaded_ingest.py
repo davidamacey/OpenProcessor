@@ -26,17 +26,22 @@ from src.services.curation.upload_ingest import ingest_landed
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from src.clients.photo_path import KeptFile
     from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
+    from src.services.curation.ingest_recipe import IngestRecipe
 
 #: The photo was not kept in the durable store; ``error`` carries the front's reason.
 ERROR_KIND_KEEP_FAILED = 'keep_failed'
 
 
-async def _keep(request: UploadedRequest) -> list[KeptFile | PhotoPathError]:
+async def _keep(
+    request: UploadedRequest, photos: Sequence[UploadedPhoto]
+) -> list[KeptFile | PhotoPathError]:
     try:
         return await photo_path.get_photo_path_client().keep(
-            request.project_key, [p.key for p in request.photos]
+            request.project_key, [p.key for p in photos]
         )
     except PhotoPathUnavailableError as exc:
         msg = f'the photo store could not keep the uploaded photos now: {exc}'
@@ -81,19 +86,38 @@ def _merge(
     return BatchIngestResult(status=status, summary=summary, results=results)
 
 
-async def ingest_uploaded(request: UploadedRequest, *, registry: Any) -> BatchIngestResult:
+async def ingest_uploaded(
+    request: UploadedRequest,
+    *,
+    registry: Any,
+    recipe: IngestRecipe | None = None,
+    identifiers_of: Sequence[str | None] | None = None,
+    client_metadata_of: Sequence[dict[str, Any] | None] | None = None,
+    refused: Mapping[int, IngestResult] | None = None,
+) -> BatchIngestResult:
     """Keep the request's landed photos, ingest the kept files and return one result per photo.
+
+    ``recipe`` is the project's ingest recipe when it is not the workspace one (the core library);
+    ``identifiers_of`` replaces the front's identifiers as each photo's recorded client id (``None``
+    records none); ``client_metadata_of`` is each photo's client metadata, by position; ``refused`` holds the photos that fail before anything is kept, by position.
 
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
     the photos or every new photo met an engine that was not ready (the ingest flow raises it).
     """
-    kept = await _keep(request)
+    refused = refused or {}
+    live = [p for position, p in enumerate(request.photos) if position not in refused]
+    kept = await _keep(request, live) if live else []
     files: list[PhotoFile] = []
     paths: list[str] = []
     identifiers: list[str | None] = []
+    metadata: list[dict[str, Any] | None] = []
     kept_at: dict[int, int] = {}
-    failures: dict[int, IngestResult] = {}
-    for position, (photo, outcome) in enumerate(zip(request.photos, kept, strict=True)):
+    failures: dict[int, IngestResult] = dict(refused)
+    outcomes = iter(kept)
+    for position, photo in enumerate(request.photos):
+        if position in refused:
+            continue
+        outcome = next(outcomes)
         if isinstance(outcome, PhotoPathError):
             failures[position] = _keep_failure(photo, outcome)
             continue
@@ -105,11 +129,12 @@ async def ingest_uploaded(request: UploadedRequest, *, registry: Any) -> BatchIn
             )
         )
         paths.append(str(photo_path.key_path(outcome.key)))
-        identifiers.append(photo.identifier)
+        identifiers.append(photo.identifier if identifiers_of is None else identifiers_of[position])
+        metadata.append(None if client_metadata_of is None else client_metadata_of[position])
 
     batch: BatchIngestResult | None = None
     if files:
-        service = await get_ingest_service(registry)
+        service = await get_ingest_service(registry, recipe)
         batch = await ingest_landed(
             service,
             files,
@@ -117,5 +142,6 @@ async def ingest_uploaded(request: UploadedRequest, *, registry: Any) -> BatchIn
             source=request.source,
             identifiers=identifiers,
             run_id=request.run_id,
+            client_metadata=metadata if client_metadata_of is not None else None,
         )
     return _merge(request, kept_at, batch, failures)

@@ -177,7 +177,7 @@ def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) ->
 
 
 def test_ingest_sends_the_paths_as_one_json_array(tmp_path: Path) -> None:
-    """``/ingest/batch`` reads ``image_paths`` as one JSON-array form field (``src/routers/ingest/batch.py``)."""
+    """``/ingest/batch`` reads ``image_paths`` as one JSON-array form field (the front's core dialect, ``native/op_ingest/src/upload/core.rs``)."""
     (tmp_path / 'a.jpg').write_bytes(b'x')
     (tmp_path / 'b.jpg').write_bytes(b'y')
     seen: list[bytes] = []

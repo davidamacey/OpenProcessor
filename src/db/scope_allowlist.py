@@ -49,8 +49,6 @@ CORE_TX_MODULES: tuple[str, ...] = (
     'src.services.face_identity.person_grouping',
     'src.services.face_identity.person_partition',
     'src.services.duplicate_detection*',
-    'src.services.core_ingest*',  # the core ingest services and routers
-    'src.routers.ingest',
     'src.tasks.near_dup_core',  # the core near-duplicate and person-grouping handlers
     'src.services.near_duplicates.core*',  # core pending rows, written by core ingest
     'src.services.near_duplicates.content_key',  # the core exact-content rows (no project)

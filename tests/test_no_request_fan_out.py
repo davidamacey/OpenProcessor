@@ -28,7 +28,6 @@ INGEST_DATA_PLANE = (
     'services/curation/ingest_batch.py',
     'services/curation/ingest_detect.py',
     'services/curation/ingest_index.py',
-    'services/visual_search/ingest_batch.py',
 )
 
 # Per-process helpers: a task that lives no longer than the request or the process.

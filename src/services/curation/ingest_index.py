@@ -152,6 +152,8 @@ class ImageContext:
     source: str
     source_identifier: str | None = None
     ingest_run_id: str | None = None
+    client_metadata: dict[str, Any] | None = None
+    """What the client sent with the photo (the core library's ``metadata`` and ``image_path``)."""
     gpu_frame: GpuDecodeFrame | None = None
     decode_route: str | None = None
     """Which decode route the pixels took (:mod:`src.domain.decode_route`); stored on a new photo."""
@@ -354,6 +356,7 @@ def _new_photo(p: PreparedImage) -> NewPhoto | None:
         source=ctx.source,
         source_identifier=ctx.source_identifier,
         ingest_run_tag=ctx.ingest_run_id,
+        client_metadata=ctx.client_metadata,
     )
 
 
@@ -782,7 +785,10 @@ async def _store_group(
     )
     await _write_vectors(
         session, project, lock_key, spaces, group, attached, before,
-        frame_mode_none=service.policy.embedding.mode == 'none',
+        frame_mode_none=(
+            service.policy.embedding.mode == 'none'
+            or not service.recipe.runs('embed_frame', default=True)
+        ),
     )  # fmt: skip
     await _place_created(session, project, group, attached)
     await seed_region_stage(session, project, _new_items(prepared, group, attached), context)

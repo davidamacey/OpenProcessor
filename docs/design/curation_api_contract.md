@@ -2948,3 +2948,46 @@ counts from the summary views and key indexes, `size_bytes` from `pg_total_relat
 that photo inline under a 20 s budget and finishes the row: `409 job_busy` while another erase of `core` runs, `504 erasure_in_progress`
 when the budget ended (the interrupted row is resumed by a worker); an id `core` does not hold answers `success` with nothing deleted.
 
+
+### Core library ingest (lane K1b)
+
+`POST /ingest`, `POST /ingest/batch` and their `/v1` twins are answered by the Rust front (they are in
+`contracts/json/front_routes.json`, not in `contracts/openapi/core.json`) and ingest into the built-in `core` library.
+The wire is the one the Python routes had; this section is its record for clients.
+
+**Request.** `POST /ingest` is `multipart/form-data` with one file in `image` and the fields `image_id` (the client's id),
+`image_path`, `metadata` (a JSON object as text), `skip_duplicates`, `detect_near_duplicates`, `enable_ocr`,
+`enable_detection`, `enable_faces`, `enable_clip`. `POST /ingest/batch` takes up to 64 files in `images` and the same
+switches, `image_ids` and `image_paths` as JSON arrays (one entry per image), and `defer_heavy_ops`.
+Every `enable_*` switch removes its branch from the engine call: nothing is computed and nothing is stored for it, and
+with all of them off the photo is stored with no analysis (a library stores any photo). `enable_faces` is off whatever it
+says when `OP_FACES_ENABLED=false`. `defer_heavy_ops` (and `detect_near_duplicates=false`) skip the candidate lookup.
+
+**What is stored where.** The photo is the content: one copy per content hash, so `skip_duplicates=false` is refused
+`422 core_duplicates_not_reingested` (erase the photo with `DELETE /query/image/{image_id}` to send it again). A client's
+`image_id` is stored as the photo's source identifier and answered back; without one the photo is named by its 32-hex
+content id; an id that already names other bytes fails that photo (`image_id_taken`). `metadata` and `image_path` are
+stored in the photo's `client_metadata` (`metadata` keys as sent, `image_path` under the key `image_path`) and read back by
+`/query/image/{image_id}` and the searches. A `metadata` that is not a JSON object is `400`. Only the extensions the
+upload receiver accepts are ingested (the same list as `POST /curation/projects/{project}/ingest/upload`); any other file
+fails that photo, fail closed.
+
+**Answer.** `IngestResponse` (`201`; `200` for a duplicate; an error body keeps `201` as before) with `status`
+(`success`, `duplicate`, `error`), `image_id`, `imohash`, `num_detections`, `num_faces`, `embedding_norm`, `indexed`
+(`global`, `vehicles`, `people`, `faces`), `ocr`, `near_duplicate_candidates`, `existing_image_id`, `existing_image_path`,
+`message`, `error`, `errors`, `total_time_ms`, `faces_enabled`. `embedding_norm` is `1.0` when the photo's frame vector was
+stored (stored vectors are unit length) and `0.0` otherwise. For a duplicate `existing_image_id` is the stored photo's id and
+`existing_image_path` its `image_path`, else its client id, else its content id. `near_duplicate_candidates` lists up to ten
+stored photos at or above the project's image dedup cut, nearest first (one statement for all new photos of a request); the
+duplicate groups appear when the project's near-duplicate run has grouped them. `/ingest/batch` answers
+`BatchIngestResponse`: `status`, `total`, `processed`, `duplicates`, `errors_count`, `indexed`, `near_duplicates`,
+`deferred_ops`, `duplicate_details`, `error_details`, `near_duplicate_candidates`, `total_time_ms`, `faces_enabled`.
+
+**Directory.** `POST /ingest/directory?directory=...` starts the bulk-ingest run of the `core` library over a folder under a
+source root (`202 {job_id, status, status_url}`; `409 bulk_ingest_busy` while a run is live; `400` for a folder outside the
+roots); `GET /ingest/directory/{job_id}` reads the run (`job` and, once finished, `result`); `POST /ingest/directory/{job_id}/cancel`
+stops it after the batches in flight. `batch_size` maps to the run's batch size. `recursive=false`, `max_images`,
+`skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or `detect_near_duplicates` answer
+`422 core_directory_parameter_unsupported`: a directory run walks every sub-folder and runs every analysis, and a field that is not
+honoured is not accepted. The job id is the run id of `/curation/projects/core/ingest/bulk/{run_id}`; `result.indexed` is zero
+(the run does not count per kind).

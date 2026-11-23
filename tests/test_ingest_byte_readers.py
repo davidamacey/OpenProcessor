@@ -71,8 +71,6 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/detect.py': 'client_bytes',
     'src/routers/embed.py': 'client_bytes',
     'src/routers/faces.py': 'client_bytes',
-    'src/routers/ingest/batch.py': 'client_bytes',
-    'src/routers/ingest/single.py': 'client_bytes',
     'src/routers/models.py': 'client_bytes',
     'src/routers/models_export.py': 'not_a_picture_upload',
     'src/routers/ocr.py': 'client_bytes',

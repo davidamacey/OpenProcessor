@@ -7,7 +7,7 @@ ingest on the files. The open-vocabulary pass after ingest returns on the record
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 
 if TYPE_CHECKING:
@@ -26,14 +26,16 @@ async def ingest_landed(
     source: str,
     identifiers: Sequence[str | None],
     run_id: str | None,
+    client_metadata: list[dict[str, Any] | None] | None = None,
 ) -> BatchIngestResult:
     """Ingest landed or kept files (one result per file, in order). ``image_paths`` are what each
     result echoes; ``identifiers`` are the caller's names for the photos, recorded as
-    ``source_identifier``."""
+    ``source_identifier``; ``client_metadata`` is what each photo's client sent with it."""
     return await service.ingest_batch(
         files,
         image_paths,
         source=source,
         source_identifiers=list(identifiers),
         ingest_run_id=run_id,
+        client_metadata=client_metadata,
     )

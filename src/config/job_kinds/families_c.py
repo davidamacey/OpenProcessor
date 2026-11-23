@@ -32,16 +32,6 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='open_vocab_drain',
     ),
     JobKind(
-        name='directory_ingest',
-        task_name='op.families_c.directory_ingest',
-        queue=TaskQueues.JOBS,
-        project_scope='deployment',
-        soft_limit_s=24 * HOUR,
-        hard_limit_s=24 * HOUR + 900,
-        max_queue_wait_s=24 * HOUR,
-        gpu_affinity='any_card',
-    ),
-    JobKind(
         name='bulk_ingest_run',
         task_name='op.families_c.bulk_ingest_run',
         queue=TaskQueues.JOBS,

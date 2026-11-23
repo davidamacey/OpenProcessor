@@ -36,7 +36,6 @@ from src.core.wire_json import WireJSONResponse, WireRoute
 from src.main import app as main_app
 from src.schemas.detection import InferenceResult
 from src.schemas.embed import BoxEmbeddingsResponse
-from src.schemas.ingest import IngestResponse
 
 
 SRC = pathlib.Path(__file__).resolve().parents[1] / 'src'
@@ -143,15 +142,6 @@ def test_curation_wire_route_emits_no_deprecation_warning() -> None:
     assert r.headers['content-type'] == 'application/json'
 
 
-def test_ingest_duplicate_branch_bytes_are_the_old_exclude_none_bytes() -> None:
-    model = IngestResponse(
-        status='duplicate', image_id='i1', imohash='h', message='dup', total_time_ms=1.5
-    )
-    new = model.model_dump_json(by_alias=True, exclude_none=True).encode()
-    assert new == orjson.dumps(model.model_dump(by_alias=True, exclude_none=True))
-    assert b'null' not in new
-
-
 # --- golden bodies: model routes ------------------------------------------------
 
 
@@ -163,19 +153,6 @@ def _boxes(n: int) -> list[dict[str, Any]]:
 
 
 GOLDEN: list[tuple[type[BaseModel], dict[str, Any]]] = [
-    (
-        IngestResponse,
-        {
-            'status': 'success',
-            'image_id': 'ünï-1',
-            'num_faces': 2,
-            'embedding_norm': 1.0,
-            'indexed': {'global': True, 'faces': 2},
-            'ocr': {'num_texts': 1, 'full_text': 'a\nb "q"', 'indexed': True},
-            'total_time_ms': 12.5,
-        },
-    ),
-    (IngestResponse, {'status': 'error', 'image_id': 'x', 'error': 'bad', 'errors': ['a', 'b']}),
     (
         BoxEmbeddingsResponse,
         {'boxes': _boxes(25), 'num_boxes': 25, 'encoder': 'pe_core_l14_336_v1'},

@@ -39,7 +39,6 @@ src/routers/curation/open_vocab.py	1	suppressions recorded when the ratchet land
 src/routers/curation/region_profiles.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/routers/curation/train/catalog.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/routers/embed.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/routers/ingest/__init__.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/routers/search/__init__.py	4	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/schemas/models.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/clustering/run.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

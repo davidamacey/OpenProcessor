@@ -7,6 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::core::CoreBatch;
 use super::form::{ERROR_KIND_EMPTY, ERROR_KIND_UNSUPPORTED_TYPE};
 
 /// How one photo ended.
@@ -170,12 +171,15 @@ pub struct BatchResponse {
 }
 
 /// What the sink returns for the photos it took: their results and the batch totals.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SinkBatch {
     /// One result per photo handed over, in hand-over order.
     pub results: Vec<IngestImageResponse>,
     /// The totals of those photos.
     pub summary: BatchSummary,
+    /// What the core routes' answer needs; only when the call carried `options`.
+    #[serde(default)]
+    pub core: Option<CoreBatch>,
 }
 
 /// The answer for the refused photos `early` and the sink's `batch` (`None` when no photo was

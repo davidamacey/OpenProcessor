@@ -15,7 +15,6 @@ Cases:
   dropping the class and changing nothing else would have cost.
 * ``box_embeddings_1000``: a 1000-box ``/embed/boxes`` response (512-dim vectors).
   Old: validate, dump to Python, orjson. New: validate, Pydantic to bytes.
-* ``batch_ingest_1000``: an ``/ingest/batch`` response with 1000 detail rows.
 
 Usage: ``.venv/bin/python -m scripts.bench.serialization_bench [--iterations N]``
 """
@@ -101,22 +100,6 @@ def _box_embeddings(n_boxes: int, dim: int) -> dict[str, Any]:
     }
 
 
-def _batch_ingest(n_rows: int) -> dict[str, Any]:
-    return {
-        'status': 'partial',
-        'total': n_rows * 3,
-        'processed': n_rows,
-        'duplicates': n_rows,
-        'errors_count': n_rows,
-        'duplicate_details': [
-            {'image_id': f'i{i}', 'existing_image_id': f'e{i}', 'imohash': f'{i:032x}'}
-            for i in range(n_rows)
-        ],
-        'error_details': [{'image_id': f'x{i}', 'error': 'decode failed'} for i in range(n_rows)],
-        'total_time_ms': 1234.5,
-    }
-
-
 def _time(client: TestClient, url: str, iterations: int) -> tuple[list[float], bytes]:
     body = client.get(url).content
     samples = []
@@ -180,12 +163,10 @@ def run(
     iterations: int = 30, review_items: int = 100, boxes: int = 1000, dim: int = 512
 ) -> list[Row]:
     from src.schemas.embed import BoxEmbeddingsResponse
-    from src.schemas.ingest import BatchIngestResponse
 
     cases: dict[str, dict[str, Callable[[FastAPI], None]]] = {
         f'review_page_{review_items}': _wire_dict_case(_review_page(review_items)),
         f'box_embeddings_{boxes}': _model_case(BoxEmbeddingsResponse, _box_embeddings(boxes, dim)),
-        f'batch_ingest_{boxes}': _model_case(BatchIngestResponse, _batch_ingest(boxes)),
     }
     rows: list[Row] = []
     for case, paths in cases.items():

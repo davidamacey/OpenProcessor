@@ -1,0 +1,408 @@
+{
+  "batch_mixed": {
+    "expected": {
+      "deferred_ops": 0,
+      "duplicate_details": [
+        {
+          "existing_image_id": "older",
+          "image_id": "client-2",
+          "imohash": "cccccccccccccccccccccccccccccccc"
+        }
+      ],
+      "duplicates": 1,
+      "error_details": [
+        {
+          "error": "decode failed",
+          "image_id": "client-3"
+        }
+      ],
+      "errors_count": 1,
+      "faces_enabled": true,
+      "indexed": {
+        "faces": 3,
+        "global": 1,
+        "ocr": 1,
+        "people": 1,
+        "vehicles": 2
+      },
+      "near_duplicate_candidates": [
+        {
+          "candidates": [
+            {
+              "cosine": 0.99,
+              "image_id": "older"
+            }
+          ],
+          "image_id": "client-1"
+        }
+      ],
+      "near_duplicates": 1,
+      "processed": 1,
+      "status": "partial",
+      "total": 3,
+      "total_time_ms": 0.0
+    },
+    "python": {
+      "core": {
+        "faces_enabled": true,
+        "photos": [
+          {
+            "candidates": [
+              {
+                "cosine": 0.99,
+                "image_id": "older"
+              }
+            ],
+            "error": null,
+            "errors": [],
+            "existing_image_id": null,
+            "frame_vector": true,
+            "image_id": "client-1",
+            "imohash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "num_detections": 5,
+            "num_faces": 3,
+            "ocr_text": "STOP 30",
+            "ocr_texts": 2,
+            "people": 1,
+            "status": "success",
+            "vehicles": 2
+          },
+          {
+            "candidates": [],
+            "error": null,
+            "errors": [],
+            "existing_image_id": "older",
+            "existing_image_path": "/older/photo.jpg",
+            "frame_vector": false,
+            "image_id": "client-2",
+            "imohash": "cccccccccccccccccccccccccccccccc",
+            "num_detections": 0,
+            "num_faces": 0,
+            "ocr_text": "",
+            "ocr_texts": null,
+            "people": 0,
+            "status": "duplicate",
+            "vehicles": 0
+          },
+          {
+            "candidates": [],
+            "error": "decode failed",
+            "errors": [],
+            "existing_image_id": null,
+            "frame_vector": false,
+            "image_id": "client-3",
+            "imohash": null,
+            "num_detections": 0,
+            "num_faces": 0,
+            "ocr_text": "",
+            "ocr_texts": null,
+            "people": 0,
+            "status": "failed",
+            "vehicles": 0
+          }
+        ]
+      },
+      "results": [
+        {
+          "detector_errors": [],
+          "error": null,
+          "error_kind": null,
+          "image_id": "client-1",
+          "image_path": "x",
+          "imohash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "n_crops": 0,
+          "n_embed_failed": 0,
+          "n_embedded": 0,
+          "n_filtered": 0,
+          "n_not_embedded": 0,
+          "n_regions": 0,
+          "source_identifier": null,
+          "status": "success"
+        },
+        {
+          "detector_errors": [],
+          "error": null,
+          "error_kind": null,
+          "image_id": "client-2",
+          "image_path": "x",
+          "imohash": "cccccccccccccccccccccccccccccccc",
+          "n_crops": 0,
+          "n_embed_failed": 0,
+          "n_embedded": 0,
+          "n_filtered": 0,
+          "n_not_embedded": 0,
+          "n_regions": 0,
+          "source_identifier": null,
+          "status": "duplicate"
+        },
+        {
+          "detector_errors": [],
+          "error": null,
+          "error_kind": null,
+          "image_id": "client-3",
+          "image_path": "x",
+          "imohash": "",
+          "n_crops": 0,
+          "n_embed_failed": 0,
+          "n_embedded": 0,
+          "n_filtered": 0,
+          "n_not_embedded": 0,
+          "n_regions": 0,
+          "source_identifier": null,
+          "status": "failed"
+        }
+      ],
+      "status": "partial",
+      "summary": {
+        "crops_indexed": 0,
+        "detector_failures": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "n_embed_failed": 0,
+        "n_embedded": 0,
+        "n_filtered": 0,
+        "n_not_embedded": 0,
+        "successful": 0
+      }
+    },
+    "status": 201
+  },
+  "recorded_from": "the response models of the Python routes this replaced (src/schemas/ingest.py), dumped with by_alias",
+  "single_duplicate": {
+    "expected": {
+      "embedding_norm": 0.0,
+      "existing_image_id": "older",
+      "existing_image_path": "/older/photo.jpg",
+      "faces_enabled": true,
+      "image_id": "client-2",
+      "imohash": "cccccccccccccccccccccccccccccccc",
+      "message": "Image already exists in index",
+      "num_detections": 0,
+      "num_faces": 0,
+      "status": "duplicate",
+      "total_time_ms": 0.0
+    },
+    "python": {
+      "core": {
+        "faces_enabled": true,
+        "photos": [
+          {
+            "candidates": [],
+            "error": null,
+            "errors": [],
+            "existing_image_id": "older",
+            "existing_image_path": "/older/photo.jpg",
+            "frame_vector": false,
+            "image_id": "client-2",
+            "imohash": "cccccccccccccccccccccccccccccccc",
+            "num_detections": 0,
+            "num_faces": 0,
+            "ocr_text": "",
+            "ocr_texts": null,
+            "people": 0,
+            "status": "duplicate",
+            "vehicles": 0
+          }
+        ]
+      },
+      "results": [
+        {
+          "detector_errors": [],
+          "error": null,
+          "error_kind": null,
+          "image_id": "client-2",
+          "image_path": "x",
+          "imohash": "cccccccccccccccccccccccccccccccc",
+          "n_crops": 0,
+          "n_embed_failed": 0,
+          "n_embedded": 0,
+          "n_filtered": 0,
+          "n_not_embedded": 0,
+          "n_regions": 0,
+          "source_identifier": null,
+          "status": "duplicate"
+        }
+      ],
+      "status": "partial",
+      "summary": {
+        "crops_indexed": 0,
+        "detector_failures": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "n_embed_failed": 0,
+        "n_embedded": 0,
+        "n_filtered": 0,
+        "n_not_embedded": 0,
+        "successful": 0
+      }
+    },
+    "status": 200
+  },
+  "single_error": {
+    "expected": {
+      "embedding_norm": 0.0,
+      "error": "decode failed",
+      "errors": null,
+      "existing_image_id": null,
+      "existing_image_path": null,
+      "faces_enabled": true,
+      "image_id": "client-3",
+      "imohash": null,
+      "indexed": null,
+      "message": null,
+      "near_duplicate_candidates": null,
+      "num_detections": 0,
+      "num_faces": 0,
+      "ocr": null,
+      "status": "error",
+      "total_time_ms": 0.0
+    },
+    "python": {
+      "core": {
+        "faces_enabled": true,
+        "photos": [
+          {
+            "candidates": [],
+            "error": "decode failed",
+            "errors": [],
+            "existing_image_id": null,
+            "frame_vector": false,
+            "image_id": "client-3",
+            "imohash": null,
+            "num_detections": 0,
+            "num_faces": 0,
+            "ocr_text": "",
+            "ocr_texts": null,
+            "people": 0,
+            "status": "failed",
+            "vehicles": 0
+          }
+        ]
+      },
+      "results": [
+        {
+          "detector_errors": [],
+          "error": null,
+          "error_kind": null,
+          "image_id": "client-3",
+          "image_path": "x",
+          "imohash": "",
+          "n_crops": 0,
+          "n_embed_failed": 0,
+          "n_embedded": 0,
+          "n_filtered": 0,
+          "n_not_embedded": 0,
+          "n_regions": 0,
+          "source_identifier": null,
+          "status": "failed"
+        }
+      ],
+      "status": "partial",
+      "summary": {
+        "crops_indexed": 0,
+        "detector_failures": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "n_embed_failed": 0,
+        "n_embedded": 0,
+        "n_filtered": 0,
+        "n_not_embedded": 0,
+        "successful": 0
+      }
+    },
+    "status": 201
+  },
+  "single_success": {
+    "expected": {
+      "embedding_norm": 1.0,
+      "error": null,
+      "errors": null,
+      "existing_image_id": null,
+      "existing_image_path": null,
+      "faces_enabled": true,
+      "image_id": "client-1",
+      "imohash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "indexed": {
+        "faces": 3,
+        "global": true,
+        "people": 1,
+        "vehicles": 2
+      },
+      "message": null,
+      "near_duplicate_candidates": [
+        {
+          "cosine": 0.99,
+          "image_id": "older"
+        }
+      ],
+      "num_detections": 5,
+      "num_faces": 3,
+      "ocr": {
+        "full_text": "STOP 30",
+        "indexed": true,
+        "num_texts": 2
+      },
+      "status": "success",
+      "total_time_ms": 0.0
+    },
+    "python": {
+      "core": {
+        "faces_enabled": true,
+        "photos": [
+          {
+            "candidates": [
+              {
+                "cosine": 0.99,
+                "image_id": "older"
+              }
+            ],
+            "error": null,
+            "errors": [],
+            "existing_image_id": null,
+            "frame_vector": true,
+            "image_id": "client-1",
+            "imohash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "num_detections": 5,
+            "num_faces": 3,
+            "ocr_text": "STOP 30",
+            "ocr_texts": 2,
+            "people": 1,
+            "status": "success",
+            "vehicles": 2
+          }
+        ]
+      },
+      "results": [
+        {
+          "detector_errors": [],
+          "error": null,
+          "error_kind": null,
+          "image_id": "client-1",
+          "image_path": "x",
+          "imohash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "n_crops": 0,
+          "n_embed_failed": 0,
+          "n_embedded": 0,
+          "n_filtered": 0,
+          "n_not_embedded": 0,
+          "n_regions": 0,
+          "source_identifier": null,
+          "status": "success"
+        }
+      ],
+      "status": "partial",
+      "summary": {
+        "crops_indexed": 0,
+        "detector_failures": 0,
+        "duplicates": 0,
+        "failed": 0,
+        "n_embed_failed": 0,
+        "n_embedded": 0,
+        "n_filtered": 0,
+        "n_not_embedded": 0,
+        "successful": 0
+      }
+    },
+    "status": 201
+  }
+}
