@@ -76,6 +76,10 @@ def test_an_explicit_set_holds_at_most_one_chunk() -> None:
         {'subject': 'everything'},
         {'subject': 'trash'},
         {'subject': 'trash', 'watermark': '2026-01-01T00:00:00'},
+        {'subject': 'photo'},
+        {'subject': 'photo', 'photo_keys': []},
+        {'subject': 'photo', 'photo_keys': ['7']},
+        {'subject': 'photo', 'photo_keys': [True]},
     ],
 )
 def test_the_job_refuses_parameters_it_cannot_act_on(
@@ -89,6 +93,36 @@ def test_the_job_refuses_parameters_it_cannot_act_on(
     monkeypatch.setattr(runner, '_project', no_project)
     with pytest.raises(runner.ErasureParamsError):
         asyncio.run(runner.run(ctx))
+
+
+def test_the_photo_subject_erases_the_named_photos_as_one_chunk(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = type(
+        'Ctx',
+        (),
+        {
+            'job_id': uuid.uuid4(),
+            'project_id': uuid.uuid4(),
+            'params': {'subject': 'photo', 'photo_keys': [7, 9]},
+        },
+    )()
+    seen: dict[str, Any] = {}
+
+    async def project(_project_id: uuid.UUID) -> Any:
+        return type('Row', (), {'kind': 'library'})()
+
+    async def erase(
+        job_id: uuid.UUID, project_id: uuid.UUID, subject: Any, *, reach_copies: bool
+    ) -> Any:
+        seen.update(subject=subject, reach_copies=reach_copies)
+        return runner.ErasureResult(2, 3, 1, 4, kept.kept_answer({}))
+
+    monkeypatch.setattr(runner, '_project', project)
+    monkeypatch.setattr(runner, 'erase_photos', erase)
+    out = asyncio.run(runner.run(ctx))
+    assert seen == {'subject': runner.PhotoKeys((7, 9)), 'reach_copies': True}
+    assert out['n_photos'] == 2
 
 
 def test_the_job_result_is_the_trash_dialog_answer() -> None:

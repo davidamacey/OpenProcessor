@@ -5,7 +5,8 @@ held across the engine call. The filter is an ``item_state`` predicate (``Filter
 counts what it keeps, capped, and :func:`~src.services.vector_index.paths.choose_path` picks the
 exact read or the HNSW index. A box space ranks boxes; the answer keeps each item's best box. A frame
 space (the library's) ranks photos: its filter is a ``photo_state`` predicate over alias ``s`` and a
-hit's ``item_key`` is the ``photo_key``.
+hit's ``item_key`` is the ``photo_key``. A face space ranks faces: a hit's ``item_key`` is the ``face_key``
+and the faces of a trashed photo are never in it.
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ async def search_space(
     """The ``depth`` nearest items of ``space`` to ``vector`` among the rows ``where`` keeps.
 
     ``excluded_key`` is the query's own subject (an ``item_key`` for an item space, a ``photo_key``
-    for a frame space, a ``box_key`` for a box space). A space with no row in scope answers no hits without a search.
+    for a frame space, a ``face_key`` for a face space, a ``box_key`` for a box space). A space with no row in scope answers no hits without a search.
     ``count_missing`` is off for a space whose unembedded count nobody reads (a fused space)."""
     target = space.target
     wanted = (

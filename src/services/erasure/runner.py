@@ -483,6 +483,7 @@ async def record_project_erased(totals: Mapping[str, int]) -> None:
 
 LIBRARY = 'library'
 TRASH = 'trash'
+PHOTO = 'photo'
 PERSON = 'person'
 IDENTITY_TEXT = 'identity_text'
 
@@ -501,6 +502,20 @@ def _watermark(params: Mapping[str, Any]) -> dt.datetime:
         msg = 'library_erasure: the watermark needs a time zone'
         raise ErasureParamsError(msg)
     return watermark
+
+
+def _photo_keys(params: Mapping[str, Any]) -> tuple[int, ...]:
+    """The explicit photo keys of the ``photo`` subject: one chunk at most, whole numbers."""
+    raw = params.get('photo_keys')
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or len(raw) > CHUNK
+        or not all(isinstance(k, int) and not isinstance(k, bool) for k in raw)
+    ):
+        msg = f'library_erasure: the photo subject needs 1 to {CHUNK} photo_keys (whole numbers)'
+        raise ErasureParamsError(msg)
+    return tuple(raw)
 
 
 def job_result(result: ErasureResult) -> dict[str, Any]:
@@ -525,6 +540,15 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             ctx.job_id,
             ctx.project_id,
             TrashedBefore(_watermark(ctx.params)),
+            reach_copies=project.kind == LIBRARY,
+        )
+        return job_result(result)
+    if subject == PHOTO:
+        project = await _project(ctx.project_id)
+        result = await erase_photos(
+            ctx.job_id,
+            ctx.project_id,
+            PhotoKeys(_photo_keys(ctx.params)),
             reach_copies=project.kind == LIBRARY,
         )
         return job_result(result)
