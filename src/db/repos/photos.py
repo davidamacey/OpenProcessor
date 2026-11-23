@@ -38,6 +38,7 @@ from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
+from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_uuid, to_wire
 
 
@@ -471,7 +472,11 @@ async def repoint_photo(
     does not take the new path for an unseen file. An identifier that names something else (a client
     id, an object reference) is left. One statement on the primary key; it matches only while the
     photo still holds ``old_key``, so a caller that locked the photo and re-read it cannot overwrite
-    a newer key."""
+    a newer key.
+
+    Raises:
+        ValueError: ``new_key`` is not a key :func:`~src.domain.storage_keys.make_key` builds.
+    """
     identifier = case(
         (Photo.source_identifier == old_path, new_path),
         (Photo.source_identifier == old_key, new_key),
@@ -484,7 +489,11 @@ async def repoint_photo(
             Photo.photo_key == photo_key,
             Photo.storage_key == old_key,
         )
-        .values(storage_key=new_key, source_identifier=identifier, source_state='present')
+        .values(
+            storage_key=make_key(*new_key.split('/')),
+            source_identifier=identifier,
+            source_state='present',
+        )
     )
     return bool(result.rowcount)  # type: ignore[attr-defined]
 

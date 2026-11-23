@@ -24,6 +24,7 @@ import psycopg
 import pytest
 
 from src.clients.photo_path import PhotoPathError
+from src.db.repos.photos import repoint_photo
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library import source_scan
@@ -584,6 +585,24 @@ def test_a_repoint_of_a_photo_that_holds_another_key_changes_nothing(pg: PgDatab
 
     assert asyncio.run(go()) == 0
     assert world.row(key)[0] == key
+
+
+@pytest.mark.parametrize('bad', ['/abs/new.jpg', 'source/../escape.jpg', 'elsewhere/new.jpg'])
+def test_repoint_refuses_a_key_make_key_would_not_build(bad: str) -> None:
+    from unittest.mock import AsyncMock
+
+    with pytest.raises(ValueError, match='storage'):
+        asyncio.run(
+            repoint_photo(
+                AsyncMock(),
+                uuid.uuid4(),
+                1,
+                old_key='source/a/x.jpg',
+                new_key=bad,
+                old_path='/a/x.jpg',
+                new_path='/a/y.jpg',
+            )
+        )
 
 
 @pytest.mark.db
