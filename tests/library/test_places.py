@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any, cast
 
 import pytest
 
@@ -87,3 +88,113 @@ def test_country_names_come_from_the_table_and_an_unknown_code_stays_a_code() ->
     assert country_name('ZZ') == 'ZZ'
     assert len(COUNTRY_NAMES) >= 240
     assert all(len(code) == 2 and code.isupper() for code in COUNTRY_NAMES)
+
+
+class _NoTx:
+    async def __aenter__(self) -> None:
+        return None
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+def _map_world(monkeypatch: pytest.MonkeyPatch, policy: str) -> dict[str, Any]:
+    from src.db.repos import library_map_reads
+    from src.services.library import map as library_map
+
+    seen: dict[str, Any] = {}
+
+    async def scope_for(*_a: Any) -> LibraryScope:
+        return _scope(policy)
+
+    async def map_grid(_s: Any, _p: Any, where: Any, params: Any, **kw: Any) -> list[Any]:
+        seen['grid'] = (tuple(where), dict(params), kw)
+        return []
+
+    async def counts(*_a: Any) -> tuple[int, int, None]:
+        return 3, 4, None
+
+    monkeypatch.setattr(library_map, 'project_tx', lambda *_a: _NoTx())
+    monkeypatch.setattr(library_map.timeline, 'scope_for', scope_for)
+    monkeypatch.setattr(library_map_reads, 'map_grid', map_grid)
+    monkeypatch.setattr(library_map_reads, 'counts_and_extent', counts)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_the_library_map_reads_photo_state_under_the_library_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.domain.geo_box import GeoBox
+    from src.services.library import map as library_map
+
+    seen = _map_world(monkeypatch, 'store')
+    f = LibraryFilterSpec(place=('country:PT',))
+    box = GeoBox(west=-9.0, south=38.0, east=-8.0, north=39.0)
+    out = await library_map.library_map_cells(cast('Any', None), PROJECT, f, zoom=4, box=box)
+    where, _params, kw = seen['grid']
+    assert any('photo_places' in w for w in where)
+    assert kw['zoom'] == 7
+    assert kw['box'] == box
+    assert out.n_located_matching == 3
+    assert out.n_unlocated_matching == 4
+
+
+@pytest.mark.asyncio
+async def test_the_library_map_serves_nothing_under_drop(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.library import map as library_map
+
+    seen = _map_world(monkeypatch, 'drop')
+    out = await library_map.library_map_cells(
+        cast('Any', None), PROJECT, LibraryFilterSpec(), zoom=4, box=None
+    )
+    assert out.features == []
+    assert 'grid' not in seen
+
+
+@pytest.mark.asyncio
+async def test_a_coarse_library_map_widens_the_viewport_and_stops_at_about_a_kilometre(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.domain.geo_box import GeoBox
+    from src.services.library import map as library_map
+
+    seen = _map_world(monkeypatch, 'store_coarse')
+    box = GeoBox(west=-8.4567, south=38.1234, east=-8.0123, north=38.9876)
+    out = await library_map.library_map_cells(
+        cast('Any', None), PROJECT, LibraryFilterSpec(), zoom=22, box=box
+    )
+    kw = seen['grid'][2]
+    assert out.precision == 15
+    assert kw['coarse'] is True
+    assert (kw['box'].west, kw['box'].south, kw['box'].east, kw['box'].north) == (
+        -8.46,
+        38.12,
+        -8.01,
+        38.99,
+    )
+
+
+def test_the_cell_statement_is_the_workspace_one_over_photo_state() -> None:
+    from src.db.repos import library_map_reads, photo_reads
+
+    library = library_map_reads.cells_sql(['s.project_id = :p'], coarse=False, with_pin=True)
+    assert 'FROM photo_state s WHERE s.project_id = :project AND s.lat IS NOT NULL' in library
+    assert 'min(s.photo_key)' in library
+    workspace = photo_reads.map_grid_statement(
+        box_sql='TRUE', where=[], coarse=False, with_pin=True
+    )
+    assert 'FROM photo_capture c WHERE c.project_id = :project' in workspace
+
+
+def test_the_map_meta_is_unavailable_under_drop_and_without_a_position() -> None:
+    from src.services.curation.map_cells import meta_of
+
+    dropped = meta_of('drop', 5, 2, (1.0, 2.0, 3.0, 4.0), tile_url='t', tile_attribution='a')
+    assert dropped.available is False
+    assert dropped.n_without_location == 7
+    none = meta_of('store', 0, 9, None, tile_url='t', tile_attribution='a')
+    assert none.available is False
+    some = meta_of('store', 4, 1, (1.0, 2.0, 3.0, 4.0), tile_url='t', tile_attribution='a')
+    assert some.available is True
+    assert some.bounds is not None

@@ -481,7 +481,8 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'json': {'selection': {'image_ids': [p['image_id']]}}
     },
     ('POST', '/library/trash/empty'): lambda _p: {'json': {'dry_run': True}},
-    # lane L-A6: search suggestions
+    # lane L-A6: the library map and search suggestions
+    ('GET', '/library/map/cells'): lambda _p: {'params': {'zoom': 3}},
     ('GET', '/library/search/suggest'): lambda _p: {'params': {'q': 'lis'}},
 }
 # Mutating library routes that write no row, with the reason.

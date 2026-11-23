@@ -2906,3 +2906,11 @@ photo only the words found. With neither `q` nor `example_image_id` the answer i
 `GET {L}/search/suggest` (`SuggestQuery`) answers `SearchSuggest`: places the library holds, keywords, albums, classes and the
 typed words as a `text` item, each with the filter to apply; people are a slot of lane L-P2.
 
+### Library map (lane L-A6)
+
+`GET {L}/map` answers `MapMeta` and `GET {L}/map/cells` (query `LibraryMapCellsQuery`: the library filter, `zoom`, `bbox`) answers the
+GeoJSON `MapCellCollection` (`application/geo+json`), as the workspace map does, but from `photo_state`: the position after the
+edits and geotags, with the library filter (the families and the visibility list). Under `location_policy` `drop` nothing is served;
+under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
+`409 project_not_library`.
+
