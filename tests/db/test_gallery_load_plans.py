@@ -83,12 +83,27 @@ ORM_CASES: tuple[tuple[str, str, str, _Call], ...] = (
 )  # fmt: skip
 
 
+def _project_album_members(conn: Any, gallery: seed.Gallery) -> None:
+    """The album's ``membership_state`` rows, which the seed's member claims have no projection of: the
+    read of a chunk of members is planned against an album of 100,000, where one probe per photo on the
+    primary key beats reading the whole album off ``ix_membership_state_position`` (with a handful of
+    members the planner rightly takes that index-only scan)."""
+    conn.execute(
+        'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, '
+        "position) SELECT %s, project_id, 'photo', photo_key, 'human', row_number() OVER "
+        '(ORDER BY photo_key) FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s',
+        (gallery.album, gallery.project, seed.ALBUM_MEMBERS),
+    )
+    conn.execute('VACUUM ANALYZE membership_state')
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         gallery = seed.seed_gallery(conn)
+        _project_album_members(conn, gallery)
         entity_keys = [
             r[0]
             for r in conn.execute(
