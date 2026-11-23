@@ -92,6 +92,7 @@ SHAPES: dict[str, list[int]] = {
     'region_counts': [-1],
     'derivative_jpegs': [-1],
     'derived_names': [-1],
+    'thumbhash': [-1],
 }
 
 #: ``ModelInfer`` checks in the order the engine's front (``native/frame_engine/src/front/mod.rs``) runs them; the first that fails
