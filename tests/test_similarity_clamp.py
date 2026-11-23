@@ -7,8 +7,8 @@ import numpy as np
 
 from src.clients.opensearch.search import SearchMixin
 from src.domain.similarity import clamp_cosine, clamp_unit_score
-from src.routers.search.models import SearchResult
 from src.schemas.ingest import NearDuplicateCandidate
+from src.schemas.search import SearchResult
 from src.services.near_duplicates import candidates
 
 

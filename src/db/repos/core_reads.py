@@ -1,0 +1,332 @@
+"""The reads behind the core routes (``/search/*`` and ``/query/*``) on the ``core`` library.
+
+Every function takes a session inside ``project_tx`` and writes the project predicate out as well as
+relying on row security. A wire ``image_id`` becomes a ``photo_key`` once, through its unique
+index; everything after that is read by set (``= ANY(:keys)``), never one statement per row.
+
+The word search of ``/search/ocr`` ranks over the photo's search copy (``ix_photo_search_doc``,
+GIN) with ``ts_rank`` and the best-matching whole-photo line of each photo of the page is read
+from ``text_lines`` through ``ix_text_lines_photo_key``
+(https://www.postgresql.org/docs/18/textsearch-controls.html, "Ranking Search Results").
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+#: ``photo_key`` of a client identifier (``source_identifier``) or of a content id: the client's
+#: own string wins over a 32-hex id that happens to be equal.
+PHOTO_KEY_SQL = text(
+    'SELECT photo_key FROM photos WHERE project_id = :project '
+    'AND (source_identifier = :wire OR image_id = CAST(:content AS uuid)) '
+    'ORDER BY coalesce(source_identifier = :wire, false) DESC, photo_key LIMIT 1'
+)
+PHOTOS_SQL = text(
+    'SELECT photo_key, image_id, source_identifier, client_metadata, width, height, size_bytes, '
+    'created_at, imohash, storage_key FROM photos '
+    'WHERE project_id = :project AND photo_key = ANY(:keys)'
+)
+FACES_SQL = text(
+    'SELECT f.face_key, f.face_id, f.photo_key, f.bbox, f.det_score, e.entity_id AS person_id, '
+    'pe.name AS person_name FROM faces f '
+    'LEFT JOIN face_state fs ON fs.face_key = f.face_key '
+    'LEFT JOIN entity_state p0 ON p0.entity_key = fs.person_entity_key '
+    'LEFT JOIN entity_state pe ON pe.entity_key = coalesce(p0.merged_into, p0.entity_key) '
+    'LEFT JOIN entities e ON e.entity_key = pe.entity_key '
+    'WHERE f.project_id = :project AND f.face_key = ANY(:keys)'
+)
+ITEMS_SQL = text(
+    'SELECT s.item_key, s.photo_key, s.bbox, pc.name AS class_name FROM item_state s '
+    'LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
+    'WHERE s.project_id = :project AND s.item_key = ANY(:keys)'
+)
+CLASS_IDS_SQL = text(
+    'SELECT class_id FROM project_classes WHERE project_id = :project AND name = ANY(:names) '
+    'AND NOT deprecated AND merged_into IS NULL'
+)
+IMAGE_COUNTS_SQL = text(
+    'SELECT '
+    '(SELECT coalesce(array_agg(pc.name), ARRAY[]::text[]) FROM items i '
+    ' JOIN item_state s ON s.item_key = i.item_key '
+    ' LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
+    ' WHERE i.photo_key = :photo) AS item_classes, '
+    '(SELECT count(*) FROM faces WHERE photo_key = :photo) AS faces, '
+    '(SELECT count(*) FROM text_lines WHERE photo_key = :photo AND item_key IS NULL) AS text_lines'
+)
+STATS_SQL = text(
+    'SELECT '
+    '(SELECT coalesce(sum(n), 0)::bigint FROM sum_photos_now WHERE project_id = :project) AS photos, '
+    '(SELECT count(*) FROM face_state WHERE project_id = :project) AS faces, '
+    '(SELECT count(DISTINCT photo_key) FROM text_lines '
+    ' WHERE project_id = :project AND item_key IS NULL) AS ocr_images, '
+    '(SELECT count(*) FROM text_lines WHERE project_id = :project) AS text_lines'
+)
+STATS_CLASSES_SQL = text(
+    'SELECT pc.name, sum(si.n)::bigint AS n FROM sum_items_now si '
+    'LEFT JOIN project_classes pc ON pc.project_id = si.project_id AND pc.class_id = si.class_id '
+    'WHERE si.project_id = :project GROUP BY pc.name'
+)
+RELATION_SIZES_SQL = text(
+    'SELECT t.name, coalesce(pg_total_relation_size(to_regclass(t.name)), 0)::bigint AS bytes '
+    'FROM unnest(CAST(:names AS text[])) AS t(name)'
+)
+TEXT_LINES_SHARE_SQL = text(
+    "SELECT pg_total_relation_size('text_lines')::bigint AS bytes, "
+    "greatest(c.reltuples, 1)::float8 AS rows FROM pg_class c WHERE c.oid = 'text_lines'::regclass"
+)
+_FUZZY = "to_tsquery('simple', CAST(:ocr_query AS text))"
+_EXACT = "phraseto_tsquery('simple', CAST(:ocr_query AS text))"
+_VISIBLE = 's.trashed_at IS NULL AND NOT s.hidden'
+
+
+def _ocr_hits_sql(exact: bool) -> str:
+    query = _EXACT if exact else _FUZZY
+    return (
+        'SELECT ps.photo_key, ts_rank(ps.doc, q.query, 32)::float8 AS score '  # nosec B608  constants
+        f'FROM photo_search ps CROSS JOIN (SELECT {query} AS query) q '
+        'JOIN photo_state s ON s.photo_key = ps.photo_key '
+        f'WHERE ps.project_id = :project AND {_VISIBLE} AND ps.doc @@ q.query '
+        'AND ts_rank(ps.doc, q.query, 32) >= :min_score '
+        'ORDER BY score DESC, ps.photo_key DESC LIMIT :limit'
+    )
+
+
+def _ocr_total_sql(exact: bool) -> str:
+    query = _EXACT if exact else _FUZZY
+    return (
+        'SELECT count(*) FROM (SELECT 1 FROM photo_search ps '  # nosec B608  constants
+        f'CROSS JOIN (SELECT {query} AS query) q '
+        'JOIN photo_state s ON s.photo_key = ps.photo_key '
+        f'WHERE ps.project_id = :project AND {_VISIBLE} AND ps.doc @@ q.query '
+        'AND ts_rank(ps.doc, q.query, 32) >= :min_score LIMIT :cap) c'
+    )
+
+
+def _ocr_lines_sql(exact: bool) -> str:
+    query = _EXACT if exact else _FUZZY
+    return (
+        'SELECT DISTINCT ON (tl.photo_key) tl.photo_key, tl.text, tl.box_norm '  # nosec B608  constants
+        f'FROM text_lines tl CROSS JOIN (SELECT {query} AS query) q '
+        'WHERE tl.project_id = :project AND tl.photo_key = ANY(:keys) AND tl.item_key IS NULL '
+        "AND to_tsvector('simple', tl.text) @@ q.query "
+        "ORDER BY tl.photo_key, ts_rank(to_tsvector('simple', tl.text), q.query) DESC, tl.seq"
+    )
+
+
+@dataclass(frozen=True)
+class PhotoRow:
+    """What a core answer says of one photo."""
+
+    photo_key: int
+    image_id: uuid.UUID
+    source_identifier: str | None
+    client_metadata: Any
+    width: int
+    height: int
+    size_bytes: int
+    created_at: Any
+    imohash: bytes
+    storage_key: str
+
+
+@dataclass(frozen=True)
+class FaceRow:
+    face_key: int
+    face_id: uuid.UUID
+    photo_key: int
+    bbox: list[float]
+    det_score: float
+    person_id: uuid.UUID | None
+    person_name: str | None
+
+
+@dataclass(frozen=True)
+class ItemRow:
+    item_key: int
+    photo_key: int
+    bbox: list[float]
+    class_name: str | None
+
+
+@dataclass(frozen=True)
+class ImageCounts:
+    """The rows one photo holds: its items' class names (one per item, ``None`` for an unclassed
+    one), its faces and its whole-photo text lines."""
+
+    item_classes: list[str | None]
+    faces: int
+    text_lines: int
+
+
+@dataclass(frozen=True)
+class OcrLine:
+    photo_key: int
+    text: str
+    box_norm: list[float] | None
+
+
+@dataclass(frozen=True)
+class StatsCounts:
+    photos: int
+    faces: int
+    ocr_images: int
+    text_lines: int
+
+
+def _content_id(wire: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(hex=wire) if len(wire) == 32 else None
+    except ValueError:
+        return None
+
+
+async def photo_key_of(session: AsyncSession, project_id: uuid.UUID, wire_id: str) -> int | None:
+    """The photo a core ``image_id`` names: the client's identifier first (``ix_photos_source_identifier``),
+    else a 32-hex content id (``uq_photos_image_id``); ``None`` when neither holds."""
+    row = await session.execute(
+        PHOTO_KEY_SQL,
+        {'project': project_id, 'wire': wire_id, 'content': _content_id(wire_id.lower())},
+    )
+    found = row.first()
+    return None if found is None else int(found[0])
+
+
+async def photos_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, keys: Sequence[int]
+) -> dict[int, PhotoRow]:
+    """The photos among ``keys`` (the primary key), by key."""
+    if not keys:
+        return {}
+    rows = await session.execute(PHOTOS_SQL, {'project': project_id, 'keys': list(keys)})
+    return {r.photo_key: PhotoRow(*r) for r in rows}
+
+
+async def faces_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, keys: Sequence[int]
+) -> dict[int, FaceRow]:
+    """The faces among ``keys`` with the person each is assigned to (a merged person counts as the
+    person it was merged into), by face key."""
+    if not keys:
+        return {}
+    rows = await session.execute(FACES_SQL, {'project': project_id, 'keys': list(keys)})
+    return {r.face_key: FaceRow(*r) for r in rows}
+
+
+async def items_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, keys: Sequence[int]
+) -> dict[int, ItemRow]:
+    """The items among ``keys`` with their class name, by item key."""
+    if not keys:
+        return {}
+    rows = await session.execute(ITEMS_SQL, {'project': project_id, 'keys': list(keys)})
+    return {r.item_key: ItemRow(*r) for r in rows}
+
+
+async def class_ids_of(
+    session: AsyncSession, project_id: uuid.UUID, names: Sequence[str]
+) -> list[int]:
+    """The project's live class ids of these class names (``uq_project_classes_active_name``)."""
+    if not names:
+        return []
+    rows = await session.execute(CLASS_IDS_SQL, {'project': project_id, 'names': list(names)})
+    return [int(r[0]) for r in rows]
+
+
+async def image_counts(session: AsyncSession, photo_key: int) -> ImageCounts:
+    """What one photo holds, by the photo-key indexes of ``items``, ``faces`` and ``text_lines``."""
+    row = (await session.execute(IMAGE_COUNTS_SQL, {'photo': photo_key})).one()
+    return ImageCounts(list(row.item_classes), int(row.faces), int(row.text_lines))
+
+
+async def stats_counts(session: AsyncSession, project_id: uuid.UUID) -> StatsCounts:
+    """The project's photo, face and text totals (summary view and index-only counts)."""
+    row = (await session.execute(STATS_SQL, {'project': project_id})).one()
+    return StatsCounts(int(row.photos), int(row.faces), int(row.ocr_images), int(row.text_lines))
+
+
+async def item_counts_by_class(
+    session: AsyncSession, project_id: uuid.UUID
+) -> dict[str | None, int]:
+    """Items per class name (``None``: no class) from ``sum_items_now``."""
+    rows = await session.execute(STATS_CLASSES_SQL, {'project': project_id})
+    return {r.name: int(r.n) for r in rows}
+
+
+async def relation_sizes(session: AsyncSession, names: Sequence[str]) -> dict[str, int]:
+    """``pg_total_relation_size`` (table, indexes and TOAST) of each named relation; 0 for one that
+    does not exist. One catalogue read, never a scan."""
+    rows = await session.execute(RELATION_SIZES_SQL, {'names': list(names)})
+    return {r.name: int(r.bytes) for r in rows}
+
+
+async def text_lines_size_share(session: AsyncSession, project_lines: int) -> int:
+    """The bytes of ``text_lines`` (rows, indexes, TOAST) that belong to ``project_lines`` of its
+    rows: the table is shared by every project, so the share follows the row count."""
+    row = (await session.execute(TEXT_LINES_SHARE_SQL)).one()
+    return int(row.bytes * min(1.0, project_lines / row.rows))
+
+
+async def ocr_hits(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    query: str,
+    *,
+    exact: bool,
+    min_score: float,
+    limit: int,
+) -> list[tuple[int, float]]:
+    """The visible photos whose search copy matches ``query``, best ``ts_rank`` first (ties newest
+    first), at most ``limit`` (``ix_photo_search_doc``)."""
+    rows = await session.execute(
+        text(_ocr_hits_sql(exact)),
+        {'project': project_id, 'ocr_query': query, 'min_score': min_score, 'limit': limit},
+    )
+    return [(int(r.photo_key), float(r.score)) for r in rows]
+
+
+async def ocr_total(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    query: str,
+    *,
+    exact: bool,
+    min_score: float,
+    cap: int,
+) -> int:
+    """How many visible photos match, counting at most ``cap``."""
+    row = await session.execute(
+        text(_ocr_total_sql(exact)),
+        {'project': project_id, 'ocr_query': query, 'min_score': min_score, 'cap': cap},
+    )
+    return int(row.scalar_one())
+
+
+async def ocr_best_lines(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    query: str,
+    *,
+    exact: bool,
+    photo_keys: Sequence[int],
+) -> dict[int, OcrLine]:
+    """The best-matching whole-photo line of each photo, by photo key."""
+    if not photo_keys:
+        return {}
+    rows = await session.execute(
+        text(_ocr_lines_sql(exact)),
+        {'project': project_id, 'ocr_query': query, 'keys': list(photo_keys)},
+    )
+    return {
+        r.photo_key: OcrLine(r.photo_key, r.text, None if r.box_norm is None else list(r.box_norm))
+        for r in rows
+    }

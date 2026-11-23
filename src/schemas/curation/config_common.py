@@ -35,6 +35,7 @@ ErrorCode = Literal[
     'slug_retired',
     'last_active_project',
     'project_protected',
+    'project_reserved',
     'target_not_empty',
     'preview_stale',
     'in_use',

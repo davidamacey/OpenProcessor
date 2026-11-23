@@ -44,10 +44,14 @@ RESERVED_SLUGS = frozenset(
         'settings',
         'vlm',
         'health',
+        'core',
     }
 )
 
 DEFAULT_SLUG = 'default'
+# The built-in library the inference API's stored routes (/ingest, /search, /query, /persons ...)
+# are served from; created at start, never listed, never deleted.
+CORE_SLUG = 'core'
 # A project's export root is <projects data root>/<slug>/EXPORTS_DIR.
 EXPORTS_DIR = 'exports'
 

@@ -135,3 +135,12 @@ _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/mode
 _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_cat/indices` exemption: its only caller was the storage gauges S9d-a removed; it and its guard tests go with the search guard in S9a / S9d-b (chapter 2)
 _.MetadataErrorDetail  # src/schemas/curation/library_metadata.py: frozen wire model of the metadata error body; no route raises it yet (audit 23 Nov), so it is listed rather than dropped from the frozen wire
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
+
+_.search_ocr_page  # src/clients/opensearch/ocr.py: its last caller, the old /search/ocr, now reads PostgreSQL (lane K1a, chapter 4); the OpenSearch client goes with lane K3a
+_.search_global  # src/clients/opensearch/search.py: same, the old /search/image and /search/text; entry removed by lane K3a
+_.search_people  # src/clients/opensearch/search.py: same, the old /search/object; entry removed by lane K3a
+_.search_vehicles  # src/clients/opensearch/search.py: same, the old /search/object; entry removed by lane K3a
+_.delete_image_everywhere  # src/services/image_admin.py: its last caller, the old DELETE /query/image, now erases through the erasure runner (lane K1a); the module goes with lane K3a
+_.fetch_image_data  # src/services/image_admin.py: same, the old GET /query/image; entry removed by lane K3a
+_.get_index_stats  # src/services/visual_search/lifecycle.py: its last caller, the old GET /query/stats, now reads PostgreSQL (lane K1a); entry removed by lane K3a
+_.inference  # src/services/visual_search/__init__.py, face_identity/__init__.py: the text encoder the removed search mixin used; entry removed by lane K3a

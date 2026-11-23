@@ -76,38 +76,43 @@ def test_the_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.json()['error_type'] == 'TritonDeadlineError'
 
 
-def test_the_text_search_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.core.dependencies import get_visual_search_service
+def _core_routes_without_a_database(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The app with the core binding and the database session stubbed: the failures under test
+    happen before either is used."""
+    from src.core.db_session import get_db
     from src.main import app
-    from src.services.inference import InferenceService
-    from src.services.visual_search.search import SearchMixin
+    from src.routers.core_binding import bind_core
 
-    class _Service(SearchMixin):
-        inference = InferenceService()
+    async def no_session():
+        yield None
+
+    monkeypatch.setitem(app.dependency_overrides, bind_core, lambda: None)
+    monkeypatch.setitem(app.dependency_overrides, get_db, no_session)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def test_the_text_search_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.inference import InferenceService
 
     def hung(*_a, **_k):
         infer_with_deadline(_Hung(), 'm', [], [])
 
     monkeypatch.setattr(InferenceService, 'encode_text', hung)
-    monkeypatch.setitem(app.dependency_overrides, get_visual_search_service, _Service)
-    response = TestClient(app).post('/search/text', params={'text': 'a red car'})
+    response = _core_routes_without_a_database(monkeypatch).post(
+        '/search/text', params={'text': 'a red car'}
+    )
     assert response.status_code == 504
     assert response.json()['error_type'] == 'TritonDeadlineError'
 
 
 def _image_search_with(monkeypatch: pytest.MonkeyPatch, error: Exception) -> TestClient:
-    from src.core.dependencies import get_visual_search_service
-    from src.main import app
-    from src.services.visual_search.search import SearchMixin
+    from src.services import engine_inference
 
-    class _Service(SearchMixin):
-        async def search_by_image(
-            self, image_bytes: bytes, top_k: int = 10, min_score: float | None = None
-        ) -> list[dict[str, Any]]:
-            raise error
+    async def failing(*_a: Any, **_k: Any):
+        raise error
 
-    monkeypatch.setitem(app.dependency_overrides, get_visual_search_service, _Service)
-    return TestClient(app, raise_server_exceptions=False)
+    monkeypatch.setattr(engine_inference, 'encode_image', failing)
+    return _core_routes_without_a_database(monkeypatch)
 
 
 def _post_image(client: TestClient):

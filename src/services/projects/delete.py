@@ -44,6 +44,7 @@ from src.services.projects.delete_paths import (
     _project_scoped_dirs,
     _validate_delete_paths,
 )
+from src.services.projects.lifecycle_checks import require_not_reserved
 from src.services.projects.mlflow_cleanup import MlflowCleanup, delete_experiment
 from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
@@ -223,6 +224,7 @@ async def delete_project(
     # against that same read's revision: a writer landing in between makes the write a 409
     # revision_conflict instead of racing through.
     record = record_from_row(await get_row(slug))
+    require_not_reserved(record)
 
     if record.slug == DEFAULT_SLUG:
         raise rejection(

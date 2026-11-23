@@ -29,7 +29,7 @@ Usage:
     results = await service.search_people(query_embedding, top_k=10)
 
 The service is assembled from per-concern mixins: ``ingest_single``,
-``ingest_batch``, ``search``, ``lifecycle`` and ``clusters``.
+``ingest_batch``, ``lifecycle`` and ``clusters``.
 """
 
 from src.clients.opensearch.client import OpenSearchClient
@@ -38,13 +38,11 @@ from src.services.visual_search.clusters import ClusterMixin
 from src.services.visual_search.ingest_batch import IngestBatchMixin
 from src.services.visual_search.ingest_single import IngestSingleMixin
 from src.services.visual_search.lifecycle import IndexLifecycleMixin
-from src.services.visual_search.search import SearchMixin
 
 
 class VisualSearchService(
     IngestSingleMixin,
     IngestBatchMixin,
-    SearchMixin,
     IndexLifecycleMixin,
     ClusterMixin,
 ):

@@ -25,6 +25,9 @@ LIBRARY_PERSON_ASSIGN = 31
 LIBRARY_SOURCE_SCAN = 32
 LIBRARY_KEYWORD_IMPORT = 34
 LIBRARY_PLACES = 35
+# pg_advisory_xact_lock(36, 0): the start of every server process checks the built-in core library's
+# spaces against OP_CORE_ENCODER; one at a time, so two never retire and register the same spaces.
+LIBRARY_CORE_ENSURE = 36
 # pg_advisory_xact_lock(33, hashtext(<project lock_key>:<sha256 hex>)): every writer that records a
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33

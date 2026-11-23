@@ -34,6 +34,7 @@ from src.services.projects.lifecycle_checks import (
     _require_transition,
     blocking_jobs,
     busy_message,
+    require_not_reserved,
 )
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.registry import get_project_registry
@@ -62,8 +63,11 @@ def _require_found(record: ProjectRecord | None, slug: str) -> ProjectRecord:
 
 
 async def _get_mutable_record(slug: str) -> ProjectRecord:
-    """The stored record, read fresh from the database (never the snapshot)."""
-    return record_from_row(await get_row(slug))
+    """The stored record, read fresh from the database (never the snapshot); a reserved project
+    is refused, so every mutator that starts here leaves the built-in library alone."""
+    record = record_from_row(await get_row(slug))
+    require_not_reserved(record)
+    return record
 
 
 async def validate_create(
@@ -358,6 +362,7 @@ async def patch_project(
 ) -> ProjectRecord:
     """§4 ``PATCH /projects/{project}``. The slug is immutable; OCC via ``expected_revision``
     against the row's own ``revision``."""
+    await _get_mutable_record(slug)
     row = await run_repo(
         'patch a project',
         repo.patch_project,

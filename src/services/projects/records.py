@@ -47,6 +47,7 @@ def new_project_for(
     status: str = 'building',
     created_by: str = 'api',
     kind: str = 'workspace',
+    reserved: bool = False,
 ) -> NewProject:
     """What a create writes for ``slug``: the names are computed here once and stored."""
     names = new_project_names(slug)
@@ -61,4 +62,5 @@ def new_project_for(
         mlflow_experiment=names.mlflow_experiment,
         created_by=created_by,
         kind=kind,
+        reserved=reserved,
     )

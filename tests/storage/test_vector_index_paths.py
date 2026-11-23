@@ -24,6 +24,7 @@ PROJECT = uuid.uuid4()
 TABLE = 'vec.v7_i_pe_item_v1'
 BOX_TABLE = 'vec.v7_b_pe_box_v1'
 FRAME_TABLE = 'vec.v7_f_pe_frame_v1'
+FACE_TABLE = 'vec.v7_x_arcface_v1'
 
 
 class _Result:
@@ -190,12 +191,12 @@ def test_a_table_name_outside_the_form_never_reaches_a_statement(name: str) -> N
 
 
 def test_a_target_that_is_not_an_item_or_box_space_is_refused() -> None:
-    with pytest.raises(ValueError, match='not face'):
+    with pytest.raises(ValueError, match='not item_text'):
         asyncio.run(
             vector_search.count_filtered(
                 cast('Any', _Session([1])),
                 PROJECT,
-                target=Target.FACE,
+                target=Target.ITEM_TEXT,
                 table=TABLE,
                 where='',
                 params={},
@@ -234,3 +235,20 @@ def test_a_frame_space_reads_depth_hits_and_each_photo_once() -> None:
     assert len(out.hits) == 10
     sql_values = session.statements[-1][1]
     assert sql_values['search_limit'] == 10
+
+
+def test_a_face_space_is_searched_over_face_state_and_never_reaches_a_trashed_photo() -> None:
+    session = _Session(counts=[5, 1], rows=[_row(31, 0.05), _row(30, 0.3)])
+    out = _run(session, _space(Target.FACE, FACE_TABLE), where=FilterSql('', {}), excluded_key=9)
+    count_sql, _ = session.statements[0]
+    assert 'FROM face_state s JOIN faces fc ON fc.face_key = s.face_key' in count_sql
+    assert 'ps.trashed_at IS NULL' in count_sql
+    assert f'EXISTS (SELECT 1 FROM {FACE_TABLE} v WHERE v.subject_key = s.face_key)' in count_sql
+    sql, values = session.statements[-1]
+    assert f'JOIN {FACE_TABLE} v ON v.subject_key = s.face_key' in sql
+    assert 's.face_key AS item_key' in sql
+    assert 's.face_key <> :search_excluded' in sql
+    assert 's.project_id = :search_project' in sql
+    assert values['search_excluded'] == 9
+    assert [h.item_key for h in out.hits] == [31, 30]
+    assert out.unembedded == 1

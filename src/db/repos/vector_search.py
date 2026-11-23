@@ -6,7 +6,9 @@ an ``item_state`` predicate (:func:`src.db.queries.item_filter.item_filter_sql`)
 (the space's table joined with ``item_state``) or a box space (joined with ``box_state`` and
 ``item_state``, rows keyed by ``box_key``), and a ``photo_state`` predicate (the conjuncts of
 :func:`src.services.library.query.build`) for a frame space, whose rows are keyed by ``photo_key``,
-so the library filter runs inside the vector search. The query vector travels as pgvector text
+so the library filter runs inside the vector search. A face space (the library's) is keyed by
+``face_key``: its rows are ``face_state`` joined with ``faces`` and with ``photo_state`` of the face's
+photo, never one in the trash; a hit's ``item_key`` is the ``face_key``. The query vector travels as pgvector text
 (:func:`src.db.repos.vectors.vector_literal`). A table name reaches a statement only through
 :func:`src.db.vector_names.checked_table`; values are always bound.
 
@@ -53,6 +55,11 @@ class ScanSettings:
 _ITEM_FROM = 'item_state s'
 _BOX_FROM = 'box_state bs JOIN item_state s ON s.item_key = bs.item_key'
 _FRAME_FROM = 'photo_state s'
+# a face is searched where its photo is not in the trash; ``ps`` is a photo_state alias a filter may use
+_FACE_FROM = (
+    'face_state s JOIN faces fc ON fc.face_key = s.face_key '
+    'JOIN photo_state ps ON ps.photo_key = fc.photo_key AND ps.trashed_at IS NULL'
+)
 _PROJECT = 's.project_id = :search_project'
 """The filter binds ``:flt_project`` too (the serving-partition probe of ``cluster_uids`` reads it), so
 every statement of a filtered search binds both names to the one project."""
@@ -108,7 +115,9 @@ def _from(target: Target) -> tuple[str, str]:
         return _BOX_FROM, 'bs.box_key'
     if target is Target.FRAME:
         return _FRAME_FROM, 's.photo_key'
-    msg = f'a search reads an item, a box or a frame space, not {target.value}'
+    if target is Target.FACE:
+        return _FACE_FROM, 's.face_key'
+    msg = f'a search reads an item, a box, a frame or a face space, not {target.value}'
     raise ValueError(msg)
 
 
@@ -198,6 +207,8 @@ def _columns(target: Target) -> str:
     distance = 'v.embedding <=> CAST(:search_vector AS halfvec) AS d'
     if target is Target.FRAME:
         return f's.photo_key AS item_key, {distance}'
+    if target is Target.FACE:
+        return f's.face_key AS item_key, {distance}'
     base = f's.item_key, {distance}'
     if target is Target.ITEM:
         return base

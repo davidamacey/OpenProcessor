@@ -1,4 +1,4 @@
-"""Response models for the /search endpoints."""
+"""Response models for the /search endpoints of the inference API."""
 
 from typing import Literal
 
@@ -79,8 +79,8 @@ class ObjectSearchResponse(BaseModel):
 class OCRSearchResult(SearchResult):
     """Extended search result for OCR text search."""
 
-    # Text relevance is a BM25 score, not a [0, 1] similarity.
-    score: float = Field(..., ge=0.0, description='Text relevance score (BM25, unbounded)')
+    # Text relevance is the text-search rank, not a [0, 1] similarity.
+    score: float = Field(..., ge=0.0, description='Text relevance score (ts_rank, unbounded)')
     matched_text: str = Field(..., description='Text that matched the query')
     text_box: list[float] | None = Field(
         default=None, description='Text bounding box [x1, y1, x2, y2] normalized'

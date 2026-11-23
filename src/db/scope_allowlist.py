@@ -20,6 +20,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.periodic',  # the beat tick bodies read the projects they act on
     'src.services.jobs',  # job start and status across scopes, reaper rules
     'src.services.projects',  # the project registry, create, patch, delete and its job
+    'src.services.core_library',  # creates the built-in core library and checks its spaces at start
     'src.services.embedding_spaces',  # the model catalog sync and the project lookup of the space resolver
     'src.services.classes',  # slug to project id before a project-scoped class registry read
     'src.services.training.model_registry',  # who owns, shares and serves a Triton model name crosses projects

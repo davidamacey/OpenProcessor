@@ -1,0 +1,6 @@
+tests/test_core_index_stamp.py::test_the_start_probe_passes_for_the_same_stamp_an_empty_index_and_a_missing_index	python: tests/test_core_library.py::test_an_empty_core_follows_the_setting_both_ways
+tests/test_core_index_stamp.py::test_the_start_probe_refuses_another_stamp_with_the_sentence	python: tests/test_core_library.py::test_a_core_with_photos_refuses_the_other_encoder_naming_both
+tests/test_core_index_stamp.py::test_the_start_probe_retries_when_opensearch_answers_an_error	gone: the start check reads the database, not OpenSearch; a database outage is the startup gate's own database probe
+tests/test_search_object_event_loop.py::test_a_class_with_no_object_index_is_422_and_never_queries_global	python: tests/test_core_search_logic.py::test_an_object_of_a_class_with_no_object_search_is_422
+tests/test_search_object_event_loop.py::test_a_vehicle_query_returns_vehicle_hits	python: tests/test_core_routes_golden.py::test_search_object
+tests/test_search_object_event_loop.py::test_two_concurrent_requests_overlap_their_detection	gone: the object search awaits the engine and the database in one coroutine with no blocking call (core_search.search_by_object); the overlap test pinned the old OpenSearch mixin

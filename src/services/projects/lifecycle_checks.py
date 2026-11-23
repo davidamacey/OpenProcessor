@@ -47,6 +47,19 @@ _KIND_LABELS = {
 }
 
 
+def require_not_reserved(record: ProjectRecord) -> None:
+    """Refuse a change to the built-in library: it is made at start and kept by the product, so a
+    person can neither alter, archive, pause, clone into nor delete it (409 ``project_reserved``)."""
+    if record.reserved:
+        raise rejection(
+            409,
+            'project_reserved',
+            f"'{record.slug}' is the built-in library of the inference API routes and cannot be "
+            'changed, archived, paused or deleted',
+            project=record.slug,
+        )
+
+
 def busy_message(slug: str, jobs: list[JobRef]) -> str:
     """The ``project_busy`` message: what is running, by name, and when a retry
     is the right answer (a detection worker's in-flight batch drains on its

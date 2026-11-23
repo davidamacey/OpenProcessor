@@ -29,6 +29,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 - **Forget a person.** `POST {L}/people/{person_id}/forget` with `dry_run` counts the faces, photos and smart-album rules the person (and the people merged into it) holds, and says nothing stays as training data of a model (`kept_for_models` is empty for a person; `n_memories` is 0 until memories exist). Without `dry_run` it needs `confirm_count` (the face count shown; `409 confirm_mismatch` when it changed) and starts the erasure job (`library_erasure`, subject `person`): the faces and their vectors and files go, the photos and their other faces stay, the smart albums that named the person stop matching, and the person answers `404` afterwards. A person being forgotten answers `409 in_use` to edits.
 
+- **The inference API's stored routes are answered from one built-in library, `core`.** `core` is a reserved photo library created when a server starts (never listed among a person's projects, never created, renamed, paused, cloned into or deleted by a person; its frame, item and face spaces follow `OP_CORE_ENCODER`). `POST /search/image`, `/search/text`, `/search/face` and `/search/object` search its vector spaces (a hit below `min_score` is cut; a photo in the trash is never a hit) and `POST /search/ocr` searches the text read from its photos. `GET /query/image/{image_id}`, `GET /query/stats` and `DELETE /query/image/{image_id}` read and erase it. An `image_id` is the identifier the client sent when it sent one, else the 32-hex content id.
+
 ### Removed
 
 - **The combine request's `dedup` field.** A byte-identical photo is always merged into the first source's copy; a request that sends `dedup` (`content_hash` or `none`) is refused with 422. `dedup_iou` stays.
@@ -72,6 +74,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - **Derived files are in the store.** Crops, thumbnails and renditions are written by the engine into
   the store and read from there; there is no crop cache.
 - **Detector failures are listed per detector**, not as one failure for the photo.
+- **`POST /search/ocr` ranks by PostgreSQL's text-search rank.** `score` and `min_score` are `ts_rank` values (below 1, no longer BM25; the `min_score` default is 0.0 instead of 0.5), and a page past 10,000 photos is a 400. `size_bytes` of `GET /query/stats` is measured from the database catalogue (the vector tables of `core`; `visual_search_ocr` is `core`'s share of the text-line table); the five `visual_search_*` names stay as names. A deletion by `DELETE /query/image/{image_id}` runs in the request (one bounded chunk) and answers `409 job_busy` while another erase of `core` runs, or `504` when it did not finish in its time (a worker finishes it). Photos stored by an earlier version are not carried over: wipe and send them again (no data migration).
+
 
 ### Removed
 

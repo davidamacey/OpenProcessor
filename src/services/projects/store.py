@@ -113,11 +113,18 @@ class DefaultEncoderMissingError(RuntimeError):
 
 
 async def create_with_default_spaces(
-    session: AsyncSession, new: repo.NewProject
+    session: AsyncSession,
+    new: repo.NewProject,
+    *,
+    frame: spaces_repo.ModelVersionRow | None = None,
+    crop: spaces_repo.ModelVersionRow | None = None,
 ) -> repo.ProjectRow:
     """The create transaction: every project row, its three primary, ready default spaces (item and
     box from the crop encoder, frame from the frame encoder, and for a library a fourth, the face
     space from the face encoder) and the default near-duplicate profile, active.
+
+    ``frame`` and ``crop`` name the versions of a project that does not take the curation PE
+    defaults (the built-in ``core`` library follows ``OP_CORE_ENCODER``).
 
     One transaction, so a failure in either leaves nothing behind.
     """
@@ -130,8 +137,8 @@ async def create_with_default_spaces(
             raise DefaultEncoderMissingError(msg)
         return found
 
-    frame = await version_of(FRAME_ENCODER)
-    crop = await version_of(crop_encoder())
+    frame = frame or await version_of(FRAME_ENCODER)
+    crop = crop or await version_of(crop_encoder())
     face = await version_of(FACE_SPACE_ENCODER) if new.kind == 'library' else None
     await spaces_repo.add_spaces(
         session,

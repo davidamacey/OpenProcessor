@@ -5741,7 +5741,7 @@
             "title": "Metadata"
           },
           "score": {
-            "description": "Text relevance score (BM25, unbounded)",
+            "description": "Text relevance score (ts_rank, unbounded)",
             "minimum": 0.0,
             "title": "Score",
             "type": "number"
@@ -9883,7 +9883,7 @@
     },
     "/query/image/{image_id}": {
       "delete": {
-        "description": "Remove image from all indexes.\n\nDeletes the image and all associated data from:\n- visual_search_global\n- visual_search_vehicles (all detections)\n- visual_search_people (all detections)\n- visual_search_faces (all faces)\n- visual_search_ocr\n\nThis is a permanent operation.\n\nArgs:\n    image_id: Image identifier to delete\n\nReturns:\n    Deletion summary.",
+        "description": "Erase an image and everything stored for it.\n\nThe photo, its detections, faces, text, vectors and files are erased inside the request (one\nbounded chunk); 409 ``job_busy`` while another erase of the library runs, 504 when the chunk\ndid not finish in its time budget (a worker finishes it).\n\nThis is a permanent operation.\n\nArgs:\n    image_id: Image identifier to delete\n\nReturns:\n    Deletion summary.",
         "operationId": "delete_image_query_image__image_id__delete",
         "parameters": [
           {
@@ -9926,7 +9926,7 @@
         ]
       },
       "get": {
-        "description": "Get stored data and metadata for an image.\n\nRetrieves all indexed data for an image across all indexes:\n- Global metadata (dimensions, hash, timestamps)\n- Detection counts (objects, faces, vehicles, people)\n- Clustering info (cluster_id, distance)\n- Duplicate group info\n\nArgs:\n    image_id: Image identifier\n    include_embedding: Include the 512-dim CLIP embedding\n\nReturns:\n    Image metadata and indexed data summary.",
+        "description": "Get stored data and metadata for an image.\n\nRetrieves what is stored for an image:\n- Global metadata (dimensions, hash, timestamps)\n- Detection counts (objects, faces, vehicles, people)\n- Whether text was read from it\n\nArgs:\n    image_id: Image identifier (the one sent at ingest, else the content id)\n    include_embedding: Include the frame embedding\n\nReturns:\n    Image metadata and indexed data summary.",
         "operationId": "get_image_data_query_image__image_id__get",
         "parameters": [
           {
@@ -9941,13 +9941,13 @@
             }
           },
           {
-            "description": "Include 512-dim CLIP embedding",
+            "description": "Include the frame embedding",
             "in": "query",
             "name": "include_embedding",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Include 512-dim CLIP embedding",
+              "description": "Include the frame embedding",
               "title": "Include Embedding",
               "type": "boolean"
             }
@@ -9983,7 +9983,7 @@
     },
     "/query/stats": {
       "get": {
-        "description": "Get statistics for all visual search indexes.\n\nReturns document counts and sizes for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all indexes.",
+        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes (measured from the database catalogue) for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all five.",
         "operationId": "get_all_stats_query_stats_get",
         "responses": {
           "200": {
@@ -10288,7 +10288,7 @@
     },
     "/search/ocr": {
       "post": {
-        "description": "Find images containing specific text using OCR index. Searches the full-text OCR index with trigram matching.",
+        "description": "Find images containing specific text using the text read from the photos. Ranked by the PostgreSQL text-search rank (ts_rank).",
         "operationId": "search_by_ocr_search_ocr_post",
         "parameters": [
           {
@@ -10319,13 +10319,13 @@
             }
           },
           {
-            "description": "Minimum text relevance score (BM25, unbounded)",
+            "description": "Minimum text relevance score (ts_rank, unbounded)",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.5,
-              "description": "Minimum text relevance score (BM25, unbounded)",
+              "default": 0.0,
+              "description": "Minimum text relevance score (ts_rank, unbounded)",
               "minimum": 0.0,
               "title": "Min Score",
               "type": "number"
@@ -13308,7 +13308,7 @@
     },
     "/v1/query/image/{image_id}": {
       "delete": {
-        "description": "Remove image from all indexes.\n\nDeletes the image and all associated data from:\n- visual_search_global\n- visual_search_vehicles (all detections)\n- visual_search_people (all detections)\n- visual_search_faces (all faces)\n- visual_search_ocr\n\nThis is a permanent operation.\n\nArgs:\n    image_id: Image identifier to delete\n\nReturns:\n    Deletion summary.",
+        "description": "Erase an image and everything stored for it.\n\nThe photo, its detections, faces, text, vectors and files are erased inside the request (one\nbounded chunk); 409 ``job_busy`` while another erase of the library runs, 504 when the chunk\ndid not finish in its time budget (a worker finishes it).\n\nThis is a permanent operation.\n\nArgs:\n    image_id: Image identifier to delete\n\nReturns:\n    Deletion summary.",
         "operationId": "delete_image_v1_query_image__image_id__delete",
         "parameters": [
           {
@@ -13352,7 +13352,7 @@
         ]
       },
       "get": {
-        "description": "Get stored data and metadata for an image.\n\nRetrieves all indexed data for an image across all indexes:\n- Global metadata (dimensions, hash, timestamps)\n- Detection counts (objects, faces, vehicles, people)\n- Clustering info (cluster_id, distance)\n- Duplicate group info\n\nArgs:\n    image_id: Image identifier\n    include_embedding: Include the 512-dim CLIP embedding\n\nReturns:\n    Image metadata and indexed data summary.",
+        "description": "Get stored data and metadata for an image.\n\nRetrieves what is stored for an image:\n- Global metadata (dimensions, hash, timestamps)\n- Detection counts (objects, faces, vehicles, people)\n- Whether text was read from it\n\nArgs:\n    image_id: Image identifier (the one sent at ingest, else the content id)\n    include_embedding: Include the frame embedding\n\nReturns:\n    Image metadata and indexed data summary.",
         "operationId": "get_image_data_v1_query_image__image_id__get",
         "parameters": [
           {
@@ -13367,13 +13367,13 @@
             }
           },
           {
-            "description": "Include 512-dim CLIP embedding",
+            "description": "Include the frame embedding",
             "in": "query",
             "name": "include_embedding",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Include 512-dim CLIP embedding",
+              "description": "Include the frame embedding",
               "title": "Include Embedding",
               "type": "boolean"
             }
@@ -13410,7 +13410,7 @@
     },
     "/v1/query/stats": {
       "get": {
-        "description": "Get statistics for all visual search indexes.\n\nReturns document counts and sizes for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all indexes.",
+        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes (measured from the database catalogue) for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all five.",
         "operationId": "get_all_stats_v1_query_stats_get",
         "responses": {
           "200": {
@@ -13699,7 +13699,7 @@
     },
     "/v1/search/ocr": {
       "post": {
-        "description": "Find images containing specific text using OCR index. Searches the full-text OCR index with trigram matching.",
+        "description": "Find images containing specific text using the text read from the photos. Ranked by the PostgreSQL text-search rank (ts_rank).",
         "operationId": "search_by_ocr_v1_search_ocr_post",
         "parameters": [
           {
@@ -13730,13 +13730,13 @@
             }
           },
           {
-            "description": "Minimum text relevance score (BM25, unbounded)",
+            "description": "Minimum text relevance score (ts_rank, unbounded)",
             "in": "query",
             "name": "min_score",
             "required": false,
             "schema": {
-              "default": 0.5,
-              "description": "Minimum text relevance score (BM25, unbounded)",
+              "default": 0.0,
+              "description": "Minimum text relevance score (ts_rank, unbounded)",
               "minimum": 0.0,
               "title": "Min Score",
               "type": "number"
