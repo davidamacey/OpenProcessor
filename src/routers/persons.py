@@ -23,8 +23,8 @@ from pydantic import BaseModel, Field
 
 from src.config.faces import require_faces
 from src.core.db_session import DbSessionDep
+from src.routers.core_binding import bind_core
 from src.services import core_people
-from src.services.core_library import bind_core
 
 
 router = APIRouter(

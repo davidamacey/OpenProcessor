@@ -9,8 +9,8 @@ from fastapi.testclient import TestClient
 
 from src.config.faces import require_faces
 from src.core.db_session import get_db
+from src.routers.core_binding import bind_core
 from src.services import core_people
-from src.services.core_library import bind_core
 
 
 PID = '0192f0a0-0000-7000-8000-000000000001'
