@@ -11,8 +11,6 @@
 # Design constraints (see README.md in this directory):
 #   * host ports live in the 147xx band, outside every band a real
 #     deployment or another project on this host uses;
-#   * every OpenSearch index name is `verify_`-prefixed, so even a
-#     mis-wired OPENSEARCH_URL cannot write into real data;
 #   * the API runs --workers=1 because several cancel endpoints and the
 #     SSE hub keep in-process state — with 2 workers a cancel POST can
 #     land on a different worker than the start POST;
@@ -30,9 +28,6 @@ x-process-env: &process-env
   OP_DB_APP_PASSWORD_FILE: /run/secrets/op_pg/app_password
   OP_QUEUE_URL: redis://valkey:6379/0
   OP_QUEUE_PASSWORD_FILE: /run/secrets/op_valkey/password
-  # The app reads `opensearch_url` (src/config/settings.py, env_prefix
-  # ''), NOT OPENSEARCH_HOSTS — that one is the dashboards variable.
-  OPENSEARCH_URL: http://opensearch:9200
   # The API refuses to start without a live Triton (no degraded mode), so
   # fake-triton answers liveness and readiness, and serves the
   # deterministic models of fake_triton.py; every other inference call stays
@@ -182,39 +177,9 @@ services:
       - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
       - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
-      - OPENSEARCH_URL=http://opensearch:9200
     depends_on:
       postgres:
         condition: service_healthy
-      opensearch:
-        condition: service_healthy
-    networks:
-      - verify_net
-
-  opensearch:
-    image: opensearchproject/opensearch:3.9.0
-    environment:
-      - discovery.type=single-node
-      - bootstrap.memory_lock=true
-      # Deliberately small: this is a throwaway fixture holding a few
-      # hundred documents on a host that runs many other stacks.
-      - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
-      - DISABLE_SECURITY_PLUGIN=true
-      - DISABLE_INSTALL_DEMO_CONFIG=true
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    ports:
-      - ${VERIFY_OPENSEARCH_PORT:-14702}:9200
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sS http://localhost:9200 || exit 1"]
-      interval: 5s
-      timeout: 10s
-      retries: 40
     networks:
       - verify_net
 
@@ -338,8 +303,6 @@ services:
       retries: 60
       start_period: 30s
     depends_on:
-      opensearch:
-        condition: service_healthy
       fake-vlm:
         condition: service_healthy
       fake-triton:

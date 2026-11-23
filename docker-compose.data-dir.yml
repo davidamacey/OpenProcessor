@@ -1,4 +1,4 @@
-# Opt-in overlay: keep the PostgreSQL, OpenSearch and Valkey data under one host directory
+# Opt-in overlay: keep the PostgreSQL and Valkey data under one host directory
 # (OP_DATA_DIR in .env, an absolute path on SSD or NVMe) instead of Docker named volumes.
 # Docker's data root is often a spinning array; a database commit waits on the disk, so ingest
 # is several times slower there. The CLI, the Makefile and scripts/setup.sh add this file by
@@ -28,13 +28,6 @@ services:
       - type: bind
         source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/valkey
         target: /data
-        bind:
-          create_host_path: false
-  opensearch:
-    volumes:
-      - type: bind
-        source: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/opensearch
-        target: /usr/share/opensearch/data
         bind:
           create_host_path: false
 
