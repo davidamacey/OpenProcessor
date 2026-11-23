@@ -30,7 +30,7 @@ from src.domain.object_classes import (
     names_of_category,
     names_of_indexes,
 )
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import public_image_id, to_wire
 from src.schemas.search import (
     FaceSearchResponse,
     FaceSearchResult,
@@ -68,11 +68,6 @@ _PHOTO_VISIBLE = (
 )
 
 
-def wire_image_id(photo: reads.PhotoRow) -> str:
-    """The id a client uses for the photo: the identifier it sent, else the content id."""
-    return photo.source_identifier or to_wire(photo.image_id)
-
-
 def _metadata(photo: reads.PhotoRow) -> dict[str, Any] | None:
     meta = photo.client_metadata
     return meta if isinstance(meta, dict) else None
@@ -82,7 +77,11 @@ def image_path_of(photo: reads.PhotoRow) -> str:
     """The path the client gave for the photo, else its id."""
     meta = _metadata(photo) or {}
     path = meta.get('image_path')
-    return path if isinstance(path, str) and path else wire_image_id(photo)
+    return (
+        path
+        if isinstance(path, str) and path
+        else public_image_id(photo.source_identifier, photo.image_id)
+    )
 
 
 def _clamp(score: float) -> float:
@@ -95,7 +94,7 @@ def _elapsed_ms(started: float) -> float:
 
 def _result_fields(photo: reads.PhotoRow, score: float) -> dict[str, Any]:
     return {
-        'image_id': wire_image_id(photo),
+        'image_id': public_image_id(photo.source_identifier, photo.image_id),
         'image_path': image_path_of(photo),
         'score': _clamp(score),
         'metadata': _metadata(photo),

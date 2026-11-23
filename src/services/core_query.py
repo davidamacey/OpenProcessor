@@ -20,6 +20,7 @@ from src.db.repos import core_reads as reads, vector_search
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.object_classes import DetectionCategory, category_of_name
+from src.domain.wire_ids import public_image_id
 from src.schemas.query import (
     AllIndexStatsResponse,
     DeleteImageResponse,
@@ -28,7 +29,7 @@ from src.schemas.query import (
     StoredImageMetadata,
 )
 from src.services import core_erase
-from src.services.core_search import image_path_of, wire_image_id
+from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
 
 
@@ -72,7 +73,7 @@ def _not_found(image_id: str) -> ImageQueryResponse:
 
 def _metadata(photo: reads.PhotoRow) -> StoredImageMetadata:
     return StoredImageMetadata(
-        image_id=wire_image_id(photo),
+        image_id=public_image_id(photo.source_identifier, photo.image_id),
         image_path=image_path_of(photo),
         width=photo.width,
         height=photo.height,

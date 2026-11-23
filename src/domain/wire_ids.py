@@ -28,3 +28,9 @@ def to_uuid(wire_id: str) -> uuid.UUID:
 
 def to_wire(value: uuid.UUID) -> str:
     return value.hex
+
+
+def public_image_id(source_identifier: str | None, image_id: uuid.UUID | str) -> str:
+    """The ``image_id`` a core route puts on the wire: the client's own id when the photo came with
+    one (stored as ``photos.source_identifier``), else the content id."""
+    return source_identifier or (to_wire(image_id) if isinstance(image_id, uuid.UUID) else image_id)

@@ -4015,6 +4015,31 @@
             "title": "Failed",
             "type": "integer"
           },
+          "indexed_faces": {
+            "default": 0,
+            "title": "Indexed Faces",
+            "type": "integer"
+          },
+          "indexed_global": {
+            "default": 0,
+            "title": "Indexed Global",
+            "type": "integer"
+          },
+          "indexed_ocr": {
+            "default": 0,
+            "title": "Indexed Ocr",
+            "type": "integer"
+          },
+          "indexed_people": {
+            "default": 0,
+            "title": "Indexed People",
+            "type": "integer"
+          },
+          "indexed_vehicles": {
+            "default": 0,
+            "title": "Indexed Vehicles",
+            "type": "integer"
+          },
           "n_embed_failed": {
             "default": 0,
             "title": "N Embed Failed",
@@ -4033,6 +4058,11 @@
           "n_not_embedded": {
             "default": 0,
             "title": "N Not Embedded",
+            "type": "integer"
+          },
+          "near_duplicates": {
+            "default": 0,
+            "title": "Near Duplicates",
             "type": "integer"
           },
           "successful": {
