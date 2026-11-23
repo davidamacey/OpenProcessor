@@ -1,5 +1,12 @@
-"""A small library for the organising acts: photos with their ``photo_state`` rows, as the tests of
-lane L-A1 drive them through the services (database tier, pending the wave run)."""
+"""The libraries of lane L-A1's tests (database tier, pending the wave run).
+
+``organise_world`` is a small library whose photos the tests drive through the services.
+``seed_library_organise`` is the plan tests' library: G0a's shared library seed
+(``_library_seed.seed_library``: 100,000 photos with their ``photo_state`` rows, 2 percent of them
+trashed, an item on each, 5,000 library operations, beside a neighbour's 200,000 photos) plus the
+faces the empty-trash count reads: one face on every second photo, in both projects. Tables are
+analysed; no planner option is set.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +17,9 @@ from typing import Any
 
 import psycopg
 from _library_gf_seed import library_photos, library_project
+from _library_seed import seed_library
+from _plan_seed import analyse
+from _storage_seed import BOX, analyser
 
 
 @dataclass(frozen=True)
@@ -55,3 +65,20 @@ def organise_world(pg: Any, slug: str, photos: int) -> OrganiseWorld:
             ('hex', keys),
         ).fetchall()
     return OrganiseWorld(project, keys, dict(found), conninfo)
+
+
+FACE_EVERY = 2
+
+
+def seed_library_organise(conn: Any) -> uuid.UUID:
+    """The library under test (its id), with the faces of :data:`FACE_EVERY`-th photos added."""
+    project = seed_library(conn)
+    det = analyser(conn, 'face_detector', 'scrfd')
+    conn.execute(
+        'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, det_score) '
+        "SELECT project_id, photo_key, gen_random_uuid(), %s, %s::real[], '{0,0,0,0,0,0,0,0,0,0}', 0.9 "
+        'FROM photos WHERE photo_key %% %s = 0 ORDER BY photo_key',
+        (det, BOX, FACE_EVERY),
+    )
+    analyse(conn, 'faces')
+    return project

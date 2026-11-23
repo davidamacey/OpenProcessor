@@ -151,3 +151,58 @@ def test_more_than_the_inline_bound_starts_a_job_that_resumes_after_a_kill(
     asyncio.run(continue_bulk_op(world.project, op, cancelled=lambda: False))
     assert all(world.state(k)[0] for k in world.keys)
     assert world.live_claims(started.op_id) == len(world.keys), 'a replay appended nothing twice'
+
+
+@pytest.mark.db
+def test_the_month_counts_equal_a_group_by_after_1000_random_acts_and_an_undo(
+    pg: Any, bound_async_engine: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import random
+
+    import psycopg
+    from _library_gf_seed import TIMELINE_NOW, timeline_of_rows
+    from _storage_seed import analyser
+
+    from src.db.repos.state import store_states
+    from src.db.session import async_session_factory, project_tx
+    from src.services.jobs import dispatch as dispatching
+
+    monkeypatch.setattr(dispatching, 'dispatch', lambda _kind, _job_id: None)
+    small = organise_world(pg, 'months', 40)
+    start = dt.datetime(2018, 1, 1, tzinfo=dt.UTC).replace(tzinfo=None)
+    with psycopg.connect(small.conninfo, autocommit=True) as conn:
+        parser = analyser(conn, kind='capture_parser', name='capture', version='2')
+    capture = [
+        {
+            'photo_key': k,
+            'analyser_id': parser,
+            'taken_local': start + dt.timedelta(days=40 * n),
+            'exif_status': 'ok',
+        }
+        for n, k in enumerate(small.keys[::2])
+    ]
+
+    async def seed_dates() -> None:
+        async with async_session_factory()() as session, project_tx(session, small.project):
+            await store_states(session, small.project, capture=capture)
+
+    asyncio.run(seed_dates())
+    rng = random.Random(11)
+    acts = [
+        lambda: annotate_act(AnnotationSet(favourite=rng.random() < 0.6)),
+        lambda: annotate_act(AnnotationSet(hidden=rng.random() < 0.5)),
+        lambda: annotate_act(AnnotationSet(archived=rng.random() < 0.5)),
+        trash_act,
+        restore_act,
+    ]
+    last = None
+    for _ in range(1000):
+        picked = rng.sample(range(len(small.keys)), rng.randint(1, 5))
+        out = _act(small, rng.choice(acts)(), _sel(small, *picked))
+        last = out.op_id or last
+    assert last is not None
+    asyncio.run(operations.undo_operation(small.project, last))
+    with psycopg.connect(small.conninfo, autocommit=True) as conn:
+        assert conn.execute(TIMELINE_NOW, (small.project,)).fetchall() == timeline_of_rows(
+            conn, small.project
+        )
