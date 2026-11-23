@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from collections_stub import serve_media_trash
 from harness.constants import API_PREFIX
 from stub_data import LIBRARY_PREFIX, serve_library
 from stub_places_search import serve_map, serve_tracks, track_card, track_detail
@@ -360,6 +361,7 @@ def serve_video(
     """The video page's reads. A `remux_not_started` plan becomes `remux_preparing` after the POST
     that starts it, as the server's does. Returns the media log."""
     serve_library(stub)
+    serve_media_trash(stub)
     serve_map(stub)
     state = {'scenario': scenario}
 
