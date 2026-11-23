@@ -278,6 +278,45 @@ def test_a_reorder_stays_stable_over_a_thousand_moves(world: OrganiseWorld) -> N
     assert _photos(world, album.album_id) == model
 
 
+def _album_ops(world: OrganiseWorld) -> list[str]:
+    import psycopg
+
+    with psycopg.connect(world.conninfo, autocommit=True) as conn:
+        rows = conn.execute(
+            "SELECT id FROM label_operations WHERE project_id = %s AND kind = 'album_edit' "
+            'AND undone_at IS NULL ORDER BY id',
+            (world.project,),
+        ).fetchall()
+    return [str(r[0]) for r in rows]
+
+
+@db
+def test_a_thousand_inserts_into_one_gap_never_refuse_and_undo_restores_the_order(
+    world: OrganiseWorld,
+) -> None:
+    album = _make(world)
+    count = 12
+    _add(world, album.album_id, *range(count))
+    model = [world.image_ids(i)[0] for i in range(count)]
+    anchor = model[0]
+    revision = _get(world, album.album_id).revision
+    before: list[list[str]] = []
+    for move in range(1, 1001):
+        moved = model[-1] if model[-1] != anchor else model[-2]
+        before.append(list(model))
+        done = _run(albums.reorder(world.project, album.album_id, [moved], anchor, revision))
+        revision = done.revision
+        rest = [m for m in model if m != moved]
+        model = [rest[0], moved, *rest[1:]]
+        if move % 250 == 0:
+            assert _photos(world, album.album_id, limit=5) == model, f'after {move} moves'
+    assert _photos(world, album.album_id) == model
+    ops = _album_ops(world)
+    for step in range(1, 61):
+        _run(operations.undo_operation(world.project, ops[-step]))
+        assert _photos(world, album.album_id) == before[-step], f'undo {step}'
+
+
 @db
 def test_a_reorder_moves_several_photos_together_and_refuses_what_it_cannot_place(
     world: OrganiseWorld,

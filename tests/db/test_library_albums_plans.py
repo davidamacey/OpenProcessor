@@ -186,6 +186,11 @@ async def test_every_album_read_names_its_index_and_scans_no_large_table(library
                 'ix_membership_state_position',
                 repo.position_after(session, album, Decimal(500000), 7, [1, 2, 3]),
             )
+            await step(
+                'the album in order for a renumbering',
+                'ix_membership_state_position',
+                repo.members_in_order(session, album),
+            )
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)
 

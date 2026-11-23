@@ -83,6 +83,13 @@ WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
   AND (position, subject_key) > (:position, :key) AND subject_key <> ALL(:moved)
 ORDER BY position, subject_key LIMIT 1"""
 )
+# every positioned member in the person's order (ix_membership_state_position, no sort); a renumbering
+# reads the whole album once, ints only
+_IN_ORDER = text(
+    """SELECT subject_key, position FROM membership_state
+WHERE entity_key = :album AND subject_kind = 'photo' AND position IS NOT NULL
+ORDER BY position, subject_key"""
+)
 
 
 @dataclass(frozen=True)
@@ -193,3 +200,10 @@ async def position_after(
         {'album': album, 'position': position, 'key': photo_key, 'moved': sorted(set(moved))},
     )
     return row.scalar_one_or_none()
+
+
+async def members_in_order(session: AsyncSession, album: int) -> list[tuple[int, decimal.Decimal]]:
+    """Every member of the album that has a position, as ``(photo key, position)`` in the person's
+    order. The whole album: only a renumbering reads it (one statement, ints only)."""
+    rows = await session.execute(_IN_ORDER, {'album': album})
+    return [(r.subject_key, r.position) for r in rows]
