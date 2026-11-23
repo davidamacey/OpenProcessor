@@ -357,6 +357,7 @@ async def undo_dataset_import(
         report = await undo_record(
             import_id,
             dry_run=True,
+            remove_images=body.remove_images,
             registry=registry,
             deprecate_created_classes=body.deprecate_created_classes,
             created_classes=view.record.mapping.get('created_classes') or {},
@@ -365,7 +366,9 @@ async def undo_dataset_import(
     await refuse_protected_undo(import_id)
     try:
         started = await control.start_undo(
-            view, deprecate_created_classes=body.deprecate_created_classes
+            view,
+            remove_images=body.remove_images,
+            deprecate_created_classes=body.deprecate_created_classes,
         )
     except runner.ImportBusyError as exc:
         raise api_error(

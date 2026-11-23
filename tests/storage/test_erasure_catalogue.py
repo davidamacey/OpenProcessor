@@ -10,6 +10,7 @@ models; the database tier runs it on the migrated catalog and adds the vector ta
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 import pytest
 
@@ -96,3 +97,17 @@ def test_the_vector_delete_is_by_subject_key_in_the_spaces_table() -> None:
         catalogue.vector_delete_statement(12, 'frame', 'frame_pe')
         == 'DELETE FROM vec.v12_f_frame_pe WHERE subject_key = ANY(:keys)'
     )
+
+
+def test_an_identity_text_entry_names_a_project_keyed_table_and_its_key() -> None:
+    _registered_tables()  # registers every table
+    for entry in catalogue.IDENTITY_TEXT_TABLES:
+        table = Base.metadata.tables[entry.table]
+        assert 'project_id' in table.c, entry
+        assert entry.column in table.c, entry
+
+
+def test_the_runner_writes_no_count_delta_statement() -> None:
+    root = Path(__file__).resolve().parents[2]
+    for path in ('src/services/erasure/runner.py', 'src/db/repos/erasure.py'):
+        assert 'sum_deltas' not in (root / path).read_text(), path

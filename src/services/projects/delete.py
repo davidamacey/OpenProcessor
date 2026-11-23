@@ -21,11 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from src.clients.photo_path import (
-    PhotoPathCallError,
-    PhotoPathUnavailableError,
-    get_photo_path_client,
-)
+from src.clients.photo_path import PhotoPathCallError, PhotoPathUnavailableError
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import ProjectHasNoKeyError
 from src.config.projects import DEFAULT_SLUG, new_project_record
@@ -35,6 +31,7 @@ from src.db.repos import projects as repo
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.config_common import ModelSharingUser
 from src.services.config_store.project_usage import model_dependents
+from src.services.erasure.runner import erase_project_files, record_project_erased
 from src.services.jobs.service import cancel_job, start_job
 from src.services.projects.delete_models import (
     SharedModel,
@@ -504,32 +501,22 @@ async def purge_project_rows(
     return totals
 
 
-async def _forget_in_store(
-    record: ProjectRecord, what: str, forget: Callable[[int], Awaitable[int]]
-) -> None:
-    """Remove ``what`` of the project through the front (Python never deletes in the store). A
-    failed call leaves the row ``deleting``; the call is repeatable."""
+async def _forget_in_store(record: ProjectRecord) -> None:
+    """Remove the project's kept originals and derived files through the erasure runner (Python
+    never deletes in the store). A failed call leaves the row ``deleting``; the call is
+    repeatable."""
     if record.lock_key is None:
         raise ProjectHasNoKeyError(f"project '{record.slug}' has no lock_key")
     try:
-        await forget(record.lock_key)
+        await erase_project_files(record.lock_key)
     except (PhotoPathCallError, PhotoPathUnavailableError) as exc:
         raise rejection(
             409,
             'project_busy',
-            f"'{record.slug}' delete failed to remove the {what} ({exc}); retry the delete",
+            f"'{record.slug}' delete failed to remove the kept originals and derived files ({exc}); "
+            'retry the delete',
             project=record.slug,
         ) from exc
-
-
-async def _forget_originals(record: ProjectRecord) -> None:
-    """Remove every kept original of the project."""
-    await _forget_in_store(record, 'kept originals', get_photo_path_client().forget_originals)
-
-
-async def _forget_derived(record: ProjectRecord) -> None:
-    """Remove every derived file of the project (crops, thumbnails; the call sends ``all``)."""
-    await _forget_in_store(record, 'derived files', get_photo_path_client().forget_derived)
 
 
 async def delete_project_finish(
@@ -601,12 +588,12 @@ async def delete_project_finish(
             project=slug,
         )
 
-    await _forget_originals(record)
-    await _forget_derived(record)
+    await _forget_in_store(record)
     await _delete_dirs(record)
     mlflow_cleanup = await delete_experiment(record.resources.mlflow_experiment)
     if record.id is not None:
-        await purge_project_rows(record.id, on_rows_deleted=on_rows_deleted)
+        totals = await purge_project_rows(record.id, on_rows_deleted=on_rows_deleted)
+        await record_project_erased(totals)
 
     # One transaction: retire the slug, delete the row (the cascade stays as the safety net for
     # any row the purge did not reach), bump the registry counter. `from_states=('deleting',)`

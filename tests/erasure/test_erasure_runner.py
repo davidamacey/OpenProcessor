@@ -1,0 +1,497 @@
+"""The erasure runner's photo subject: chunks, resume, the per-project guard and the job's answer.
+
+The offline tests check the pure parts (file entries, the chunk bound, the job's parameters). The
+``db`` tests erase a trashed library through the runner against a real PostgreSQL: a job killed after
+its first chunk resumes and ends with the same counts; a photo taken out of the trash stays; the
+guard of one project's row lets nothing of another project go.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from src.services.erasure import files, runner
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+
+PROJECT_KEY = 7
+SLUG = 'cars'
+SHA = 'ab' * 32
+TIMEOUT_S = 120
+
+
+# --- offline ---------------------------------------------------------------------------------------
+
+
+def test_a_chunk_names_derived_files_sidecars_originals_and_upload_copies() -> None:
+    image = uuid.UUID(int=1)
+    original = f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}'
+    upload = f'source/project_state/{SLUG}/uploads/set/a.jpg'
+    combined = f'source/project_state/{SLUG}/uploads/combined/vans/b.jpg'
+    entries = files.chunk_entries(
+        [image],
+        [original, upload, 'source/photos/2024/c.jpg'],
+        [combined, original, f'store/projects/{PROJECT_KEY + 1}/originals/ab/{SHA}'],
+        project_key=PROJECT_KEY,
+        project_slug=SLUG,
+    )
+    assert entries == [
+        f'derived:{image.hex}',
+        f'original:{original}',
+        f'upload:{upload}',
+        'sidecar:sidecars/project_state/cars/uploads/set/a.jpg.xmp',
+        'sidecar:sidecars/photos/2024/c.jpg.xmp',
+        f'upload:{combined}',
+    ]
+
+
+def test_an_original_of_another_project_is_not_ours() -> None:
+    assert (
+        files.original_sha(f'store/projects/{PROJECT_KEY}/originals/ab/{SHA}', PROJECT_KEY) == SHA
+    )
+    assert files.original_sha(f'store/projects/8/originals/ab/{SHA}', PROJECT_KEY) is None
+    assert files.original_sha('source/photos/a.jpg', PROJECT_KEY) is None
+
+
+def test_an_explicit_set_holds_at_most_one_chunk() -> None:
+    runner.PhotoKeys(tuple(range(runner.CHUNK)))
+    with pytest.raises(ValueError, match='at most'):
+        runner.PhotoKeys(tuple(range(runner.CHUNK + 1)))
+
+
+@pytest.mark.parametrize(
+    'params',
+    [
+        {'subject': 'everything'},
+        {'subject': 'trash'},
+        {'subject': 'trash', 'watermark': '2026-01-01T00:00:00'},
+    ],
+)
+def test_the_job_refuses_parameters_it_cannot_act_on(
+    params: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ctx = type('Ctx', (), {'job_id': uuid.uuid4(), 'project_id': uuid.uuid4(), 'params': params})()
+
+    async def no_project(_project_id: uuid.UUID) -> Any:
+        return type('Row', (), {'kind': 'library'})()
+
+    monkeypatch.setattr(runner, '_project', no_project)
+    with pytest.raises(runner.ErasureParamsError):
+        asyncio.run(runner.run(ctx))
+
+
+def test_the_job_result_is_the_trash_dialog_answer() -> None:
+    result = runner.ErasureResult(3, 5, 2, 9, runner.nothing_kept())
+    assert runner.job_result(result) == {
+        'n_photos': 3,
+        'n_items': 5,
+        'n_faces': 2,
+        'kept_for_models': {'n_photos': 0, 'projects': [], 'sentence': ''},
+    }
+
+
+# --- database --------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def front(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The Rust front's forget calls, answering a count."""
+    client = MagicMock()
+    client.forget_derived = AsyncMock(return_value=1)
+    client.forget_originals = AsyncMock(return_value=1)
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
+    return client
+
+
+def _job(pg: Any, project: uuid.UUID) -> uuid.UUID:
+    import psycopg
+
+    job = uuid.uuid4()
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by) '
+            "VALUES (%s, %s, 'library_erasure', 'library', 'queued', interval '1 hour', 'test')",
+            (job, project),
+        )
+    return job
+
+
+def _seed_children(pg: Any, project: uuid.UUID, keys: list[int]) -> None:
+    """An item and a face on every photo, and an upload-copy storage key on the first."""
+    import psycopg
+    from _storage_seed import BOX, analyser
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        faces = analyser(conn, 'face_detector', 'scrfd')
+        for key in keys:
+            conn.execute(
+                'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, %s)',
+                (project, key, uuid.uuid4()),
+            )
+            conn.execute(
+                'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+                "det_score) VALUES (%s, %s, %s, %s, %s::real[], '{0,0,0,0,0,0,0,0,0,0}', 0.9)",
+                (project, key, uuid.uuid4(), faces, BOX),
+            )
+        conn.execute(
+            'UPDATE photos SET storage_key = %s WHERE photo_key = %s',
+            ('source/project_state/x/uploads/a.jpg', keys[0]),
+        )
+
+
+async def _trash(project: uuid.UUID, keys: list[int]) -> None:
+    from _library_gf_seed import builder_for
+
+    from src.domain.claim_kinds import ClaimKind
+    from src.domain.claim_payloads import Empty
+    from src.services.record import human
+
+    await human.run_gallery_act(
+        project,
+        kind='trash',
+        params={},
+        photo_keys=keys,
+        build_for=builder_for(ClaimKind.TRASHED, Empty()),
+    )
+
+
+def _rows(pg: Any, sql: str, params: tuple[Any, ...]) -> list[tuple[Any, ...]]:
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(sql, params).fetchall()
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.parametrize('kill', ['chunk', 'files'])
+def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
+    pg: Any, monkeypatch: pytest.MonkeyPatch, front: MagicMock, kill: str
+) -> None:
+    from _library_gf_seed import TIMELINE_NOW, library_photos, library_project, timeline_of_rows
+
+    project = library_project(pg, 'erase-trash')
+    job = _job(pg, project)
+    purges_before = _rows(pg, "SELECT count(*) FROM privacy_purges WHERE kind = 'photos'", ())
+    monkeypatch.setattr(runner, 'CHUNK', 2)
+    # killed in the second chunk, or between the first chunk's commit and its files
+    target, step = (runner, '_photo_chunk') if kill == 'chunk' else (runner.files, 'remove_pending')
+    real = getattr(target, step)
+    calls = 0
+
+    async def killed(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise RuntimeError('worker killed')
+        return await real(*args, **kwargs)
+
+    async def scenario() -> tuple[list[int], int, runner.ErasureResult]:
+        keys = await library_photos(project, 6)
+        _seed_children(pg, project, keys)
+        await _trash(project, keys[:5])
+        watermark = dt.datetime.now(dt.UTC)
+        subject = runner.TrashedBefore(watermark)
+        monkeypatch.setattr(target, step, killed)
+        with pytest.raises(RuntimeError, match='killed'):
+            await runner.erase_photos(job, project, subject, reach_copies=True)
+        monkeypatch.setattr(target, step, real)
+        async with asyncio.timeout(TIMEOUT_S):
+            result = await runner.erase_photos(job, project, subject, reach_copies=True)
+            again = await runner.erase_photos(job, project, subject, reach_copies=True)
+        assert again == result
+        return keys, keys[5], result
+
+    keys, kept, result = asyncio.run(scenario())
+    assert (result.n_photos, result.n_items, result.n_faces) == (5, 5, 5)
+    assert _rows(pg, 'SELECT photo_key FROM photos WHERE project_id = %s', (project,)) == [(kept,)]
+    assert _rows(pg, 'SELECT count(*) FROM items WHERE project_id = %s', (project,)) == [(1,)]
+    assert _rows(pg, 'SELECT count(*) FROM faces WHERE project_id = %s', (project,)) == [(1,)]
+    jobs = _rows(
+        pg,
+        'SELECT state, photo_keys, entity_key, counts, pending_files FROM erasure_jobs WHERE job_id = %s',
+        (job,),
+    )
+    assert len(jobs) == 1
+    state, photo_keys, entity_key, counts, pending = jobs[0]
+    assert (state, photo_keys, entity_key) == ('done', None, None)
+    assert (counts['photos'], counts['items'], counts['faces']) == (5, 5, 5)
+    assert pending == []
+    assert (result.n_files, counts['files']) == (6, 6)  # five photos' derived files, one sidecar
+    sent = [i for c in front.forget_derived.await_args_list if len(c.args) > 1 for i in c.args[1]]
+    assert len(sent) == 5
+    sidecars = [
+        c.kwargs['paths'] for c in front.forget_derived.await_args_list if 'paths' in c.kwargs
+    ]
+    assert sidecars == [['sidecars/project_state/x/uploads/a.jpg.xmp']]
+    purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at", ())
+    assert len(purges) == purges_before[0][0] + 1
+    assert purges[-1][0] == {'photos': 5, 'items': 5, 'faces': 5, 'files': 6}
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        assert conn.execute(TIMELINE_NOW, (project,)).fetchall() == timeline_of_rows(conn, project)
+    assert keys
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
+def test_an_explicit_set_erases_only_those_photos_and_keeps_the_others(pg: Any) -> None:
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'erase-keys')
+    job = _job(pg, project)
+
+    async def scenario() -> tuple[list[int], runner.ErasureResult]:
+        keys = await library_photos(project, 3)
+        result = await runner.erase_photos(
+            job, project, runner.PhotoKeys(tuple(keys[:2])), reach_copies=False
+        )
+        return keys, result
+
+    keys, result = asyncio.run(scenario())
+    assert result.n_photos == 2
+    assert _rows(pg, 'SELECT photo_key FROM photos WHERE project_id = %s', (project,)) == [
+        (keys[2],)
+    ]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
+def test_each_explicit_set_of_one_job_is_erased_and_audited_on_its_own(pg: Any) -> None:
+    """An import undo erases page by page under its one job id: every explicit set is a pass of its
+    own (its own row and counts-only audit row), and the answer sums the passes."""
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'erase-passes')
+    job = _job(pg, project)
+    purges_before = _rows(pg, "SELECT count(*) FROM privacy_purges WHERE kind = 'photos'", ())
+
+    async def scenario() -> tuple[list[int], runner.ErasureResult, runner.ErasureResult]:
+        keys = await library_photos(project, 4)
+        first = await runner.erase_photos(
+            job, project, runner.PhotoKeys(tuple(keys[:2])), reach_copies=False
+        )
+        second = await runner.erase_photos(
+            job, project, runner.PhotoKeys((keys[2],)), reach_copies=False
+        )
+        return keys, first, second
+
+    keys, first, second = asyncio.run(scenario())
+    assert (first.n_photos, second.n_photos) == (2, 3)
+    assert _rows(pg, 'SELECT photo_key FROM photos WHERE project_id = %s', (project,)) == [
+        (keys[3],)
+    ]
+    rows = _rows(pg, 'SELECT state FROM erasure_jobs WHERE job_id = %s ORDER BY created_at', (job,))
+    assert rows == [('done',), ('done',)]
+    purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at", ())
+    assert len(purges) == purges_before[0][0] + 2
+    assert [p[0]['photos'] for p in purges[-2:]] == [2, 1]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_the_guard_of_one_projects_row_lets_nothing_of_another_project_go(pg: Any) -> None:
+    import psycopg
+    from _library_gf_seed import library_photos, library_project
+    from sqlalchemy import text
+    from sqlalchemy.exc import IntegrityError
+
+    from src.db.repos import erasure as repo
+    from src.db.session import async_session_factory, deployment_tx
+
+    async def _delete_claims(row: uuid.UUID, project: uuid.UUID) -> None:
+        async with async_session_factory()() as session, deployment_tx(session, 'test'):
+            await repo.set_guard(session, row)
+            await session.execute(text('DELETE FROM claims WHERE project_id = :p'), {'p': project})
+
+    a, b = library_project(pg, 'guard-a'), library_project(pg, 'guard-b')
+    job = _job(pg, a)
+
+    async def scenario() -> None:
+        (photo_a,) = await library_photos(a, 1)
+        (photo_b,) = await library_photos(b, 1)
+        for project, key in ((a, photo_a), (b, photo_b)):
+            await _trash(project, [key])
+        async with async_session_factory()() as session, deployment_tx(session, 'test'):
+            row_a = await repo.open_job(session, job, a, 'photo')
+            row_b = await repo.open_job(session, job, b, 'photo')
+        await _delete_claims(row_a.id, a)
+        with pytest.raises(IntegrityError, match='claims_append_only'):
+            await _delete_claims(row_a.id, b)
+        await _delete_claims(row_b.id, b)
+
+    asyncio.run(scenario())
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        n = conn.execute(
+            'SELECT count(*) FROM claims WHERE project_id = ANY(%s)', ([a, b],)
+        ).fetchone()
+    assert n == (0,)
+
+
+def _ready_partition(pg: Any, project: uuid.UUID, items: list[int]) -> uuid.UUID:
+    """A ready item partition with one cluster holding every item given."""
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        ((partition,),) = conn.execute(
+            'INSERT INTO cluster_partitions (project_id, target, level, embedding_field, '
+            'embedding_model, preprocess_id, method, method_version, params, pool_filter, '
+            'input_digest, seed, backend, backend_detail, status, created_by) '
+            "VALUES (%s, 'item', 'class', 'f', 'm', 'p', 'ivf', '1', '{}', '{}', 'd', 1, 'cpu', "
+            "'{}', 'building', 'test') RETURNING id",
+            (project,),
+        ).fetchall()
+        ((uid,),) = conn.execute(
+            'INSERT INTO cluster_identities (project_id, target, level) '
+            "VALUES (%s, 'item', 'class') RETURNING cluster_uid",
+            (project,),
+        ).fetchall()
+        conn.execute(
+            'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, transition, '
+            "size) VALUES (%s, %s, 1, 'new', %s)",
+            (partition, uid, len(items)),
+        )
+        for key in items:
+            conn.execute(
+                'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
+                "VALUES (%s, %s, %s, 'assigned')",
+                (partition, key, uid),
+            )
+        conn.execute("UPDATE cluster_partitions SET status = 'ready' WHERE id = %s", (partition,))
+    return partition
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.usefixtures('front')
+def test_an_erase_removes_the_memberships_of_a_ready_partition_and_keeps_it_ready(
+    pg: Any,
+) -> None:
+    """Revision 0019b: the erasure guard lets the chunk delete a ready partition's rows of its
+    items; the partition stays ready with the other photo's membership."""
+    from _library_gf_seed import library_photos, library_project
+
+    project = library_project(pg, 'erase-ready')
+    job = _job(pg, project)
+
+    async def scenario() -> list[int]:
+        keys = await library_photos(project, 2)
+        _seed_children(pg, project, keys)
+        return keys
+
+    keys = asyncio.run(scenario())
+    items = [
+        r[0]
+        for r in _rows(
+            pg, 'SELECT item_key FROM items WHERE project_id = %s ORDER BY photo_key', (project,)
+        )
+    ]
+    partition = _ready_partition(pg, project, items)
+
+    async def erase() -> runner.ErasureResult:
+        async with asyncio.timeout(TIMEOUT_S):
+            return await runner.erase_photos(
+                job, project, runner.PhotoKeys((keys[0],)), reach_copies=False
+            )
+
+    assert asyncio.run(erase()).n_items == 1
+    left = 'SELECT subject_key FROM cluster_memberships WHERE partition_id = %s'
+    assert _rows(pg, left, (partition,)) == [(items[1],)]
+    status = 'SELECT status FROM cluster_partitions WHERE id = %s'
+    assert _rows(pg, status, (partition,)) == [('ready',)]
+
+
+# --- identity text (step 7) ------------------------------------------------------------------------
+
+
+class _Session:
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+@pytest.mark.parametrize('registered', [True, False])
+def test_the_render_sweep_is_enqueued_only_when_its_kind_is_registered(
+    registered: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    start = AsyncMock()
+    kinds = {runner.RENDER_SWEEP: object()} if registered else {}
+    monkeypatch.setattr(runner, 'KINDS', kinds)
+    monkeypatch.setattr(runner, 'start_job', start)
+    monkeypatch.setattr(runner, 'async_session_factory', lambda: _Session)
+    project, job = uuid.uuid4(), uuid.uuid4()
+
+    asyncio.run(runner.sweep_renders(project, job))
+
+    if registered:
+        start.assert_awaited_once()
+        call = start.await_args
+        assert call is not None
+        args, kwargs = call
+        assert args[1:] == (runner.RENDER_SWEEP, project)
+        assert kwargs['idempotency_key'] == f'library_erasure:{job}'
+        assert kwargs['parent_job_id'] == job
+    else:
+        start.assert_not_awaited()
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+def test_identity_text_purges_the_listed_tables_in_chunks_and_writes_counts_only(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    import psycopg
+    from _library_gf_seed import library_project
+
+    from src.services.erasure import catalogue
+
+    project, neighbour = library_project(pg, 'idtext'), library_project(pg, 'idtext-n')
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for owner, n in ((project, 3), (neighbour, 1)):
+            for i in range(n):
+                conn.execute(
+                    'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, '
+                    "revision) VALUES (%s, %s, 'smart_album', %s, 1, 1)",
+                    (owner, f'plate {i}', json.dumps({'match': 'all', 'rules': []})),
+                )
+    # chapter 5 lists its own tables; a project-keyed table stands in for one here
+    stand_in = catalogue.Entry('smart_albums', 'smart_album_key', 'explicit', 'projects')
+    monkeypatch.setattr(catalogue, 'IDENTITY_TEXT_TABLES', (stand_in,))
+    monkeypatch.setattr(runner, 'CHUNK', 2)
+    job = _job(pg, project)
+
+    async def scenario() -> runner.ErasureResult:
+        async with asyncio.timeout(TIMEOUT_S):
+            first = await runner.erase_identity_text(job, project)
+            assert await runner.erase_identity_text(job, project) == first
+        return first
+
+    result = asyncio.run(scenario())
+
+    assert result.n_photos == 0
+    left = 'SELECT project_id FROM smart_albums WHERE project_id = ANY(%s)'
+    assert _rows(pg, left, ([project, neighbour],)) == [(neighbour,)]
+    ((counts,),) = _rows(
+        pg,
+        "SELECT counts FROM privacy_purges WHERE kind = 'identity_text' ORDER BY at DESC LIMIT 1",
+        (),
+    )
+    assert counts == {'smart_albums': 3}
+    jobs = 'SELECT subject_kind, state FROM erasure_jobs WHERE project_id = %s'
+    assert _rows(pg, jobs, (project,)) == [('identity_text', 'done')]

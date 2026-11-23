@@ -32,15 +32,18 @@
 
   let confirm = $state<'cancel' | 'resume' | 'undo' | null>(null);
   let pendingStep = $state<NextStep | null>(null);
-  let undoChoices = $state({ deprecate_created_classes: true });
+  let undoChoices = $state({ remove_images: true, deprecate_created_classes: true });
 
   function openUndo(): void {
     confirm = 'undo';
     void job.undoDryRun(undoChoices);
   }
 
-  function setDeprecateCreatedClasses(v: boolean): void {
-    undoChoices = { deprecate_created_classes: v };
+  function setUndoChoice(
+    key: 'remove_images' | 'deprecate_created_classes',
+    v: boolean,
+  ): void {
+    undoChoices = { ...undoChoices, [key]: v };
     void job.undoDryRun(undoChoices);
   }
 
@@ -408,9 +411,22 @@
             <label class="flex items-center gap-2">
               <input
                 type="checkbox"
+                checked={undoChoices.remove_images}
+                onchange={(e) =>
+                  setUndoChoice(
+                    'remove_images',
+                    (e.currentTarget as HTMLInputElement).checked,
+                  )}
+              />
+              Erase the photos only this import added
+            </label>
+            <label class="flex items-center gap-2">
+              <input
+                type="checkbox"
                 checked={undoChoices.deprecate_created_classes}
                 onchange={(e) =>
-                  setDeprecateCreatedClasses(
+                  setUndoChoice(
+                    'deprecate_created_classes',
                     (e.currentTarget as HTMLInputElement).checked,
                   )}
               />
@@ -434,6 +450,8 @@
                 <dd class="tabular-nums">{r.proposals_deleted}</dd>
                 <dt class="text-fg-3">Holdout flags cleared</dt>
                 <dd class="tabular-nums">{r.holdout_flags_cleared}</dd>
+                <dt class="text-fg-3">Images deleted</dt>
+                <dd class="tabular-nums">{r.images_deleted}</dd>
                 <dt class="text-fg-3">Images kept</dt>
                 <dd class="tabular-nums">{r.images_kept}</dd>
               </dl>

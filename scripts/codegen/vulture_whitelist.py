@@ -63,6 +63,7 @@ _.labels_written  # serialised to the wire or the job file by asdict/model_dump
 _.parents_detected  # serialised to the wire or the job file by asdict/model_dump
 _.proposals_created  # serialised to the wire or the job file by asdict/model_dump
 _.proposals_merged  # serialised to the wire or the job file by asdict/model_dump
+_.images_deleted  # serialised to the wire or the job file by asdict/model_dump
 _.images_kept  # serialised to the wire or the job file by asdict/model_dump
 _.items_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.items_reinstated  # serialised to the wire or the job file by asdict/model_dump

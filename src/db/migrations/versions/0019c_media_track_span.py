@@ -1,7 +1,7 @@
 """The index that finds the track covering a moment.
 
 Revision ID: 0019c_media_track_span
-Revises: 0019a_entity_machine_name
+Revises: 0019b_erasure_allows
 
 Chapter 4, lane L-A2. A photo's detail names the track whose time range holds the photo's time
 (``covering_track`` in ``src/db/repos/library_photo_reads.py``). "Start at or before, end at or after" is
@@ -26,7 +26,7 @@ from src.db.migrations.concurrent import build_index, drop_index
 
 
 revision = '0019c_media_track_span'
-down_revision = '0019a_entity_machine_name'
+down_revision = '0019b_erasure_allows'
 branch_labels = None
 depends_on = None
 
