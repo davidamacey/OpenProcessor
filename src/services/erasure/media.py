@@ -16,9 +16,11 @@ the positions it gave photos (owner ruling M14): no claim or ``photo_state`` row
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING
 
 from src.clients.photo_path import PhotoPathError, get_photo_path_client
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import erased_originals, erasure as repo, library_media_trash as media
 from src.db.session import async_session_factory, deployment_tx
 from src.services.erasure import files
@@ -33,6 +35,7 @@ if TYPE_CHECKING:
 
     from src.db.repos.projects import ProjectRow
 
+logger = logging.getLogger(__name__)
 CHUNK = 1_000
 _REASON = 'the erasure runner deletes a subject and, later, its copies in other projects'
 CACHE_JOB = 'library_video_cache'
@@ -145,10 +148,16 @@ async def erase_media_chunks(
 async def start_cache_reap(job_id: uuid.UUID) -> bool:
     """After the job's rows commit, start the library video cache job once: its ``reap_orphans`` removes
     the prepared-playback folder of every video with no row (the media workers own that kind's writes).
-    ``False`` when a cache job is already live; the next 10-minute tick does the same."""
-    return await start_job_or_busy(
-        None,
-        CACHE_JOB,
-        f'video_cache:erasure:{job_id}',
-        params={'cap_bytes': str(lifecycle.cache_cap_bytes())},
-    )
+    ``False`` when a cache job is already live or the queue refuses the start (503 ``queue_unavailable``):
+    the erased rows are committed and the 10-minute tick of the same job does the reap, so neither fails
+    the erase."""
+    try:
+        return await start_job_or_busy(
+            None,
+            CACHE_JOB,
+            f'video_cache:erasure:{job_id}',
+            params={'cap_bytes': str(lifecycle.cache_cap_bytes())},
+        )
+    except RequestRejectedError as exc:
+        logger.warning('video_cache_reap_deferred job_id=%s status=%s', job_id, exc.status_code)
+        return False

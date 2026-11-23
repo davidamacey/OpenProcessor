@@ -152,6 +152,18 @@ def test_the_job_starts_the_library_video_cache_once_at_the_end(
     assert cache_job == [job]
 
 
+def test_a_broker_that_is_down_leaves_the_reap_to_the_next_tick_and_does_not_fail_the_erase(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.jobs.service import rejection
+
+    async def down(*_a: Any, **_k: Any) -> bool:
+        raise rejection(503, 'queue_unavailable', 'the job queue is unavailable; retry shortly')
+
+    monkeypatch.setattr(media, 'start_job_or_busy', down)
+    assert asyncio.run(media.start_cache_reap(uuid.uuid4())) is False
+
+
 def test_the_cache_start_is_the_existing_job_with_the_erasure_key(
     world: MediaWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
