@@ -120,6 +120,22 @@ def test_a_combine_run_makes_its_source_projects_busy(world) -> None:
     assert [(j.kind, j.job_id) for j in running_jobs(source_record)] == [('combine', str(job))]
 
 
+def test_a_send_makes_its_target_project_busy(world) -> None:
+    """A library send runs as a job of the library's scope; its run names the project it copies into."""
+    library, library_record = make(world)
+    target, target_record = make(world)
+    job = insert_row(world, library, 'running', kind='library_send')
+    sql(
+        world,
+        'INSERT INTO combine_runs (job_id, target_project_id, holdout_mode, class_mapping) '
+        "VALUES (%s, %s, 'union', '{}')",
+        job,
+        target,
+    )
+    assert [(j.kind, j.job_id) for j in running_jobs(target_record)] == [('library_send', str(job))]
+    assert [j.job_id for j in running_jobs(library_record)] == [str(job)]
+
+
 def test_a_maintenance_job_is_busy_but_not_blocking(world) -> None:
     project, record = make(world)
     compact = insert_row(world, project, 'running', kind='sum_compact')

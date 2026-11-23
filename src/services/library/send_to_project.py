@@ -14,7 +14,7 @@ from __future__ import annotations
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.db.repos import combine_reads
 from src.db.repos.fold_load import load_registry
@@ -75,16 +75,17 @@ class SendCounts:
     classes: dict[str, int]
 
 
-def _refuse(reason: str, message: str, **fields: int) -> Exception:
-    return rejection(422, 'validation_failed', message, reason=reason, **fields)
+def _refuse(
+    code: Literal['send_too_large', 'photo_unhashed'], message: str, **fields: int
+) -> Exception:
+    return rejection(422, code, message, **fields)
 
 
 async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection) -> PhotosToSend:
     """The photo keys of ``selection`` in the library ``project``, ascending.
 
     Raises:
-        RequestRejectedError: 422 ``validation_failed`` (``reason`` ``send_too_large``, ``limit``)
-            when the selection names more than :data:`MAX_SEND_PHOTOS` photos.
+        RequestRejectedError: 422 ``send_too_large`` (with ``limit``) when the selection names more than :data:`MAX_SEND_PHOTOS` photos.
         FilterNotMovedError: the filter sets a pending field (400).
         ValueError: a malformed filter value or bucket (400).
     """
@@ -112,8 +113,7 @@ async def count_send(
     for a project the send will create (it holds nothing).
 
     Raises:
-        RequestRejectedError: 422 ``validation_failed`` (``reason`` ``photo_unhashed``) for
-            a photo with no content hash: the target holds one photo per content.
+        RequestRejectedError: 422 ``photo_unhashed`` for a photo with no content hash: the target holds one photo per content.
     """
     new: list[int] = []
     for start in range(0, len(keys), LOOKUP_CHUNK):

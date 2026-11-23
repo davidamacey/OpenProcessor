@@ -51,7 +51,7 @@ async def require_existing_target(slug: str) -> ProjectRecord:
     Raises:
         RequestRejectedError: 404 ``project_not_found``; 409 ``project_building``,
             ``project_deleting``, ``project_archived`` or ``project_failed``; 422
-            ``validation_failed`` with ``reason`` ``target_is_library`` for a library.
+            ``target_is_library`` for a library.
     """
     record = await get_project_registry().lookup(slug) if is_valid_slug(slug) else None
     if record is None:
@@ -59,10 +59,9 @@ async def require_existing_target(slug: str) -> ProjectRecord:
     if record.kind != 'workspace':
         raise rejection(
             422,
-            'validation_failed',
+            'target_is_library',
             f"'{slug}' is a library: photos are sent to a labelling project",
             project=slug,
-            reason='target_is_library',
         )
     made_by_send = record.status == 'building' and (record.origin or {}).get('kind') == SEND_ORIGIN
     refused = None if made_by_send else _REFUSED_STATUS.get(record.status)

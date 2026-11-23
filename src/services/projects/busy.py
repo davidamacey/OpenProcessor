@@ -1,7 +1,8 @@
 """Is this project busy: one query on the project's active ``jobs`` rows (02b section 2).
 
 A project is busy while a job of its own is ``queued``, ``running``, ``paused`` or
-``cancelling`` (``job_states.ACTIVE``), or while a combine run that reads it as a source is. There is
+``cancelling`` (``job_states.ACTIVE``), or while a combine run that reads it as a source is, or a run
+that copies into it: a library send is a job of the library's scope whose run names the target. There is
 no scan of job state files: every job kind has a row in ``jobs`` (D-75), which is the one inventory
 that delete, archive and the combine source check consume (``lifecycle_checks.running_jobs``
 adapts :class:`JobRef` into the wire-shaped one).
@@ -47,12 +48,14 @@ class JobRef:
 _ACTIVE_JOBS = text(
     'SELECT j.id, j.kind, j.started_at FROM jobs j WHERE j.status = ANY(:active) AND '
     '(j.project_id = :project OR EXISTS (SELECT 1 FROM combine_sources s '
-    'WHERE s.job_id = j.id AND s.source_project_id = :project)) ORDER BY j.created_at, j.id'
+    'WHERE s.job_id = j.id AND s.source_project_id = :project) OR EXISTS (SELECT 1 FROM '
+    'combine_runs r WHERE r.job_id = j.id AND r.target_project_id = :project)) '
+    'ORDER BY j.created_at, j.id'
 )
 
 
 def _active_job_rows(record: ProjectRecord) -> list[JobRef]:
-    """The project's active jobs, including combine runs that read it as a source."""
+    """The project's active jobs, including combine runs that read it as a source or write it as the target."""
     if record.id is None:
         raise ProjectHasNoIdError(f"project '{record.slug}' has no database id")
     with Session(get_poll_engine()) as session, sync_deployment_tx(session, 'project busy check'):

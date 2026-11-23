@@ -17,7 +17,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from src.domain.capture_metadata import CaptureLocation
+from src.domain.capture_metadata import (
+    XMP_ALTITUDE_REF_TAG as ALTITUDE_REF_TAG,
+    XMP_ALTITUDE_TAG as ALTITUDE_TAG,
+    XMP_DATE_CREATED_TAG as DATE_CREATED_TAG,
+    XMP_DATE_TAG as DATE_TAG,
+    XMP_DESCRIPTION_TAG as DESCRIPTION_TAG,
+    XMP_HIERARCHY_TAG as HIERARCHY_TAG,
+    XMP_LATITUDE_TAG as LATITUDE_TAG,
+    XMP_LONGITUDE_TAG as LONGITUDE_TAG,
+    XMP_SUBJECT_TAG as SUBJECT_TAG,
+    XMP_TITLE_TAG as TITLE_TAG,
+    CaptureLocation,
+)
 from src.domain.location_policy import coarse_location
 
 
@@ -28,17 +40,6 @@ if TYPE_CHECKING:
 #: Keyword paths are ``Travel/Portugal``; the hierarchical tag joins levels with ``|``.
 KEYWORD_SEPARATOR: Final = '/'
 HIERARCHY_SEPARATOR: Final = '|'
-
-DATE_TAG: Final = 'XMP-exif:DateTimeOriginal'
-DATE_CREATED_TAG: Final = 'XMP-photoshop:DateCreated'
-LATITUDE_TAG: Final = 'XMP-exif:GPSLatitude'
-LONGITUDE_TAG: Final = 'XMP-exif:GPSLongitude'
-ALTITUDE_TAG: Final = 'XMP-exif:GPSAltitude'
-ALTITUDE_REF_TAG: Final = 'XMP-exif:GPSAltitudeRef'
-TITLE_TAG: Final = 'XMP-dc:Title'
-DESCRIPTION_TAG: Final = 'XMP-dc:Description'
-SUBJECT_TAG: Final = 'XMP-dc:Subject'
-HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
 
 SIDECARS_DIR: Final = 'sidecars'
 SOURCE_PREFIX: Final = 'source/'

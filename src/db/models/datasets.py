@@ -199,6 +199,8 @@ Index(
     LabelOperation.created_at.desc(),
     LabelOperation.id.desc(),
 )
+# FX-G5 (0019e): the Activity count by library kind, answered from the index
+Index('ix_label_operations_project_kind', LabelOperation.project_id, LabelOperation.kind)
 
 
 class HoldoutFreeze(Base):

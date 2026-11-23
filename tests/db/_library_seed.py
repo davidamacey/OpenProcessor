@@ -78,8 +78,14 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
     camera serial on 20 percent; ``photo_places`` for the located photos; keyword and album entities
     with their state, each photo in one to three of them; one face edge per photo; a file per photo with
     a SHA-256 on 10 percent; an origin in another project on 5 percent; label operations; videos;
-    tracks with their points; the word-search copy of every photo."""
+    tracks with their points; the word-search copy of every photo.
+
+    The statements below join ``photos`` and ``photo_state`` to this project's slice of them, so both
+    are analysed once the project's rows are in: with the project unknown to the statistics the planner
+    expects one row, picks a nested loop that re-runs the numbering for every row, and the seed
+    stalls for minutes whenever autovacuum's own analyse happens not to have run yet."""
     det = analyser(conn)
+    analyse(conn, 'photos')
     conn.execute(
         'INSERT INTO photo_state (photo_key, project_id, taken_local, taken_utc, time_source, lat, '
         'lon, location_source, favourite, hidden, archived, trashed_at, revision, updated_at) '
@@ -92,6 +98,7 @@ def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
         f'FROM ({_NUMBERED}) p ORDER BY photo_key',
         (MINUTES_IN_SEVEN_YEARS, project),
     )
+    analyse(conn, 'photo_state')
     conn.execute(
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, taken_local, exif_status, '
         "has_location, lat, lon, camera_serial) SELECT s.photo_key, s.project_id, %s, s.taken_local, 'ok', "

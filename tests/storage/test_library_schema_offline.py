@@ -382,3 +382,37 @@ def test_0019d_builds_the_album_position_index_concurrently_and_models_it() -> N
     )
     assert [c.name for c in modelled.columns] == ['entity_key', 'position', 'subject_key']
     assert str(modelled.dialect_options['postgresql']['where']) == "subject_kind = 'photo'"
+
+
+def test_0019e_builds_the_operations_kind_index_concurrently_and_models_it() -> None:
+    """The (project, kind) index the Activity count answers from; the downgrade drops it, and the
+    model carries the same columns."""
+    module = importlib.import_module('src.db.migrations.versions.0019e_operations_kind_index')
+    assert (module.revision, module.down_revision) == (
+        '0019e_operations_kind_index',
+        '0019d_album_position_index',
+    )
+    assert len(module.revision) <= 32, 'alembic_version.version_num is VARCHAR(32)'
+    rendered = {}
+    for step in ('upgrade', 'downgrade'):
+        buffer = io.StringIO()
+        context = MigrationContext.configure(
+            dialect_name='postgresql', opts={'as_sql': True, 'output_buffer': buffer}
+        )
+        with Operations.context(context):
+            getattr(module, step)()
+        rendered[step] = ' '.join(buffer.getvalue().split())
+    assert (
+        'CREATE INDEX CONCURRENTLY ix_label_operations_project_kind ON label_operations '
+        '(project_id, kind);'
+    ) in rendered['upgrade']
+    assert (
+        'DROP INDEX CONCURRENTLY IF EXISTS ix_label_operations_project_kind;'
+        in rendered['downgrade']
+    )
+    modelled = next(
+        i
+        for i in Base.metadata.tables['label_operations'].indexes
+        if i.name == 'ix_label_operations_project_kind'
+    )
+    assert [c.name for c in modelled.columns] == ['project_id', 'kind']

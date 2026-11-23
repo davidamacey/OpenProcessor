@@ -145,6 +145,15 @@ const LIBRARY_FILTER_KEYS = [
   'visibility',
 ];
 
+/** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,
+ *  `failed`). A test pins this list to the generated type. */
+const PLAYBACK_KEYS = ['supported', 'failed'];
+
+/** The query keys `getSearch` sends: the library filter and the search terms; the generated
+ *  `SearchQuery` also holds `example_image_id`, which the screens do not send. A test pins this
+ *  list to the generated type. */
+const LIBRARY_SEARCH_KEYS = [...LIBRARY_FILTER_KEYS, 'q', 'cursor', 'limit'];
+
 /**
  * A handful of call sites compose the path from a runtime object
  * property (a slot's own declared `endpoints`/`extras.datasetExport`
@@ -270,6 +279,16 @@ const MANUAL_OVERRIDES: Array<{
     file: 'lib/api_libraryPlaces.ts',
     marker: 'export function getFacets(',
     queryParams: [...LIBRARY_FILTER_KEYS, 'fields', 'limit'],
+  },
+  {
+    file: 'lib/api_libraryVideo.ts',
+    marker: 'export function getPlayback(',
+    queryParams: PLAYBACK_KEYS,
+  },
+  {
+    file: 'lib/api_libraryPlaces.ts',
+    marker: 'export function getSearch(',
+    queryParams: LIBRARY_SEARCH_KEYS,
   },
   {
     // `qs({ ...query })` of a Pick of the generated PeopleQuery; the keys are its members.
@@ -559,10 +578,6 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
-  // A spread of the typed `PlaybackQuery` (`supported` and `failed`, repeated keys).
-  'lib/api_libraryVideo.ts GET /library/videos/*/playback',
-  // A spread of the library filter and the search terms (`SearchQuery`).
-  'lib/api_libraryPlaces.ts GET /library/search',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -700,18 +715,28 @@ describe('endpoint catalog: query keys the scanner cannot resolve', () => {
   });
 });
 
+/** The members of an interface of the generated `contracts/ts/libraryWire.ts`. */
+function members(name: string): string[] {
+  const wire = readFileSync(
+    path.resolve(srcRoot, '..', '..', 'contracts', 'ts', 'libraryWire.ts'),
+    'utf-8',
+  );
+  const body = new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(wire)?.[1] ?? '';
+  return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]);
+}
+
 describe('endpoint catalog: the library filter keys', () => {
   it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
-    const wire = readFileSync(
-      path.resolve(srcRoot, '..', '..', 'contracts', 'ts', 'libraryWire.ts'),
-      'utf-8',
-    );
-    const members = (name: string): string[] => {
-      const body =
-        new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(wire)?.[1] ?? '';
-      return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]);
-    };
     expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
     expect(members('NeighboursQuery')).toEqual([...LIBRARY_FILTER_KEYS, 'context']);
+  });
+
+  it('the playback and search keys are members of the generated PlaybackQuery and SearchQuery', () => {
+    expect(members('PlaybackQuery')).toEqual(PLAYBACK_KEYS);
+    expect(
+      members('SearchQuery')
+        .filter((k) => k !== 'example_image_id')
+        .sort(),
+    ).toEqual([...LIBRARY_SEARCH_KEYS].sort());
   });
 });

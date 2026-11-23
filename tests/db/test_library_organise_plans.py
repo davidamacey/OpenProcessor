@@ -106,7 +106,7 @@ CASES: tuple[tuple[str, str, Callable[[Any], tuple[str, dict[str, Any]]]], ...] 
     ('expiry probe', 'ix_photo_state_trashed', _expired),
     ('operations list', 'ix_label_operations_recent', _operations),
     ('operations list after a cursor', 'ix_label_operations_recent', _operations_after),
-    ('operations count', 'ix_label_operations_recent', _operation_count),
+    ('operations count', 'ix_label_operations_project_kind', _operation_count),
 )  # fmt: skip
 
 
@@ -157,3 +157,11 @@ def test_a_dry_run_chunk_reads_the_marks_by_the_primary_key(planner) -> None:
     plan = explain(conn, sql, params)
     assert 'pk_photo_state' in plan, plan
     assert 'Seq Scan on photo_state' not in plan, plan
+
+
+def test_the_operations_count_is_answered_from_the_index_alone(planner) -> None:
+    conn, project, _keys = planner
+    sql, params = _operation_count(project)
+    plan = explain(conn, sql, params)
+    assert 'Index Only Scan using ix_label_operations_project_kind' in plan, plan
+    assert 'Seq Scan on label_operations' not in plan, plan
