@@ -42,10 +42,6 @@ class StoredImageMetadata(BaseModel):
     )
     duplicate_score: float | None = Field(default=None, description='Similarity to primary')
 
-    # Cluster info
-    cluster_id: int | None = Field(default=None, description='Assigned cluster ID')
-    cluster_distance: float | None = Field(default=None, description='Distance to cluster centroid')
-
 
 class ImageQueryResponse(BaseModel):
     """Response for single image query."""

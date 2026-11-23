@@ -33,6 +33,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- **`cluster_id` and `cluster_distance` of `GET /query/image/{image_id}`.** The `metadata` object no longer carries them: `core` has no cluster run, so they were always empty.
 - **The combine request's `dedup` field.** A byte-identical photo is always merged into the first source's copy; a request that sends `dedup` (`content_hash` or `none`) is refused with 422. `dedup_iou` stays.
 
 ### Fixed

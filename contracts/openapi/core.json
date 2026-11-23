@@ -6443,30 +6443,6 @@
       "StoredImageMetadata": {
         "description": "Stored image metadata.",
         "properties": {
-          "cluster_distance": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Distance to cluster centroid",
-            "title": "Cluster Distance"
-          },
-          "cluster_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Assigned cluster ID",
-            "title": "Cluster Id"
-          },
           "duplicate_group_id": {
             "anyOf": [
               {
