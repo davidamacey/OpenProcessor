@@ -124,8 +124,9 @@ async def test_a_target_that_is_a_library_is_refused(world: RecordWorld) -> None
             _id(world, 'lib'), _request(world, ExistingProjectTarget(slug='memories'))
         )
 
-    assert refused.value.detail['error'] == 'validation_failed'
-    assert refused.value.detail['reason'] == 'target_is_library'
+    assert refused.value.status_code == 422
+    assert refused.value.detail['error'] == 'target_is_library'
+    assert 'reason' not in refused.value.detail
 
 
 @pytest.mark.asyncio
@@ -186,8 +187,9 @@ async def test_a_selection_over_the_bound_is_refused_and_a_photo_without_content
     with pytest.raises(RequestRejectedError) as unhashed:
         await send.send_to_project(library, request)
 
-    assert (large.value.detail['reason'], large.value.detail['limit']) == ('send_too_large', 2)
-    assert unhashed.value.detail['reason'] == 'photo_unhashed'
+    assert (large.value.detail['error'], large.value.detail['limit']) == ('send_too_large', 2)
+    assert unhashed.value.detail['error'] == 'photo_unhashed'
+    assert (large.value.status_code, unhashed.value.status_code) == (422, 422)
 
 
 class _SendCtx(FakeJobContext):

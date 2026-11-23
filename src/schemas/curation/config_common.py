@@ -137,6 +137,10 @@ ErrorCode = Literal[
     # P4: combine projects.
     'combine_not_found',
     'combine_not_resumable',
+    # a send of library photos into a labelling project
+    'target_is_library',
+    'send_too_large',
+    'photo_unhashed',
     # VLM endpoint registry / selection
     'unknown_vlm',
     'vlm_external_not_acknowledged',
