@@ -3451,51 +3451,6 @@
         "title": "MediaSelection",
         "type": "object"
       },
-      "MergeRequest": {
-        "additionalProperties": false,
-        "description": "``POST {L}/people/merge``: ``person_ids`` are merged into ``into_person_id``;\n``expected_revisions`` is the revision seen of every person named.",
-        "examples": [
-          {
-            "expected_revisions": {
-              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22": 2,
-              "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11": 4
-            },
-            "into_person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
-            "person_ids": [
-              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
-            ]
-          }
-        ],
-        "properties": {
-          "expected_revisions": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "title": "Expected Revisions",
-            "type": "object"
-          },
-          "into_person_id": {
-            "title": "Into Person Id",
-            "type": "string"
-          },
-          "person_ids": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Person Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "person_ids",
-          "into_person_id",
-          "expected_revisions"
-        ],
-        "title": "MergeRequest",
-        "type": "object"
-      },
       "MetadataErrorDetail": {
         "additionalProperties": false,
         "description": "The ``detail`` of the 409 answers of this phase.",
@@ -4352,6 +4307,51 @@
           "people"
         ],
         "title": "People",
+        "type": "object"
+      },
+      "PeopleMergeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/merge``: ``person_ids`` are merged into ``into_person_id``;\n``expected_revisions`` is the revision seen of every person named.",
+        "examples": [
+          {
+            "expected_revisions": {
+              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22": 2,
+              "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11": 4
+            },
+            "into_person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "person_ids": [
+              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+            ]
+          }
+        ],
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Expected Revisions",
+            "type": "object"
+          },
+          "into_person_id": {
+            "title": "Into Person Id",
+            "type": "string"
+          },
+          "person_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Person Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "person_ids",
+          "into_person_id",
+          "expected_revisions"
+        ],
+        "title": "PeopleMergeRequest",
         "type": "object"
       },
       "PeopleQuery": {

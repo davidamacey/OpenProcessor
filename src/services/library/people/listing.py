@@ -22,6 +22,8 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 STATE_NAMED, STATE_UNNAMED, STATE_HIDDEN = 'named', 'unnamed', 'hidden'
@@ -69,15 +71,24 @@ def _wire_id(person_id: str) -> uuid.UUID:
         raise rejection(404, 'not_found', f'no person {person_id!r} in this library') from None
 
 
+async def require_people(
+    session: AsyncSession, project: uuid.UUID, person_ids: Sequence[str]
+) -> list[reads.PersonRow]:
+    """The live people the ids name, in order (the caller holds ``project_tx``): each the end of its
+    merge chain, or 404 for an unknown, deleted or forgotten person. One set read for all of them."""
+    wanted = [_wire_id(i) for i in person_ids]
+    found = await reads.live_persons(session, project, wanted)
+    for given, key in zip(person_ids, wanted, strict=True):
+        if found[key] is None:
+            raise rejection(404, 'not_found', f'no person {given!r} in this library')
+    return [row for key in wanted if (row := found[key]) is not None]
+
+
 async def require_person(
     session: AsyncSession, project: uuid.UUID, person_id: str
 ) -> reads.PersonRow:
-    """The live person ``person_id`` names (the caller holds ``project_tx``): the end of its merge
-    chain, or 404 for an unknown, deleted or forgotten person."""
-    found = await reads.live_person(session, project, _wire_id(person_id))
-    if found is None:
-        raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
-    return found
+    """The live person ``person_id`` names: see :func:`require_people`."""
+    return (await require_people(session, project, [person_id]))[0]
 
 
 async def person_detail(session: AsyncSession, project: uuid.UUID, person_id: str) -> Person:

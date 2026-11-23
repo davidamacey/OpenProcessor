@@ -14724,6 +14724,33 @@
         "title": "ExportYoloResponse",
         "type": "object"
       },
+      "FaceActRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``.",
+        "examples": [
+          {
+            "face_ids": [
+              "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001"
+            ]
+          }
+        ],
+        "properties": {
+          "face_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Face Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "face_ids"
+        ],
+        "title": "FaceActRequest",
+        "type": "object"
+      },
       "FaceCard": {
         "additionalProperties": false,
         "examples": [
@@ -28946,6 +28973,83 @@
         "title": "People",
         "type": "object"
       },
+      "PeopleMergeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/merge``: ``person_ids`` are merged into ``into_person_id``;\n``expected_revisions`` is the revision seen of every person named.",
+        "examples": [
+          {
+            "expected_revisions": {
+              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22": 2,
+              "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11": 4
+            },
+            "into_person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "person_ids": [
+              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+            ]
+          }
+        ],
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Expected Revisions",
+            "type": "object"
+          },
+          "into_person_id": {
+            "title": "Into Person Id",
+            "type": "string"
+          },
+          "person_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Person Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "person_ids",
+          "into_person_id",
+          "expected_revisions"
+        ],
+        "title": "PeopleMergeRequest",
+        "type": "object"
+      },
+      "PeopleWriteResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "n_faces": 3,
+            "op_id": "op-9",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "n_faces": {
+            "title": "N Faces",
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The recorded operation (undo it by id).",
+            "title": "Op Id",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n_faces",
+          "person_id",
+          "op_id"
+        ],
+        "title": "PeopleWriteResponse",
+        "type": "object"
+      },
       "PerClassRow": {
         "properties": {
           "ap50": {
@@ -29231,6 +29335,62 @@
           "cover_url"
         ],
         "title": "PersonCard",
+        "type": "object"
+      },
+      "PersonPatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "expected_revision": 4,
+            "name": "Ana Maria"
+          }
+        ],
+        "properties": {
+          "cover_face_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Face Id"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PersonPatch",
         "type": "object"
       },
       "PhotoAlong": {
@@ -44528,6 +44688,90 @@
           "ignored"
         ],
         "title": "SourceWebhookStatus",
+        "type": "object"
+      },
+      "SplitRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/split``.",
+        "examples": [
+          {
+            "face_ids": [
+              "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001"
+            ],
+            "new_name": "Ana (child)"
+          }
+        ],
+        "properties": {
+          "face_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Face Ids",
+            "type": "array"
+          },
+          "new_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Name"
+          }
+        },
+        "required": [
+          "face_ids"
+        ],
+        "title": "SplitRequest",
+        "type": "object"
+      },
+      "SplitResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "new_person": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+              "face_count": 455,
+              "hidden": false,
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+              "photo_count": 412,
+              "revision": 4,
+              "state": "named",
+              "suggested_count": 7
+            },
+            "person": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+              "face_count": 455,
+              "hidden": false,
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+              "photo_count": 412,
+              "revision": 4,
+              "state": "named",
+              "suggested_count": 7
+            }
+          }
+        ],
+        "properties": {
+          "new_person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          }
+        },
+        "required": [
+          "person",
+          "new_person"
+        ],
+        "title": "SplitResponse",
         "type": "object"
       },
       "StartCampaignResponse": {
@@ -69511,6 +69755,60 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/people/merge": {
+      "post": {
+        "description": "Merge `person_ids` into `into_person_id`; every person is checked against its revision\n(409 `revision_conflict`) and a person being forgotten is 409 `in_use`. One operation; undo gives\neach person its faces back.",
+        "operationId": "merge_people_curation_projects__project__library_people_merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge People",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/people/{person_id}": {
       "get": {
         "description": "One person with its face counts and the `revision` to edit against. A person merged into\nanother answers as that one; 404 for a deleted or forgotten person.",
@@ -69558,6 +69856,67 @@
           }
         },
         "summary": "Get Person",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      },
+      "patch": {
+        "description": "Name, hide or unhide, and set the cover (one of the person's faces) in one operation, edited\nagainst `expected_revision` (409 `revision_conflict`).",
+        "operationId": "patch_person_curation_projects__project__library_people__person_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Person",
         "tags": [
           "Curation",
           "Library people"
@@ -69663,6 +70022,195 @@
           }
         },
         "summary": "List Person Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/faces/confirm": {
+      "post": {
+        "description": "Say these faces are this person: a later grouping run keeps them there.",
+        "operationId": "confirm_faces_curation_projects__project__library_people__person_id__faces_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceActRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleWriteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/faces/reject": {
+      "post": {
+        "description": "Say these faces are not this person: no grouping run puts them back.",
+        "operationId": "reject_faces_curation_projects__project__library_people__person_id__faces_reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceActRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleWriteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/split": {
+      "post": {
+        "description": "Move faces of the person to a new person (named `new_name` when given); 422 for a face the\nperson does not hold.",
+        "operationId": "split_person_curation_projects__project__library_people__person_id__split_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Split Person",
         "tags": [
           "Curation",
           "Library people"

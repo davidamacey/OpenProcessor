@@ -2,7 +2,9 @@
 
 ``GET {L}/people`` lists the people with a photo, ``GET {L}/people/{person_id}`` is one person's page,
 ``.../faces`` and ``.../suggestions`` list its faces and the faces waiting for a yes or a no, and
-``GET {L}/faces/{face_id}/thumbnail`` serves a face crop. Thin adapters over
+``GET {L}/faces/{face_id}/thumbnail`` serves a face crop. ``PATCH`` a person names, hides and sets its
+cover, ``POST .../merge``, ``.../split``, ``.../faces/confirm`` and ``.../faces/reject`` change who is
+who; each is one operation the library's undo takes back. Thin adapters over
 :mod:`src.services.library.people`; every route needs a library project (409 ``project_not_library``).
 A person merged into another answers as the person it was merged into; a forgotten one is 404.
 """
@@ -20,16 +22,22 @@ from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.routers.curation._derived_send import send_derived
 from src.schemas.curation.library_people import (
+    FaceActRequest,
     Faces,
     FacesQuery,
     FaceThumbnailQuery,
     People,
+    PeopleMergeRequest,
     PeopleQuery,
+    PeopleWriteResponse,
     Person,
+    PersonPatch,
+    SplitRequest,
+    SplitResponse,
 )
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.curation.list_cursor import CursorError
-from src.services.library.people import faces, listing
+from src.services.library.people import edits, faces, listing
 from src.services.library.scope import require_library
 from src.services.rejections import rejection
 
@@ -50,11 +58,62 @@ async def list_people(session: DbSessionDep, q: Annotated[PeopleQuery, Query()])
         raise cursor_refused(exc) from exc
 
 
+@router.post('/library/people/merge', response_model=Person, tags=[TAG], dependencies=LIBRARY)
+async def merge_people(body: PeopleMergeRequest) -> Person:
+    """Merge `person_ids` into `into_person_id`; every person is checked against its revision
+    (409 `revision_conflict`) and a person being forgotten is 409 `in_use`. One operation; undo gives
+    each person its faces back."""
+    return await edits.merge_people(current_project_id(), body)
+
+
 @router.get('/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=LIBRARY)
 async def get_person(person_id: str, session: DbSessionDep) -> Person:
     """One person with its face counts and the `revision` to edit against. A person merged into
     another answers as that one; 404 for a deleted or forgotten person."""
     return await listing.person_detail(session, current_project_id(), person_id)
+
+
+@router.patch(
+    '/library/people/{person_id}', response_model=Person, tags=[TAG], dependencies=LIBRARY
+)
+async def patch_person(person_id: str, body: PersonPatch) -> Person:
+    """Name, hide or unhide, and set the cover (one of the person's faces) in one operation, edited
+    against `expected_revision` (409 `revision_conflict`)."""
+    return await edits.edit_person(current_project_id(), person_id, body)
+
+
+@router.post(
+    '/library/people/{person_id}/faces/confirm',
+    response_model=PeopleWriteResponse,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def confirm_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResponse:
+    """Say these faces are this person: a later grouping run keeps them there."""
+    return await edits.decide_faces(current_project_id(), person_id, body, confirm=True)
+
+
+@router.post(
+    '/library/people/{person_id}/faces/reject',
+    response_model=PeopleWriteResponse,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def reject_faces(person_id: str, body: FaceActRequest) -> PeopleWriteResponse:
+    """Say these faces are not this person: no grouping run puts them back."""
+    return await edits.decide_faces(current_project_id(), person_id, body, confirm=False)
+
+
+@router.post(
+    '/library/people/{person_id}/split',
+    response_model=SplitResponse,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def split_person(person_id: str, body: SplitRequest) -> SplitResponse:
+    """Move faces of the person to a new person (named `new_name` when given); 422 for a face the
+    person does not hold."""
+    return await edits.split_person(current_project_id(), person_id, body)
 
 
 @router.get(

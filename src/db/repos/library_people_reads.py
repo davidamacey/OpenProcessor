@@ -20,7 +20,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, Text, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
+from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
 from src.db.queries.totals import scalar_in_budget
@@ -85,23 +86,29 @@ LEFT JOIN LATERAL (
   SELECT f.face_id FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
   WHERE fs.person_entity_key = e.entity_key AND fs.person_state = ANY(:states) LIMIT 1
 ) any_face ON TRUE"""
-# The live end of a merge chain: one primary-key lookup per hop (entity_state), bounded.
-_CHAIN_END = text(
-    """WITH RECURSIVE chain(k, depth) AS (
-  SELECT CAST(:k AS bigint), 0
+# The live end of each merge chain: one primary-key lookup per hop (entity_state) for the whole set,
+# bounded by the depth.
+_CHAIN_ENDS = text(
+    """WITH RECURSIVE chain(start_key, k, depth) AS (
+  SELECT u.k, u.k, 0 FROM unnest(CAST(:keys AS bigint[])) AS u(k)
   UNION ALL
-  SELECT s.merged_into, c.depth + 1 FROM chain c JOIN entity_state s ON s.entity_key = c.k
+  SELECT c.start_key, s.merged_into, c.depth + 1 FROM chain c JOIN entity_state s ON s.entity_key = c.k
   WHERE s.merged_into IS NOT NULL AND c.depth < :max_depth
 )
-SELECT k FROM chain ORDER BY depth DESC LIMIT 1"""
-)
-_PERSON_KEY = text(
-    'SELECT en.entity_key FROM entities en WHERE en.project_id = :p AND en.entity_id = :id '
-    "AND en.kind = 'person'"
-)
-_PERSON = text(
+SELECT DISTINCT ON (start_key) start_key, k FROM chain ORDER BY start_key, depth DESC"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_PERSON_KEYS = text(
+    'SELECT en.entity_id, en.entity_key FROM entities en WHERE en.project_id = :p '
+    "AND en.entity_id = ANY(:ids) AND en.kind = 'person'"
+).bindparams(bindparam('ids', type_=ARRAY(UUID(as_uuid=True))))
+_PERSONS = text(
     f"""SELECT {_CARD} FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key {_COVER}
-WHERE e.entity_key = :k AND e.project_id = :p AND e.kind = 'person'"""  # nosec B608  constant fragments; values are bound
+WHERE e.entity_key = ANY(:ks) AND e.project_id = :p AND e.kind = 'person'"""  # nosec B608  constant fragments; values are bound
+).bindparams(_STATES, bindparam('ks', type_=ARRAY(BigInteger())))
+_OWNED_FACE = text(
+    'SELECT f.photo_key, ph.image_id FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
+    'JOIN photos ph ON ph.photo_key = f.photo_key WHERE f.project_id = :p AND f.face_id = :id '
+    'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states)'
 ).bindparams(_STATES)
 _FACE_COUNTS = text(
     """SELECT person_state, count(*) AS n FROM face_state
@@ -144,17 +151,46 @@ def person_row(m: Mapping[Any, Any]) -> PersonRow:
     )  # fmt: skip
 
 
-async def live_person(
-    session: AsyncSession, project: uuid.UUID, person_id: uuid.UUID
-) -> PersonRow | None:
-    """The person ``person_id`` names, followed along its merges to the live end; ``None`` for an
+async def live_persons(
+    session: AsyncSession, project: uuid.UUID, person_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, PersonRow | None]:
+    """Each person id followed along its merges to the live end, in three set reads; ``None`` for an
     unknown id, a deleted person or one that is not a person (a forgotten person's row is deleted)."""
-    key = (await session.execute(_PERSON_KEY, {'p': project, 'id': person_id})).scalar_one_or_none()
-    if key is None:
-        return None
-    end = (await session.execute(_CHAIN_END, {'k': key, 'max_depth': MERGE_CHAIN_MAX})).scalar_one()
-    row = (await session.execute(_PERSON, {'k': end, 'p': project, 'states': list(OWNING)})).first()
-    return None if row is None else person_row(row._mapping)
+    wanted = sorted(set(person_ids))
+    keys = {
+        r.entity_id: r.entity_key
+        for r in await session.execute(_PERSON_KEYS, {'p': project, 'ids': wanted})
+    }
+    if not keys:
+        return dict.fromkeys(wanted)
+    ends = {
+        r.start_key: r.k
+        for r in await session.execute(
+            _CHAIN_ENDS, {'keys': sorted(keys.values()), 'max_depth': MERGE_CHAIN_MAX}
+        )
+    }
+    cards = {
+        m['entity_key']: person_row(m)
+        for m in (
+            r._mapping
+            for r in await session.execute(
+                _PERSONS, {'ks': sorted(set(ends.values())), 'p': project, 'states': list(OWNING)}
+            )
+        )
+    }
+    return {i: cards.get(ends[keys[i]]) if i in keys else None for i in wanted}
+
+
+async def owned_face_photo(
+    session: AsyncSession, project: uuid.UUID, person_key: int, face_id: uuid.UUID
+) -> tuple[int, uuid.UUID] | None:
+    """The photo key and wire id of a face the person owns (``uq_faces_face_id``), else ``None``."""
+    row = (
+        await session.execute(
+            _OWNED_FACE, {'p': project, 'id': face_id, 'k': person_key, 'states': list(OWNING)}
+        )
+    ).first()
+    return None if row is None else (row.photo_key, row.image_id)
 
 
 def _people_where(*, include_hidden: bool, named: bool | None) -> str:

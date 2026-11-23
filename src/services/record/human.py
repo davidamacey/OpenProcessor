@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
+from src.config.project_context import current_project_key
 from src.db.repos.claims import live_claims_of_operation
 from src.db.repos.entities import lock_entities
 from src.db.repos.events import insert_events_async
@@ -43,6 +44,7 @@ from src.db.repos.items import (
     lock_items,
     photo_keys_of_items,
 )
+from src.db.repos.person_faces import lock_person_assign
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import photo_revisions
 from src.db.repos.records import (
@@ -63,6 +65,7 @@ from src.domain.library_operations import (
     LIBRARY_BULK_OPS_KEEP,
     LIBRARY_OPERATION_KINDS,
     LIBRARY_SINGLE_OPS_KEEP,
+    PERSON_OPERATION_KINDS,
 )
 from src.services.record.apply import (
     ApplyOutcome,
@@ -517,6 +520,9 @@ class GallerySubjects:
     photo_keys: tuple[int, ...] = ()
     entity_keys: tuple[int, ...] = ()
     face_keys: tuple[int, ...] = ()
+    people: bool = False
+    """The act writes people (a name, a merge, a face's person): it takes the project's people lock
+    before any row lock, the order the grouping and assignment jobs and the erasure of a person use."""
 
 
 @dataclass(frozen=True)
@@ -614,7 +620,11 @@ async def lock_gallery(
     session: AsyncSession, project: uuid.UUID, subjects: GallerySubjects
 ) -> GallerySeen:
     """Lock the subjects in the plan's order, entities (rank 4), photos (5), faces (7), each
-    ascending, then read the revisions and face references of what is still there."""
+    ascending, then read the revisions and face references of what is still there. An act on
+    people holds the people lock first: it serialises with a grouping chunk that writes the same
+    persons' faces instead of leaving a lock cycle to PostgreSQL."""
+    if subjects.people:
+        await lock_person_assign(session, current_project_key(), wait=True)
     entities = await lock_entities(session, subjects.entity_keys)
     photos = await lock_photos(session, subjects.photo_keys)
     faces = await lock_faces(session, subjects.face_keys)
@@ -684,6 +694,7 @@ def _merged(a: GallerySubjects, b: GallerySubjects) -> GallerySubjects:
         tuple(sorted({*a.photo_keys, *b.photo_keys})),
         tuple(sorted({*a.entity_keys, *b.entity_keys})),
         tuple(sorted({*a.face_keys, *b.face_keys})),
+        a.people or b.people,
     )
 
 
@@ -809,7 +820,8 @@ async def run_gallery_one(
     return GalleryOneResult(op_id, 'written')
 
 
-async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> None:
+async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> str:
+    """Mark the operation ``undoing``; its kind."""
     async with async_session_factory()() as session, project_tx(session, project):
         row = await get_label_operation(session, project, op_id)
         if row is None:
@@ -819,6 +831,7 @@ async def _start_undo(project: uuid.UUID, op_id: uuid.UUID) -> None:
             msg = f'{row.kind} is not a library operation: the item undo walk undoes it'
             raise ValueError(msg)
         await save_label_operation(session, project, op_id, status='undoing', params=row.params)
+        return str(row.kind)
 
 
 @dataclass(frozen=True)
@@ -828,10 +841,10 @@ class _UndoPage:
     last_claim_id: int
 
 
-async def _undo_page(project: uuid.UUID, op: str, after: int) -> _UndoPage | None:
+async def _undo_page(project: uuid.UUID, op: str, after: int, *, people: bool) -> _UndoPage | None:
     """Withdraw the next page of the operation's live claims past ``after`` in one transaction;
     ``None`` when none is left. A face claim whose face row is gone is withdrawn and left out of
-    the refold."""
+    the refold. ``people``: the operation is a person's, so the people lock comes first."""
     async with async_session_factory()() as session, project_tx(session, project):
         page = await live_claims_of_operation(session, op, after_claim_id=after, limit=CHUNK)
         if not page:
@@ -845,6 +858,7 @@ async def _undo_page(project: uuid.UUID, op: str, after: int) -> _UndoPage | Non
             tuple(sorted({c.photo_key for c in page if c.photo_key is not None})),
             tuple(sorted({c.entity_key for c in page if c.entity_key is not None})),
             tuple(sorted(face_keys.values())),
+            people,
         )
         await lock_gallery(session, project, subjects)
         drafts = [withdraw_claim(c.claim_id, op_id=op) for c in page]
@@ -868,12 +882,12 @@ async def undo_gallery_operation(
     finds only the claims no withdraw names yet (each page starts past the last claim id of the one
     before, so no page rescans what is withdrawn), and ``uq_claims_withdraws`` makes a second undo
     append nothing."""
-    await _start_undo(project, op_id)
+    people = await _start_undo(project, op_id) in PERSON_OPERATION_KINDS
     withdrawn = faces_gone = after = 0
     while True:
         if ctx is not None and ctx.cancelled():
             return GalleryUndoTally(op_id, withdrawn, cancelled=True, faces_gone=faces_gone)
-        page = await _undo_page(project, str(op_id), after)
+        page = await _undo_page(project, str(op_id), after, people=people)
         if page is None:
             break
         after = page.last_claim_id

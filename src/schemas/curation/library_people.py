@@ -97,7 +97,7 @@ class PersonPatch(LibraryWire):
 
     @model_validator(mode='after')
     def _changes_something(self) -> Self:
-        if not self.model_fields_set & {'name', 'hidden', 'cover_face_id'}:
+        if self.name is None and self.hidden is None and self.cover_face_id is None:
             raise ValueError('give name, hidden or cover_face_id')
         return self
 
@@ -161,7 +161,7 @@ class PeopleWriteResponse(LibraryResponse):
     op_id: str = Field(description='The recorded operation (undo it by id).')
 
 
-class MergeRequest(LibraryWire):
+class PeopleMergeRequest(LibraryWire):
     """``POST {L}/people/merge``: ``person_ids`` are merged into ``into_person_id``;
     ``expected_revisions`` is the revision seen of every person named."""
 

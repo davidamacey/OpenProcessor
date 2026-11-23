@@ -390,12 +390,6 @@ export interface MediaSelection {
   filter: MediaFilter | null;
 }
 
-export interface MergeRequest {
-  person_ids: string[];
-  into_person_id: string;
-  expected_revisions: Record<string, number>;
-}
-
 export interface MetadataErrorDetail {
   error: string;
   message: string;
@@ -491,6 +485,12 @@ export interface People {
   total_capped: boolean;
   total_unknown: boolean;
   people: PersonCard[];
+}
+
+export interface PeopleMergeRequest {
+  person_ids: string[];
+  into_person_id: string;
+  expected_revisions: Record<string, number>;
 }
 
 export interface PeopleQuery {

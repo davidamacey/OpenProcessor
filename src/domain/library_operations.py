@@ -35,6 +35,9 @@ LIBRARY_OPERATION_KINDS = (
 """The operations of a library's gallery acts (INTERFACE 3.3): undone by
 ``undo_gallery_operation``, never by the item undo walk."""
 
+PERSON_OPERATION_KINDS = ('person_edit', 'person_merge', 'person_split', 'face_confirm')
+"""The operations that write people: they hold the people lock, and the erasure of a person removes them."""
+
 LIBRARY_SINGLE_OPS_KEEP = 5_000
 """One-photo library operations kept per project (a person's hearts and picks, one each)."""
 

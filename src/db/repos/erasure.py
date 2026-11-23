@@ -32,6 +32,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models import ErasureJob
+from src.domain.library_operations import PERSON_OPERATION_KINDS
 
 
 if TYPE_CHECKING:
@@ -621,7 +622,6 @@ async def trashed_after(
 
 # --- a person (step 4) -----------------------------------------------------------------------------
 
-PERSON_OPERATION_KINDS = ('person_edit', 'person_merge', 'person_split', 'face_confirm')
 _ERASED_FACE_STATES = ('assigned', 'confirmed')
 
 
