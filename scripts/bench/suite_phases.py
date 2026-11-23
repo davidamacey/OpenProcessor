@@ -30,6 +30,8 @@ from scripts.datasets.bench_set import load_pin
 from src.config.settings import TritonModelConfig
 
 
+CROPS_PAGE = 500  # the most ``GET /crops`` serves in one page
+
 VLM_CLASSES = (
     'person',
     'car',
@@ -160,22 +162,19 @@ def phase_endpoints(args: argparse.Namespace) -> dict[str, Any]:
 def phase_vlm(args: argparse.Namespace, prior: dict[str, Any]) -> dict[str, Any]:
     slug = args.vlm_project or prior['ingest']['upload']['runs'][-1]['slug']
     base = scoped_url(args.api_url, curation_api_prefix(), slug, '')
-    os_url = args.opensearch_url.rstrip('/')
     with httpx.Client(timeout=httpx.Timeout(3600.0)) as client:
-        index = next(
-            i
-            for i in client.get(base).json()['resources']['indexes'].values()
-            if i.endswith('__items')
-        )
-        hits = client.post(
-            f'{os_url}/{index}/_search',
-            json={
-                'size': args.vlm_crops * args.vlm_reps + 8,
-                '_source': False,
-                'query': {'match_all': {}},
-            },
-        ).json()['hits']['hits']
-        ids = [h['_id'] for h in hits]
+        wanted = args.vlm_crops * args.vlm_reps + 8
+        ids: list[str] = []
+        cursor: str | None = None
+        while len(ids) < wanted:
+            params: dict[str, Any] = {'limit': min(CROPS_PAGE, wanted - len(ids))}
+            if cursor is not None:
+                params['cursor'] = cursor
+            page = client.get(f'{base}/crops', params=params).raise_for_status().json()
+            ids.extend(c['crop_id'] for c in page['crops'])
+            cursor = page['next_cursor']
+            if cursor is None:
+                break
         n = args.vlm_crops
         warm, pool_ids = ids[n * args.vlm_reps :], ids[: n * args.vlm_reps]
         for name in VLM_CLASSES:

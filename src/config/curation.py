@@ -154,15 +154,13 @@ class CurationConfig:
     # ``resource_links``; an explicit URL is served verbatim (reverse proxy).
     grafana_url: str | None = None
     prometheus_url: str | None = None
-    dashboards_url: str | None = None
     # Host ports the services are published on (compose defaults; 0 =
     # disabled). Unset URLs are derived as <request host>:<port>.
     grafana_port: int = 4605
     prometheus_port: int = 4604
-    dashboards_port: int = 4608
     mlflow_port: int = 4609
     # Gateway mode (``OP_GATEWAY_SUBPATHS``): the frontend's nginx serves the
-    # four UIs under /grafana/, /prometheus/, /dashboards/ and /mlflow/ on its
+    # three UIs under /grafana/, /prometheus/ and /mlflow/ on its
     # one published port, so their unset URLs are served path-relative instead
     # of <request host>:<port> (``src.services.resource_links.service_url``).
     gateway_subpaths: bool = False
@@ -322,10 +320,8 @@ class CurationConfig:
             mlflow_public_url=_optional_str('MLFLOW_PUBLIC_URL', defaults.mlflow_public_url),
             grafana_url=_optional_str('GRAFANA_URL', defaults.grafana_url),
             prometheus_url=_optional_str('PROMETHEUS_URL', defaults.prometheus_url),
-            dashboards_url=_optional_str('DASHBOARDS_URL', defaults.dashboards_url),
             grafana_port=_int('GRAFANA_PORT', defaults.grafana_port),
             prometheus_port=_int('PROMETHEUS_PORT', defaults.prometheus_port),
-            dashboards_port=_int('DASHBOARDS_PORT', defaults.dashboards_port),
             mlflow_port=_int('MLFLOW_PORT', defaults.mlflow_port),
             gateway_subpaths=_bool('GATEWAY_SUBPATHS', defaults.gateway_subpaths),
             embedding_dim=_int('EMBEDDING_DIM', defaults.embedding_dim),

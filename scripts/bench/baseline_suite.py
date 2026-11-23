@@ -4,11 +4,11 @@ Writes (and merges into) one JSON document with a fixed schema, so a phase can b
 re-run alone. Phases (``--phases``, comma list; default all but ``vlm``):
 
 * ``env``: GPU model/driver/CUDA, CPU, RAM, git sha, container image digests,
-  Triton and OpenSearch versions, dataset pin hash, foreign GPU load before the runs.
+  Triton version, dataset pin hash, foreign GPU load before the runs.
 * ``ingest``: ``--reps`` interleaved repetitions of ingest through
   ``POST .../ingest/upload`` and ``POST .../ingest/batch`` on a fresh project each,
   with the stage timers, Triton statistics, wire bytes, CPU seconds, GPU samples,
-  cluster training wall time and settled OpenSearch storage per image and per vector.
+  cluster training wall time.
 * ``triton``: perf_analyzer points per model at batch 1/8/16/32 (SDK container).
 * ``endpoints``: /detect, /embed/image, /faces/detect, /ocr/predict, sequential and concurrent.
 * ``vlm``: ``POST .../vlm/label_batch`` on crops of the last ingest project.
@@ -16,7 +16,7 @@ re-run alone. Phases (``--phases``, comma list; default all but ``vlm``):
     baseline_suite.py --manifest scripts/datasets/manifests/coco_bench_2000.json \\
         --images data/samples/coco_bench_2000/images --out artifacts_local/bench/v050.json \\
         --project base045 --api-url http://127.0.0.1:4903 --triton-url http://127.0.0.1:4900 \\
-        --opensearch-url http://127.0.0.1:4907 --source-map HOST_DIR=/data/source/coco_bench_2000
+        --source-map HOST_DIR=/data/source/coco_bench_2000
 
 Nothing here reads image content into the report; paths and names are not recorded.
 """
@@ -68,7 +68,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--project', required=True, help='compose project name (container prefix)')
     p.add_argument('--api-url', required=True)
     p.add_argument('--triton-url', required=True)
-    p.add_argument('--opensearch-url', required=True)
     p.add_argument(
         '--phases', default=','.join(DEFAULT_PHASES), help=f'comma list from {",".join(PHASES)}'
     )
@@ -91,7 +90,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument('--idle-samples', type=int, default=30)
     p.add_argument('--skip-cluster', action='store_true', help='no cluster training after ingest')
-    p.add_argument('--skip-settle', action='store_true', help='no merge/storage accounting')
     p.add_argument(
         '--embedding-mode',
         choices=('all', 'lazy'),

@@ -120,13 +120,20 @@ class FakeDocker:
         self, args: Sequence[str], env: Mapping[str, str]
     ) -> subprocess.CompletedProcess[str]:
         self.calls.append((list(args), dict(env)))
-        if 'up' in args and 'db-migrate' in args:
-            out = f'{cec.REFUSAL} pe_v1, OP_CORE_ENCODER=mobileclip' if self.refuses else ''
+        if '--abort-on-container-exit' in args:
+            out = (
+                'the item space holds vectors of pe_v1, but this encoder makes mobileclip'
+                if self.refuses
+                else ''
+            )
             return subprocess.CompletedProcess(args, 1 if self.refuses else 0, out, '')
         return subprocess.CompletedProcess(args, 0, '', '')
 
 
-def _switch_client(tmp_path: Path, named: str) -> tuple[httpx.Client, Path]:
+def _switch_client(
+    tmp_path: Path, named: str, deleted: list[str] | None = None
+) -> tuple[httpx.Client, Path]:
+    deleted = [] if deleted is None else deleted
     (tmp_path / 'images').mkdir()
     gt = _coco(tmp_path)
     for image in json.loads(gt.read_text())['images']:
@@ -134,14 +141,18 @@ def _switch_client(tmp_path: Path, named: str) -> tuple[httpx.Client, Path]:
 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == '/ingest/batch':
-            return httpx.Response(200, json={'results': [{}] * 16})
+            return httpx.Response(200, json={'results': [{'image_id': f'i{n}'} for n in range(16)]})
+        if request.method == 'DELETE':
+            deleted.append(request.url.path)
+            return httpx.Response(200, json={})
         return httpx.Response(200, json={'models': {'core_encoder': named}})
 
     return httpx.Client(base_url='http://fake', transport=httpx.MockTransport(handler)), tmp_path
 
 
-def test_switch_runs_refusal_step_restart_in_order(tmp_path: Path) -> None:
-    client, dataset = _switch_client(tmp_path, 'mobileclip')
+def test_switch_is_refused_then_erases_the_photos_and_restarts_in_order(tmp_path: Path) -> None:
+    deleted: list[str] = []
+    client, dataset = _switch_client(tmp_path, 'mobileclip', deleted)
     docker = FakeDocker()
     failed = cec.switch(
         client,
@@ -153,11 +164,14 @@ def test_switch_runs_refusal_step_restart_in_order(tmp_path: Path) -> None:
     )
     assert failed == []
     steps = [' '.join(a[4:]) for a, _ in docker.calls]
-    assert steps[0].startswith('up --no-deps --force-recreate')
-    assert steps[0].endswith('db-migrate')
-    assert steps[1].endswith('--step core-indexes')
-    assert steps[2] == 'up -d --no-deps --force-recreate api-py'
-    assert all(env == {'OP_CORE_ENCODER': 'mobileclip'} for _, env in docker.calls)
+    assert steps == [
+        'up --no-deps --force-recreate --abort-on-container-exit api-py',
+        'up --no-deps --force-recreate -d api-py',
+        'up --no-deps --force-recreate -d api-py',
+    ]
+    assert [env['OP_CORE_ENCODER'] for _, env in docker.calls] == ['mobileclip', 'pe', 'mobileclip']
+    assert len(deleted) == 32  # two batches of 16 answers each
+    assert deleted[0] == '/query/image/i0'
 
 
 def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) -> None:
@@ -171,7 +185,7 @@ def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) ->
         wait_ready=lambda _c: None,
     )
     assert failed == [
-        'db-migrate did not refuse with the core index sentence',
+        'api-py did not refuse to start with photos of the other encoder',
         "GET / names core_encoder 'pe' after the switch, expected 'mobileclip'",
     ]
 

@@ -82,14 +82,6 @@ class FakeStack:
             self.cluster_polls += 1
             done = self.cluster_polls >= 2
             return httpx.Response(200, json={'status': 'completed' if done else 'running'})
-        if path == '/op_p__items,op_p__images/_refresh' or path.endswith('/_refresh'):
-            return httpx.Response(200, json={})
-        if path.endswith('/_forcemerge'):
-            return httpx.Response(200, json={})
-        if path.endswith('/_stats/store'):
-            return httpx.Response(
-                200, json={'_all': {'total': {'store': {'size_in_bytes': 1_000_000}}}}
-            )
         return httpx.Response(404, json={'detail': path})
 
 
@@ -111,8 +103,6 @@ def _args(manifest: Path, tmp_path: Path, extra: list[str] | None = None):
             str(tmp_path / 'report'),
             '--stages',
             'ingest,region,cluster',
-            '--opensearch-url',
-            'http://os.test',
             *(extra or []),
         ]
     )
@@ -144,8 +134,6 @@ def test_full_run_report_math_and_calls(manifest: Path, tmp_path: Path) -> None:
     assert delta['count'] == 8
     assert report['stages']['region_drain']['wall_s'] > 0
     assert report['stages']['cluster']['wall_s'] == 1.0  # two clock ticks past the start
-    assert report['storage']['store_bytes'] == 1_000_000
-    assert report['storage']['store_bytes_per_image'] == 100_000.0
     assert report['gpu'] == {}
 
     paths = [c[1] for c in stack.calls]

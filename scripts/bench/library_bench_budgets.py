@@ -9,7 +9,7 @@ the 50th, 95th and 99th percentile, the load average at the row, and the stateme
 ``<out>/explain/<row>.txt``. The verdict is the worst repetition's p95 against the budget. Statements are
 the reads of INTERFACE section 5 written against the tables; they are not the route code, so a lane that
 changes its read changes the row here too. Client times, thumbnails, previews, ingest and render
-budgets are measured by other benches. The OpenSearch heap is not recorded: the library reads do not use it.
+budgets are measured by other benches.
 
     library_bench_budgets.py --project bench-main --scale 5m --out artifacts_local/bench/lib-5m
     library_bench_budgets.py --project bench-main --scale 5m --rows people --out ...   # gate row 8

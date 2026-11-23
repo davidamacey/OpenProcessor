@@ -17,9 +17,7 @@ Two subcommands, both against a stack holding public sample data only:
     * ``prometheus-targets.png``: Prometheus scrape targets;
     * ``grafana-<uid>.png``: each provisioned Grafana dashboard (dark theme,
       kiosk mode, last 5 minutes by default);
-    * ``mlflow-experiments.png``, ``mlflow-run.png``, ``mlflow-compare.png``;
-    * ``opensearch-indices.png``: the ``op_*`` indexes in OpenSearch
-      Dashboards' index management.
+    * ``mlflow-experiments.png``, ``mlflow-run.png``, ``mlflow-compare.png``.
 
     Grafana needs a viewer login. The script never reads a ``.env`` file:
     it takes ``DOCS_GRAFANA_TOKEN`` (a service-account token) or
@@ -319,15 +317,6 @@ def capture_mlflow(page: Page, mlflow: str, out: Path) -> None:
         _shot(page, out / 'mlflow-compare.png')
 
 
-def capture_opensearch(page: Page, osd: str, out: Path) -> None:
-    page.goto(
-        f'{osd}/app/opensearch_index_management_dashboards#/indices?search=op_&size=20&sortField=index&sortDirection=asc',
-        wait_until='load',
-    )
-    page.wait_for_timeout(8000)
-    _shot(page, out / 'opensearch-indices.png')
-
-
 def capture(args: argparse.Namespace) -> None:
     from playwright.sync_api import sync_playwright
 
@@ -351,8 +340,6 @@ def capture(args: argparse.Namespace) -> None:
             capture_grafana(browser, args.grafana, out, args.minutes)
         if args.mlflow:
             capture_mlflow(fresh(), args.mlflow, out)
-        if args.osd:
-            capture_opensearch(fresh(), args.osd, out)
         browser.close()
 
 
@@ -371,12 +358,11 @@ def main() -> int:
     c.add_argument('--prometheus')
     c.add_argument('--grafana')
     c.add_argument('--mlflow')
-    c.add_argument('--osd', help='OpenSearch Dashboards URL')
     c.add_argument('--minutes', type=int, default=5, help='Grafana time range, in minutes')
     c.add_argument('--out', type=Path, required=True)
     args = ap.parse_args()
 
-    for name in ('api', 'prometheus', 'grafana', 'mlflow', 'osd'):
+    for name in ('api', 'prometheus', 'grafana', 'mlflow'):
         url = getattr(args, name, None)
         if url:
             url = url.rstrip('/')

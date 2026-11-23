@@ -1,6 +1,6 @@
 """nd:P1 tier 2 analysis: the registered bars on live vectors, and the harness-versus-live comparison.
 
-Inputs are the outputs of ``live_ingest.py`` (live vectors and the route's stored groups) and, for the
+Inputs are the outputs of ``live_ingest.py`` (the live vectors) and, for the
 comparison, ``encode.py`` vectors of the same files. Rule: note section 7.
 """
 
@@ -39,20 +39,6 @@ def verdict(x: np.ndarray, rows: list[dict], families: set[int], cut: float) -> 
     }
 
 
-def live_groups_vs_exact(rows: list[dict], groups: dict[int, str | None], have: set[int]) -> dict:
-    """Per transform: share of copies the route grouped with their original."""
-    orig = {r['family']: i for i, r in enumerate(rows) if r['transform'] == 'orig'}
-    per: dict[str, list[int]] = {}
-    for i, r in enumerate(rows):
-        if r['transform'] == 'orig' or i not in have or orig[r['family']] not in have:
-            continue
-        g, go = groups.get(i), groups.get(orig[r['family']])
-        per.setdefault(r['transform'], []).append(int(g is not None and g == go))
-    return {
-        t: {'recovered': sum(v), 'n': len(v), 'recall': sum(v) / len(v)} for t, v in per.items()
-    }
-
-
 def compare(live: np.ndarray, harness: np.ndarray, rows: list[dict], idx: list[int]) -> dict:
     per: dict[str, list[float]] = {}
     for k, i in enumerate(idx):
@@ -88,11 +74,6 @@ def main(argv: list[str] | None = None) -> int:
     out['complete_families'] = len(fams)
     if fams:
         out['verdict'] = verdict(x, rows, fams, args.cut)
-    if 'groups' in meta:
-        out['route_groups'] = live_groups_vs_exact(
-            rows, {int(k): v for k, v in meta['groups'].items()}, have
-        )
-        out['route_meta'] = meta['ingest']
     if 'statuses' in meta:
         out['statuses'] = meta['statuses']
     if args.harness and args.harness_rows:

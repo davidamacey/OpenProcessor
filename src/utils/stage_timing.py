@@ -38,8 +38,6 @@ STAGES: tuple[str, ...] = (
     'triton_request',
     'whole_frame_preprocess',
     'blur',
-    'doc_build',
-    'bulk_serialize',
     'admission_wait',
     'file_read',
     'gpu_decode',

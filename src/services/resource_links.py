@@ -5,8 +5,7 @@ URL rule (one function, :func:`service_url`, shared with the MLflow run
 link): a ``kind: 'service'`` URL is (1) the explicit ``OP_<X>_URL`` verbatim
 when set (reverse-proxied deployments); else ``null`` when the service's
 ``OP_<X>_PORT`` is 0 (disabled); else (2) with ``OP_GATEWAY_SUBPATHS`` the
-gateway sub-path (``/grafana/``, ``/prometheus/``, ``/dashboards/``,
-``/mlflow/``), which needs no request context because the browser resolves it
+gateway sub-path (``/grafana/``, ``/prometheus/``, ``/mlflow/``), which needs no request context because the browser resolves it
 against the origin it already uses; else (3) ``<scheme>://<host the client
 used>:<service host port>`` from the request (``Host`` /
 ``X-Forwarded-Host`` / ``X-Forwarded-Proto``, see

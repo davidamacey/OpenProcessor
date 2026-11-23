@@ -18,23 +18,6 @@ from src.core.metrics import HTTP_REQUEST_DURATION_SECONDS  # re-exported below 
 
 
 # ---------------------------------------------------------------------------
-# OCC (optimistic concurrency control)
-# ---------------------------------------------------------------------------
-
-OP_OCC_RETRY_COUNT = Histogram(
-    'op_occ_retry_count',
-    'Distribution of OCC retry attempts per write (0 = first-try success).',
-    labelnames=('endpoint',),
-    buckets=(0, 1, 2, 3),
-)
-
-OP_OCC_FINAL_CONFLICT = Counter(
-    'op_occ_final_conflict',
-    'OCC writes that exhausted retries and returned 409 to the caller.',
-    labelnames=('endpoint',),
-)
-
-# ---------------------------------------------------------------------------
 # Worker conflict skips
 # ---------------------------------------------------------------------------
 
@@ -252,8 +235,6 @@ OP_SEGMENTER_REQUEST_RESPONSE_SECONDS = Histogram(
 
 __all__ = [
     'HTTP_REQUEST_DURATION_SECONDS',
-    'OP_OCC_FINAL_CONFLICT',
-    'OP_OCC_RETRY_COUNT',
     'OP_OPEN_VOCAB_CALL_SECONDS',
     'OP_OPEN_VOCAB_HITS_DROPPED_TOTAL',
     'OP_OPEN_VOCAB_ITEMS_WRITTEN_TOTAL',

@@ -46,7 +46,6 @@ def test_ids_are_stable_and_ordered(monkeypatch: pytest.MonkeyPatch) -> None:
         'openapi_json',
         'grafana',
         'prometheus',
-        'opensearch_dashboards',
         'mlflow',
     ]
 
@@ -140,7 +139,6 @@ def test_reachable_is_served_per_link_from_the_published_answer(
 _GATEWAY_PATHS = {
     'grafana': '/grafana/',
     'prometheus': '/prometheus/',
-    'opensearch_dashboards': '/dashboards/',
     'mlflow': '/mlflow/',
 }
 

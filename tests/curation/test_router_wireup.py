@@ -1,7 +1,7 @@
 """Tests for the curation router.
 
 Goal: exercise routing + dependency wiring without spinning up Triton or
-OpenSearch. We patch the heavy collaborators (opensearch, triton_pool,
+the database. We patch the heavy collaborators (triton_pool,
 InMemoryRegistry) and assert the router glues them together correctly.
 
 Covered:
@@ -26,7 +26,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import psycopg
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from opensearchpy.exceptions import NotFoundError
 
 from src.services.labeling.vlm_client import VlmIdentity
 
@@ -42,30 +41,6 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active', 'label_ops_state')
 
 
 @pytest.fixture
-def fake_opensearch() -> AsyncMock:
-    """An AsyncMock standing in for AsyncOpenSearch used by the router."""
-    fake = AsyncMock()
-    # The health route unwraps ``.client`` when present; an AsyncMock would
-    # invent one, and the registry reads would then hit that stand-in.
-    fake.client = None
-    # ``indices.exists`` and ``indices.create`` are called by the lazy
-    # index bootstrap; default both to no-op success.
-    fake.indices = AsyncMock()
-    fake.indices.exists = AsyncMock(return_value=True)
-    fake.indices.create = AsyncMock(return_value={'acknowledged': True})
-    fake.indices.refresh = AsyncMock(return_value={'_shards': {}})
-    fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 0}}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    fake.bulk = AsyncMock(return_value={'errors': False, 'items': []})
-    fake.update = AsyncMock(return_value={'result': 'updated'})
-    fake.update_by_query = AsyncMock(return_value={'updated': 0})
-    fake.get = AsyncMock(side_effect=NotFoundError(404, 'not_found', {}))
-    fake.index = AsyncMock(return_value={'result': 'created'})
-    fake.msearch = AsyncMock(return_value={'responses': []})
-    return fake
-
-
-@pytest.fixture
 def fake_triton_pool() -> AsyncMock:
     fake = AsyncMock()
     fake.health_check = AsyncMock(return_value=True)
@@ -73,7 +48,7 @@ def fake_triton_pool() -> AsyncMock:
 
 
 @pytest.fixture
-def app_client(fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock):
+def app_client(fake_triton_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch):
     """Build a minimal FastAPI app with just the curation router + DI overrides."""
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -82,6 +57,9 @@ def app_client(fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock):
     from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_freezable
 
+    monkeypatch.setattr(
+        'src.routers.curation.health.database_reachable', AsyncMock(return_value=True)
+    )
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
@@ -120,28 +98,19 @@ def test_test_holdout_freeze_rejects_re_run_without_force(
 @pytest.mark.db
 @pytest.mark.usefixtures('world')
 def test_test_holdout_freeze_zero_cohort_raises_422_even_with_force(
-    app_client: Any, fake_opensearch: AsyncMock
+    app_client: Any,
 ) -> None:
     """A zero-row cohort must 422, not silently 200 with sha256('').
 
     The endpoint would otherwise never actually freeze anything and
     report success anyway.
     """
-    fake_opensearch.count = AsyncMock(return_value={'count': 999})
-    fake_opensearch.search = AsyncMock(
-        return_value={
-            'hits': {'hits': [], 'total': {'value': 0}},
-            'aggregations': {'strata': {'buckets': []}},
-        }
-    )
     r = app_client.post(
         '/curation/projects/default/test_holdout/freeze?force=true',
         json={'percent': 10},
     )
     assert r.status_code == 422, r.text
     assert 'zero' in r.text.lower()
-    # Refusing to freeze nothing must not have issued a bulk write.
-    fake_opensearch.bulk.assert_not_called()
 
 
 # =============================================================================
@@ -167,7 +136,7 @@ def test_classes_post_appends(app_client: Any, tmp_path: Path) -> None:
 
 
 def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
-    app_client: Any, tmp_path: Path, fake_opensearch: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    app_client: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Refuse with 409 rather than silently relabeling a frozen
     test_holdout crop and leaving its holdout identity stale."""
@@ -195,7 +164,6 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
         )
     assert r.status_code == 409, r.text
     assert '3' in r.json()['detail']
-    fake_opensearch.update_by_query.assert_not_called()
     # Registry must be untouched — the pre-check runs before any mutation.
     src_entry = reg.get(src_id)
     assert src_entry is not None
@@ -208,9 +176,9 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
 
 
 def test_health_reports_degraded_when_vlm_down(
-    app_client: Any, fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock
+    app_client: Any, fake_triton_pool: AsyncMock
 ) -> None:
-    """When OpenSearch + Triton are up but the VLM is down -> 'degraded'."""
+    """When the database + Triton are up but the VLM is down -> 'degraded'."""
     fake_triton_pool.health_check = AsyncMock(return_value=True)
 
     fake_vlm = MagicMock()
@@ -225,14 +193,16 @@ def test_health_reports_degraded_when_vlm_down(
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['status'] in ('ok', 'degraded', 'down')
-    # Triton + OpenSearch up, VLM down -> degraded.
+    # Triton + database up, VLM down -> degraded.
     assert body['vlm']['reachable'] is False
 
 
-def test_health_reports_down_when_opensearch_unreachable(
-    app_client: Any, fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock
+def test_health_reports_down_when_the_database_is_unreachable(
+    app_client: Any, fake_triton_pool: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake_opensearch.indices.exists = AsyncMock(side_effect=RuntimeError('connection refused'))
+    monkeypatch.setattr(
+        'src.routers.curation.health.database_reachable', AsyncMock(return_value=False)
+    )
     fake_triton_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
     fake_vlm.identity = VlmIdentity('env@None', 'test-vlm')
@@ -241,12 +211,11 @@ def test_health_reports_down_when_opensearch_unreachable(
         r = app_client.get('/curation/projects/default/health')
     assert r.status_code == 200
     body = r.json()
-    assert body['status'] in ('degraded', 'down')
+    assert body['status'] == 'down'
 
 
 def test_health_mlflow_public_url_is_null_when_unset(
     app_client: Any,
-    fake_opensearch: AsyncMock,
     fake_triton_pool: AsyncMock,
     monkeypatch: Any,
 ) -> None:
@@ -272,7 +241,6 @@ def test_health_mlflow_public_url_is_null_when_unset(
 
 def test_health_mlflow_public_url_reflects_config(
     app_client: Any,
-    fake_opensearch: AsyncMock,
     fake_triton_pool: AsyncMock,
     monkeypatch: Any,
 ) -> None:
@@ -295,7 +263,7 @@ def test_health_mlflow_public_url_reflects_config(
 
 
 def test_health_region_profile_is_null_without_an_active_profile(
-    app_client: Any, fake_opensearch: AsyncMock, fake_triton_pool: AsyncMock
+    app_client: Any, fake_triton_pool: AsyncMock
 ) -> None:
     fake_triton_pool.health_check = AsyncMock(return_value=True)
     fake_vlm = MagicMock()
@@ -309,7 +277,6 @@ def test_health_region_profile_is_null_without_an_active_profile(
 
 def test_health_region_profile_reflects_the_active_profile(
     app_client: Any,
-    fake_opensearch: AsyncMock,
     fake_triton_pool: AsyncMock,
     reference_region_profile: None,
 ) -> None:

@@ -2,7 +2,7 @@
 """Codegen: export the ``RegionStatus`` enum to a TypeScript module.
 
 ``src/config/region_state.py`` is the single source of truth for the
-region-status strings the curation pipeline writes to OpenSearch and
+region-status strings the curation pipeline writes to the database and
 returns over the API. A TypeScript frontend that switches on those
 strings must not hand-copy them — a Python-side rename (e.g. the B2
 ``no_region_box`` / ``no_region_visible`` change) would otherwise drift

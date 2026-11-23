@@ -245,20 +245,15 @@ def test_prompt_pack_paths_unset_is_empty(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 # =============================================================================
-# OP_GRAFANA_URL / OP_PROMETHEUS_URL / OP_DASHBOARDS_URL (served resource_links)
+# OP_GRAFANA_URL / OP_PROMETHEUS_URL (served resource_links)
 # =============================================================================
 
 
 def test_monitoring_urls_default_to_none_and_read_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ('OP_GRAFANA_URL', 'OP_PROMETHEUS_URL', 'OP_DASHBOARDS_URL'):
+    for name in ('OP_GRAFANA_URL', 'OP_PROMETHEUS_URL'):
         monkeypatch.delenv(name, raising=False)
     cfg = CurationConfig.from_env()
-    assert (cfg.grafana_url, cfg.prometheus_url, cfg.dashboards_url) == (None, None, None)
+    assert (cfg.grafana_url, cfg.prometheus_url) == (None, None)
     monkeypatch.setenv('OP_GRAFANA_URL', ' http://g:1 ')
-    monkeypatch.setenv('OP_DASHBOARDS_URL', 'http://d:2')
     cfg = CurationConfig.from_env()
-    assert (cfg.grafana_url, cfg.prometheus_url, cfg.dashboards_url) == (
-        'http://g:1',
-        None,
-        'http://d:2',
-    )
+    assert (cfg.grafana_url, cfg.prometheus_url) == ('http://g:1', None)

@@ -53,9 +53,6 @@ def test_summarize_combines_legs_and_peaks() -> None:
             'gpu_mem_mib': [100, 9000],
             'host_cpu_pct': 40.0,
             'host_mem_used_gb': 20.0,
-            'os_store_bytes': 1_000,
-            'os_segments': 10,
-            'os_heap_pct': 30,
             'io_some_stall_s': 10.0,
             'io_full_stall_s': 2.0,
         },
@@ -64,9 +61,6 @@ def test_summarize_combines_legs_and_peaks() -> None:
             'gpu_mem_mib': [100, 9500],
             'host_cpu_pct': 90.0,
             'host_mem_used_gb': 25.0,
-            'os_store_bytes': 4_000,
-            'os_segments': 40,
-            'os_heap_pct': 55,
             'io_some_stall_s': 16.5,
             'io_full_stall_s': 3.0,
         },
@@ -78,8 +72,6 @@ def test_summarize_combines_legs_and_peaks() -> None:
     assert s['peak_gpu_util'] == 95
     assert s['peak_gpu_mem_mib'] == 9500
     assert s['peak_host_cpu_pct'] == 90.0
-    assert s['peak_os_heap_pct'] == 55
-    assert s['os_store_bytes'] == 4_000
     assert s['io_some_stall_s'] == 6.5
     assert s['io_full_stall_s'] == 1.0
 
@@ -103,6 +95,7 @@ def test_markdown_table_has_the_run_numbers() -> None:
     assert '100 % of baseline' in md
     assert '42' in md
     assert '2.00 GiB' in md
+    assert 'OpenSearch' not in md
 
 
 def test_source_body_folder_or_manifest() -> None:
@@ -112,30 +105,3 @@ def test_source_body_folder_or_manifest() -> None:
         sr.source_body('/d', '/m.txt')
     with pytest.raises(ValueError, match='exactly one'):
         sr.source_body(None, None)
-
-
-def _stats(merge_total: int, merge_ms: int, flush_total: int) -> dict[str, object]:
-    node = {
-        'indices': {
-            'merges': {'total': merge_total, 'total_time_in_millis': merge_ms},
-            'refresh': {'total': 7},
-            'flush': {'total': flush_total, 'total_time_in_millis': 5},
-        }
-    }
-    return {'nodes': {'n1': node, 'n2': node}}
-
-
-def test_merge_counters_sum_nodes_and_default_missing_to_zero() -> None:
-    got = sr.merge_counters(_stats(3, 100, 2))
-    assert got['merge_total'] == 6
-    assert got['merge_time_ms'] == 200
-    assert got['flush_total'] == 4
-    assert got['merge_bytes'] == 0
-    assert sr.merge_counters({})['merge_total'] == 0
-
-
-def test_counter_delta_is_per_leg_difference() -> None:
-    before = sr.merge_counters(_stats(3, 100, 2))
-    after = sr.merge_counters(_stats(10, 450, 5))
-    d = sr.counter_delta(before, after)
-    assert (d['merge_total'], d['merge_time_ms'], d['flush_total']) == (14, 700, 6)

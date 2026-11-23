@@ -151,6 +151,8 @@ RETIRED_ENV: dict[str, str] = {
             'OPENSEARCH_DASHBOARDS_PORT',
             'OPENSEARCH_DASHBOARDS_IMAGE',
             'OP_OPENSEARCH_DATA',
+            'OP_DASHBOARDS_URL',
+            'OP_DASHBOARDS_PORT',
         ),
         f'{_REMOVED} the product runs no search service; records, vectors and text are in PostgreSQL',
     ),

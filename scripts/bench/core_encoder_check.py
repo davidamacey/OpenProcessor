@@ -16,10 +16,11 @@ The truth is the COCO categories of each photo; no model of ours makes it.
   information (``GET /``, ``models.core_encoder``) names ``--encoder``, that both embed answers
   have that encoder's width and carry the same ``encoder`` value, then prints the precision and,
   with ``--baseline``, the difference. Exit 1 when a check fails.
-* ``switch`` recreates ``db-migrate`` and ``api-py`` under ``docker compose -p NAME`` with the other
-  value of ``OP_CORE_ENCODER``, expects the refusal sentence, runs
-  ``python -m scripts.opensearch.migrate --step core-indexes``, restarts ``api-py``, ingests 20 photos
-  and checks ``GET /`` names the new encoder. Every wait has a deadline.
+* ``switch`` ingests 20 photos, recreates ``api-py`` under ``docker compose -p NAME`` with the other
+  value of ``OP_CORE_ENCODER`` and expects the refused start (``core`` holds photos of the other
+  encoder), starts it again with the old value, erases those photos through
+  ``DELETE /query/image/{image_id}``, starts it with the new value, ingests the 20 photos and
+  checks ``GET /`` names the new encoder. Every wait has a deadline.
 
 The script talks HTTP and the docker command line only and imports nothing from ``src/``.
 """
@@ -49,7 +50,7 @@ MIN_PHOTOS_PER_CATEGORY = 20
 TOP_K = 10
 SWITCH_PHOTOS = 20
 WIDTHS = {'pe': 1024, 'mobileclip': 512}
-REFUSAL = 'the core indexes hold vectors of'
+REFUSAL = 'holds vectors of'
 READY_DEADLINE_S = 300.0
 COMPOSE_STEP_TIMEOUT_S = 900
 
@@ -104,8 +105,14 @@ def photo_path(dataset: Path, name: str) -> Path:
     raise CheckError(msg)
 
 
-def ingest(client: httpx.Client, dataset: Path, names: Sequence[str]) -> int:
-    """Ingest the named photos through ``/ingest/batch``; returns how many it answered for."""
+def ingest(
+    client: httpx.Client,
+    dataset: Path,
+    names: Sequence[str],
+    image_ids: list[str] | None = None,
+) -> int:
+    """Ingest the named photos through ``/ingest/batch``; returns how many it answered for and
+    appends the image ids it was given to ``image_ids``."""
     done = 0
     for i in range(0, len(names), BATCH):
         group = names[i : i + BATCH]
@@ -126,7 +133,10 @@ def ingest(client: httpx.Client, dataset: Path, names: Sequence[str]) -> int:
             data={'image_paths': json.dumps(list(group)), 'skip_duplicates': 'true'},
         )
         resp.raise_for_status()
-        done += len(resp.json().get('results', group))
+        results = resp.json().get('results', group)
+        done += len(results)
+        if image_ids is not None:
+            image_ids.extend(r['image_id'] for r in results if r.get('image_id'))
     return done
 
 
@@ -223,45 +233,28 @@ def switch(
     wait_ready: Callable[[httpx.Client], None] | None = None,
 ) -> list[str]:
     """Switch the stack to ``to``; returns the failed checks (empty = the switch behaved)."""
-    env = {'OP_CORE_ENCODER': to}
+    current = next(name for name in WIDTHS if name != to)
+    wait = wait_ready or _wait_ready
     failed: list[str] = []
-    refused = run(
-        [
-            *compose,
-            'up',
-            '--no-deps',
-            '--force-recreate',
-            '--abort-on-container-exit',
-            'db-migrate',
-        ],
-        env,
-    )
+    names = sorted(load_truth(dataset / 'coco_gt.json'))[:SWITCH_PHOTOS]
+    ids: list[str] = []
+    ingest(client, dataset, names, ids)
+    start = [*compose, 'up', '--no-deps', '--force-recreate']
+    refused = run([*start, '--abort-on-container-exit', 'api-py'], {'OP_CORE_ENCODER': to})
     if refused.returncode == 0 or REFUSAL not in refused.stdout + refused.stderr:
-        failed.append('db-migrate did not refuse with the core index sentence')
-    step = run(
-        [
-            *compose,
-            'run',
-            '--rm',
-            '--no-deps',
-            'db-migrate',
-            'python',
-            '-m',
-            'scripts.opensearch.migrate',
-            '--step',
-            'core-indexes',
-        ],
-        env,
-    )
-    if step.returncode != 0:
-        failed.append(f'the core-indexes step failed: {step.stderr.strip()[-300:]}')
+        failed.append('api-py did not refuse to start with photos of the other encoder')
+    back = run([*start, '-d', 'api-py'], {'OP_CORE_ENCODER': current})
+    if back.returncode != 0:
+        failed.append(f'api-py did not start again: {back.stderr.strip()[-300:]}')
         return failed
-    up = run([*compose, 'up', '-d', '--no-deps', '--force-recreate', 'api-py'], env)
+    wait(client)
+    for image_id in ids:
+        client.delete(f'/query/image/{image_id}').raise_for_status()
+    up = run([*start, '-d', 'api-py'], {'OP_CORE_ENCODER': to})
     if up.returncode != 0:
         failed.append(f'api-py did not start: {up.stderr.strip()[-300:]}')
         return failed
-    (wait_ready or _wait_ready)(client)
-    names = sorted(load_truth(dataset / 'coco_gt.json'))[:SWITCH_PHOTOS]
+    wait(client)
     ingest(client, dataset, names)
     named = core_encoder_named(client)
     if named != to:

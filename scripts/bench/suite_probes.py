@@ -1,7 +1,7 @@
 """Host and stack probes for the baseline suite: processes, GPU gauges, CPU, Triton, environment.
 
 Everything here reads the machine or the running stack (``docker``, ``nvidia-smi``, cgroup
-files, Triton and OpenSearch HTTP) and returns plain data; the arithmetic lives in
+files, Triton HTTP) and returns plain data; the arithmetic lives in
 ``suite_lib.py`` and the measurement phases in ``suite_ingest.py`` and ``suite_phases.py``.
 """
 
@@ -125,7 +125,7 @@ PYTHON_API = 'api-py'
 FRONT = 'api'
 API_CPU_CONTAINERS = (PYTHON_API, FRONT, 'triton')
 
-BACKGROUND = (PYTHON_API, FRONT, 'vlm-worker', 'opensearch', 'detection-worker', 'cluster-refresh')
+BACKGROUND = (PYTHON_API, FRONT, 'vlm-worker', 'detection-worker', 'cluster-refresh')
 
 
 def container_cpu_s(project: str, services: Sequence[str] = API_CPU_CONTAINERS) -> dict[str, float]:
@@ -295,7 +295,6 @@ def phase_env(args: argparse.Namespace, client: httpx.Client) -> dict[str, Any]:
             'stack_version': client.get(f'{args.api_url}/health').json().get('version'),
             'triton_server': client.get(f'{args.triton_url}/v2').json().get('version'),
             'tensorrt_runtime_lib': trt,
-            'opensearch': client.get(args.opensearch_url).json().get('version', {}).get('number'),
             'containers': images,
         },
         'dataset': {

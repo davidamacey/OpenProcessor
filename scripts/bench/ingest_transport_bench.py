@@ -1,7 +1,7 @@
 """Transport-only comparison for the gRPC ingest decision (#263; decision protocol in
 docs/PERFORMANCE.md, "Ingest transports").
 
-No pipeline, no GPU, no OpenSearch. A server process reads the bytes of each image, computes the
+No pipeline, no GPU, no database. A server process reads the bytes of each image, computes the
 SHA-256 the real route computes first, and returns a fixed-shape result like a
 ``BatchIngestResponse``. A client in a separate process sends the real bytes of an image
 directory at a fixed client concurrency. Contenders:

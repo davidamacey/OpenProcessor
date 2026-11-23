@@ -674,7 +674,7 @@ async def _serve_partition(docs: list[dict[str, Any]]) -> int:
             params={},
             members=members,
         )
-        # A re-seed (--wipe clears OpenSearch, not PostgreSQL) replaces the serving partition.
+        # A re-seed replaces the serving partition.
         current = await get_activation(
             session,
             project=project,

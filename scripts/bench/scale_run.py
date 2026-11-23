@@ -3,10 +3,10 @@
 Starts ``POST /curation/projects/{p}/ingest/bulk`` for a folder, polls progress every 15 s
 (ingested / processed / img/s recent and cumulative), cancels once at a fraction of the TRUE
 final total (the folder preview's file count, not the growing discovery count), resumes by
-starting the same source again, and samples GPU, host, container and OpenSearch state every
+starting the same source again, and samples GPU, host and container state every
 30 s. It writes ``<out>/<label>.jsonl`` (time series) and ``<out>/<label>.md`` (a table shaped
 for docs/PERFORMANCE.md). It only reads the stack: HTTP to the API, ``nvidia-smi``,
-``docker stats --no-stream``, ``docker exec <opensearch> curl`` and ``docker logs``.
+``docker stats --no-stream`` and ``docker logs``.
 
     .venv/bin/python scripts/bench/scale_run.py --api http://127.0.0.1:4603 \\
         --project coco-100k --folder /data/bench/images --label coco-100k \\
@@ -104,9 +104,6 @@ def summarize(
         'peak_gpu_mem_mib': _peak(samples, 'gpu_mem_mib'),
         'peak_host_cpu_pct': _peak(samples, 'host_cpu_pct'),
         'peak_host_mem_gb': _peak(samples, 'host_mem_used_gb'),
-        'peak_os_heap_pct': _peak(samples, 'os_heap_pct'),
-        'peak_os_segments': _peak(samples, 'os_segments'),
-        'os_store_bytes': _peak(samples, 'os_store_bytes'),
         'io_some_stall_s': _stall_delta(samples, 'io_some_stall_s'),
         'io_full_stall_s': _stall_delta(samples, 'io_full_stall_s'),
     }
@@ -133,14 +130,10 @@ def render_markdown(
         ('Peak GPU util / mem', f'{s["peak_gpu_util"]:.0f} % / {s["peak_gpu_mem_mib"]:.0f} MiB'),
         ('Peak host CPU / mem', f'{s["peak_host_cpu_pct"]:.0f} % / {s["peak_host_mem_gb"]:.1f} GB'),
         (
-            'OpenSearch peak heap / segments',
-            f'{s["peak_os_heap_pct"]:.0f} % / {s["peak_os_segments"]:.0f}',
-        ),
-        (
             'Cluster pass',
             f'{cluster_pass_s:.0f} s' if cluster_pass_s is not None else 'not recorded',
         ),
-        ('Index size on disk', _gib(db_bytes if db_bytes is not None else s['os_store_bytes'])),
+        ('Database size', _gib(db_bytes) if db_bytes is not None else 'not recorded'),
     ]
     out = [f'### {label}', '', '| Measure | Value |', '|---|---|']
     out += [f'| {k} | {v} |' for k, v in rows]
@@ -168,14 +161,6 @@ def _run(cmd: list[str], timeout: float = 60) -> str:
         return ''
 
 
-def _os_get(container: str, path: str) -> Any:
-    out = _run(['docker', 'exec', container, 'curl', '-s', f'localhost:9200/{path}'])
-    try:
-        return json.loads(out)
-    except ValueError:
-        return None
-
-
 def _cpu_pct(prev: tuple[int, int] | None) -> tuple[float, tuple[int, int]]:
     fields = [int(x) for x in Path('/proc/stat').read_text().splitlines()[0].split()[1:]]
     cur = (sum(fields), fields[3] + fields[4])
@@ -193,30 +178,6 @@ def _mem_used_gb() -> float:
     return (kv['MemTotal'] - kv['MemAvailable']) / 1024**2
 
 
-_COUNTER_FIELDS = (
-    ('merges', 'total', 'merge_total'),
-    ('merges', 'total_time_in_millis', 'merge_time_ms'),
-    ('merges', 'total_size_in_bytes', 'merge_bytes'),
-    ('refresh', 'total', 'refresh_total'),
-    ('flush', 'total', 'flush_total'),
-    ('flush', 'total_time_in_millis', 'flush_time_ms'),
-)
-
-
-def merge_counters(stats: dict[str, Any]) -> dict[str, int]:
-    """Cumulative merge/refresh/flush totals summed over the nodes of a ``_nodes/stats/indices`` reply."""
-    out = {name: 0 for _, _, name in _COUNTER_FIELDS}
-    for node in (stats.get('nodes') or {}).values():
-        indices = node.get('indices', {})
-        for group, key, name in _COUNTER_FIELDS:
-            out[name] += int(indices.get(group, {}).get(key) or 0)
-    return out
-
-
-def counter_delta(before: dict[str, int], after: dict[str, int]) -> dict[str, int]:
-    return {k: after[k] - before[k] for k in after}
-
-
 def io_stall_fields(path: Path = PRESSURE_IO) -> dict[str, float]:
     """Cumulative host IO stall seconds, so a window's stall is the difference of two samples."""
     some, full = pressure_io(path)
@@ -224,7 +185,7 @@ def io_stall_fields(path: Path = PRESSURE_IO) -> dict[str, float]:
 
 
 def take_sample(
-    project: str, os_container: str, prefix: str, cpu_prev: tuple[int, int] | None
+    prefix: str, cpu_prev: tuple[int, int] | None
 ) -> tuple[dict[str, Any], tuple[int, int]]:
     gpu = _run(
         [
@@ -244,13 +205,6 @@ def take_sample(
             continue
         if d.get('Name', '').startswith(prefix):
             containers[d['Name']] = {'cpu': d.get('CPUPerc'), 'mem': d.get('MemUsage')}
-    idx = _os_get(os_container, '_cat/indices?format=json&bytes=b') or []
-    mine = [i for i in idx if f'{project}__' in i.get('index', '')]
-    seg = _os_get(os_container, '_cat/segments?format=json') or []
-    mine_names = {i['index'] for i in mine}
-    jvm = _os_get(os_container, '_nodes/stats/jvm,indices') or {}
-    node: dict[str, Any] = next(iter(jvm.get('nodes', {}).values()), {})
-    merges = node.get('indices', {}).get('merges', {})
     sample = {
         't': time.time(),
         'gpu_util': [int(r[1]) for r in rows],
@@ -259,25 +213,14 @@ def take_sample(
         'host_mem_used_gb': _mem_used_gb(),
         **io_stall_fields(),
         'containers': containers,
-        'os_store_bytes': sum(int(i.get('store.size') or 0) for i in mine),
-        'os_docs': sum(int(i.get('docs.count') or 0) for i in mine),
-        'os_segments': sum(1 for s in seg if s.get('index') in mine_names),
-        'os_merges_current': merges.get('current'),
-        'os_merges_total': merges.get('total'),
-        'os_heap_pct': node.get('jvm', {}).get('mem', {}).get('heap_used_percent'),
     }
     return sample, cpu_now
 
 
 class Sampler(threading.Thread):
-    def __init__(self, path: Path, project: str, os_container: str, prefix: str, every: float):
+    def __init__(self, path: Path, prefix: str, every: float):
         super().__init__(daemon=True)
-        self.path, self.project, self.os_container, self.prefix = (
-            path,
-            project,
-            os_container,
-            prefix,
-        )
+        self.path, self.prefix = path, prefix
         self.every, self._stop_evt = every, threading.Event()
         self.samples: list[dict[str, Any]] = []
 
@@ -285,7 +228,7 @@ class Sampler(threading.Thread):
         prev = None
         with self.path.open('a') as fh:
             while not self._stop_evt.is_set():
-                s, prev = take_sample(self.project, self.os_container, self.prefix, prev)
+                s, prev = take_sample(self.prefix, prev)
                 self.samples.append(s)
                 fh.write(json.dumps({'kind': 'sample', **s}) + '\n')
                 fh.flush()
@@ -350,18 +293,13 @@ def drive(args: argparse.Namespace) -> int:
     total = preview_total(base, body, args.expected_total)
     stop_at = stop_count(total, args.stop_at) if args.stop_at > 0 else None
     print(f'total={total} stop_at={stop_at}', flush=True)
-    sampler = Sampler(
-        series, args.project, args.opensearch_container, args.container_prefix, SAMPLE_S
-    )
+    sampler = Sampler(series, args.container_prefix, SAMPLE_S)
     sampler.start()
     t_begin = time.time()
     legs: list[dict[str, Any]] = []
     cancelled = False
     with series.open('a') as log:
         for leg in (1, 2):
-            os_before = merge_counters(
-                _os_get(args.opensearch_container, '_nodes/stats/indices') or {}
-            )
             run = call(f'{base}/ingest/bulk', body, post=True)
             rid, t0 = run['run_id'], time.time()
             window: list[tuple[float, int]] = []
@@ -410,12 +348,6 @@ def drive(args: argparse.Namespace) -> int:
                     'ingested': int(run['progress'].get('ingested') or 0),
                     'failed': int(run['progress'].get('failed') or 0),
                     'skipped': int(run['progress'].get('skipped') or 0),
-                    'os_counters': counter_delta(
-                        os_before,
-                        merge_counters(
-                            _os_get(args.opensearch_container, '_nodes/stats/indices') or {}
-                        ),
-                    ),
                 }
             )
             if run['status'] in TERMINAL or not cancelled:
@@ -471,7 +403,6 @@ def main(argv: list[str] | None = None) -> int:
         '--expected-total', type=int, default=None, help='Real file count if the preview is partial'
     )
     p.add_argument('--baseline-img-s', type=float, default=None)
-    p.add_argument('--opensearch-container', default='opmono-opensearch')
     p.add_argument('--container-prefix', default='opmono')
     p.add_argument(
         '--cluster-container',

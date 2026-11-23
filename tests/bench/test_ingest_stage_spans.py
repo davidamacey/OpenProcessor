@@ -45,8 +45,6 @@ def test_stage_list_names_the_formerly_untimed_work() -> None:
         'triton_request',
         'whole_frame_preprocess',
         'blur',
-        'doc_build',
-        'bulk_serialize',
     } <= set(STAGES)
     assert 'resize' not in STAGES
 

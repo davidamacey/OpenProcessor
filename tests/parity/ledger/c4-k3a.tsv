@@ -277,3 +277,13 @@ tests/domain/test_nested_limit.py::test_write_just_below_the_limit_is_accepted	g
 tests/embedding_spaces/test_readers.py::test_a_configured_box_limit_below_the_bound_wins	python: tests/embedding_spaces/test_readers.py::test_the_box_limit_is_the_configured_value_and_not_lowered_by_box_spaces
 tests/embedding_spaces/test_readers.py::test_the_box_limit_falls_with_each_live_box_space	python: tests/embedding_spaces/test_readers.py::test_the_box_limit_is_the_configured_value_and_not_lowered_by_box_spaces
 tests/db/test_research_schema_matches_plan.py::test_the_default_calibration_policy_is_select_only	gone: the default calibration read policy is dropped with the core scope (ruling M20); test_triggers_functions_and_policies holds the policy list
+tests/test_replicate_items.py::test_copy_doc_keeps_fields_renames_and_renormalises	gone: the bench-only item replicator and the embedding exporter wrote and read the retired search index; deleted with it (lane K3a)
+tests/test_replicate_items.py::test_bulk_body_is_action_then_source_lines	gone: the bench-only item replicator and the embedding exporter wrote and read the retired search index; deleted with it (lane K3a)
+tests/bench/test_baseline_report.py::test_storage_summary_per_image	gone: the baseline harness no longer measures the stored size of the retired search index (lane K3a)
+tests/bench/test_suite_report.py::test_storage_ratio_to_reference	gone: the baseline harness no longer measures the stored size of the retired search index (lane K3a)
+tests/bench/test_baseline_suite.py::test_knn_fields_finds_top_level_and_nested_vectors	gone: the vector-field walk of the retired search index mapping was deleted with the storage accounting (lane K3a)
+tests/test_scale_run.py::test_merge_counters_sum_nodes_and_default_missing_to_zero	gone: the merge-counter reading of the retired search service's node stats was deleted from the scale bench (lane K3a)
+tests/test_scale_run.py::test_counter_delta_is_per_leg_difference	gone: the merge-counter reading of the retired search service's node stats was deleted from the scale bench (lane K3a)
+tests/test_opensearch_client_log_level.py::test_steady_state_poll_logs_nothing_at_info	gone: the log filter for the search client's outage lines was deleted with the client (lane K3a)
+tests/bench/test_core_encoder_check.py::test_switch_runs_refusal_step_restart_in_order	python: tests/bench/test_core_encoder_check.py::test_switch_is_refused_then_erases_the_photos_and_restarts_in_order
+tests/curation/test_router_wireup.py::test_health_reports_down_when_opensearch_unreachable	python: tests/curation/test_router_wireup.py::test_health_reports_down_when_the_database_is_unreachable

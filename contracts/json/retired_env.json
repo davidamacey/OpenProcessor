@@ -142,6 +142,14 @@
       "was": "removed: the bucketed near-duplicate scorer is gone; near duplicates are run-scoped groups configured by a near_dup_profile"
     },
     {
+      "name": "OP_DASHBOARDS_PORT",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OP_DASHBOARDS_URL",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
       "name": "OP_DATASET_IMPORTS_DIR",
       "was": "removed: an import is rows in PostgreSQL, not a directory"
     },
