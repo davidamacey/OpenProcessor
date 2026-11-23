@@ -4,7 +4,8 @@
 with no date last; ``GET {L}/timeline/photos`` serves one bucket (a month, a year, a day or ``undated``) page by page;
 ``GET {L}/timeline/locate`` says in which bucket a date or a photo sits and at which index;
 ``GET {L}/photos/{image_id}/neighbours`` gives the photo before and after one in the list it was
-opened from. Every route needs a library project (409 ``project_not_library``) and takes the library
+opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test. Every route needs a
+library project (409 ``project_not_library``) and the list routes take the library
 filter as query parameters (a FastAPI query-parameter model,
 https://fastapi.tiangolo.com/tutorial/query-param-models/).
 """
@@ -29,7 +30,8 @@ from src.schemas.curation.library_organise import (
     TimelinePhotos,
     TimelinePhotosQuery,
 )
-from src.services.library import timeline
+from src.schemas.curation.library_rules import RuleSchema
+from src.services.library import smart_albums, timeline
 from src.services.library.scope import require_library
 
 
@@ -111,3 +113,14 @@ async def get_photo_neighbours(
         raise _not_found(exc) from exc
     except ValueError as exc:
         raise _bad_request(exc) from exc
+
+
+@router.get(
+    '/library/rules/schema',
+    response_model=RuleSchema,
+    tags=['Library smart albums'],
+    dependencies=_LIBRARY,
+)
+async def get_rule_schema() -> RuleSchema:
+    """The fields a rule may test, their operators and value editors, and the limits."""
+    return smart_albums.rule_schema()

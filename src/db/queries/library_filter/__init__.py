@@ -23,10 +23,11 @@ from src.db.queries.keyset import SortKey, SortSpec, order_terms, sort_spec
 from src.db.queries.library_filter import capture, collections, location, objects, time, visibility
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import set_fields
+from src.domain.library_rules import is_forgotten
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.db.queries.keyset import Segment
@@ -138,6 +139,42 @@ def family_of_rule_field(field: str) -> LibraryFamily | None:
     )
 
 
+def rule_fields() -> dict[str, RuleFieldSpecRow]:
+    """Every served rule field by name, in the families' order: the schema the rule validator and
+    ``GET {L}/rules/schema`` read."""
+    return {row.field: row for fam in FAMILIES.values() for row in fam.rule_fields}
+
+
+def _rule_item(item: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
+    if 'group' in item:
+        return compile_rule(item['group'], scope, b)
+    field, op, value = item['field'], item['op'], item['value']
+    if is_forgotten(field, value):
+        return 'FALSE'
+    family = family_of_rule_field(field)
+    if family is None:
+        msg = f'{field}: no family serves this rule field'
+        raise ValueError(msg)
+    return family.condition(field, op, value, scope, b)
+
+
+def compile_rule(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
+    """One null-free boolean over ``photo_state s`` for a valid ``library_rule/1``: ``all`` joins its
+    entries with AND, ``any`` with OR, ``none`` is ``NOT`` of their OR. Each condition is its family's
+    ``condition`` (the SQL a filter field runs); a person condition naming only a forgotten person is
+    ``FALSE`` before any family is asked.
+
+    Raises:
+        ValueError: a field no family serves or a malformed value (a stored rule the schema no longer
+            accepts fails closed).
+    """
+    parts = [_rule_item(item, scope, b) for item in rule['rules']]
+    if rule['match'] == 'all':
+        return '(' + ' AND '.join(parts) + ')'
+    joined = '(' + ' OR '.join(parts) + ')'
+    return joined if rule['match'] == 'any' else f'NOT {joined}'
+
+
 def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     """The project, the visibility list and the families' conjuncts of ``f`` over ``photo_state s``.
 
@@ -230,6 +267,7 @@ __all__ = [
     'LibraryScope',
     'Order',
     'capped_count_sql',
+    'compile_rule',
     'exact_count_sql',
     'family_of_rule_field',
     'filter_conjuncts',
@@ -237,6 +275,7 @@ __all__ = [
     'page_sql',
     'refuse_pending',
     'row_sql',
+    'rule_fields',
     'segment_order',
     'summary_buckets_sql',
     'summary_count_sql',

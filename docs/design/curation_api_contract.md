@@ -2771,7 +2771,8 @@ every class with enough trainable crops.
 
 The gallery's wire models are written before its routes. The organise phase and every photo model
 the other phases share are in `src/schemas/curation/library_organise.py`: `LibraryFilter` (with the
-person terms), `LibrarySelection` (`image_ids` xor `filter`, never an exclusion list),
+person terms), `LibrarySelection` (`image_ids`, `filter` with its `buckets`, or both at once: the
+union of the named photos and the photos the filter keeps; at least one; never an exclusion list),
 `LibraryOpResponse`, `PhotoTile`, `PhotoDetail` (with `people`, `files` and `faces`), `LibrarySummary`,
 `TimelinePhotos`, the album, smart-album, trash, place, search and facet models, and `KeptForModels`.
 A list answer carries `next_cursor`, `total`, `total_capped` and `total_unknown`; a write that
@@ -2780,6 +2781,23 @@ integer key never appears. Every model has one example, which the frontend stubs
 `scripts/codegen/export_api_contracts.py` writes them to `contracts/openapi/library_models.json`
 (an OpenAPI document with no paths; answers with every field required, requests with defaults
 optional). Run `make contracts` after a change.
+
+## Library routes: timeline, rules, smart albums, facets
+
+Every route is under `{L}` = `/curation/projects/{project}/library` and answers `409
+project_not_library` on a workspace project. A list route takes `LibraryFilter` as query parameters
+(repeated keys for a list) and builds its photos through one builder (`src/services/library/query.py`);
+a filter field whose family has not landed answers `400`. Totals follow the totals rule: exact from
+the month summary when the filter is a visibility list only, else counted to 10,000
+(`total_capped`) or `total_unknown` when the count runs over its budget.
+
+| Method | Path | Request | Response | Errors |
+|---|---|---|---|---|
+| GET | `{L}/timeline/buckets` | `TimelineBucketsQuery` (`granularity`, `LibraryFilter`) | `TimelineBuckets` (newest first; `undated` last when it holds a photo; `revision` changes exactly when a count does) | `400` |
+| GET | `{L}/timeline/photos` | `TimelinePhotosQuery` (`bucket`, `order`, `cursor`, `limit` at most 500, `LibraryFilter`) | `TimelinePhotos` | `400` (a cursor of another order) |
+| GET | `{L}/timeline/locate` | `TimelineLocateQuery` (`date` or `image_id`, `granularity`, `LibraryFilter`) | `TimelineLocate` | `404` (a photo the list leaves out), `400` |
+| GET | `{L}/photos/{image_id}/neighbours` | `NeighboursQuery` (`context`: `timeline` or `smart_album:<id>`, `LibraryFilter`) | `PhotoNeighbours` | `404`, `400` (an unknown context) |
+| GET | `{L}/rules/schema` | | `RuleSchema` (`library_rule/1`, the served fields with `value_kind`, operators and `value_source_url`, `max_depth` 3, `max_conditions` 50) | |
 
 ## Video on the map (models)
 

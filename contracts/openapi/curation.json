@@ -37213,6 +37213,117 @@
         "title": "RowClassMapping",
         "type": "object"
       },
+      "RuleFieldSpec": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "field": "class_name",
+            "label": "Objects",
+            "operators": [
+              "contains_any",
+              "contains_all",
+              "contains_none"
+            ],
+            "value_kind": "string_list",
+            "value_source_url": "/curation/projects/holiday/library/facets?fields=class_name"
+          }
+        ],
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "operators": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operators",
+            "type": "array"
+          },
+          "value_kind": {
+            "title": "Value Kind",
+            "type": "string"
+          },
+          "value_source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Where the choices of the value come from.",
+            "title": "Value Source Url"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "value_kind",
+          "operators",
+          "value_source_url"
+        ],
+        "title": "RuleFieldSpec",
+        "type": "object"
+      },
+      "RuleSchema": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "fields": [
+              {
+                "field": "class_name",
+                "label": "Objects",
+                "operators": [
+                  "contains_any",
+                  "contains_all",
+                  "contains_none"
+                ],
+                "value_kind": "string_list",
+                "value_source_url": "/curation/projects/holiday/library/facets?fields=class_name"
+              }
+            ],
+            "max_conditions": 50,
+            "max_depth": 3,
+            "version": "library_rule/1"
+          }
+        ],
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/RuleFieldSpec"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "max_conditions": {
+            "title": "Max Conditions",
+            "type": "integer"
+          },
+          "max_depth": {
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "version": {
+            "const": "library_rule/1",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "fields",
+          "max_depth",
+          "max_conditions"
+        ],
+        "title": "RuleSchema",
+        "type": "object"
+      },
       "RunManifest": {
         "additionalProperties": true,
         "description": "The run's lineage envelope; ``promoted_to`` is ``null`` until the run is promoted.",
@@ -62568,6 +62679,50 @@
         "tags": [
           "Curation",
           "Library timeline"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/rules/schema": {
+      "get": {
+        "description": "The fields a rule may test, their operators and value editors, and the limits.",
+        "operationId": "get_rule_schema_curation_projects__project__library_rules_schema_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleSchema"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Rule Schema",
+        "tags": [
+          "Curation",
+          "Library smart albums"
         ]
       }
     },
