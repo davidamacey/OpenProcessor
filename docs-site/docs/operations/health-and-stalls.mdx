@@ -9,8 +9,8 @@ title: Health and stall reasons
 
 | Route | Use | Behavior |
 |---|---|---|
-| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or OpenSearch doesn't restart the API |
-| `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when Triton responds, every required model is `READY` in Triton, and OpenSearch responds; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
+| `GET /live` | Liveness (the `api-py` container healthcheck, k8s `livenessProbe`) | Always `{"status": "alive"}` while the event loop responds; never probes dependencies, so a degraded Triton or database doesn't restart the API |
+| `GET /ready` | Readiness (k8s `readinessProbe`, load balancer drain) | `200` with `status: "ready"` when Triton responds, every required model is `READY` in Triton, and the database and queue respond; `503` with per-service detail otherwise. Adds a best-effort memory/GPU snapshot that never gates readiness |
 | `GET /health` | Backward-compatible alias of `/ready` | |
 | `GET /health/pe_text` | PE-Core text encoder (backs semantic search) | `200` with the active backend (`onnx` / `triton` / `torch`) once warm; `503` while cold. Local to one process. `make pe-text-status` calls it |
 | `GET /metrics` | Prometheus exposition | Scraped by the monitoring profile's Prometheus alongside Triton's `:8002` metrics |
@@ -66,16 +66,16 @@ install without the curation tier is not held not-ready by the PE encoder.
 Two routes report on curation:
 
 - `GET /curation/health` is global: deployment facts only (`status`,
-  `triton`, `opensearch` reachability, `vlm`, versions, `mlflow_public_url`).
+  `triton` and database reachability, `vlm`, versions, `mlflow_public_url`).
   Use it for a screen with no project selected.
 - `GET /curation/projects/{project}/health` adds the project's own facts:
-  `project`, per-index existence, `registry` and the active `region_profile`.
+  `project`, `registry` and the active `region_profile`.
 
 | `status` | When |
 |---|---|
-| `ok` | Triton and OpenSearch reachable, the project's class registry is readable, and the active VLM is reachable |
-| `degraded` | OpenSearch is reachable but something else isn't: Triton down, or the VLM unreachable |
-| `down` | OpenSearch unreachable |
+| `ok` | Triton and the database reachable, the project's class registry is readable, and the active VLM is reachable |
+| `degraded` | The database is reachable but something else isn't: Triton down, or the VLM unreachable |
+| `down` | The database is unreachable |
 
 The `vlm` block reports the project's active endpoint (reachability,
 model, last error). A deployment with no VLM configured therefore reads

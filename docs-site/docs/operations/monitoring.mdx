@@ -7,7 +7,7 @@ import Screenshot from '@site/src/components/Screenshot';
 
 # Monitoring: Prometheus, Grafana and Loki
 
-Monitoring is opt-in. The `monitoring` compose profile starts seven
+Monitoring is opt-in. The `monitoring` compose profile starts the
 services next to the core stack; none of them changes how inference runs.
 
 ```bash
@@ -24,13 +24,12 @@ make up-monitoring
 | `alloy` | none | | Grafana Alloy: discovers the stack's containers on the Docker socket and ships their logs to Loki. |
 | `node-exporter` | none | | Host CPU, memory and load metrics. |
 | `dcgm-exporter` | none | | NVIDIA DCGM GPU metrics (utilization, memory, power, temperature). It reads every GPU on the host. |
-| `opensearch-dashboards` | 4608 | `OPENSEARCH_DASHBOARDS_PORT` | Browse the OpenSearch indexes (see below). |
 
 :::warning[Change the Grafana admin password]
 Grafana's admin password is set by `GF_SECURITY_ADMIN_PASSWORD` in
 `docker-compose.yml`. Override it before anyone else can reach port 4605,
-and keep every monitoring port off the public internet: Prometheus, Loki
-and OpenSearch Dashboards run without authentication, like the API.
+and keep every monitoring port off the public internet: Prometheus and Loki
+run without authentication, like the API.
 :::
 
 ## Prometheus targets
@@ -128,10 +127,10 @@ Panels only move while the API is serving requests; an idle stack shows
 flat lines. To add a dashboard, drop its JSON into
 `monitoring/dashboards/` and restart Grafana.
 
-:::note[No rule for model readiness or OpenSearch status]
+:::note[No rule for model readiness]
 The shipped Triton does not export `nv_model_ready_state` or
-`nv_gpu_temperature`, and no OpenSearch exporter ships with the stack, so there
-is no rule on per-model readiness or on OpenSearch cluster status. Use
+`nv_gpu_temperature`, so there
+is no rule on per-model readiness. Use
 `GET /models/` (below) for model readiness and the GPUs dashboard (DCGM) for
 temperature; the Grafana temperature rule reads `DCGM_FI_DEV_GPU_TEMP`. An
 offline test checks that every metric an alert rule or dashboard panel reads
@@ -167,10 +166,10 @@ shipping, run `curl -s localhost:4606/loki/api/v1/label/container/values`.
 
 These `op_*` series feed the Overview, Ingest and API dashboards. Counters and
 histograms are emitted where the work happens (API or worker container).
-Snapshot gauges are sampled from OpenSearch every `OP_METRICS_REFRESH_INTERVAL_S`
+Snapshot gauges are sampled from the database every `OP_METRICS_REFRESH_INTERVAL_S`
 seconds (default 30, `0` disables) by the API; one API worker per interval does
 the queries and the gauges use `multiprocess_mode='livemostrecent'`, so a scrape
-shows the latest value rather than a sum. A failed OpenSearch read leaves the
+shows the latest value rather than a sum. A failed read leaves the
 previous value in place.
 
 | Metric | Type | Labels | Meaning |
@@ -201,28 +200,10 @@ configured VLM model id.
 **Not emitted.** There is no `ingest` value for `op_queue_depth` because ingest is
 a synchronous request with no persisted backlog. The summaries hold no embedding
 state and no waiting time, so there is no `embed` queue, no embedding-state gauge and
-no oldest-waiting-item gauge, and the per-project OpenSearch shard and store gauges are
-gone with the per-project indexes. `op_plan_cost_units_total`
+no oldest-waiting-item gauge. `op_plan_cost_units_total`
 (proposed in the tracking issue) is not defined: OpenProcessor has no plan or
 cost-unit accounting for requests to count, and an always-zero series would
 mislead.
-
-## OpenSearch Dashboards
-
-OpenSearch Dashboards (port 4608) is in the same profile. Its **Index
-Management** page lists the curation indexes with document counts and
-sizes, and **Discover** can browse them once you add an index pattern. Each
-project owns its own set, named `op_prj_<slug>__<role>` (`images`, `items`,
-`classes`, `labels_confirmed`, `umap_state`, `configs`), next to the global
-`op_projects` and `op_global_configs` indexes. Every project adds shards, so
-watch the shard count against the heap budget (see
-[OpenSearch heap sizing](../getting-started/installer.mdx#opensearch-heap-sizing)).
-
-<Screenshot
-  name="backend-opensearch-indices.png"
-  alt="OpenSearch Dashboards index management listing the op_ curation indexes with document counts and sizes"
-  caption="OpenSearch Dashboards index management on a public-sample-data stack"
-/>
 
 ## Resource links
 
@@ -236,19 +217,19 @@ reachable}`.
   no web fonts), so they work offline. A proxy in front of the API must
   forward `/docs`, `/redoc`, `/openapi.json`, `/docs/oauth2-redirect` and
   `/docs-assets/` at the root, because the pages request them by absolute path.
-- `kind: service` (`grafana`, `prometheus`, `opensearch_dashboards`, `mlflow`): the URL rule, in order:
-  1. `OP_GRAFANA_URL`, `OP_PROMETHEUS_URL`, `OP_DASHBOARDS_URL`
+- `kind: service` (`grafana`, `prometheus`, `mlflow`): the URL rule, in order:
+  1. `OP_GRAFANA_URL`, `OP_PROMETHEUS_URL`
      or `OP_MLFLOW_PUBLIC_URL`, served
      verbatim. Use these behind a reverse proxy or a DNS name.
   2. With `OP_GATEWAY_SUBPATHS=true` (see [Gateway mode](#gateway-mode-one-port)),
-     the path-relative `/grafana/`, `/prometheus/`, `/dashboards/` and `/mlflow/`.
+     the path-relative `/grafana/`, `/prometheus/` and `/mlflow/`.
      A port of `0` still hides the link.
   3. Otherwise `<scheme>://<host the client used>:<service port>`. The host
      comes from `X-Forwarded-Host` (first value) or `Host`, the scheme from
      `X-Forwarded-Proto` or the connection. A LAN client opening
      `http://192.0.2.10:5184` gets `http://192.0.2.10:<port>`, never
      `localhost`. The ports are `OP_GRAFANA_PORT` (4605), `OP_PROMETHEUS_PORT`
-     (4604), `OP_DASHBOARDS_PORT` (4608), and `OP_MLFLOW_PORT` (4609); `0` disables.
+     (4604), and `OP_MLFLOW_PORT` (4609); `0` disables.
      `make dev-up` passes the stack's own `*_PORT` values.
   4. No request context, or port `0`: `url: null`, `status: not_configured`.
 - The MLflow run link (`mlflow_run_url` on train status and manifest, and
@@ -260,11 +241,11 @@ reachable}`.
   off).
 
 For LAN clients the server must allow inbound TCP on every published service
-port you want linked (Grafana 4605, Prometheus 4604, Dashboards 4608, MLflow
+port you want linked (Grafana 4605, Prometheus 4604, MLflow
 4609, plus 4602 and 4610 for the raw metrics), and the UI ports must not be
 bound to `127.0.0.1`, or the browser cannot connect. Set `OP_UI_BIND_ADDRESS=0.0.0.0`
-(or a LAN IP) to open only those four UIs; it defaults to `OP_BIND_ADDRESS`, and
-DCGM, Loki, Triton metrics, OpenSearch and the model APIs stay on `OP_BIND_ADDRESS`.
+(or a LAN IP) to open only those three UIs; it defaults to `OP_BIND_ADDRESS`, and
+DCGM, Loki, Triton metrics and the model APIs stay on `OP_BIND_ADDRESS`.
 The resource-link host is derived from the request host the browser used, with the
 port from the published port. Security: Grafana ships `admin`/`admin` (set
 `GF_SECURITY_ADMIN_PASSWORD` before exposing it); MLflow and Prometheus have no auth. Behind a single-origin reverse
@@ -283,8 +264,8 @@ GF_SECURITY_ADMIN_PASSWORD=<not admin>
 OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0   # the gateway; leave OP_UI_BIND_ADDRESS unset
 ```
 
-One switch does everything: compose starts Grafana, Prometheus and OpenSearch
-Dashboards serving from their sub-path, Cropwright's nginx adds the routes, and
+One switch does everything: compose starts Grafana and Prometheus
+serving from their sub-path, Cropwright's nginx adds the routes, and
 the API serves the path-relative links. MLflow keeps its own root (the gateway
 strips `/mlflow`) so the trainer's in-network tracking URI is unchanged, and the
 gateway sends MLflow its own service name as `Host`, so its allowed-hosts guard
@@ -292,12 +273,12 @@ passes whatever name or address the browser used. nginx forwards `Host` and
 `X-Forwarded-Host` (with the port) and `X-Forwarded-Proto` on every proxied
 location; Grafana Live (`/grafana/api/live/`) is upgraded to a websocket.
 
-Fail closed: with the switch on, the four UI services refuse to start if
+Fail closed: with the switch on, the UI services refuse to start if
 `OP_UI_BIND_ADDRESS` / `OP_BIND_ADDRESS` publish them beyond loopback, and
 Grafana refuses the default or an empty `GF_SECURITY_ADMIN_PASSWORD`. Prometheus
 and MLflow have no login: anyone who reaches the gateway port reaches them (see
 `SECURITY.md`). The gateway only proxies to bare compose service names
-(`GRAFANA_UPSTREAM`, `PROMETHEUS_UPSTREAM`, `DASHBOARDS_UPSTREAM`,
+(`GRAFANA_UPSTREAM`, `PROMETHEUS_UPSTREAM` and
 `MLFLOW_UPSTREAM` override the defaults; an IP, dotted name or path is refused).
 
 ### Link audit
@@ -309,7 +290,6 @@ and MLflow have no login: anyone who reaches the gateway port reaches them (see
 | OpenAPI JSON | `/openapi.json` | |
 | Grafana | `/grafana/` | `GF_SERVER_SERVE_FROM_SUB_PATH`; websocket on `/grafana/api/live/`; login required |
 | Prometheus | `/prometheus/` | `--web.external-url` and `--web.route-prefix` `/prometheus/`; no auth |
-| OpenSearch Dashboards | `/dashboards/` | `server.basePath` and `server.rewriteBasePath`; no auth |
 | MLflow | `/mlflow/` | Prefix stripped by the gateway; run links are `/mlflow/#/experiments/<id>/runs/<run>`; no auth |
 | Triton metrics, DCGM | not routed | Stay on their own loopback ports; no resource link when `OP_*_PORT` is 0 |
 

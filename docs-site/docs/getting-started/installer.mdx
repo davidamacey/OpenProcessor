@@ -27,13 +27,13 @@ The installer then:
    the `full` Triton profile only for a card with 40 GB or more free (see
    [GPU sizing](../deployment/gpu-sizing.mdx));
 3. writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image
-   digests from `images.lock`, the GPU plan and the OpenSearch heap. It never
+   digests from `images.lock`, and the GPU plan. It never
    changes a value you set yourself;
 4. pulls the images and checks each digest against `images.lock`;
 5. exports the TensorRT engines inside the containers (engines already on disk
    that Triton loads are kept, not rebuilt), starts everything and runs a health
    check;
-6. prints a summary with the URLs, the OpenSearch heap, the
+6. prints a summary with the URLs, the
    security note and the management commands.
 
 **Needs:** Linux, Docker with Compose v2, an NVIDIA GPU with the NVIDIA
@@ -47,7 +47,7 @@ Not sure which tiers to pick? See [Choose your path](./choose-your-path.mdx).
 
 | Tier | What you get | Extra images | Needs |
 |---|---|---|---|
-| `core` | Triton, the API (port 4603), OpenSearch | ~42 GB | ~16 GB VRAM (`--profile minimal` for 6-8 GB cards, `small` for 12 GB cards) |
+| `core` | Triton, the API (port 4603), PostgreSQL, Valkey | ~42 GB | ~16 GB VRAM (`--profile minimal` for 6-8 GB cards, `small` for 12 GB cards) |
 | `curation` | curation workers, PE-Core embeddings, evaluator | + ~0.3 GB | + ~2 GB VRAM; implies `core` |
 | `segmenter` | SAM 3 segmenter | + ~8 GB | 2-8 GB VRAM; a HuggingFace token with SAM 3 access (gated); implies `curation` |
 | `vlm` | local vLLM serving a model from the VLM catalog | + ~19 GB | ~23 GB VRAM for the default; implies `curation` |
@@ -145,12 +145,6 @@ remote endpoints:
 holds the GPUs, pauses the workers, rewrites the `VLM_*` keys in `.env` (restoring them if
 anything fails), recreates the container, waits until the new model is
 served and probes it. See [VLM selection](../guides/vlm-selection.mdx).
-
-## OpenSearch heap sizing
-
-The installer sets `OPENSEARCH_HEAP` to half of host RAM (2 to 30 GB) and never
-overwrites a value you set. The table and the kernel setting are on
-[Memory, disk and storage](../deployment/sizing-and-storage.mdx#opensearch-heap).
 
 ## Upgrade, repair, rollback, uninstall
 

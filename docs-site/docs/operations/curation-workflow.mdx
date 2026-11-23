@@ -21,8 +21,7 @@ switch off.
    Without `pe_image_encoder` and `pe_crop_encoder`, ingest writes no `pe_embedding`, and
    semantic search, near-duplicate detection and clustering have nothing
    to work on.
-2. OpenSearch indexes are created automatically, per project, when the
-   project is created.
+2. The project's tables need no setup: its data is rows in PostgreSQL.
 3. You bring the models: an item detector (a stock COCO YOLO works to
    start), and optionally a VLM, a region detector and a segmenter. See
    [Models you must supply](#models-you-must-supply).

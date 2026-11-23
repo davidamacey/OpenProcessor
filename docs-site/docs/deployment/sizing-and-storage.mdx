@@ -9,43 +9,13 @@ What the installer sizes for you, what it only checks, and what stays your call.
 
 ## Database storage must be solid-state
 
-PostgreSQL, OpenSearch and Valkey data belong on SSD or NVMe. Set `OP_DATA_DIR` in `.env` to a
+PostgreSQL and Valkey data belong on SSD or NVMe. Set `OP_DATA_DIR` in `.env` to a
 directory there; the installer and `./openprocessor status` warn when the data sits on a rotating
 disk. Details and the move procedure: [Storage and sizing](../operations/storage.mdx#put-the-databases-on-ssd-or-nvme-op_data_dir).
 
-## OpenSearch heap
-
-The installer sets `OPENSEARCH_HEAP` to half of host RAM, never below 2 GB and
-never above 30 GB (the JVM's compressed-pointer limit is about 31 GB). Minimum
-and maximum heap are equal (`-Xms` equals `-Xmx`), memory is locked
-(`bootstrap.memory_lock`, `memlock` unlimited) and the file limit is 65536.
-
-| Host RAM | Heap |
-|---|---|
-| under 6 GiB | 2g |
-| 8 GiB | 4g |
-| 16 GiB | 8g |
-| 32 GiB | 16g |
-| 60 GiB and up | 30g (cap) |
-
-A heap you set in `.env` is never overwritten. A project adds no OpenSearch index, so the
-heap serves the core search indexes only (visual search and the stored core routes). To change
-it, edit `OPENSEARCH_HEAP` and run `./openprocessor restart opensearch`.
-
-### Host kernel setting
-
-OpenSearch needs `vm.max_map_count` of at least 262144. The installer warns when
-it is lower, with the fix:
-
-```bash
-sudo sysctl -w vm.max_map_count=262144
-echo 'vm.max_map_count=262144' | sudo tee /etc/sysctl.d/99-openprocessor.conf
-```
-
 ## Container memory
 
-Every service has a `mem_reservation` (a soft floor, never a kill limit);
-OpenSearch reserves its heap size. Hard memory limits are not set because model
+Every service has a `mem_reservation` (a soft floor, never a kill limit). Hard memory limits are not set because model
 servers pin host memory unpredictably; set them in a compose override if you
 share the host. Typical reservations: Triton 4 GB, trainer 8 GB, VLM 8 GB,
 segmenter 4 GB, API 2 GB, workers 0.5 to 2 GB.
@@ -58,14 +28,7 @@ see [GPU sizing](./gpu-sizing.mdx) and the plan it prints.
 - The installer checks free space on the install filesystem and on Docker's data
   root before pulling images (about 47 GB for core, about 126 GB for every tier,
   plus 20 GB headroom) and stops unless `--force`.
-- OpenSearch keeps its default disk watermarks (85% low, 90% high, 95%
-  flood-stage, which makes indexes read-only). Keep the volume under 80% full.
-- New projects store vectors on the Lucene k-NN engine. For the same 12,803 items the items
-  index measured 56 MiB on Lucene against 108 MiB on faiss: about 4.5 KiB per item against
-  8.6 KiB, whole documents included (`docs/PERFORMANCE.md`, "Lucene engine and
-  `ef_construction` 128 on the product stack"). A project created on an older build keeps
-  its faiss fields, so size it at the faiss figure. Source images are not in OpenSearch
-  and usually dominate the total.
+- Source images are not in the database and usually dominate the total.
 - To estimate disk for a large folder before you ingest it, follow the disk estimate in
   [Ingest a large folder](../guides/ingest-large-folder.mdx).
 - Every container rotates its logs (`json-file`, 10 MB by 5 files).
@@ -74,7 +37,7 @@ see [GPU sizing](./gpu-sizing.mdx) and the plan it prints.
 
 | Data | Location |
 |---|---|
-| OpenSearch indexes | named volume `opensearch_data` |
+| Records, vectors, recognised text | PostgreSQL, named volume `openprocessor-pg` |
 | Project state, jobs | named volumes `openprocessor-state`, `openprocessor-jobs` |
 | Uploaded originals | named volume `openprocessor-store` (the landing folder is inside it) |
 | MLflow | named volume `mlflow_data` |
@@ -82,7 +45,7 @@ see [GPU sizing](./gpu-sizing.mdx) and the plan it prints.
 | Images, exports, models, caches | the install directory (`data/`, `models/`, `cache/`) |
 
 `./openprocessor upgrade` backs up release files, `.env` and state to
-`backups/<UTC timestamp>/` first; it does not copy the OpenSearch volume or `data/`.
+`backups/<UTC timestamp>/` first; it does not copy the database volume or `data/`.
 [Upgrade, repair and back up](../operations/upgrade-and-backup.mdx) has the
 volume backup and restore commands and the full table of what lives where. Prune old
 `backups/` and `exports/` directories by age.

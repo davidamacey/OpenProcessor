@@ -112,7 +112,6 @@ creating missing items, under a lease.
 | Content claim held by another image | `duplicate` of the holder (`incomplete_write` if the holder is not whole) |
 | Group 1: pool timeout | the request fails 503, nothing stored |
 | Group 2 or 3: the same | stored photos keep `success`; that group and the rest answer `failed` / `database_busy` |
-| OpenSearch write fails | `failed` (`bulk_index`) |
 | Publish fails | the request fails; documents and claims stay |
 
 In a bulk run (`src/services/curation/bulk_ingest/`) the transient kinds (`engine_unavailable`,

@@ -11,7 +11,7 @@ cp .env.example .env   # run from frontend/; point PUBLIC_TRITON_API_URL at your
 npm run dev              # http://localhost:5173
 ```
 
-A running OpenProcessor backend (OpenSearch + the curation API, served
+A running OpenProcessor backend (PostgreSQL + the curation API, served
 under `PUBLIC_API_PREFIX`) is required for the app to do anything useful —
 there is no local database or mock-data mode.
 

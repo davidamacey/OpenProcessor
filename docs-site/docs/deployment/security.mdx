@@ -43,8 +43,7 @@ checked after symlink resolution.
 ## Projects are not a security boundary
 
 Projects keep datasets apart so one project's queries and writes can't
-reach another's indexes (the OpenSearch client refuses a request that names
-an index outside the bound project). They do not add access control: anyone
+reach another's data (row-level security limits a database transaction to its own project). They do not add access control: anyone
 who can reach the API can read, write and delete any project.
 
 ## VLM endpoints and server-side requests
@@ -79,11 +78,11 @@ Pass `--local-only` to keep everything on 127.0.0.1.
   `--local-only` always wins; `--bind 0.0.0.0` leaves Cropwright on all interfaces. A non-loopback address
   asks you to type `expose` (unattended: `OP_ALLOW_PUBLIC_BIND=1`). A re-run keeps the Cropwright bind you
   chose last time.
-- `OP_UI_BIND_ADDRESS` (in `.env`, defaults to `OP_BIND_ADDRESS`) publishes only Grafana, Prometheus,
-  OpenSearch Dashboards and MLflow on another address, so LAN browsers can follow resource links while the
+- `OP_UI_BIND_ADDRESS` (in `.env`, defaults to `OP_BIND_ADDRESS`) publishes only Grafana, Prometheus
+  and MLflow on another address, so LAN browsers can follow resource links while the
   datastore and model APIs stay local. Change `GF_SECURITY_ADMIN_PASSWORD` first; MLflow and Prometheus have
-  no auth. `OP_GATEWAY_SUBPATHS=true` (with the `cropwright` profile) instead serves the four monitoring UIs
-  under `/grafana/`, `/prometheus/`, `/dashboards/` and `/mlflow/` on Cropwright's one port, so they can stay
+  no auth. `OP_GATEWAY_SUBPATHS=true` (with the `cropwright` profile) instead serves the three monitoring UIs
+  under `/grafana/`, `/prometheus/` and `/mlflow/` on Cropwright's one port, so they can stay
   on loopback; it needs a non-default `GF_SECURITY_ADMIN_PASSWORD`.
 - Cropwright's nginx reaches the API over the Docker network, so LAN browsers never need the API port. The
   UI can reach every route above: use it only on a network you trust, never port-forward any OpenProcessor
@@ -96,9 +95,6 @@ origin as the files they cover.
 
 - **Grafana** (monitoring profile) ships with `admin` / `admin`. Change
   it before anyone else can reach it.
-- **OpenSearch** and **OpenSearch Dashboards** run with the security
-  plugin disabled (a development default). Enable it before any
-  production or multi-tenant deployment.
 - **`alloy`** (monitoring profile) mounts the Docker socket to tail every
   container's logs.
 

@@ -31,7 +31,7 @@ installed directory `update` is the same as `upgrade`.
    upgrade restarts the services.
 3. Take a data backup if the data matters (see [Back up your data](#back-up-your-data)).
    The upgrade backs up release files and `.env`; it does not copy the
-   OpenSearch volume or `data/`.
+   database volume or `data/`.
 
 ## Release-specific steps
 
@@ -181,7 +181,7 @@ It restores the newest backup of a **different version** than the one
 installed and re-pins that version's images. Backups made by a same-version
 re-run or a repair are skipped. The files it replaces are kept in
 `.install/rollback-undo/`. Rollback restores release files and `.env`; it does
-not restore OpenSearch data. It restarts the stack unless you add `--no-start`; if the Triton image changed,
+not restore database data. It restarts the stack unless you add `--no-start`; if the Triton image changed,
 rebuild engines with `./openprocessor models install`. If you also need the data from before the
 upgrade, restore your data backup (below).
 
@@ -201,7 +201,7 @@ upgrade you may want to undo.
 | Release files, scripts, compose files | the install directory | yes |
 | Settings and secrets | `.env`, `secrets/` (VLM keys under `secrets/vlm`) | `.env` yes, `secrets/` no |
 | Installer state | `.install/` | yes |
-| Project records, items, labels, clusters, prompt packs, region profiles, VLM activation | OpenSearch, volume `opensearch_data` | no |
+| Project records, items, labels, clusters, prompt packs, region profiles, VLM activation | PostgreSQL, volume `openprocessor-pg` | no |
 | Class registry, exports, bake-off evaluation sets, per project | `data/projects/<slug>/` | no |
 | Your source images | `OP_SOURCE_ROOT_HOST` (mounted read-only; OpenProcessor never writes there) | no |
 | Per-project state (bake-off jobs, event log) | volume `openprocessor-state` | no |
@@ -213,19 +213,19 @@ upgrade you may want to undo.
 | Prometheus, Grafana, Loki | named volumes (monitoring profile) | no |
 
 Volume names start with your compose project name (default `openprocessor`),
-for example `openprocessor_opensearch_data`. List yours with
+for example `openprocessor_openprocessor-pg`. List yours with
 `docker volume ls`.
 
 `models/` and `cache/` can be rebuilt or re-downloaded
 (`./openprocessor models repair`), so they are the lowest priority. Your source
-images, `data/projects/` and the OpenSearch volume are the data that cannot be
+images, `data/projects/` and the database volume are the data that cannot be
 recreated.
 
 ## Back up your data
 
-The compose file configures no OpenSearch snapshot repository, so the backup is a
-copy of the volume. Copy it with the stack stopped, so the files are
-consistent.
+`./openprocessor db backup` writes a PostgreSQL dump that holds every record, vector and
+recognised text; there is no separate index to rebuild or snapshot. The volume copy below
+is the alternative. Copy volumes with the stack stopped, so the files are consistent.
 
 ```bash
 BK=~/op-backup-$(date -u +%Y%m%dT%H%M%SZ)
@@ -233,7 +233,7 @@ mkdir -p "$BK"
 ./openprocessor stop                      # removes containers, keeps volumes
 
 PROJECT=openprocessor                     # your COMPOSE_PROJECT_NAME
-for v in opensearch_data openprocessor-state openprocessor-store openprocessor-jobs mlflow_data; do
+for v in openprocessor-pg openprocessor-state openprocessor-store openprocessor-jobs mlflow_data; do
   docker volume inspect "${PROJECT}_${v}" >/dev/null 2>&1 || continue
   docker run --rm -v "${PROJECT}_${v}":/d:ro -v "$BK":/b alpine \
     tar czf "/b/${v}.tgz" -C /d .
@@ -251,8 +251,8 @@ same name and start again:
 
 ```bash
 ./openprocessor stop
-docker run --rm -v "${PROJECT}_opensearch_data":/d -v "$BK":/b:ro alpine \
-  sh -c 'rm -rf /d/* /d/.[!.]* 2>/dev/null; tar xzf /b/opensearch_data.tgz -C /d'
+docker run --rm -v "${PROJECT}_openprocessor-pg":/d -v "$BK":/b:ro alpine \
+  sh -c 'rm -rf /d/* /d/.[!.]* 2>/dev/null; tar xzf /b/openprocessor-pg.tgz -C /d'
 ./openprocessor start
 ```
 
@@ -270,8 +270,8 @@ directory and a hidden directory were archived with `tar czf ... -C /d .` in
 `alpine`, the volume was emptied with the `rm -rf /d/* /d/.[!.]*` line, the
 archive was unpacked with `tar xzf ... -C /d`, and the listing and contents
 matched. The `./openprocessor stop` and `start` steps, the `install-data.tgz`
-archive and a restore of a real `opensearch_data` volume into a running
-OpenSearch were not run here.
+archive and a restore of a real `openprocessor-pg` volume into a running
+PostgreSQL were not run here.
 
 ## Prune old backups
 
