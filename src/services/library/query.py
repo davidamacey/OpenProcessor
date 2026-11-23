@@ -1,0 +1,528 @@
+"""The one builder of every library list, its count and the selection every bulk act resolves.
+
+:func:`build` composes the statement of a list over ``photo_state s`` from the families of
+:mod:`src.db.queries.library_filter`, in this order: the project and visibility list, the filter's
+families, the view clauses (:func:`view_clauses`), the bucket narrowing, then the keyset cursor of
+the page. :func:`page_keys` reads a page of photo keys, :func:`count` states its total by the totals
+rule (exact from ``sum_timeline_now`` when the filter is a visibility list only, else counted to
+``TOTAL_CAP`` inside ``COUNT_BUDGET_MS``), and :func:`resolve_selection` turns a
+``LibrarySelection`` (named photos, a filter with its buckets, or both at once) into ascending chunks
+of photo keys for one operation. Every ``{L}`` list route calls :func:`build` through these.
+
+Keyset paging follows the row-comparison rule of
+https://www.postgresql.org/docs/18/functions-comparisons.html#ROW-WISE-COMPARISON as
+:mod:`src.db.queries.keyset` writes it; a page never uses ``OFFSET``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.db.queries.item_filter.scope import Binder, FilterScope
+from src.db.queries.keyset import keyset_clause
+from src.db.queries.library_filter import (
+    ORDERS,
+    LibraryScope,
+    capped_count_sql,
+    compile_rule,
+    exact_count_sql,
+    filter_conjuncts,
+    page_sql,
+    summary_count_sql,
+)
+from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
+from src.db.queries.library_filter.time import buckets_clause
+from src.db.queries.library_filter.visibility import summary_vis
+from src.db.queries.totals import scalar_in_budget
+from src.db.repos import settings as settings_repo
+from src.db.repos.item_reads import resolve_scope
+from src.db.repos.photos import photo_keys_by_image_id
+from src.domain.item_filter import ItemFilter
+from src.domain.library_filter import (
+    UNDATED,
+    UNDATED_BUCKET,
+    LibraryFilterSpec,
+    parse_bucket,
+    set_fields,
+)
+from src.domain.library_rules import values_of
+from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.wire_ids import WireIdError, to_uuid
+from src.services.curation.list_cursor import (
+    CursorError,
+    cursor_for_row,
+    decode_cursor,
+    decode_cursor_state,
+    encode_cursor,
+    split_rows,
+)
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.keyset import Segment, SortSpec
+    from src.domain.library_filter import BucketRange
+    from src.schemas.curation.library_organise import LibraryFilter, LibrarySelection
+
+SELECTION_CHUNK = 1_000
+"""Photo keys in one chunk of a resolved selection: what a bulk act writes in one transaction."""
+_IDS_SORT = 'selection_ids'
+_TUPLE_FIELDS = (
+    'class_name', 'place', 'geo_bbox', 'camera_model', 'lens_model', 'keyword', 'person',
+    'person_any',
+)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class ListSpec:
+    """What one list reads: its filter, its order (a key of ``ORDERS``), the timeline buckets it is
+    narrowed to (``None``: all), the largest photo key it may hold (``None``: no bound) and a valid
+    ``library_rule/1`` it also applies (an unsaved rule's preview, a smart album's own rule)."""
+
+    filter: LibraryFilterSpec
+    order: str = 'taken'
+    buckets: tuple[BucketRange, ...] | None = None
+    max_key: int | None = None
+    rule: Mapping[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class BuiltList:
+    """A list composed by :func:`build`: its conjuncts over ``photo_state s`` (without the cursor),
+    their bound values, its sort and the segments it reads, in order (``v`` dated then ``n`` undated
+    for the taken order; one ``v`` for every other order)."""
+
+    where: tuple[str, ...]
+    params: Mapping[str, Any]
+    sort: SortSpec
+    segments: tuple[Segment, ...]
+
+    def statement(
+        self, seg: Segment, after: Sequence[Any] | None, limit: int
+    ) -> tuple[str, dict[str, Any]]:
+        """One segment of a page after the row holding ``after`` (``None``: from the start)."""
+        keyset = keyset_clause(self.sort, after, seg)
+        where = [*self.where, *([keyset.sql] if keyset.sql else [])]
+        params = {**self.params, **keyset.params, 'lim': limit}
+        return page_sql(where, self.sort, seg, limit_param='lim'), params
+
+
+@dataclass(frozen=True)
+class Page:
+    """The photo keys of one page in list order and the cursor of the next (``None``: the end)."""
+
+    photo_keys: list[int]
+    next_cursor: str | None
+
+
+@dataclass(frozen=True)
+class SelectionChunk:
+    """At most :data:`SELECTION_CHUNK` photo keys of a selection, ascending (the order every writer
+    locks in); ``after`` resumes the walk right after this chunk (``None``: nothing follows).
+    ``missing`` counts the named ids that are unknown or of another project (first chunk only)."""
+
+    photo_keys: tuple[int, ...]
+    after: str | None
+    missing: int = 0
+
+
+def spec_of(f: LibraryFilter) -> LibraryFilterSpec:
+    """The domain form of a wire ``LibraryFilter`` (lists become tuples)."""
+    data: dict[str, Any] = f.model_dump()
+    for name in _TUPLE_FIELDS:
+        if data[name] is not None:
+            data[name] = tuple(data[name])
+    return LibraryFilterSpec(**data)
+
+
+def buckets_of(keys: Sequence[str] | None) -> tuple[BucketRange, ...] | None:
+    """The ranges of timeline bucket keys (``undated`` included). Raises ``ValueError``."""
+    return None if keys is None else tuple(parse_bucket(k) for k in keys)
+
+
+def view_clauses(rules: Sequence[object] = ()) -> list[str]:
+    """The conjuncts of the excluded-photo views chapter 5's lane L-B1 applies (INTERFACE section 5);
+    chapter 4 has no view, so a list is called with none and gets none."""
+    del rules
+    return []
+
+
+async def library_scope(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    positions: bool = True,
+    class_names: Sequence[str] = (),
+    smart_albums: Sequence[str] = (),
+    rules: Sequence[Mapping[str, Any]] = (),
+) -> LibraryScope:
+    """The scope of the bound library's statements: its id; when ``positions`` (a location field,
+    a tile's badge), its ``location_policy``; the stored rule of each of ``smart_albums`` (one read
+    for all; ``None`` for an id the library does not hold); and the family of each class name that
+    ``class_names``, those stored rules and ``rules`` ask, resolved by the item filter's own rule
+    (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name. The session is
+    inside ``project_tx``."""
+    policy = None
+    if positions:
+        row = await settings_repo.get_settings(session, project_id)
+        policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
+    stored = await _stored_rules(session, project_id, smart_albums)
+    names = set(class_names)
+    for rule in (*rules, *(r for r in stored.values() if r is not None)):
+        names.update(values_of(rule, 'class_name'))
+    families: dict[str, tuple[int, ...]] = {}
+    for name in sorted(names):
+        resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
+        families[name] = resolved.class_family
+    return LibraryScope(
+        location_policy=policy,
+        project_id=project_id,
+        class_families=families,
+        smart_album_rules=stored,
+    )
+
+
+async def _stored_rules(
+    session: AsyncSession, project_id: uuid.UUID, smart_albums: Sequence[str]
+) -> dict[str, Mapping[str, Any] | None]:
+    """The stored rule of each smart album id, read in one statement (a malformed id names none)."""
+    wanted = sorted(set(smart_albums))
+    if not wanted:
+        return {}
+    ids = {}
+    for given in wanted:
+        try:
+            ids[str(uuid.UUID(given))] = given
+        except ValueError:
+            continue
+    found: dict[str, Mapping[str, Any] | None] = dict.fromkeys(wanted)
+    if ids:
+        rows = await session.execute(
+            text(SMART_ALBUM_RULES_SQL), {'project': project_id, 'ids': sorted(ids)}
+        )
+        for smart_album_id, rule in rows.all():
+            found[ids[str(smart_album_id)]] = rule
+    return found
+
+
+def _segments(spec: ListSpec, sort: SortSpec) -> tuple[Segment, ...]:
+    if sort.nullable_index is None:
+        return ('v',)
+    if spec.buckets is None:
+        return ('v', 'n')
+    undated = any(b.key == UNDATED for b in spec.buckets)
+    dated = any(b.key != UNDATED for b in spec.buckets)
+    return (*(('v',) if dated else ()), *(('n',) if undated else ()))
+
+
+def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltList:
+    """The list ``spec`` over ``photo_state s``; its bound values are named ``<prefix><n>`` (a
+    statement that joins several lists gives each its own prefix).
+
+    Raises:
+        FilterNotMovedError: a pending filter field is set (400).
+        ValueError: an unknown order or a malformed value (400).
+    """
+    order = ORDERS.get(spec.order)
+    if order is None:
+        msg = f'order: {spec.order!r} is not one of {", ".join(ORDERS)}'
+        raise ValueError(msg)
+    b = Binder(prefix=prefix)
+    where = filter_conjuncts(spec.filter, scope, b)
+    if spec.rule is not None:
+        where.append(compile_rule(spec.rule, scope, b))
+    where.extend(view_clauses())
+    if spec.buckets is not None:
+        where.append(buckets_clause(spec.buckets, b))
+    if spec.max_key is not None:
+        where.append(f's.photo_key <= {b.bind(spec.max_key, cast="bigint")}')
+    return BuiltList(tuple(where), dict(b.params), order.sort, _segments(spec, order.sort))
+
+
+async def walk_rows(
+    session: AsyncSession,
+    built: BuiltList,
+    state: tuple[Segment, Sequence[Any]] | None,
+    limit: int,
+) -> list[Mapping[str, Any]]:
+    """Up to ``limit`` rows from the row after ``state`` (its segment and key values), crossing
+    from the dated to the undated segment when the first runs out."""
+    rows: list[Mapping[str, Any]] = []
+    start = built.segments.index(state[0]) if state is not None else 0
+    for i, seg in enumerate(built.segments[start:]):
+        after = state[1] if state is not None and i == 0 else None
+        sql, params = built.statement(seg, after, limit - len(rows))
+        rows.extend(dict(r) for r in (await session.execute(text(sql), params)).mappings())
+        if len(rows) >= limit:
+            break
+    return rows
+
+
+async def page_keys(
+    session: AsyncSession,
+    scope: FilterScope,
+    spec: ListSpec,
+    *,
+    cursor: str | None,
+    limit: int,
+    carry: dict[str, Any] | None = None,
+) -> Page:
+    """One page of ``spec``: at most ``limit`` photo keys after ``cursor`` and the next cursor
+    (carrying ``carry``, the first page's totals).
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another order (400).
+    """
+    built = build(scope, spec)
+    state = None
+    if cursor is not None:
+        decoded = decode_cursor_state(cursor, built.sort)
+        if decoded.seg not in built.segments:
+            msg = 'cursor segment is not one this list reads'
+            raise CursorError(msg)
+        state = (decoded.seg, decoded.after)
+    rows = await walk_rows(session, built, state, limit + 1)
+    kept, next_cursor = split_rows(rows, built.sort, limit, carry)
+    return Page([int(r['photo_key']) for r in kept], next_cursor)
+
+
+def _summary_buckets(buckets: Sequence[BucketRange] | None, b: Binder) -> list[str] | None:
+    """The bucket narrowing as tests on ``sum_timeline.bucket``, or ``None`` when a bucket is finer
+    than a month (the summary cannot count a day)."""
+    if buckets is None:
+        return []
+    tests: list[str] = []
+    for bucket in buckets:
+        if bucket.granularity == 'day':
+            return None
+        if bucket.start is None or bucket.end is None:
+            tests.append(f'bucket = {b.bind(UNDATED_BUCKET, cast="date")}')
+        else:
+            start, end = b.bind(bucket.start, cast='date'), b.bind(bucket.end, cast='date')
+            tests.append(f'(bucket >= {start} AND bucket < {end})')
+    return ['(' + ' OR '.join(tests) + ')'] if tests else ['FALSE']
+
+
+def summary_vis_of(spec: ListSpec) -> tuple[int, ...] | None:
+    """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
+    summary cannot: a filter beyond the visibility list, a key bound, a view, or ``favourites``."""
+    if (
+        spec.max_key is not None
+        or spec.rule is not None
+        or set_fields(spec.filter) - {'visibility'}
+        or view_clauses()
+    ):
+        return None
+    return summary_vis(spec.filter.visibility)
+
+
+async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total | None:
+    """The exact count from ``sum_timeline_now`` when ``spec`` is a visibility list only (and its
+    buckets are months, years or ``undated``), else ``None``."""
+    vis = summary_vis_of(spec)
+    if vis is None:
+        return None
+    b = Binder(prefix='sum')
+    tests = _summary_buckets(spec.buckets, b)
+    if tests is None:
+        return None
+    params = {**b.params, 'sum_project': scope.project_id, 'sum_vis': list(vis)}
+    n = (await session.execute(text(summary_count_sql('sum_vis', tests)), params)).scalar_one()
+    return Total.exact(int(n))
+
+
+async def count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total:
+    """The total of ``spec`` by the totals rule: exact from the summary when it can, else counted to
+    ``TOTAL_CAP + 1`` rows inside ``COUNT_BUDGET_MS`` (``total_unknown`` when it ran over; a
+    savepoint keeps the caller's transaction usable)."""
+    exact = await _summary_count(session, scope, spec)
+    if exact is not None:
+        return exact
+    built = build(scope, spec)
+    statement = text(capped_count_sql(built.where, cap_param='cap_plus'))
+    n = await scalar_in_budget(
+        session, statement, {**built.params, 'cap_plus': TOTAL_CAP + 1}, COUNT_BUDGET_MS
+    )
+    return Total.not_counted() if n is None else Total.of_count(int(n), TOTAL_CAP)
+
+
+async def selection_watermark(session: AsyncSession, project_id: uuid.UUID) -> int | None:
+    """The largest photo key of the library now (``ix_photo_state_added``): what an act passes as
+    ``watermark`` so a photo ingested after it started is never added to it when it resumes."""
+    found = await session.execute(
+        text('SELECT max(photo_key) FROM photo_state WHERE project_id = :project'),
+        {'project': project_id},
+    )
+    value = found.scalar_one()
+    return None if value is None else int(value)
+
+
+async def _named_keys(
+    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[str] | None
+) -> tuple[list[int], int]:
+    """The ascending keys of the named photos of the project, whatever their visibility, in one
+    statement (``uq_photos_image_id``), and how many distinct ids named no photo of it."""
+    if not image_ids:
+        return [], 0
+    wanted = set(image_ids)
+    well_formed = []
+    for image_id in wanted:
+        try:
+            to_uuid(image_id)
+        except WireIdError:
+            continue
+        well_formed.append(image_id)
+    found = await photo_keys_by_image_id(session, project_id, well_formed)
+    return sorted(found.values()), len(wanted) - len(found)
+
+
+def project_of(scope: FilterScope) -> uuid.UUID:
+    """The bound project of ``scope``. Raises ``ValueError`` when the scope has none."""
+    if scope.project_id is None:
+        msg = 'a library read needs the bound project'
+        raise ValueError(msg)
+    return scope.project_id
+
+
+def _filter_spec(selection: LibrarySelection, watermark: int | None) -> ListSpec | None:
+    if selection.filter is None:
+        return None
+    return ListSpec(spec_of(selection.filter), 'taken', buckets_of(selection.buckets), watermark)
+
+
+def _resume_point(after: str | None, sort: SortSpec) -> tuple[int | None, Any]:
+    """``(the last named key served, None)`` or ``(None, the filter cursor state)``."""
+    if after is None:
+        return None, None
+    try:
+        last = decode_cursor(after, sort_id=_IDS_SORT)
+    except CursorError:
+        decoded = decode_cursor_state(after, sort)
+        return None, (decoded.seg, decoded.after)
+    if len(last) != 1 or not isinstance(last[0], int) or isinstance(last[0], bool):
+        msg = 'cursor is not one this selection served'
+        raise CursorError(msg)
+    return int(last[0]), None
+
+
+async def resolve_selection(
+    session: AsyncSession,
+    scope: FilterScope,
+    selection: LibrarySelection,
+    *,
+    watermark: int | None = None,
+    after: str | None = None,
+) -> AsyncIterator[SelectionChunk]:
+    """The photo keys of ``selection`` in chunks of at most :data:`SELECTION_CHUNK`, ascending.
+
+    The named ``image_ids`` come first, resolved in one statement whatever their visibility (the
+    trash view restores named trashed photos); unknown ids and ids of another project are counted in
+    the first chunk's ``missing``. The ``filter`` part then walks :func:`build` in the taken order
+    (its buckets, ``undated`` included, and its visibility applied), each chunk sorted ascending,
+    leaving out keys the named part yielded. ``watermark`` bounds the filter part to the photos
+    that existed when the act started; ``after`` (a chunk's ``after``) resumes the walk. A mixed
+    selection is one call, so one operation.
+
+    Raises:
+        CursorError: ``after`` is not a cursor of this selection (400).
+        FilterNotMovedError: the filter sets a pending field (400).
+        ValueError: a malformed filter value or bucket (400).
+    """
+    spec = _filter_spec(selection, watermark)
+    built = None if spec is None else build(scope, spec)
+    taken_sort = ORDERS['taken'].sort
+    last_named, state = _resume_point(after, taken_sort)
+    named, missing = await _named_keys(session, project_of(scope), selection.image_ids)
+    named_set = set(named)
+    if state is None:
+        rest = [k for k in named if last_named is None or k > last_named]
+        if after is None and not rest and selection.image_ids:
+            yield SelectionChunk((), encode_cursor(_IDS_SORT, [0]) if built else None, missing)
+            missing = 0
+        for i in range(0, len(rest), SELECTION_CHUNK):
+            chunk = rest[i : i + SELECTION_CHUNK]
+            last = i + SELECTION_CHUNK >= len(rest)
+            resume = None if last and built is None else encode_cursor(_IDS_SORT, [chunk[-1]])
+            yield SelectionChunk(tuple(chunk), resume, missing)
+            missing = 0
+    if built is None:
+        return
+    while True:
+        rows = await walk_rows(session, built, state, SELECTION_CHUNK + 1)
+        page = rows[:SELECTION_CHUNK]
+        more = len(rows) > SELECTION_CHUNK
+        resume = cursor_for_row(built.sort, page[-1]) if more and page else None
+        keys = sorted(int(r['photo_key']) for r in page if int(r['photo_key']) not in named_set)
+        if keys or resume is None:
+            yield SelectionChunk(tuple(keys), resume)
+        if not more:
+            return
+        decoded = decode_cursor_state(resume, built.sort) if resume else None
+        state = None if decoded is None else (decoded.seg, decoded.after)
+
+
+async def count_selection(
+    session: AsyncSession,
+    scope: FilterScope,
+    selection: LibrarySelection,
+    *,
+    cap: int | None = None,
+) -> Total:
+    """How many photos ``selection`` names, the same set :func:`resolve_selection` yields: exact,
+    or counted to ``cap`` (``capped`` when more match; lane L-A1 asks ``cap=201`` to choose the
+    inline path or a job).
+
+    Raises:
+        FilterNotMovedError: the filter sets a pending field (400).
+        ValueError: a malformed filter value or bucket (400).
+    """
+    named, _missing = await _named_keys(session, project_of(scope), selection.image_ids)
+    spec = _filter_spec(selection, None)
+    if cap is not None and len(named) > cap:
+        return Total.of_count(len(named), cap)
+    if spec is None:
+        return Total.of_count(len(named), cap) if cap is not None else Total.exact(len(named))
+    if not named:
+        exact = await _summary_count(session, scope, spec)
+        if exact is not None:
+            return Total.of_count(exact.n, cap) if cap is not None else exact
+    built = build(scope, spec)
+    where = [*built.where, 'NOT (s.photo_key = ANY(:named))']
+    params: dict[str, Any] = {**built.params, 'named': named}
+    if cap is None:
+        sql = exact_count_sql(where)
+    else:
+        sql = capped_count_sql(where, cap_param='cap_plus')
+        params['cap_plus'] = cap + 1 - len(named)
+    n = len(named) + int((await session.execute(text(sql), params)).scalar_one())
+    return Total.of_count(n, cap) if cap is not None else Total.exact(n)
+
+
+__all__ = [
+    'SELECTION_CHUNK',
+    'BuiltList',
+    'ListSpec',
+    'Page',
+    'SelectionChunk',
+    'buckets_of',
+    'build',
+    'count',
+    'count_selection',
+    'library_scope',
+    'page_keys',
+    'project_of',
+    'resolve_selection',
+    'selection_watermark',
+    'spec_of',
+    'summary_vis_of',
+    'view_clauses',
+    'walk_rows',
+]

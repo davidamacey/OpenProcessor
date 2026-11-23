@@ -1,0 +1,374 @@
+"""The library filter's families, its orders and the statements every library list is read with.
+
+The registry pattern of the item filter (:mod:`src.db.queries.item_filter.registry`): a family is one
+module of this package with its filter ``fields``, a ``clauses`` builder that makes one conjunct per
+set field by calling its own ``condition`` (so a filter and a rule run the same SQL), and the
+``rule_fields`` it serves. A field whose family has not landed is in ``PENDING`` and refuses with
+:class:`~src.db.queries.item_filter.registry.FilterNotMovedError` (400), so a list never ignores a
+predicate. A lane that fills a slot adds its module to ``FAMILIES`` and deletes its ``PENDING`` entry;
+a lane that adds an order adds one line to ``ORDERS``.
+
+Every statement reads ``photo_state s`` of the bound project; its WHERE is, in this order: the
+project, the visibility list, the filter's families, the view clauses, the bucket narrowing, then
+the keyset of the page (:mod:`src.db.queries.keyset`).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Protocol
+
+from src.db.queries.item_filter.registry import FilterNotMovedError
+from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
+from src.db.queries.library_filter import capture, collections, location, objects, time, visibility
+from src.db.queries.library_filter.objects import LibraryScope
+from src.domain.library_filter import set_fields
+from src.domain.library_rules import is_forgotten
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.db.queries.item_filter.scope import Binder, FilterScope
+    from src.db.queries.keyset import Segment
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
+
+
+class _Clauses(Protocol):
+    def __call__(self, f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]: ...
+
+
+class _Condition(Protocol):
+    def __call__(self, field: str, op: str, value: Any, scope: FilterScope, b: Binder) -> str: ...
+
+
+@dataclass(frozen=True)
+class LibraryFamily:
+    """One family: the filter fields it answers, their clauses, one rule condition, its rule fields."""
+
+    fields: frozenset[str]
+    clauses: _Clauses
+    condition: _Condition
+    rule_fields: tuple[RuleFieldSpecRow, ...]
+    facets: Mapping[str, FacetSpec] = field(default_factory=dict)
+
+
+FAMILIES: dict[str, LibraryFamily] = {
+    'time': LibraryFamily(time.FIELDS, time.clauses, time.condition, time.RULE_FIELDS, time.FACETS),
+    'visibility': LibraryFamily(
+        visibility.FIELDS, visibility.clauses, visibility.condition, visibility.RULE_FIELDS
+    ),
+    'collections': LibraryFamily(
+        collections.FIELDS,
+        collections.clauses,
+        collections.condition,
+        collections.RULE_FIELDS,
+        collections.FACETS,
+    ),
+    'capture': LibraryFamily(
+        capture.FIELDS, capture.clauses, capture.condition, capture.RULE_FIELDS, capture.FACETS
+    ),
+    'location': LibraryFamily(
+        location.FIELDS, location.clauses, location.condition, location.RULE_FIELDS
+    ),
+    'objects': LibraryFamily(
+        objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
+    ),
+}
+
+# filter fields the registry answers itself: a smart album inlines its stored rule, compiled
+# through every family (one level: no rule field names a smart album)
+REGISTRY_FIELDS = frozenset({'smart_album'})
+
+# family -> the filter fields it will answer; the lane named beside each fills it.
+PENDING: dict[str, tuple[str, ...]] = {
+    # lane L-A6
+    'place': ('place',),
+    'text': ('text',),
+    # lane L-P2 (the people slot, INTERFACE section 5)
+    'people': ('person', 'person_any'),
+}
+
+
+# facet -> the pending family that will serve it (its filter refuses the same way)
+FACET_PENDING: dict[str, str] = {'place_country': 'place', 'person': 'people'}
+
+
+def facet_fields() -> dict[str, FacetSpec]:
+    """Every served facet by name, in the families' order."""
+    return {name: spec for fam in FAMILIES.values() for name, spec in fam.facets.items()}
+
+
+def refuse_pending_facets(names: Sequence[str]) -> None:
+    """Raise :class:`FilterNotMovedError` when ``names`` holds a facet of a pending family."""
+    for name in names:
+        if name in FACET_PENDING:
+            raise FilterNotMovedError(FACET_PENDING[name], (name,))
+
+
+def facet_sql(name: str, where: Sequence[str], *, limit_param: str) -> str:
+    """The values of the facet ``name`` over the photos ``where`` keeps with their photo counts,
+    most photos first, ties by value, at most ``:limit_param`` rows: ``(value, label, n)``.
+
+    Raises:
+        FilterNotMovedError: a pending facet (400).
+        ValueError: a facet no family serves.
+    """
+    refuse_pending_facets([name])
+    spec = facet_fields().get(name)
+    if spec is None:
+        msg = f'fields: {name!r} is not a facet'
+        raise ValueError(msg)
+    counted = 'count(DISTINCT s.photo_key)' if spec.distinct else 'count(*)'
+    joins = f' {spec.joins}' if spec.joins else ''
+    return (
+        f'SELECT {spec.value} AS value, {spec.label} AS label, {counted} AS n '  # nosec B608  constant fragments; values are bound
+        f'FROM photo_state s{joins} WHERE {" AND ".join([*where, spec.test])} '
+        f'GROUP BY 1, 2 ORDER BY n DESC, value LIMIT :{limit_param}'
+    )
+
+
+@dataclass(frozen=True)
+class Order:
+    """A library order: its keyset sort and the index that serves it."""
+
+    sort: SortSpec
+    index: str
+
+
+_TAKEN = SortKey('s.taken_local', 'timestamp', 'desc', nullable=True)
+ORDERS: dict[str, Order] = {
+    # two segments: dated (v), then undated (n)
+    'taken': Order(
+        sort_spec('taken', [_TAKEN], tiebreak='s.photo_key', tiebreak_kind='bigint'),
+        'ix_photo_state_taken',
+    ),
+    'added': Order(
+        sort_spec('added', [], tiebreak='s.photo_key', tiebreak_kind='bigint', direction='desc'),
+        'ix_photo_state_added',
+    ),
+    # lane L-A1's trash list, newest trashed first
+    'trashed': Order(
+        sort_spec(
+            'trashed',
+            [SortKey('s.trashed_at', 'timestamptz', 'desc')],
+            tiebreak='s.photo_key',
+            tiebreak_kind='bigint',
+        ),
+        'ix_photo_state_trashed',
+    ),
+}
+
+
+def known_fields() -> frozenset[str]:
+    """Every filter field a family answers or a pending entry names."""
+    answered = [f.fields for f in FAMILIES.values()]
+    pending = [frozenset(fields) for fields in PENDING.values()]
+    return frozenset().union(REGISTRY_FIELDS, *answered, *pending)
+
+
+def refuse_pending(set_names: frozenset[str]) -> None:
+    """Raise :class:`FilterNotMovedError` when ``set_names`` holds a field of a pending family;
+    callers run it before they open a transaction."""
+    for family, fields in PENDING.items():
+        used = tuple(name for name in fields if name in set_names)
+        if used:
+            raise FilterNotMovedError(family, used)
+
+
+def family_of_rule_field(field: str) -> LibraryFamily | None:
+    """The family that serves the rule field ``field``, or ``None``."""
+    return next(
+        (fam for fam in FAMILIES.values() if any(r.field == field for r in fam.rule_fields)), None
+    )
+
+
+def rule_fields() -> dict[str, RuleFieldSpecRow]:
+    """Every served rule field by name, in the families' order: the schema the rule validator and
+    ``GET {L}/rules/schema`` read."""
+    return {row.field: row for fam in FAMILIES.values() for row in fam.rule_fields}
+
+
+def _rule_item(item: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
+    if 'group' in item:
+        return compile_rule(item['group'], scope, b)
+    field, op, value = item['field'], item['op'], item['value']
+    if is_forgotten(field, value):
+        return 'FALSE'
+    family = family_of_rule_field(field)
+    if family is None:
+        msg = f'{field}: no family serves this rule field'
+        raise ValueError(msg)
+    return family.condition(field, op, value, scope, b)
+
+
+def compile_rule(rule: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
+    """One null-free boolean over ``photo_state s`` for a valid ``library_rule/1``: ``all`` joins its
+    entries with AND, ``any`` with OR, ``none`` is ``NOT`` of their OR. Each condition is its family's
+    ``condition`` (the SQL a filter field runs); a person condition naming only a forgotten person is
+    ``FALSE`` before any family is asked.
+
+    Raises:
+        ValueError: a field no family serves or a malformed value (a stored rule the schema no longer
+            accepts fails closed).
+    """
+    parts = [_rule_item(item, scope, b) for item in rule['rules']]
+    if rule['match'] == 'all':
+        return '(' + ' AND '.join(parts) + ')'
+    joined = '(' + ' OR '.join(parts) + ')'
+    return joined if rule['match'] == 'any' else f'NOT {joined}'
+
+
+def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
+    """The project, the visibility list and the families' conjuncts of ``f`` over ``photo_state s``.
+
+    Raises:
+        FilterNotMovedError: a pending field is set.
+        ValueError: a malformed value (a date, an id), named by its field.
+    """
+    refuse_pending(set_fields(f))
+    if scope.project_id is None:
+        msg = 'a library list needs the bound project'
+        raise ValueError(msg)
+    parts = [
+        f's.project_id = {b.bind(scope.project_id, cast="uuid")}',
+        visibility.visibility_clause(f.visibility),
+    ]
+    for family in FAMILIES.values():
+        parts.extend(family.clauses(f, scope, b))
+    if f.smart_album is not None:
+        parts.append(smart_album_clause(f.smart_album, scope, b))
+    return parts
+
+
+def smart_album_clause(smart_album_id: str, scope: FilterScope, b: Binder) -> str:
+    """The photos the stored rule of ``smart_album_id`` keeps (an unknown smart album keeps none);
+    the rule was read into ``scope`` for this request.
+
+    Raises:
+        ValueError: the smart album was not resolved for this request, or its rule no longer
+            compiles.
+    """
+    rules = scope.smart_album_rules if isinstance(scope, LibraryScope) else {}
+    if smart_album_id not in rules:
+        msg = f'smart_album: {smart_album_id!r} was not resolved for this request'
+        raise ValueError(msg)
+    rule = rules[smart_album_id]
+    return 'FALSE' if rule is None else compile_rule(rule, scope, b)
+
+
+def smart_album_page_sql(
+    branches: Sequence[Sequence[str]], sort: SortSpec, *, cap_param: str
+) -> str:
+    """The count (to ``:cap_param`` rows) and the cover ``image_id`` of each smart album of a page in
+    ONE statement: a ``UNION ALL`` of one row ``(i, n, cover)`` per album ``i`` (its conjuncts
+    ``branches[i]``), the cover being the album's first photo in the taken order (dated first, then
+    undated), each probe a walk of the timeline index."""
+    rows = []
+    for i, where in enumerate(branches):
+        cond = ' AND '.join(where)
+        counted = f'(SELECT count(*) FROM (SELECT 1 FROM photo_state s WHERE {cond} LIMIT :{cap_param}) t)'  # nosec B608  constant fragments; values are bound
+        covers = [
+            '(SELECT p.image_id FROM photo_state s JOIN photos p ON p.photo_key = s.photo_key '  # nosec B608  constant fragments; values are bound
+            f'WHERE {cond} AND {keyset_clause(sort, None, seg).sql} '
+            f'ORDER BY {segment_order(sort, seg)} LIMIT 1)'
+            for seg in ('v', 'n')
+        ]
+        rows.append(f'SELECT {i} AS i, {counted} AS n, COALESCE({", ".join(covers)}) AS cover')
+    return ' UNION ALL '.join(rows)
+
+
+def segment_order(sort: SortSpec, seg: Segment, *, reverse: bool = False) -> str:
+    """``order_terms`` of segment ``seg`` with the nullable key's ``NULLS LAST`` (``NULLS FIRST``
+    read backwards) written out: inside ``v`` the key is never NULL, but the planner matches an
+    ORDER BY to an index only when its NULLS ordering equals the index column's
+    (https://www.postgresql.org/docs/18/indexes-ordering.html), and every library index on a
+    nullable key stores its missing rows last (``ix_photo_state_taken``: ``taken_local DESC NULLS
+    LAST``). A bare ``DESC`` means ``NULLS FIRST`` and would sort the whole list."""
+    terms = order_terms(sort, seg, reverse=reverse).split(', ')
+    nullable = sort.nullable_index
+    if nullable is not None and seg == 'v':
+        terms[nullable] += ' NULLS FIRST' if reverse else ' NULLS LAST'
+    return ', '.join(terms)
+
+
+def page_sql(where: Sequence[str], sort: SortSpec, seg: Segment, *, limit_param: str) -> str:
+    """One segment of a page: the keys of up to ``:limit_param`` photos in the order of ``sort``,
+    with the sort's columns ``k0..`` so the last row mints the next cursor."""
+    return (
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'WHERE {" AND ".join(where)} ORDER BY {segment_order(sort, seg)} LIMIT :{limit_param}'
+    )
+
+
+def row_sql(
+    where: Sequence[str], sort: SortSpec, seg: Segment, *, reverse: bool, ordered: bool = True
+) -> str:
+    """One photo of ``where`` with the sort's columns ``k0..``: the first of segment ``seg`` in the
+    order of ``sort`` (``reverse``: read backwards, the row right before another), or, when not
+    ``ordered``, the one row ``where`` names (a photo by its key)."""
+    order = f' ORDER BY {segment_order(sort, seg, reverse=reverse)}' if ordered else ''
+    return (
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'WHERE {" AND ".join(where)}{order} LIMIT 1'
+    )
+
+
+def capped_count_sql(where: Sequence[str], *, cap_param: str) -> str:
+    """How many photos ``where`` keeps, stopping at ``:cap_param`` rows."""
+    inner = f'SELECT 1 FROM photo_state s WHERE {" AND ".join(where)} LIMIT :{cap_param}'  # nosec B608  constant fragments; values are bound
+    return f'SELECT count(*) FROM ({inner}) t'  # nosec B608  constant fragments
+
+
+def exact_count_sql(where: Sequence[str]) -> str:
+    """How many photos ``where`` keeps, every one counted (a caller that asked for no cap)."""
+    return f'SELECT count(*) FROM photo_state s WHERE {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
+
+
+def summary_count_sql(vis_param: str, bucket_tests: Sequence[str]) -> str:
+    """The photos of the visibility values ``:vis_param`` from ``sum_timeline_now`` (exact), in the
+    summary buckets ``bucket_tests`` (conjuncts over its ``bucket`` column; none: all)."""
+    where = ['project_id = :sum_project', f'vis = ANY(:{vis_param})', *bucket_tests]
+    return f'SELECT COALESCE(sum(n), 0) FROM sum_timeline_now WHERE {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
+
+
+def summary_buckets_sql(vis_param: str) -> str:
+    """The non-empty summary buckets (months; the no-date bucket ``0001-01-01``) of the visibility
+    values ``:vis_param`` from ``sum_timeline_now``, with their exact counts."""
+    return (
+        'SELECT bucket, sum(n)::bigint AS n FROM sum_timeline_now '  # nosec B608  constant fragments; values are bound
+        f'WHERE project_id = :sum_project AND vis = ANY(:{vis_param}) GROUP BY bucket HAVING sum(n) > 0'
+    )
+
+
+__all__ = [
+    'FACET_PENDING',
+    'FAMILIES',
+    'ORDERS',
+    'PENDING',
+    'REGISTRY_FIELDS',
+    'FilterNotMovedError',
+    'LibraryFamily',
+    'LibraryScope',
+    'Order',
+    'capped_count_sql',
+    'compile_rule',
+    'exact_count_sql',
+    'facet_fields',
+    'facet_sql',
+    'family_of_rule_field',
+    'filter_conjuncts',
+    'known_fields',
+    'page_sql',
+    'refuse_pending',
+    'refuse_pending_facets',
+    'row_sql',
+    'rule_fields',
+    'segment_order',
+    'smart_album_clause',
+    'smart_album_page_sql',
+    'summary_buckets_sql',
+    'summary_count_sql',
+]

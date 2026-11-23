@@ -73,7 +73,7 @@ export interface ItemWire {
   class_name: string | null;
   class_source: string | null;
   confidence: number;
-  embedding_states: Record<string, unknown>;
+  embedding_states: Record<string, string>;
   class_confidence: number | null;
   class_confidence_source: string | null;
   label_source: string | null;

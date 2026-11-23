@@ -10,6 +10,10 @@ every field required in the exported schema, so the generated TypeScript has no 
 field. Each model carries one example in ``json_schema_extra``; the frontend stubs use them.
 ``WIRE_MODELS`` is every model of the file; the exporter writes them into
 ``contracts/openapi/library_models.json``.
+
+What stays here: the shared bases and examples, the filter and the selection, the photo tile and
+detail, the summary, the timeline, the acts, trash, albums, places, search and facets. The saved
+rules and smart albums are ``library_rules``.
 """
 
 from __future__ import annotations
@@ -30,13 +34,11 @@ Granularity = Literal['year', 'month', 'day']
 TimelineOrder = Literal['taken', 'added']
 AlbumKind = Literal['manual', 'favourites']
 AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
-SmartAlbumKind = Literal['smart_album', 'saved_search']
 PlaceLevel = Literal['country', 'admin1', 'locality']
 SuggestKind = Literal['place', 'keyword', 'album', 'class', 'camera', 'text', 'person']
 FacetField = Literal[
     'year', 'class_name', 'place_country', 'camera_model', 'lens_model', 'keyword', 'person'
 ]
-RuleMatch = Literal['all', 'any', 'none']
 
 MAX_SELECTION_IDS = 5_000
 MAX_PAGE = 500
@@ -142,7 +144,8 @@ class LibraryFilter(LibraryWire):
 
 
 class LibrarySelection(LibraryWire):
-    """The photos an act applies to: named ids, or all a filter matches. Never an exclusion list."""
+    """The photos an act applies to: named ids, all a filter (and its buckets) matches, or both at
+    once (their union, one operation). Never an exclusion list."""
 
     model_config = example(image_ids=[IMAGE_ID])
 
@@ -154,8 +157,8 @@ class LibrarySelection(LibraryWire):
 
     @model_validator(mode='after')
     def _one_form(self) -> Self:
-        if (self.image_ids is None) == (self.filter is None):
-            raise ValueError('give exactly one of image_ids or filter')
+        if self.image_ids is None and self.filter is None:
+            raise ValueError('give image_ids, a filter or both')
         if self.buckets is not None and self.filter is None:
             raise ValueError('buckets narrow a filter selection')
         return self
@@ -743,145 +746,6 @@ class AlbumReorderRequest(LibraryWire):
     expected_revision: int
 
 
-# --- rules and smart albums -------------------------------------------------
-
-RuleValue = bool | int | float | str | list[bool | int | float | str] | list[list[float]]
-
-
-class RuleCondition(LibraryWire):
-    """One test of a rule: a field, an operator the schema lists for it, a value."""
-
-    model_config = example(field='favourite', op='is', value=True)
-
-    field: str
-    op: str
-    value: RuleValue
-
-
-class RuleGroup(LibraryWire):
-    model_config = example(
-        group={
-            'match': 'none',
-            'rules': [{'field': 'class_name', 'op': 'contains_any', 'value': ['car']}],
-        }
-    )
-
-    group: LibraryRule
-
-
-class LibraryRule(LibraryWire):
-    """``library_rule/1``: nested all, any or none; the schema route gives the limits."""
-
-    model_config = example(
-        match='all',
-        rules=[
-            {'field': 'taken_at', 'op': 'between', 'value': ['2019-06-01', '2019-08-31']},
-            sample(RuleCondition),
-        ],
-    )
-
-    match: RuleMatch
-    rules: list[RuleCondition | RuleGroup] = Field(min_length=1)
-
-
-RuleGroup.model_rebuild()
-LibraryRule.model_rebuild()
-
-
-class RuleFieldSpec(LibraryResponse):
-    model_config = example(
-        field='class_name',
-        label='Objects',
-        value_kind='string_list',
-        operators=['contains_any', 'contains_all', 'contains_none'],
-        value_source_url='/curation/projects/holiday/library/facets?fields=class_name',
-    )
-
-    field: str
-    label: str
-    value_kind: str
-    operators: list[str]
-    value_source_url: str | None = Field(description='Where the choices of the value come from.')
-
-
-class RuleSchema(LibraryResponse):
-    model_config = example(
-        version='library_rule/1', fields=[sample(RuleFieldSpec)], max_depth=3, max_conditions=50
-    )
-
-    version: Literal['library_rule/1']
-    fields: list[RuleFieldSpec]
-    max_depth: int
-    max_conditions: int
-
-
-class RuleInvalidDetail(LibraryResponse):
-    """The ``detail`` of ``422 rule_invalid``."""
-
-    model_config = example(error='rule_invalid', message='unknown operator', path='rules[1].op')
-
-    error: Literal['rule_invalid']
-    message: str
-    path: str = Field(description='The JSON path of the first fault.')
-
-
-class SmartAlbumWrite(LibraryWire):
-    model_config = example(
-        title='Summer favourites', kind='smart_album', rule=sample(LibraryRule), pinned=False
-    )
-
-    title: str = Field(min_length=1, max_length=200)
-    kind: SmartAlbumKind
-    rule: LibraryRule
-    pinned: bool = False
-
-
-class SmartAlbum(LibraryResponse):
-    model_config = example(
-        smart_album_id='7c1c2b8e-0f6a-4b9f-a7f5-3b3a9d6b0f21',
-        title='Summer favourites',
-        kind='smart_album',
-        rule=sample(LibraryRule),
-        pinned=False,
-        count=52,
-        count_capped=False,
-        cover_url=None,
-        revision=1,
-    )
-
-    smart_album_id: str
-    title: str
-    kind: SmartAlbumKind
-    rule: LibraryRule
-    pinned: bool
-    count: int
-    count_capped: bool = False
-    cover_url: str | None
-    revision: int
-
-
-class SmartAlbums(CountedPage):
-    model_config = page_example(smart_albums=[sample(SmartAlbum)])
-
-    smart_albums: list[SmartAlbum]
-
-
-class RulePreviewRequest(LibraryWire):
-    model_config = example(rule=sample(LibraryRule))
-
-    rule: LibraryRule
-
-
-class RulePreview(LibraryResponse):
-    """Count and first page of an unsaved rule."""
-
-    model_config = example(count=52, count_capped=False, photos=[sample(PhotoTile)])
-
-    count: int
-    count_capped: bool = False
-    photos: list[PhotoTile]
-
-
 class PlacesQuery(LibraryFilter, PageQuery):
     level: PlaceLevel = 'country'
     parent: str | None = Field(default=None, description='The `key` of the place to drill into.')
@@ -964,7 +828,7 @@ class FacetValue(LibraryResponse):
 class Facets(LibraryResponse):
     model_config = example(fields={'class_name': [sample(FacetValue)]})
 
-    fields: dict[str, list[FacetValue]]
+    fields: dict[FacetField, list[FacetValue]]
 
 
 class ByContentResponse(LibraryResponse):
