@@ -74,6 +74,30 @@ What the pictures show (`collect_controls.py`):
 - Extra failures: a primary or submit button under 44 px at 430, a control visible only on hover.
   A link that is most of a list row is measured as the row.
 
+## Live mode, the route sweep and the video pictures (gate tooling)
+
+All of this reads a running deployment and writes nothing to it.
+
+- `collect_controls.py`, `press_controls.py` and `collect_words.py` take `--live --app-url URL`
+  (or `E2E_APP_URL`). No stub: the views are every `+page.svelte` route with ids read from the
+  deployment's own list routes (`fixtures/live_routes.py`); a library screen whose id cannot be read
+  fails the run and is listed under `unresolved_routes` in the JSON. The login is
+  `OP_CROPWRIGHT_LIVE_USER` plus `OP_CROPWRIGHT_LIVE_PASSWORD_FILE` (a path). The projects are
+  `OP_CROPWRIGHT_LIVE_LIBRARY_PROJECT` (library routes) and `OP_CROPWRIGHT_LIVE_PROJECT` (the rest),
+  else the first served of each kind.
+- Writes are refused in the browser before they leave (`live_views.install_write_guard`; the live
+  tier's rule: GET, HEAD and the contract's read-only POSTs pass). A destructive control is therefore
+  pressed only as far as its dialog, which Escape cancels; a button that acts at once is recorded as
+  `blocked_writes` and counts as doing something.
+- `e2e/live/test_route_sweep.py::test_every_app_route_mounts_with_real_ids` is one browser pass per
+  route: it mounts, no console error, no failed request, no sideways scroll at 800 px, and axe at
+  1440 and 430 px finds nothing serious or critical. Every axe finding is written to `axe.json`
+  (`OP_LIVE_AXE_OUT`, else beside the pictures).
+- `--screenshots-dir DIR` (pytest option) makes the video-on-map tests shoot the marker at the start,
+  middle and end of each video into `DIR`, named by video id. The live run is
+  `e2e/live/test_live_video_on_map.py` (marker `writes`: opening a video starts the media workers):
+  `OP_CROPWRIGHT_LIVE_URL=... e2e/.venv/bin/python -m pytest e2e/live/test_live_video_on_map.py -m writes --screenshots-dir DIR`.
+
 ## The registry of views
 
 `audit/states.py` lists every view and its states (`full`, `empty`, `loading`, `failed`,
