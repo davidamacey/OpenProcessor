@@ -73,8 +73,22 @@ class Faces:
     def look(self, axis: int, photos: list[int], quality: tuple[float, int] = GOOD) -> list[int]:
         return [self.add(_near(_look(axis)), p, quality) for p in photos]
 
-    def world(self, **decisions: dict) -> World:
-        return World(self.rows, np.stack(self.vectors), **decisions)
+    def world(
+        self,
+        *,
+        anchors: dict[int, int] | None = None,
+        previous: dict[int, int] | None = None,
+        refused: dict[int, set[int]] | None = None,
+        confirmed: set[int] | None = None,
+    ) -> World:
+        return World(
+            self.rows,
+            np.stack(self.vectors),
+            anchors or {},
+            previous or {},
+            refused or {},
+            confirmed or set(),
+        )
 
 
 def _placed(plan: Plan) -> dict[int, tuple[int, str]]:
@@ -227,6 +241,26 @@ def test_an_anchored_face_below_the_gate_keeps_its_person_when_no_group_holds_it
     assert _placed(plan) == {lone: (501, 'face_grouping')}
 
 
+def test_a_confirmed_face_gets_no_placing_edge_so_an_undo_of_the_confirm_holds() -> None:
+    # the person's claim places a confirmed face; an edge to the same person would refold it to
+    # assigned after an undo, and the next run would anchor it there for good
+    faces = Faces()
+    a = faces.look(0, [10, 11, 12, 13])
+    lone = faces.add(_near(_look(3)), 20, POOR)  # in no group
+    previous, anchors, confirmed = place_decisions(
+        [repo.FacePerson(a[0], 501, 'confirmed'), repo.FacePerson(lone, 502, 'confirmed')],
+        {},
+        set(),
+        {},
+        set(),
+    )
+    plan = plan_people(faces.world(previous=previous, anchors=anchors, confirmed=confirmed), set())
+    placed = _placed(plan)
+    assert a[0] not in placed
+    assert lone not in placed
+    assert {placed[f] for f in a[1:]} == {(501, 'face_grouping')}
+
+
 def test_two_persons_never_merge_by_the_machine() -> None:
     faces = Faces()
     a = faces.look(0, [10, 11, 12, 13])
@@ -260,7 +294,7 @@ def test_a_split_off_an_unnamed_person_holds_its_reject_and_its_confirm() -> Non
     refused = {key: {900} for key in split}
     people = [repo.FacePerson(k, 900, 'assigned') for k in rest]
     people += [repo.FacePerson(k, 502, 'confirmed') for k in split]
-    previous, anchors = place_decisions(people, {}, set(), refused, set())
+    previous, anchors, _confirmed = place_decisions(people, {}, set(), refused, set())
     plan = plan_people(faces.world(previous=previous, anchors=anchors, refused=refused), set())
     for face in rest:
         assert _person_of(plan, face) == 900

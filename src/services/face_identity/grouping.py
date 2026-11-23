@@ -76,6 +76,9 @@ class World:
     anchors: dict[int, int] = field(default_factory=dict)
     previous: dict[int, int] = field(default_factory=dict)
     refused: dict[int, set[int]] = field(default_factory=dict)
+    confirmed: set[int] = field(default_factory=set)
+    """Faces a person confirmed: anchors whose claim places them, so the run writes them no
+    placing edge (an undo of the confirm then leaves the face to the machine)."""
 
 
 @dataclass(frozen=True)
@@ -187,24 +190,27 @@ def place_decisions(
     anchored_persons: Collection[int],
     refused: Mapping[int, Collection[int]],
     skip: Collection[int],
-) -> tuple[dict[int, int], dict[int, int]]:
-    """Each face's previous person and anchor (``face key -> person``, at chain ends), faces in
-    ``skip`` left out. A face anchors its person when it is confirmed, or assigned to a person a
+) -> tuple[dict[int, int], dict[int, int], set[int]]:
+    """Each face's previous person and anchor (``face key -> person``, at chain ends) and the
+    confirmed faces, faces in ``skip`` left out. A face anchors its person when it is confirmed, or assigned to a person a
     person acted on: named, merged into, or refused a face of (a reject, a split's reject: ruling
     22 Nov). So a run never undoes a split: the rest of the old person holds it and the merge
     keeps it apart from the faces split off."""
     acted = set(anchored_persons) | {p for persons in refused.values() for p in persons}
     previous: dict[int, int] = {}
     anchors: dict[int, int] = {}
+    confirmed: set[int] = set()
     for fp in people:
         if fp.face_key in skip:
             continue
         person = rules.chain_end(fp.person_key, merged)
         if fp.state in repo.OWNING:
             previous[fp.face_key] = person
+        if fp.state == 'confirmed':
+            confirmed.add(fp.face_key)
         if fp.state == 'confirmed' or (fp.state == 'assigned' and person in acted):
             anchors[fp.face_key] = person
-    return previous, anchors
+    return previous, anchors, confirmed
 
 
 async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decisions) -> World:
@@ -220,7 +226,7 @@ async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decis
     vectors = await face_vectors(session, project, [f.face_key for f in faces])
     faces = [f for f in faces if f.face_key in vectors]
     refused = await refusals(session, faces, decisions.merged)
-    previous, anchors = place_decisions(
+    previous, anchors, confirmed = place_decisions(
         people, decisions.merged, decisions.anchored_persons, refused, frozen
     )
     return World(
@@ -229,6 +235,7 @@ async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decis
         anchors,
         previous,
         refused,
+        confirmed,
     )
 
 
@@ -303,6 +310,8 @@ def plan_people(world: World, closed: set[int]) -> Plan:
         for r in rows
     ]
     for r, g in fixed.items():
+        if faces[r].face_key in world.confirmed:
+            continue  # its claim places it
         weight = float((world.vectors[refs[g]] @ world.vectors[r]).max()) if g in refs else None
         edges.append(PlannedEdge(faces[r].face_key, g, 'face_grouping', weight))
     edges += _scored(world, fixed, refs, keys, closed)
@@ -310,6 +319,7 @@ def plan_people(world: World, closed: set[int]) -> Plan:
         PlannedEdge(f.face_key, -1 - i, 'face_grouping', None)
         for i, f in enumerate(faces)
         if f.face_key in world.anchors
+        and f.face_key not in world.confirmed
         and world.anchors[f.face_key] not in slot_of_key
         and i not in fixed
     ]
