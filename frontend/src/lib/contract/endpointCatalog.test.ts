@@ -578,9 +578,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/search',
   'GET /library/search/suggest',
   'GET /library/facets',
-  'GET /library/videos/*',
-  'GET /library/videos/*/track',
-  'GET /library/tracks/*/videos',
   'GET /library/videos/*/playback',
   'POST /library/videos/*/playback',
 ]);

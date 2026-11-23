@@ -11,7 +11,10 @@ import type * as T from '$lib/types_assist';
 import { ASSIST_ACTIONS, ASSIST_STATUSES, MIN_AGREEMENT_RANGE } from '$lib/types_assist';
 
 type Schema = {
-  properties?: Record<string, { enum?: string[]; items?: { enum?: string[] } }>;
+  properties?: Record<
+    string,
+    { enum?: (string | number)[]; items?: { enum?: string[] } }
+  >;
   required?: string[];
 };
 const schemas = (spec as { components: { schemas: Record<string, Schema> } }).components

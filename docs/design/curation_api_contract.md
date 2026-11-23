@@ -2839,6 +2839,23 @@ the browser cannot play is played from a version the server prepares. The wire m
   `can_retry` and a served `note`.
 - `TrackCard.video_id` is the video a track was read from; null for a GPX track.
 
+### Video routes
+
+All under `{L}`; a workspace project answers `409 project_not_library`. An id this library does not hold
+(or another project's) is `404 not_found`, never `403`.
+
+| Method | Path | Request | Response | Errors |
+|---|---|---|---|---|
+| GET | `{L}/videos/{video_id}` | | `VideoDetail` | `404 not_found` |
+| GET | `{L}/videos/{video_id}/file` | `Range` header (RFC 9110 section 14) | the original with `Accept-Ranges: bytes`, `ETag`, `Cache-Control: private, max-age=3600`; `206` with `Content-Range` for a range; a request with several ranges is answered for its first range only | `404 not_found`, `404 source_missing` (the file is gone or its `source_state` is not `present`), `416` (`Content-Range: bytes */N`) |
+| GET | `{L}/videos/{video_id}/track` | | `VideoTrack` | `404 not_found` |
+| GET | `{L}/tracks/{track_id}/videos` | `TrackVideosQuery` (`cursor`, `limit` at most 100) | `TrackVideos` (by `start_utc`; the total is capped at 10,000 and `total_unknown` on a timeout) | `400` (a cursor this list did not serve), `404 not_found` |
+
+`VideoTrack` carries every sentence the video screen shows beside the route: `note` and `empty_title` for a
+video with no route to show, `no_map_title` and `no_map_note` for a library with no map, `source_label` and
+`source_caption` (`GPS from the video`, or `GPS from <file name>` for a GPX file) once a route is served, and
+`gap_note` for a moment outside every segment.
+
 The rules behind `probe_types` are in `src/domain/video_codec.py` (one copy; the route lane maps them
 to the models). `original` is always tested, with the stored `codec_string`; `remux` is offered for
 a file with an `hev1` sample entry, audio a browser cannot decode (`lpcm`, `sowt`, `ac-3`) or a `mov`

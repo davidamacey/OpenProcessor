@@ -186,6 +186,11 @@ class VideoTrack(LibraryResponse):
         state='ok',
         alignment='sample_time',
         note='',
+        empty_title='',
+        no_map_title='No map for this library',
+        no_map_note='The video still plays.',
+        source_label='GPS from the video',
+        source_caption="From the video's own GPS",
         gap_note='No position was recorded at this moment.',
         interpolate=True,
         covered_from_s=0.0,
@@ -201,6 +206,20 @@ class VideoTrack(LibraryResponse):
     state: VideoTrackState
     alignment: TrackAlignment
     note: str = Field(description='The served sentence for the state; empty when `ok`.')
+    empty_title: str = Field(
+        description='The served title above `note` where the route is missing; empty when `ok`.'
+    )
+    no_map_title: str = Field(
+        description='The served title where the library has no map to draw the route on.'
+    )
+    no_map_note: str = Field(description='The served sentence under `no_map_title`.')
+    source_label: str | None = Field(
+        description='Served chip words for where the positions come from, e.g. `GPS from the video` or '
+        '`GPS from lisbon_walk.gpx`; null unless `state` is `ok`.'
+    )
+    source_caption: str | None = Field(
+        description='The same source as a caption line under the map; null unless `state` is `ok`.'
+    )
     gap_note: str = Field(description='The served sentence for a moment outside every segment.')
     interpolate: bool = Field(description='False when positions are rounded: sit on the last fix.')
     covered_from_s: float | None

@@ -28215,6 +28215,25 @@
         "title": "PreviewRateWire",
         "type": "object"
       },
+      "ProbeAudio": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "content_type": "audio/mp4; codecs=\"mp4a.40.2\""
+          }
+        ],
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content_type"
+        ],
+        "title": "ProbeAudio",
+        "type": "object"
+      },
       "ProbeCancelResponse": {
         "properties": {
           "actionable_min_confidence": {
@@ -28477,6 +28496,161 @@
           "status"
         ],
         "title": "ProbeStatusResponse",
+        "type": "object"
+      },
+      "ProbeType": {
+        "additionalProperties": false,
+        "description": "One way to play the video, with what the player tests to know if the browser can.",
+        "examples": [
+          {
+            "audio": {
+              "content_type": "audio/mp4; codecs=\"mp4a.40.2\""
+            },
+            "decoding_type": "file",
+            "key": "original",
+            "mime": "video/mp4; codecs=\"hvc1.2.4.L153.B0, mp4a.40.2\"",
+            "video": {
+              "bitrate": 45000000,
+              "content_type": "video/mp4; codecs=\"hvc1.2.4.L153.B0\"",
+              "framerate": 29.97,
+              "height": 2160,
+              "transfer_function": "srgb",
+              "width": 3840
+            }
+          }
+        ],
+        "properties": {
+          "alt_mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Transcode only: the native HLS type, for browsers with no Media Source.",
+            "title": "Alt Mime"
+          },
+          "audio": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProbeAudio"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when there is no audio or its string is unknown."
+          },
+          "decoding_type": {
+            "enum": [
+              "file",
+              "media-source"
+            ],
+            "title": "Decoding Type",
+            "type": "string"
+          },
+          "key": {
+            "enum": [
+              "original",
+              "remux",
+              "transcode"
+            ],
+            "title": "Key",
+            "type": "string"
+          },
+          "mime": {
+            "description": "For `canPlayType` and `isTypeSupported`; `video/mp4` alone when the video string is unknown.",
+            "title": "Mime",
+            "type": "string"
+          },
+          "video": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProbeVideo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when a required fact is unknown; then only `canPlayType` decides."
+          }
+        },
+        "required": [
+          "key",
+          "mime",
+          "alt_mime",
+          "decoding_type",
+          "video",
+          "audio"
+        ],
+        "title": "ProbeType",
+        "type": "object"
+      },
+      "ProbeVideo": {
+        "additionalProperties": false,
+        "description": "A Media Capabilities ``VideoConfiguration``: the five required members and the transfer.",
+        "examples": [
+          {
+            "bitrate": 45000000,
+            "content_type": "video/mp4; codecs=\"hvc1.2.4.L153.B0\"",
+            "framerate": 29.97,
+            "height": 2160,
+            "transfer_function": "srgb",
+            "width": 3840
+          }
+        ],
+        "properties": {
+          "bitrate": {
+            "description": "Bits per second; size times 8 over duration when the stream states none.",
+            "title": "Bitrate",
+            "type": "integer"
+          },
+          "content_type": {
+            "description": "One codec only (Media Capabilities MIME validity), e.g. `video/mp4; codecs=\"avc1.640028\"`.",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "framerate": {
+            "title": "Framerate",
+            "type": "number"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "transfer_function": {
+            "anyOf": [
+              {
+                "enum": [
+                  "srgb",
+                  "pq",
+                  "hlg"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Function"
+          },
+          "width": {
+            "description": "The coded size, as the decoder sees it.",
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_type",
+          "width",
+          "height",
+          "bitrate",
+          "framerate",
+          "transfer_function"
+        ],
+        "title": "ProbeVideo",
         "type": "object"
       },
       "Profile": {
@@ -43418,6 +43592,72 @@
         "title": "TrackPoint",
         "type": "object"
       },
+      "TrackVideos": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "videos": [
+              {
+                "duration_s": 245.3,
+                "file_name": "drone-flight.mp4",
+                "offset_s": 312.0,
+                "start_utc": "2026-06-14T08:12:00Z",
+                "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/VideoAlong"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "videos"
+        ],
+        "title": "TrackVideos",
+        "type": "object"
+      },
       "Tracks": {
         "additionalProperties": false,
         "examples": [
@@ -45043,6 +45283,256 @@
         "title": "VerifyResult",
         "type": "object"
       },
+      "VideoAlong": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "duration_s": 245.3,
+            "file_name": "drone-flight.mp4",
+            "offset_s": 312.0,
+            "start_utc": "2026-06-14T08:12:00Z",
+            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "offset_s": {
+            "description": "The video start minus the track start, in seconds.",
+            "title": "Offset S",
+            "type": "number"
+          },
+          "start_utc": {
+            "title": "Start Utc",
+            "type": "string"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "file_name",
+          "start_utc",
+          "duration_s",
+          "offset_s"
+        ],
+        "title": "VideoAlong",
+        "type": "object"
+      },
+      "VideoDetail": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "bitrate_bps": 45000000,
+            "codec_label": "HEVC (H.265)",
+            "duration_s": 245.3,
+            "file_name": "drone-flight.mp4",
+            "file_path": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/file",
+            "frame_rate": 29.97,
+            "has_track": true,
+            "height": 3840,
+            "probe_types": [
+              {
+                "audio": {
+                  "content_type": "audio/mp4; codecs=\"mp4a.40.2\""
+                },
+                "decoding_type": "file",
+                "key": "original",
+                "mime": "video/mp4; codecs=\"hvc1.2.4.L153.B0, mp4a.40.2\"",
+                "video": {
+                  "bitrate": 45000000,
+                  "content_type": "video/mp4; codecs=\"hvc1.2.4.L153.B0\"",
+                  "framerate": 29.97,
+                  "height": 2160,
+                  "transfer_function": "srgb",
+                  "width": 3840
+                }
+              }
+            ],
+            "rotation_deg": 90,
+            "start_utc": "2026-06-14T08:12:00Z",
+            "taken_local": "2026-06-14T10:12:00",
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33",
+            "width": 2160
+          }
+        ],
+        "properties": {
+          "bitrate_bps": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bitrate Bps"
+          },
+          "codec_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served words, e.g. `HEVC (H.265), 10-bit HDR`.",
+            "title": "Codec Label"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "file_path": {
+            "description": "The full path the browser requests for the original (pass through `resolveApiUrl`).",
+            "title": "File Path",
+            "type": "string"
+          },
+          "frame_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Frame Rate"
+          },
+          "has_track": {
+            "title": "Has Track",
+            "type": "boolean"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          },
+          "probe_types": {
+            "description": "`original` always; `remux` when the file needs it; `transcode` when the server offers it.",
+            "items": {
+              "$ref": "#/components/schemas/ProbeType"
+            },
+            "title": "Probe Types",
+            "type": "array"
+          },
+          "rotation_deg": {
+            "description": "0 when unknown.",
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Rotation Deg",
+            "type": "integer"
+          },
+          "start_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Media time 0 in UTC; null when the capture time has no known offset.",
+            "title": "Start Utc"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The track the map uses: the embedded one, else the covering GPX track.",
+            "title": "Track Id"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Display size: the coded size with the rotation applied.",
+            "title": "Width"
+          }
+        },
+        "required": [
+          "video_id",
+          "file_name",
+          "taken_local",
+          "start_utc",
+          "duration_s",
+          "width",
+          "height",
+          "rotation_deg",
+          "frame_rate",
+          "bitrate_bps",
+          "codec_label",
+          "file_path",
+          "probe_types",
+          "has_track",
+          "track_id"
+        ],
+        "title": "VideoDetail",
+        "type": "object"
+      },
       "VideoRow": {
         "additionalProperties": false,
         "examples": [
@@ -45111,6 +45601,345 @@
           "has_track"
         ],
         "title": "VideoRow",
+        "type": "object"
+      },
+      "VideoTrack": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alignment": "sample_time",
+            "bbox": [
+              -9.14,
+              38.72,
+              -9.1398,
+              38.7201
+            ],
+            "covered_from_s": 0.0,
+            "covered_to_s": 245.0,
+            "empty_title": "",
+            "gap_note": "No position was recorded at this moment.",
+            "interpolate": true,
+            "no_map_note": "The video still plays.",
+            "no_map_title": "No map for this library",
+            "note": "",
+            "segments": [
+              {
+                "points": [
+                  {
+                    "alt_m": 61.0,
+                    "heading_deg": 140.0,
+                    "lat": 38.72,
+                    "lon": -9.14,
+                    "speed_mps": 8.2,
+                    "t_s": 12.5
+                  },
+                  {
+                    "alt_m": 61.0,
+                    "heading_deg": 140.0,
+                    "lat": 38.7201,
+                    "lon": -9.1398,
+                    "speed_mps": 8.2,
+                    "t_s": 13.5
+                  }
+                ]
+              }
+            ],
+            "source_caption": "From the video's own GPS",
+            "source_kind": "video",
+            "source_label": "GPS from the video",
+            "state": "ok",
+            "thinned": false,
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10",
+            "video_id": "8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33"
+          }
+        ],
+        "properties": {
+          "alignment": {
+            "enum": [
+              "sample_time",
+              "utc",
+              "none"
+            ],
+            "title": "Alignment",
+            "type": "string"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "West, south, east, north of the served points.",
+            "title": "Bbox"
+          },
+          "covered_from_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covered From S"
+          },
+          "covered_to_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Covered To S"
+          },
+          "empty_title": {
+            "description": "The served title above `note` where the route is missing; empty when `ok`.",
+            "title": "Empty Title",
+            "type": "string"
+          },
+          "gap_note": {
+            "description": "The served sentence for a moment outside every segment.",
+            "title": "Gap Note",
+            "type": "string"
+          },
+          "interpolate": {
+            "description": "False when positions are rounded: sit on the last fix.",
+            "title": "Interpolate",
+            "type": "boolean"
+          },
+          "no_map_note": {
+            "description": "The served sentence under `no_map_title`.",
+            "title": "No Map Note",
+            "type": "string"
+          },
+          "no_map_title": {
+            "description": "The served title where the library has no map to draw the route on.",
+            "title": "No Map Title",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for the state; empty when `ok`.",
+            "title": "Note",
+            "type": "string"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/VideoTrackSegment"
+            },
+            "title": "Segments",
+            "type": "array"
+          },
+          "source_caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same source as a caption line under the map; null unless `state` is `ok`.",
+            "title": "Source Caption"
+          },
+          "source_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`video` or `gpx`, as the track card says.",
+            "title": "Source Kind"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Served chip words for where the positions come from, e.g. `GPS from the video` or `GPS from lisbon_walk.gpx`; null unless `state` is `ok`.",
+            "title": "Source Label"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "no_track",
+              "not_stored",
+              "no_time",
+              "outside"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thinned": {
+            "description": "Points were dropped to stay within the bound.",
+            "title": "Thinned",
+            "type": "boolean"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "track_id",
+          "source_kind",
+          "state",
+          "alignment",
+          "note",
+          "empty_title",
+          "no_map_title",
+          "no_map_note",
+          "source_label",
+          "source_caption",
+          "gap_note",
+          "interpolate",
+          "covered_from_s",
+          "covered_to_s",
+          "bbox",
+          "segments",
+          "thinned"
+        ],
+        "title": "VideoTrack",
+        "type": "object"
+      },
+      "VideoTrackPoint": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt_m": 61.0,
+            "heading_deg": 140.0,
+            "lat": 38.72,
+            "lon": -9.14,
+            "speed_mps": 8.2,
+            "t_s": 12.5
+          }
+        ],
+        "properties": {
+          "alt_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt M"
+          },
+          "heading_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Deg"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "speed_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Mps"
+          },
+          "t_s": {
+            "description": "Seconds on the video's media timeline (`currentTime`).",
+            "title": "T S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "t_s",
+          "lat",
+          "lon",
+          "alt_m",
+          "speed_mps",
+          "heading_deg"
+        ],
+        "title": "VideoTrackPoint",
+        "type": "object"
+      },
+      "VideoTrackSegment": {
+        "additionalProperties": false,
+        "description": "The marker is interpolated only inside one segment.",
+        "examples": [
+          {
+            "points": [
+              {
+                "alt_m": 61.0,
+                "heading_deg": 140.0,
+                "lat": 38.72,
+                "lon": -9.14,
+                "speed_mps": 8.2,
+                "t_s": 12.5
+              },
+              {
+                "alt_m": 61.0,
+                "heading_deg": 140.0,
+                "lat": 38.7201,
+                "lon": -9.1398,
+                "speed_mps": 8.2,
+                "t_s": 13.5
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "points": {
+            "description": "In `t_s` order.",
+            "items": {
+              "$ref": "#/components/schemas/VideoTrackPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "points"
+        ],
+        "title": "VideoTrackSegment",
         "type": "object"
       },
       "Videos": {
@@ -68329,6 +69158,89 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/tracks/{track_id}/videos": {
+      "get": {
+        "description": "The videos that ran over a track's time, by start time, each with its offset from the track's\nstart. A video that started more than a day before the track is not listed.",
+        "operationId": "get_track_videos_route_curation_projects__project__library_tracks__track_id__videos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackVideos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Track Videos Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/videos": {
       "get": {
         "description": "The videos the source scan found, newest scan first.",
@@ -68397,6 +69309,158 @@
           }
         },
         "summary": "List Videos Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}": {
+      "get": {
+        "description": "One video: its size as displayed, codec words, the types the player tests, and the track the map\nuses. 404 for an id this library does not hold.",
+        "operationId": "get_video_route_curation_projects__project__library_videos__video_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/file": {
+      "get": {
+        "description": "The original file as stored, with byte ranges: a request with a `Range` header answers `206` with\nthat part (`416` past the end; more than one range is answered for the first), so a player can seek\nwithout downloading the whole file. No database session is open while the file streams. 404 for an id\nthis library does not hold, the typed `source_missing` 404 when the file is gone.",
+        "operationId": "get_video_file_route_curation_projects__project__library_videos__video_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video File Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/track": {
+      "get": {
+        "description": "Where the video was, on the video's own timeline: the positions in seconds from its start, split\nwhere the recording has holes and thinned to a bound, with the served sentences for a missing route.\nThe track is the video's own, else the GPX track that covers its time the most.",
+        "operationId": "get_video_track_route_curation_projects__project__library_videos__video_id__track_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoTrack"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Track Route",
         "tags": [
           "Curation",
           "Library tracks"

@@ -7,10 +7,7 @@
   import { untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import VideoOnMap, {
-    type PositionSource,
-    sourceWords,
-  } from '$components/library/video/VideoOnMap.svelte';
+  import VideoOnMap from '$components/library/video/VideoOnMap.svelte';
   import Chip from '$components/ui/Chip.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -24,7 +21,7 @@
   let status = $state<'loading' | 'failed' | 'ready'>('loading');
   let error = $state<unknown>(null);
   let video = $state<VideoDetail | null>(null);
-  let source = $state<PositionSource | null>(null);
+  let source = $state<string | null>(null);
   let ctrl = new AbortController();
 
   async function load(id: string): Promise<void> {
@@ -56,7 +53,7 @@
   <PageHeader title={video?.file_name ?? 'Video'} titleLoading={status === 'loading'}>
     {#snippet meta()}
       {#if video?.codec_label}<Chip>{video.codec_label}</Chip>{/if}
-      {#if source}<Chip>{sourceWords(source).chip}</Chip>{/if}
+      {#if source}<Chip>{source}</Chip>{/if}
     {/snippet}
     {#snippet actions()}
       <a

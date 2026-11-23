@@ -1,29 +1,12 @@
-<script lang="ts" module>
-  /** Where the position of a video comes from, as the person reads it. */
-  export interface PositionSource {
-    kind: string | null;
-    /** The GPX file's name when the position comes from one. */
-    name: string | null;
-  }
-
-  /** The words for a source: a short chip, and the line under the map. */
-  export function sourceWords(source: PositionSource): { chip: string; caption: string } {
-    if (source.kind === 'video') {
-      return { chip: 'GPS from the video', caption: "From the video's own GPS" };
-    }
-    const name = source.name ?? source.kind ?? 'an unknown source';
-    return { chip: `GPS from ${name}`, caption: `From ${name}` };
-  }
-</script>
-
 <script lang="ts">
   /**
    * A video beside its route: the player on one side and the map with the moving dot on the
    * other. The page asks the server what to play (`PlaybackController`: direct, a remuxed copy,
    * or a transcode that plays while it is prepared), reads the route in the video's own time,
    * and joins the two: the player's time moves the dot, and the dot (dragged, or stepped with the
-   * keyboard) moves the player. Every sentence about preparing, failing or a missing route is
-   * the server's; this screen only places it.
+   * keyboard) moves the player. Every sentence about preparing, failing, a missing route or a
+   * missing map, and the words for where the route comes from, are the server's; this screen only
+   * places them.
    */
   import { onMount, untrack } from 'svelte';
   import Button from '$components/ui/Button.svelte';
@@ -34,7 +17,6 @@
   import VideoPlayer from '$components/ui/VideoPlayer.svelte';
   import type { VideoDetail, VideoTrack } from '$contracts/ts/libraryWire';
   import { getVideoTrack } from '$lib/api_libraryVideo';
-  import { getTrack } from '$lib/api_libraryPlaces';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
   import { formatUtc } from '$lib/library/trackTime';
   import { PlaybackController } from './playbackController.svelte';
@@ -46,8 +28,8 @@
 
   interface Props {
     video: VideoDetail;
-    /** Where the position comes from, once the route is read (the page shows it as a chip). */
-    source?: PositionSource | null;
+    /** The served words for where the position comes from, once the route is read (the page shows them as a chip). */
+    source?: string | null;
   }
   let { video, source = $bindable(null) }: Props = $props();
 
@@ -82,17 +64,7 @@
       const got = await getVideoTrack(video.video_id, ctrl.signal);
       if (ctrl.signal.aborted) return;
       route = { status: 'ready', track: got, error: null };
-      let name: string | null = null;
-      if (got.source_kind === 'gpx' && got.track_id) {
-        // The file's name is an extra beside the route: without it the source reads as its kind.
-        name = await getTrack(got.track_id, { points_cursor: null }, ctrl.signal).then(
-          (t) => t.file_name,
-          () => null,
-        );
-      }
-      if (!ctrl.signal.aborted && got.state === 'ok') {
-        source = { kind: got.source_kind, name };
-      }
+      source = got.source_label;
     } catch (e) {
       if (ctrl.signal.aborted) return;
       if (route.status === 'ready') return;
@@ -251,11 +223,11 @@
           error={route.error}
           onretry={() => void loadRoute()}
         />
-      {:else if !mapMeta.meta?.available}
+      {:else if !mapMeta.meta?.available && track}
         <EmptyState
           icon="map"
-          title="No map for this library"
-          description="The video still plays."
+          title={track.no_map_title}
+          description={track.no_map_note}
         />
       {:else if track && track.state === 'ok' && mapMeta.meta}
         <VideoRouteMap
@@ -269,9 +241,8 @@
           onscrubend={scrubEnd}
           onmoment={(m) => (moment = m)}
         />
-      {:else}
-        <EmptyState icon="map" title="No route to show" description={track?.note}
-        ></EmptyState>
+      {:else if track}
+        <EmptyState icon="map" title={track.empty_title} description={track.note} />
       {/if}
     </div>
 
@@ -289,7 +260,8 @@
         {#if moment.fix === 'on' && typeof servedHere?.alt_m === 'number'}
           <span>{Math.round(servedHere.alt_m).toLocaleString()} m high</span>
         {/if}
-        {#if source}<span data-testid="video-source">{sourceWords(source).caption}</span
+        {#if track.source_caption}<span data-testid="video-source"
+            >{track.source_caption}</span
           >{/if}
       </p>
     {/if}

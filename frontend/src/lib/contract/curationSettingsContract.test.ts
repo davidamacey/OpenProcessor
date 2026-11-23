@@ -10,7 +10,7 @@ import type { CurationSettings, ResourceLink } from '$lib/curationSettings';
 import { RESOURCE_KINDS, RESOURCE_STATUSES } from '$lib/curationSettings';
 
 type Schema = {
-  properties?: Record<string, { enum?: string[] }>;
+  properties?: Record<string, { enum?: (string | number)[] }>;
   required?: string[];
 };
 const schemas = (spec as { components: { schemas: Record<string, Schema> } }).components

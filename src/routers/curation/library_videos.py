@@ -1,0 +1,144 @@
+"""Curation router sub-module: one library video, its file, its GPS track on its own timeline.
+
+- ``GET {L}/videos/{video_id}``          the video's facts, the types the player tests and its track id
+- ``GET {L}/videos/{video_id}/file``     the original, ``206`` for a ``Range`` request (RFC 9110 section 14)
+- ``GET {L}/videos/{video_id}/track``    the GPS positions in seconds from the video's start
+- ``GET {L}/tracks/{track_id}/videos``   the videos recorded along a track, by start time
+
+``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
+(``require_library``). The listing of all videos is in ``library_tracks``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Query, Response
+
+from src.config.media import MediaSettings
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.session import async_session_factory, project_tx
+from src.routers.curation._api_error import api_error
+from src.routers.curation._common import router
+from src.routers.curation._cursor_params import cursor_refused
+from src.routers.curation._derived_send import source_missing
+from src.routers.curation._range_send import SingleRangeFileResponse
+from src.schemas.curation.library_video import (
+    TrackVideos,
+    TrackVideosQuery,
+    VideoDetail,
+    VideoTrack,
+)
+from src.services.curation.list_cursor import CursorError
+from src.services.library.scope import require_library
+from src.services.library.video.detail import read_video_detail
+from src.services.library.video.files import CACHE_CONTROL, find_video_file
+from src.services.library.video.track import read_track_videos, read_video_track
+
+
+_LIBRARY = [Depends(require_library)]
+
+
+def _wanted(kind: str, wire_id: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(wire_id)
+    except ValueError:
+        raise api_error(404, 'not_found', f'no {kind} {wire_id!r} in this library') from None
+
+
+def _missing(kind: str, wire_id: str) -> HTTPException:
+    return api_error(404, 'not_found', f'no {kind} {wire_id!r} in this library')
+
+
+@router.get(
+    '/library/videos/{video_id}',
+    response_model=VideoDetail,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_video_route(video_id: str, session: DbSessionDep) -> VideoDetail:
+    """One video: its size as displayed, codec words, the types the player tests, and the track the map
+    uses. 404 for an id this library does not hold."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        found = await read_video_detail(
+            session,
+            project,
+            _wanted('video', video_id),
+            transcode_on=MediaSettings.from_env().transcode == 'nvenc',
+        )
+    if found is None:
+        raise _missing('video', video_id)
+    return found
+
+
+@router.get(
+    '/library/videos/{video_id}/file',
+    response_class=Response,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_video_file_route(video_id: str) -> Response:
+    """The original file as stored, with byte ranges: a request with a `Range` header answers `206` with
+    that part (`416` past the end; more than one range is answered for the first), so a player can seek
+    without downloading the whole file. No database session is open while the file streams. 404 for an id
+    this library does not hold, the typed `source_missing` 404 when the file is gone."""
+    project = current_project_id()
+    wanted = _wanted('video', video_id)
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = await find_video_file(session, project, wanted)
+    if found is None:
+        raise _missing('video', video_id)
+    if not found.present or not await asyncio.to_thread(found.path.is_file):
+        raise source_missing(str(found.path))
+    return SingleRangeFileResponse(
+        found.path,
+        media_type=found.media_type,
+        filename=found.file_name,
+        content_disposition_type='inline',
+        headers={'Cache-Control': CACHE_CONTROL},
+    )
+
+
+@router.get(
+    '/library/videos/{video_id}/track',
+    response_model=VideoTrack,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_video_track_route(video_id: str, session: DbSessionDep) -> VideoTrack:
+    """Where the video was, on the video's own timeline: the positions in seconds from its start, split
+    where the recording has holes and thinned to a bound, with the served sentences for a missing route.
+    The track is the video's own, else the GPX track that covers its time the most."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        found = await read_video_track(session, project, _wanted('video', video_id))
+    if found is None:
+        raise _missing('video', video_id)
+    return found
+
+
+@router.get(
+    '/library/tracks/{track_id}/videos',
+    response_model=TrackVideos,
+    tags=['Library tracks'],
+    dependencies=_LIBRARY,
+)
+async def get_track_videos_route(
+    track_id: str, session: DbSessionDep, query: Annotated[TrackVideosQuery, Query()]
+) -> TrackVideos:
+    """The videos that ran over a track's time, by start time, each with its offset from the track's
+    start. A video that started more than a day before the track is not listed."""
+    project = current_project_id()
+    wanted = _wanted('track', track_id)
+    try:
+        async with project_tx(session, project):
+            found = await read_track_videos(session, project, wanted, query)
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    if found is None:
+        raise _missing('track', track_id)
+    return found

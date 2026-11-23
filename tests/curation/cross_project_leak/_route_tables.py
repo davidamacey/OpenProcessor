@@ -23,8 +23,9 @@ if TYPE_CHECKING:
 # proven in the database tier (tests/db/test_row_level_security.py, tests/config_store/). The
 # embedding space routes (spaces, build, promote, retire, re-index runs) are proven per route in
 # tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404). The library's
-# track and video routes are proven in tests/library/test_tracks_routes.py: another project's track is
-# a 404 and another project's rows are in no list.
+# track and video routes (the detail, file, track and videos-along routes of lane L-V1 included) are proven
+# in tests/library/test_tracks_routes.py and tests/library/test_video_*.py: another project's track or video
+# is a 404 and another project's rows are in no list.
 POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/cluster_profiles',
     '/assist_loop_presets',

@@ -159,6 +159,18 @@ See [Capture metadata, location and privacy](../guides/privacy-and-location.mdx)
 | GET | `/map` | Whether the Map page is available for this project |
 | GET | `/map/cells` | GeoJSON grid cells for a zoom and bounding box (`application/geo+json`) |
 
+## Library videos
+
+Library projects only (`409 project_not_library` on a workspace). Paths are under
+`/curation/projects/{project}/library`; another project's id is `404`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/curation/projects/{project}/library/videos/{video_id}` | The video's facts: size as displayed, codec words, the types a player tests, the track the map uses |
+| GET | `/curation/projects/{project}/library/videos/{video_id}/file` | The original with `Range` support (`206`, `416`; several ranges are answered for the first). `404 source_missing` when the file is gone |
+| GET | `/curation/projects/{project}/library/videos/{video_id}/track` | The GPS positions in seconds from the video's start, split at holes and thinned, with the sentences the screen shows |
+| GET | `/curation/projects/{project}/library/tracks/{track_id}/videos` | The videos recorded along a track, by start time, with a capped total |
+
 ## Reprocess
 
 One route re-runs pipeline stages over existing data. See

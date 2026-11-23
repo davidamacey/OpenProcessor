@@ -36,6 +36,7 @@ _SCHEMAS: dict[str, Any] = json.loads(
 VIDEO_ID = 'vid-1'
 TRACK_VIDEO_ID = 'trk-3'
 GPX_ID = 'trk-1'
+GPX_NAME = 'lisbon.gpx'
 DURATION_S = 6.0
 VIDEO = f'{LIBRARY_PREFIX}/library/videos/{VIDEO_ID}'
 VIDEO_URL = f'/p/holiday/library/videos/{VIDEO_ID}'
@@ -140,6 +141,9 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
             state=kind,
             alignment='none',
             note=NOTES[kind],
+            empty_title='No route to show',
+            source_label=None,
+            source_caption=None,
             interpolate=False,
             covered_from_s=None,
             covered_to_s=None,
@@ -160,6 +164,8 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
         state='ok',
         alignment='utc' if source == 'gpx' else 'sample_time',
         note='',
+        source_label=f'GPS from {GPX_NAME}' if source == 'gpx' else 'GPS from the video',
+        source_caption=f'From {GPX_NAME}' if source == 'gpx' else "From the video's own GPS",
         interpolate=kind != 'coarse',
         covered_from_s=segments[0]['points'][0]['t_s'],
         covered_to_s=segments[-1]['points'][-1]['t_s'],
@@ -379,7 +385,6 @@ def serve_video(
     stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
     stub.on('GET', r'/library/videos/vid-[0-9]+/playback$', get_plan)
     stub.on('POST', r'/library/videos/vid-[0-9]+/playback$', post_plan)
-    stub.on('GET', rf'/library/tracks/{GPX_ID}$', track_detail())
     return serve_media(stub, flaky_segment=flaky_segment, portrait=portrait)
 
 
@@ -427,4 +432,4 @@ def query_of(request: Any) -> dict[str, list[str]]:
     return parse_qs(urlparse(request.url).query)
 
 
-__all__ = ['API_PREFIX', 'VIDEO_ID', 'VIDEO_URL', 'serve_track_page', 'serve_video']
+__all__ = ['API_PREFIX', 'GPX_NAME', 'VIDEO_ID', 'VIDEO_URL', 'serve_track_page', 'serve_video']
