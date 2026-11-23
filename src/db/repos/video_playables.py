@@ -19,6 +19,7 @@ from src.domain.video_codec import VideoFacts
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -204,6 +205,15 @@ _DEAD_ROWS = text(
     _FOLDER_ROW + 'LEFT JOIN jobs j ON j.id = p.job_id '
     f'WHERE {_DEAD} ORDER BY p.playable_key LIMIT :limit'
 )
+# The library projects, and the videos among a list of ids that have no row in one project (the
+# unique index (project_id, video_id) through the project's unique lock key): the cache removes the
+# folders of the latter.
+_PROJECT_KEYS = text('SELECT lock_key FROM projects ORDER BY lock_key')
+_WITHOUT_ROW = text(
+    'SELECT u.id FROM unnest(CAST(:video_ids AS uuid[])) AS u(id) '
+    'WHERE NOT EXISTS (SELECT 1 FROM library_videos v JOIN projects pr ON pr.id = v.project_id '
+    'WHERE pr.lock_key = :project_key AND v.video_id = u.id) ORDER BY u.id'
+)
 _DELETE_BY_KEY = text(
     'DELETE FROM video_playables WHERE playable_key = :key RETURNING playable_key'
 )
@@ -323,3 +333,20 @@ async def dead_rows(session: AsyncSession, grace_s: float, limit: int) -> list[F
 async def delete(session: AsyncSession, playable_key: int) -> bool:
     """Remove the row (its folder is already gone); ``False``: it was removed already."""
     return (await session.execute(_DELETE_BY_KEY, {'key': playable_key})).first() is not None
+
+
+async def project_keys(session: AsyncSession) -> list[int]:
+    """The store key (``lock_key``) of every project; a deployment-wide read of a small table."""
+    return [row.lock_key for row in await session.execute(_PROJECT_KEYS)]
+
+
+async def videos_without_row(
+    session: AsyncSession, project_key: int, video_ids: Sequence[uuid.UUID]
+) -> list[uuid.UUID]:
+    """The ids among ``video_ids`` that no video of the project has (one statement), ascending."""
+    if not video_ids:
+        return []
+    result = await session.execute(
+        _WITHOUT_ROW, {'project_key': project_key, 'video_ids': sorted(set(video_ids))}
+    )
+    return [row.id for row in result]

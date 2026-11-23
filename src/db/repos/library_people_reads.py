@@ -124,9 +124,16 @@ _FACE_COUNTS = text(
     """SELECT person_state, count(*) AS n FROM face_state
 WHERE project_id = :p AND person_entity_key = :k GROUP BY person_state"""
 )
-_FACES_TOTAL = text('SELECT count(*) FROM faces WHERE project_id = :p')
-_FACES_OWNED = text(
-    'SELECT count(*) FROM face_state WHERE project_id = :p AND person_state = ANY(:states)'
+# The faces of the library and the faces no person holds, each counted to :cap (the count stops at
+# :cap rows, uq_faces_face_id with the project first; the unassigned ones by an anti-join on the
+# face_state primary key), so a status read never walks a library's faces.
+_FACES_TOTAL = text(
+    'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
+)
+_FACES_UNASSIGNED = text(
+    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.project_id = :p AND NOT EXISTS ('
+    'SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key AND fs.person_state = ANY(:states)) '
+    'LIMIT :cap) AS bounded'
 ).bindparams(_STATES)
 _LAST_RUN = text(
     """SELECT max(finished_at) FROM (
@@ -354,13 +361,23 @@ async def face_for_crop(
     return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
 
 
-async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[int, int]:
-    """``(faces, faces a person holds)`` of the project: the faces ``assigned`` or ``confirmed``."""
-    total = (await session.execute(_FACES_TOTAL, {'p': project})).scalar_one()
-    owned = (
-        await session.execute(_FACES_OWNED, {'p': project, 'states': list(OWNING)})
-    ).scalar_one()
-    return int(total), int(owned)
+async def faces_counts(session: AsyncSession, project: uuid.UUID) -> tuple[Total, Total]:
+    """``(faces, faces no person holds)`` of the project, each counted to :data:`TOTAL_CAP` (``capped``
+    says more). A face is held when ``assigned`` or ``confirmed``. The unassigned count is read inside
+    :data:`COUNT_BUDGET_MS` and is ``unknown`` when it ran over (a library whose faces almost all have
+    a person has few to find among many)."""
+    cap = TOTAL_CAP + 1
+    total = (await session.execute(_FACES_TOTAL, {'p': project, 'cap': cap})).scalar_one()
+    unassigned = await scalar_in_budget(
+        session,
+        _FACES_UNASSIGNED,
+        {'p': project, 'states': list(OWNING), 'cap': cap},
+        COUNT_BUDGET_MS,
+    )
+    return (
+        Total.of_count(int(total), TOTAL_CAP),
+        Total.not_counted() if unassigned is None else Total.of_count(int(unassigned), TOTAL_CAP),
+    )
 
 
 async def last_grouping_finish(

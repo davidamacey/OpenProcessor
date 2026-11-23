@@ -25,6 +25,33 @@ HLS_NAME = re.compile(r'(?:init\.mp4|seg_[0-9]{5}\.m4s|index\.m3u8)')
 FFMPEG_PLAYLIST = 'ffmpeg.m3u8'
 
 
+def videos_root(project_key: int) -> str:
+    """``store/projects/<key>/derived/video``: the folders of every video of the project."""
+    return store_kind_key(str(project_key), VIDEO_KIND)
+
+
+def video_folder(project_key: int, video_id: uuid.UUID) -> str:
+    """``store/projects/<key>/derived/video/<video id>``: every prepared version of one video.
+
+    Raises:
+        TypeError: ``video_id`` is not a ``uuid.UUID``.
+    """
+    if not isinstance(video_id, uuid.UUID):
+        raise TypeError(f'video id must be a uuid.UUID: {video_id!r}')
+    return store_kind_key(str(project_key), VIDEO_KIND, to_wire(video_id))
+
+
+def video_id_of(key: str) -> uuid.UUID | None:
+    """The video id a file key under :func:`videos_root` names, or ``None`` for any other key."""
+    parts = parse_key(key).parts
+    if len(parts) < 5 or parts[3] != VIDEO_KIND:
+        return None
+    try:
+        return uuid.UUID(parts[4])
+    except ValueError:
+        return None
+
+
 def playable_folder(project_key: int, video_id: uuid.UUID, mode: str, playable_key: int) -> str:
     """``store/projects/<key>/derived/video/<video id>/<mode>-<playable key>``.
 

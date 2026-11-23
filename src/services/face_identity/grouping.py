@@ -36,7 +36,7 @@ from src.db.repos.analysers import (
 from src.db.repos.claims import load_face_claims
 from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.faces import lock_faces
-from src.db.repos.gallery_state import create_machine_entity, store_face_states
+from src.db.repos.gallery_state import create_machine_entities, store_face_states
 from src.db.repos.vector_stream import read_vectors_by_keys
 from src.domain import person_identity as rules
 from src.domain.embedding_spaces import Target
@@ -484,11 +484,14 @@ async def write_chunk(
     faces = [f for f in locked if not now.frozen(*states.get(f, (None, '')))]
     wanted = set(faces)
     planned = [e for e in plan.edges if e.face_key in wanted and now.takes(plan.keys[e.slot])]
-    for slot in sorted({e.slot for e in planned if plan.keys.get(e.slot) is None}):
-        made = await create_machine_entity(
-            session, project, PERSON, None, {'analyser_id': analysers.by_name['face_grouping']}
-        )
-        plan.keys[slot] = made.entity_key
+    new_slots = sorted({e.slot for e in planned if plan.keys.get(e.slot) is None})
+    made = await create_machine_entities(
+        session,
+        project,
+        PERSON,
+        [(None, {'analyser_id': analysers.by_name['face_grouping']})] * len(new_slots),
+    )
+    plan.keys.update({slot: ref.entity_key for slot, ref in zip(new_slots, made, strict=True)})
     stored = await repo.edge_persons(session, project, faces, repo.OWNED)
     writes = [
         repo.EdgeWrite(

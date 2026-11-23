@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Final
 
@@ -33,7 +33,7 @@ from src.db.repos.library_tracks import (
     delete_all_tracks,
     delete_file_segments,
     delete_tracks,
-    insert_track,
+    insert_tracks,
     points_of,
     replace_points,
     tracks_to_coarsen,
@@ -104,6 +104,58 @@ def kept_segments(segments: Sequence[Sequence[TrackFix]], policy: str) -> list[l
     return [segment for segment in kept if segment]
 
 
+@dataclass(frozen=True)
+class FileSegments:
+    """What one file read gave: its segments, and the columns every row of the file shares."""
+
+    source_kind: str
+    video_key: int | None
+    file_name: str
+    device: str | None
+    segments: Sequence[Sequence[TrackFix]]
+
+
+async def store_files(
+    session: AsyncSession, project_id: uuid.UUID, files: Sequence[FileSegments], policy: str
+) -> list[list[int]]:
+    """Replace what earlier reads of these files stored by their segments under ``policy``; the keys
+    of the rows written for each file. The earlier tracks of the videos go in one statement, and the
+    rows and points of every file are written together. A video's earlier tracks are those of its
+    ``video_key``; a GPX file's are the segments of the same file name and start (one statement each:
+    a GPX scan stores one file)."""
+    kept = [kept_segments(f.segments, policy) for f in files]
+    embedded = [f.video_key for f in files if f.source_kind == 'video_embedded']
+    if None in embedded:
+        msg = 'an embedded track belongs to a video'
+        raise ValueError(msg)
+    await delete_embedded_tracks(session, [k for k in embedded if k is not None])
+    for f, segments in zip(files, kept, strict=True):
+        if f.source_kind != 'video_embedded':
+            await delete_file_segments(
+                session,
+                project_id,
+                source_kind=f.source_kind,
+                file_name=f.file_name,
+                start_utcs=[segment[0].t_utc for segment in segments],
+            )
+    rows = [
+        (
+            replace(
+                _track_row(segment, policy),
+                source_kind=f.source_kind,
+                video_key=f.video_key,
+                file_name=f.file_name,
+                device=f.device,
+            ),
+            [_point(fix) for fix in segment],
+        )
+        for f, segments in zip(files, kept, strict=True)
+        for segment in segments
+    ]
+    keys = iter(await insert_tracks(session, project_id, rows))
+    return [[next(keys) for _ in segments] for segments in kept]
+
+
 async def store_segments(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -115,31 +167,9 @@ async def store_segments(
     segments: Sequence[Sequence[TrackFix]],
     policy: str,
 ) -> list[int]:
-    """Replace what an earlier read of this file stored by ``segments`` under ``policy``; the keys of
-    the rows written. A video's earlier tracks are those of its ``video_key``; a GPX file's are the segments
-    of the same file name and start."""
-    kept = kept_segments(segments, policy)
-    if source_kind == 'video_embedded':
-        if video_key is None:
-            msg = 'an embedded track belongs to a video'
-            raise ValueError(msg)
-        await delete_embedded_tracks(session, video_key)
-    else:
-        await delete_file_segments(
-            session,
-            project_id,
-            source_kind=source_kind,
-            file_name=file_name,
-            start_utcs=[segment[0].t_utc for segment in kept],
-        )
-    keys: list[int] = []
-    for segment in kept:
-        row = _track_row(segment, policy)
-        row = replace(
-            row, source_kind=source_kind, video_key=video_key, file_name=file_name, device=device
-        )
-        keys.append(await insert_track(session, project_id, row, [_point(f) for f in segment]))
-    return keys
+    """:func:`store_files` for one file; the keys of the rows written."""
+    file = FileSegments(source_kind, video_key, file_name, device, segments)
+    return (await store_files(session, project_id, [file], policy))[0]
 
 
 async def coarsen_stored_tracks(session: AsyncSession, project_id: uuid.UUID) -> int:

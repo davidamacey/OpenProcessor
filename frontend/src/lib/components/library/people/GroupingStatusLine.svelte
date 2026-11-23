@@ -9,7 +9,7 @@
   import type { GroupingStatus } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
   import { getGroupingStatus, startGrouping } from '$lib/api_libraryPeople';
-  import { plural } from '$lib/format/plural';
+  import { pluralTotal } from '$lib/format/count';
   import { toastStore } from '$stores/toast.svelte';
 
   interface Props {
@@ -72,9 +72,16 @@
       {:else}
         Faces have not been grouped yet.
       {/if}
-      {#if status.faces_unassigned > 0}
-        <span class="tabular-nums">{plural(status.faces_unassigned, 'face')}</span> not in a
-        group yet.
+      {#if status.faces_unassigned_unknown}
+        Many faces may not be in a group yet.
+      {:else if status.faces_unassigned > 0}
+        <span class="tabular-nums"
+          >{pluralTotal(
+            status.faces_unassigned,
+            status.faces_unassigned_capped,
+            'face',
+          )}</span
+        > not in a group yet.
       {/if}
     </span>
   {/if}

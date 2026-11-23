@@ -259,14 +259,22 @@ class GroupingStatus(LibraryResponse):
     model_config = example(
         last_run_at='2026-11-20T09:00:00Z',
         faces_total=5200,
+        faces_total_capped=False,
         faces_unassigned=140,
+        faces_unassigned_capped=False,
+        faces_unassigned_unknown=False,
         thresholds={'assign': 0.62, 'suggest': 0.5},
         model='arcface',
     )
 
     last_run_at: str | None
     faces_total: int
+    faces_total_capped: bool
+    """At least ``faces_total`` faces (the count stops at the list cap)."""
     faces_unassigned: int
+    faces_unassigned_capped: bool
+    faces_unassigned_unknown: bool
+    """The count did not finish inside its time budget: ``faces_unassigned`` means nothing."""
     thresholds: dict[str, float]
     model: str
 

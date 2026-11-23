@@ -224,7 +224,10 @@ export interface GroupingRunRequest {
 export interface GroupingStatus {
   last_run_at: string | null;
   faces_total: number;
+  faces_total_capped: boolean;
   faces_unassigned: number;
+  faces_unassigned_capped: boolean;
+  faces_unassigned_unknown: boolean;
   thresholds: Record<string, number>;
   model: string;
 }

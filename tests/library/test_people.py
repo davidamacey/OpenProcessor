@@ -502,6 +502,41 @@ def test_a_forget_or_delete_after_the_read_gets_no_face_from_the_write(
 
 
 @pytest.mark.db
+def test_the_first_run_makes_its_new_persons_with_one_statement_a_table(
+    people_world: PeopleWorld,
+) -> None:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    w = people_world
+    for axis in range(4):  # four looks of three faces: four new persons, one chunk
+        put_faces(w, [(look(axis), 10 * axis + n) for n in (1, 2, 3)])
+    plan, analysers = w.run(lambda s: _plan(w, s))
+    assert sum(v is None for v in plan.keys.values()) == 4
+    inserts: list[str] = []
+
+    def capture(_conn: object, _cursor: object, statement: str, *_: object) -> None:
+        head = statement.lstrip().upper()
+        if head.startswith(('INSERT INTO ENTITIES', 'INSERT INTO ENTITY_STATE')):
+            inserts.append(' '.join(head.split()[:3]))
+
+    event.listen(Engine, 'before_cursor_execute', capture)
+    try:
+        _write(w, plan, analysers)
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+
+    assert sorted(inserts) == ['INSERT INTO ENTITIES', 'INSERT INTO ENTITY_STATE']
+    made = w.sql(
+        "SELECT count(*) FROM entities WHERE kind = 'person' AND entity_key = ANY(%s)",
+        list(plan.keys.values()),
+    )
+    assert made[0][0] == 4
+    assert all(key is not None for key in plan.keys.values())
+    assert len(set(plan.keys.values())) == 4, 'each slot got its own person'
+
+
+@pytest.mark.db
 def test_a_face_erased_after_the_read_gets_no_edge(people_world: PeopleWorld) -> None:
     w = people_world
     _person, _members, new, plan, analysers = _a_person_and_a_new_face(w)

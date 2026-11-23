@@ -50,7 +50,7 @@ async def start_run(
 
 
 async def status(session: AsyncSession, project: uuid.UUID) -> GroupingStatus:
-    """The faces, how many no person holds, when grouping last finished, the cosine thresholds and the
+    """The faces and how many no person holds (each counted to the list cap), when grouping last finished, the cosine thresholds and the
     face model.
 
     Raises:
@@ -59,12 +59,15 @@ async def status(session: AsyncSession, project: uuid.UUID) -> GroupingStatus:
     """
     space = await embedding_space(Target.FACE)
     async with project_tx(session, project):
-        total, owned = await reads.faces_counts(session, project)
+        total, unassigned = await reads.faces_counts(session, project)
         finished = await reads.last_grouping_finish(session, project, GROUP_KIND, ASSIGN_KIND)
     return GroupingStatus(
         last_run_at=None if finished is None else finished.isoformat(),
-        faces_total=total,
-        faces_unassigned=total - owned,
+        faces_total=total.n,
+        faces_total_capped=total.capped,
+        faces_unassigned=unassigned.n,
+        faces_unassigned_capped=unassigned.capped,
+        faces_unassigned_unknown=unassigned.unknown,
         thresholds={'assign': AUTO_COSINE, 'suggest': REVIEW_COSINE},
         model=space.model_key,
     )

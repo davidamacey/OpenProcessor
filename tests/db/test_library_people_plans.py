@@ -142,7 +142,13 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         {'project': None, 'pattern': 'a%', 'n': 8},
     ),
     ('faces of the library', 'uq_faces_face_id', ('faces',), _psycopg(reads._FACES_TOTAL), {}),
-    ('faces a person holds', 'ix_face_state_', ('face_state',), _psycopg(reads._FACES_OWNED), {}),
+    (
+        'faces no person holds',
+        'uq_faces_face_id|pk_face_state',
+        ('face_state', 'faces'),
+        _psycopg(reads._FACES_UNASSIGNED),
+        {},
+    ),
     (
         'last grouping finish',
         'ix_jobs_project_recent',
@@ -243,6 +249,8 @@ def test_the_suggestions_and_the_grouping_status_use_their_index(
     conn, params = planner
     bound = {**params, **{k: params['p'] if k == 'project' else v for k, v in extra.items()}}
     plan = explain(conn, statement, bound)
-    assert index in plan, f'{case}: {index} is not used:\n{plan}'
+    assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
+    if case.startswith('faces'):
+        assert 'Limit' in plan, f'{case}: the count does not stop at its cap:\n{plan}'

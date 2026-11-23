@@ -15780,7 +15780,10 @@
         "examples": [
           {
             "faces_total": 5200,
+            "faces_total_capped": false,
             "faces_unassigned": 140,
+            "faces_unassigned_capped": false,
+            "faces_unassigned_unknown": false,
             "last_run_at": "2026-11-20T09:00:00Z",
             "model": "arcface",
             "thresholds": {
@@ -15794,9 +15797,21 @@
             "title": "Faces Total",
             "type": "integer"
           },
+          "faces_total_capped": {
+            "title": "Faces Total Capped",
+            "type": "boolean"
+          },
           "faces_unassigned": {
             "title": "Faces Unassigned",
             "type": "integer"
+          },
+          "faces_unassigned_capped": {
+            "title": "Faces Unassigned Capped",
+            "type": "boolean"
+          },
+          "faces_unassigned_unknown": {
+            "title": "Faces Unassigned Unknown",
+            "type": "boolean"
           },
           "last_run_at": {
             "anyOf": [
@@ -15824,7 +15839,10 @@
         "required": [
           "last_run_at",
           "faces_total",
+          "faces_total_capped",
           "faces_unassigned",
+          "faces_unassigned_capped",
+          "faces_unassigned_unknown",
           "thresholds",
           "model"
         ],

@@ -84,3 +84,23 @@ def test_a_name_outside_the_hls_set_is_refused(name: str) -> None:
     folder = video_keys.playable_folder(12, VIDEO, 'transcode', 3)
     with pytest.raises(ValueError, match='HLS'):
         video_keys.hls_file(folder, name)
+
+
+def test_the_video_folder_holds_every_mode_and_names_its_video_back() -> None:
+    folder = video_keys.video_folder(12, VIDEO)
+    assert folder == f'store/projects/12/derived/video/{to_wire(VIDEO)}'
+    assert folder.startswith(video_keys.videos_root(12) + '/')
+    assert video_keys.playable_folder(12, VIDEO, 'remux', 7).startswith(folder + '/')
+    assert video_keys.video_id_of(f'{folder}/remux-7/remux.mp4') == VIDEO
+
+
+@pytest.mark.parametrize(
+    'key',
+    [
+        'store/projects/12/derived/video',
+        'store/projects/12/derived/video/not-a-video/remux-1/remux.mp4',
+        'store/projects/12/derived/crops/0123456789abcdef0123456789abcdef/x.jpg',
+    ],
+)
+def test_a_key_that_names_no_video_has_no_video_id(key: str) -> None:
+    assert video_keys.video_id_of(key) is None

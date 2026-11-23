@@ -83,6 +83,7 @@ async def test_every_statement_names_its_index_and_never_scans_photos(library) -
         'stored photos, by primary key': 'pk_photos',
         'a photo by its content': 'uq_photos_sha256',
         'the repoint': 'pk_photos|ix_photos_storage_key',
+        'the keys a repoint left': 'ix_photos_storage_key',
         'a state change': 'pk_photos',
     }
     event.listen(Engine, 'before_cursor_execute', capture)
@@ -97,15 +98,16 @@ async def test_every_statement_names_its_index_and_never_scans_photos(library) -
             label['name'] = 'a photo by its content'
             await photos.photos_by_sha256(session, project, [sha(i) for i in range(1, 200)])
             label['name'] = 'the repoint'
-            await photos.repoint_photo(
+            await photos.repoint_photos(
                 session,
                 project,
-                keys[0],
-                old_key='source/k/none',
-                new_key='source/k/new',
-                old_path='/x/none',
-                new_path='/x/new',
+                [
+                    photos.Repoint(k, f'source/k/none{k}', f'source/k/new{k}', '/x/none', '/x/new')
+                    for k in keys
+                ],
             )
+            label['name'] = 'the keys a repoint left'
+            await photos.keys_still_held(session, project, [f'source/k/none{k}' for k in keys])
             label['name'] = 'a state change'
             await photos.set_source_state(session, project, keys, 'present')
     finally:

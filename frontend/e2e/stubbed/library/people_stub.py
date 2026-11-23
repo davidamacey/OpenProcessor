@@ -358,7 +358,10 @@ def serve_people(
         return {
             'last_run_at': '2026-11-20T09:00:00Z',
             'faces_total': total,
+            'faces_total_capped': False,
             'faces_unassigned': 140,
+            'faces_unassigned_capped': False,
+            'faces_unassigned_unknown': False,
             'thresholds': {'assign': 0.62, 'suggest': 0.5},
             'model': 'arcface',
         }

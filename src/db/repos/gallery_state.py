@@ -453,6 +453,69 @@ async def delete_photo_memberships(
     return sum(lost.values())
 
 
+async def create_machine_entities(
+    session: AsyncSession,
+    project: uuid.UUID,
+    kind: str,
+    entities: Sequence[tuple[str | None, Mapping[str, Any]]],
+) -> list[EntityRef]:
+    """Insert entities a machine made (a keyword read from a file, a place, a person the face grouping
+    found), each as ``(name, body)``: one multi-row statement for the identity rows and one for the
+    state rows (``insertmanyvalues`` with ``sort_by_parameter_order``, so the refs come back in the
+    order given). The ``name`` is kept on the identity row (``machine_name``, the base its human claims
+    override) and on the state row. ``body`` holds the identity columns the machine sets:
+    ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``, and ``parent_key`` for a keyword
+    under another (its path follows the parent's). A person has no ``name`` until a person names it."""
+    if not entities:
+        return []
+    for _name, body in entities:
+        unknown = sorted(set(body) - MACHINE_BODY)
+        if unknown or body.get('analyser_id') is None:
+            msg = f'a machine entity needs analyser_id and takes only {sorted(MACHINE_BODY)}: {unknown}'
+            raise ValueError(msg)
+    identity = sorted(MACHINE_BODY - {'parent_key'})
+    rows = (
+        await session.execute(
+            insert(Entity).returning(
+                Entity.entity_key, Entity.entity_id, sort_by_parameter_order=True
+            ),
+            [
+                {
+                    'project_id': project,
+                    'kind': kind,
+                    'machine_name': name,
+                    **{column: body.get(column) for column in identity},
+                }
+                for name, body in entities
+            ],
+        )
+    ).all()
+    wanted_parents = sorted({p for _n, b in entities if (p := b.get('parent_key')) is not None})
+    parents = await _stored_states(session, wanted_parents) if wanted_parents else {}
+    now = datetime.now(UTC)
+    states = []
+    for row, (name, body) in zip(rows, entities, strict=True):
+        parent = parents.get(body['parent_key']) if body.get('parent_key') else None
+        above = None if parent is None else parent.path
+        path = (name if above is None else f'{above}/{name}') if kind == KEYWORD and name else None
+        states.append(
+            {
+                'entity_key': row.entity_key,
+                'project_id': project,
+                'kind': kind,
+                'name': name,
+                'name_key': None if name is None else entity_name_key(name),
+                'parent_key': None if parent is None else parent.entity_key,
+                'path': path,
+                'state': ACTIVE,
+                'revision': 0,
+                'updated_at': now,
+            }
+        )
+    await session.execute(insert(EntityState), states)
+    return [EntityRef(row.entity_key, str(row.entity_id)) for row in rows]
+
+
 async def create_machine_entity(
     session: AsyncSession,
     project: uuid.UUID,
@@ -460,42 +523,8 @@ async def create_machine_entity(
     name: str | None,
     body: Mapping[str, Any],
 ) -> EntityRef:
-    """Insert an entity a machine made (a keyword read from a file, a place), its ``name`` kept on
-    the identity row (``machine_name``, the base its human claims override), and its state row. ``body`` holds the identity columns
-    the machine sets: ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``, and
-    ``parent_key`` for a keyword under another (its path follows the parent's). A person the face
-    grouping found has no ``name`` until a person names it."""
-    unknown = sorted(set(body) - MACHINE_BODY)
-    if unknown or body.get('analyser_id') is None:
-        msg = f'a machine entity needs analyser_id and takes only {sorted(MACHINE_BODY)}: {unknown}'
-        raise ValueError(msg)
-    parent_key = body.get('parent_key')
-    identity = {k: v for k, v in body.items() if k != 'parent_key'}
-    row = (
-        await session.execute(
-            insert(Entity)
-            .values(project_id=project, kind=kind, machine_name=name, **identity)
-            .returning(Entity.entity_key, Entity.entity_id)
-        )
-    ).one()
-    parent = (await _stored_states(session, [parent_key])).get(parent_key) if parent_key else None
-    above = None if parent is None else parent.path
-    path = (name if above is None else f'{above}/{name}') if kind == KEYWORD and name else None
-    await session.execute(
-        insert(EntityState).values(
-            entity_key=row.entity_key,
-            project_id=project,
-            kind=kind,
-            name=name,
-            name_key=None if name is None else entity_name_key(name),
-            parent_key=None if parent is None else parent.entity_key,
-            path=path,
-            state=ACTIVE,
-            revision=0,
-            updated_at=datetime.now(UTC),
-        )
-    )
-    return EntityRef(row.entity_key, str(row.entity_id))
+    """:func:`create_machine_entities` for one entity."""
+    return (await create_machine_entities(session, project, kind, [(name, body)]))[0]
 
 
 # --- face_state ------------------------------------------------------------------------------------
