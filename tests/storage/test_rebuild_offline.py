@@ -68,6 +68,7 @@ class World:
         self.sessions = 0
         self.after: list[int] = []
         self.deleted: list[int] = []
+        self.recounted: list[uuid.UUID] = []
         for module, names in (
             (rebuild_module, ('item_keys_after', 'photo_keys_of_items', 'lock_photos')),
             (apply_module, ('photo_keys_of_items', 'item_keys_of_photos', 'lock_items')),
@@ -282,7 +283,12 @@ def run_job(world: World, job: FakeJob, monkeypatch: pytest.MonkeyPatch) -> Any:
         built.append(project)
         return CONTEXT
 
+    async def rebuild_person_counts(_session: Any, project: uuid.UUID) -> int:
+        world.recounted.append(project)
+        return 0
+
     monkeypatch.setattr(rebuild_module, 'fold_context', fold_context)
+    monkeypatch.setattr(rebuild_module, 'rebuild_person_counts', rebuild_person_counts)
     result = asyncio.run(asyncio.wait_for(rebuild_module.run(job), 30))  # type: ignore[arg-type]
     assert built == [PROJECT]  # the context is built once per job
     return result
@@ -296,6 +302,7 @@ def test_the_job_checkpoints_each_chunk_and_reports_the_totals(
     result = run_job(world, job, monkeypatch)
     assert [c['after'] for c in job.checkpoints] == [1000, 2000, 2500]
     assert result.result == {'rows_written': 2500, 'items_seen': 2500}
+    assert world.recounted == [PROJECT]  # the persons' photo counts are recounted once, at the end
 
 
 def test_a_paused_job_resumes_above_its_checkpoint_and_keeps_its_counts(
@@ -305,6 +312,7 @@ def test_a_paused_job_resumes_above_its_checkpoint_and_keeps_its_counts(
     first = FakeJob(world, pause_after=1)
     paused = run_job(world, first, monkeypatch)
     assert isinstance(paused, rebuild_module.Paused)
+    assert world.recounted == []  # a paused walk has not finished: nothing is recounted yet
     assert first.checkpoints == [{'after': 1000, 'rows_written': 1000, 'items_seen': 1000}]
     world.after.clear()
     second = FakeJob(world, resume_from=first.checkpoints[-1])

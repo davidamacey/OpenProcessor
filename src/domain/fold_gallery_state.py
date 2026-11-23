@@ -67,7 +67,8 @@ class EntityView:
 @dataclass(frozen=True)
 class EntityStateRow:
     """One entity's ``entity_state`` values. ``member_count`` is not a fold output: the membership
-    writer moves it by the signed change under the entity lock."""
+    writer moves it by the signed change under the entity lock; for a person it is the number of
+    distinct photos holding a face the person owns, which the face writer recounts."""
 
     entity_key: int
     kind: str

@@ -235,6 +235,7 @@ _.SplitRequest  # src/schemas/curation/library_people.py wire model of a route: 
 _.SplitResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.ForgetRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.ForgetResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.SidecarExportRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M3 (chapter 4); entry removed by that lane
 _.GroupingRunRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.GroupingStatus  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
@@ -260,6 +261,9 @@ _.entity_merged  # src/domain/claim_builders_entity.py builder: first caller lan
 _.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.entity_described  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_cover_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.entity_sort_set  # src/domain/claim_builders_entity.py builder: first caller lane L-A5 (chapter 4); entry removed by that lane
 _.edit_capture_time  # src/services/library/metadata/edits.py: first caller the capture_time route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.edit_location  # src/services/library/metadata/edits.py: first caller the location route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.edit_text  # src/services/library/metadata/text.py: first caller the text route, lane L-M2 step 2 (chapter 4); entry removed by that step
@@ -267,6 +271,4 @@ _.import_read_keywords  # src/services/library/metadata/keyword_import.py: first
 _.tag_photos  # src/services/library/metadata/keywords.py: first caller the media/keywords route, lane L-M2 step 2 (chapter 4); entry removed by that step
 _.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.kept_preview  # src/services/erasure/kept.py read-only dry run of what an erase keeps for models: first caller lane L-A1 (chapter 4); entry removed by that lane
-_.person_chain  # src/services/face_identity/persons.py a person and the persons merged into it: first caller lane L-P2 (chapter 4); entry removed by that lane
-_.faces_of_person  # src/services/face_identity/persons.py the faces forget counts and erases: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.OPERATION_SENTENCES  # src/domain/library_operations.py the served line of each kind: first caller lane L-A1 (chapter 4), the operations list of its next commit; entry removed by that commit

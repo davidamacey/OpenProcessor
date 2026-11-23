@@ -1,0 +1,334 @@
+"""The reads behind the library's people routes. Every function takes a session inside ``project_tx``;
+a list is paged by a served keyset cursor, never by ``OFFSET``, and every statement names its index:
+
+- the people list: ``ix_entity_state_list`` (``project_id``, ``kind``, ``member_count DESC``,
+  ``entity_key``): a person's ``member_count`` is its photo count (ruling K4), so a person with no
+  photo is ``member_count = 0`` and never listed; the sorts by name and by change read the project's
+  persons through the same index prefix and keep the page in a top-N sort (a project has thousands of
+  persons, not millions of rows);
+- a person by its wire id: ``uq_entities_entity_id``, then the primary key of ``entity_state``; its
+  merge chain: one primary-key lookup per hop;
+- a person's faces: the partial ``ix_face_state_person_entity_key``, the faces by their primary key and
+  the photos by theirs; the page is a top-N sort over the person's faces;
+- the cover of a card: a face of the person on the cover photo (``ix_faces_photo_key``), else any face
+  of the person (``ix_face_state_person_entity_key``);
+- a face by its wire id: ``uq_faces_face_id``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
+from sqlalchemy.dialects.postgresql import UUID
+
+from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
+from src.db.queries.totals import scalar_in_budget
+from src.db.repos.person_faces import OWNING
+from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+MERGE_CHAIN_MAX = 64
+SUGGESTED = ('suggested',)
+PEOPLE_SORTS: dict[str, SortSpec] = {
+    'photos': sort_spec(
+        'people_photos',
+        [SortKey('e.member_count', 'bigint', 'desc')],
+        tiebreak='e.entity_key',
+        tiebreak_kind='bigint',
+        opposite=True,
+    ),
+    'name': sort_spec(
+        'people_name',
+        [
+            SortKey('(e.name_key IS NULL)', 'boolean', 'asc'),
+            SortKey("COALESCE(e.name_key, '')", 'text', 'asc'),
+        ],
+        tiebreak='e.entity_key',
+        tiebreak_kind='bigint',
+    ),
+    'recent': sort_spec(
+        'people_recent',
+        [SortKey('e.updated_at', 'timestamptz', 'desc')],
+        tiebreak='e.entity_key',
+        tiebreak_kind='bigint',
+    ),
+}
+FACE_SORT = sort_spec(
+    'person_faces', [], tiebreak='fs.face_key', tiebreak_kind='bigint', direction='asc'
+)
+SUGGESTION_SORT = sort_spec(
+    'person_suggestions',
+    [SortKey('COALESCE(fs.assign_score, 0)', 'real', 'desc')],
+    tiebreak='fs.face_key',
+    tiebreak_kind='bigint',
+)
+
+_STATES = bindparam('states', type_=ARRAY(Text()))
+_CARD = (
+    'e.entity_key, en.entity_id, e.name, e.hidden, e.member_count, e.revision, e.state, '
+    'e.merged_into, COALESCE(cv.face_id, any_face.face_id) AS cover_face_id'
+)
+_COVER = """
+LEFT JOIN LATERAL (
+  SELECT f.face_id FROM faces f JOIN face_state fs ON fs.face_key = f.face_key
+  WHERE f.photo_key = e.cover_photo_key AND fs.person_entity_key = e.entity_key
+    AND fs.person_state = ANY(:states) ORDER BY f.face_key LIMIT 1
+) cv ON TRUE
+LEFT JOIN LATERAL (
+  SELECT f.face_id FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
+  WHERE fs.person_entity_key = e.entity_key AND fs.person_state = ANY(:states) LIMIT 1
+) any_face ON TRUE"""
+# The live end of each merge chain: one primary-key lookup per hop (entity_state) for the whole set,
+# bounded by the depth.
+_CHAIN_ENDS = text(
+    """WITH RECURSIVE chain(start_key, k, depth) AS (
+  SELECT u.k, u.k, 0 FROM unnest(CAST(:keys AS bigint[])) AS u(k)
+  UNION ALL
+  SELECT c.start_key, s.merged_into, c.depth + 1 FROM chain c JOIN entity_state s ON s.entity_key = c.k
+  WHERE s.merged_into IS NOT NULL AND c.depth < :max_depth
+)
+SELECT DISTINCT ON (start_key) start_key, k FROM chain ORDER BY start_key, depth DESC"""
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_PERSON_KEYS = text(
+    'SELECT en.entity_id, en.entity_key FROM entities en WHERE en.project_id = :p '
+    "AND en.entity_id = ANY(:ids) AND en.kind = 'person'"
+).bindparams(bindparam('ids', type_=ARRAY(UUID(as_uuid=True))))
+_PERSONS = text(
+    f"""SELECT {_CARD} FROM entity_state e JOIN entities en ON en.entity_key = e.entity_key {_COVER}
+WHERE e.entity_key = ANY(:ks) AND e.project_id = :p AND e.kind = 'person'"""  # nosec B608  constant fragments; values are bound
+).bindparams(_STATES, bindparam('ks', type_=ARRAY(BigInteger())))
+_OWNED_FACE = text(
+    'SELECT f.photo_key, ph.image_id FROM faces f JOIN face_state fs ON fs.face_key = f.face_key '
+    'JOIN photos ph ON ph.photo_key = f.photo_key WHERE f.project_id = :p AND f.face_id = :id '
+    'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states)'
+).bindparams(_STATES)
+# Smart albums are what a person made by hand (tens per library): the project's rows are read through
+# the prefix of uq_smart_albums_smart_album_id and filtered on the rule's text, as the erasure
+# runner's rewrite does. A rule names a person by its wire id, unique, so its quoted text names nothing else.
+_ALBUMS_NAMING = text(
+    'SELECT count(*) FROM smart_albums WHERE project_id = :p AND rule::text LIKE ANY(:patterns)'
+).bindparams(bindparam('patterns', type_=ARRAY(Text())))
+_FACE_COUNTS = text(
+    """SELECT person_state, count(*) AS n FROM face_state
+WHERE project_id = :p AND person_entity_key = :k GROUP BY person_state"""
+)
+_FACE_FOR_CROP = text(
+    'SELECT f.face_key, f.bbox, ph.image_id, ph.width, ph.height FROM faces f '
+    'JOIN photos ph ON ph.photo_key = f.photo_key '
+    'WHERE f.project_id = :p AND f.face_id = :id'
+)
+_FACE_CARD = 'fs.face_key, f.face_id, ph.image_id, fs.assign_score AS score, fs.person_state AS state, f.quality'
+
+
+@dataclass(frozen=True)
+class PersonRow:
+    entity_key: int
+    person_id: uuid.UUID
+    name: str | None
+    hidden: bool
+    photo_count: int
+    revision: int
+    state: str
+    cover_face_id: uuid.UUID | None
+
+
+@dataclass(frozen=True)
+class FaceForCrop:
+    face_key: int
+    bbox: tuple[float, float, float, float]
+    image_id: uuid.UUID
+    width: int
+    height: int
+
+
+def person_row(m: Mapping[Any, Any]) -> PersonRow:
+    """The :class:`PersonRow` of a row that selected the card columns."""
+    return PersonRow(
+        m['entity_key'], m['entity_id'], m['name'], m['hidden'], m['member_count'], m['revision'],
+        m['state'], m['cover_face_id'],
+    )  # fmt: skip
+
+
+async def live_persons(
+    session: AsyncSession, project: uuid.UUID, person_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, PersonRow | None]:
+    """Each person id followed along its merges to the live end, in three set reads; ``None`` for an
+    unknown id, a deleted person or one that is not a person (a forgotten person's row is deleted)."""
+    wanted = sorted(set(person_ids))
+    keys = {
+        r.entity_id: r.entity_key
+        for r in await session.execute(_PERSON_KEYS, {'p': project, 'ids': wanted})
+    }
+    if not keys:
+        return dict.fromkeys(wanted)
+    ends = {
+        r.start_key: r.k
+        for r in await session.execute(
+            _CHAIN_ENDS, {'keys': sorted(keys.values()), 'max_depth': MERGE_CHAIN_MAX}
+        )
+    }
+    cards = {
+        m['entity_key']: person_row(m)
+        for m in (
+            r._mapping
+            for r in await session.execute(
+                _PERSONS, {'ks': sorted(set(ends.values())), 'p': project, 'states': list(OWNING)}
+            )
+        )
+    }
+    return {i: cards.get(ends[keys[i]]) if i in keys else None for i in wanted}
+
+
+async def owned_face_photo(
+    session: AsyncSession, project: uuid.UUID, person_key: int, face_id: uuid.UUID
+) -> tuple[int, uuid.UUID] | None:
+    """The photo key and wire id of a face the person owns (``uq_faces_face_id``), else ``None``."""
+    row = (
+        await session.execute(
+            _OWNED_FACE, {'p': project, 'id': face_id, 'k': person_key, 'states': list(OWNING)}
+        )
+    ).first()
+    return None if row is None else (row.photo_key, row.image_id)
+
+
+def _people_where(*, include_hidden: bool, named: bool | None) -> str:
+    parts = [
+        "e.project_id = :p AND e.kind = 'person' AND e.merged_into IS NULL AND e.member_count > 0"
+    ]
+    if not include_hidden:
+        parts.append('NOT e.hidden')
+    if named is not None:
+        parts.append('e.name IS NOT NULL' if named else 'e.name IS NULL')
+    return ' AND '.join(parts)
+
+
+async def people_total(
+    session: AsyncSession, project: uuid.UUID, *, include_hidden: bool, named: bool | None
+) -> Total:
+    """The listed persons, counted to the cap inside the budget."""
+    where = _people_where(include_hidden=include_hidden, named=named)
+    statement = text(
+        f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
+    )
+    counted = await scalar_in_budget(
+        session, statement, {'p': project, 'cap': TOTAL_CAP + 1}, COUNT_BUDGET_MS
+    )
+    return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
+
+
+def people_page_statement(
+    sort: SortSpec, *, include_hidden: bool, named: bool | None, keyset_sql: str
+) -> Any:
+    """The statement of one people page; ``keyset_sql`` is the cursor's WHERE (empty: first page)."""
+    where = _people_where(include_hidden=include_hidden, named=named)
+    return text(
+        f'SELECT {_CARD}, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
+        f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
+        f'WHERE {where}{" AND " + keyset_sql if keyset_sql else ""} '
+        f'ORDER BY {order_terms(sort)} LIMIT :limit'
+    ).bindparams(_STATES)
+
+
+async def people_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    sort: SortSpec,
+    *,
+    include_hidden: bool,
+    named: bool | None,
+    after: Sequence[Any] | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Up to ``limit`` person cards after the cursor, with the keys a cursor is made of."""
+    clause = keyset_clause(sort, after)
+    statement = people_page_statement(
+        sort, include_hidden=include_hidden, named=named, keyset_sql=clause.sql
+    )
+    rows = await session.execute(
+        statement, {'p': project, 'limit': limit, 'states': list(OWNING), **clause.params}
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def face_counts(session: AsyncSession, project: uuid.UUID, person_key: int) -> dict[str, int]:
+    """The person's faces by ``face_state.person_state``."""
+    rows = await session.execute(_FACE_COUNTS, {'p': project, 'k': person_key})
+    return {r.person_state: int(r.n) for r in rows}
+
+
+def faces_page_statement(sort: SortSpec, *, keyset_sql: str) -> Any:
+    """The statement of one page of a person's faces; ``keyset_sql`` is the cursor's WHERE."""
+    base = 'fs.project_id = :p AND fs.person_entity_key = :k AND fs.person_state = ANY(:states)'
+    where = f'{base} AND {keyset_sql}' if keyset_sql else base
+    return text(
+        f'SELECT {_FACE_CARD}, {sort.select_list()} FROM face_state fs '  # nosec B608  constant fragments; values are bound
+        'JOIN faces f ON f.face_key = fs.face_key JOIN photos ph ON ph.photo_key = f.photo_key '
+        f'WHERE {where} ORDER BY {order_terms(sort)} LIMIT :limit'
+    ).bindparams(_STATES)
+
+
+async def faces_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_key: int,
+    sort: SortSpec,
+    *,
+    states: Sequence[str],
+    after: Sequence[Any] | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    """Up to ``limit`` of the person's faces in ``states``, in the order of ``sort``."""
+    clause = keyset_clause(sort, after)
+    rows = await session.execute(
+        faces_page_statement(sort, keyset_sql=clause.sql),
+        {'p': project, 'k': person_key, 'states': list(states), 'limit': limit, **clause.params},
+    )
+    return [dict(r._mapping) for r in rows]
+
+
+async def faces_total(
+    session: AsyncSession, project: uuid.UUID, person_key: int, states: Sequence[str]
+) -> Total:
+    """The person's faces in ``states``, counted to the cap inside the budget."""
+    statement = text(
+        'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '
+        'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states) LIMIT :cap) c'
+    ).bindparams(_STATES)
+    counted = await scalar_in_budget(
+        session,
+        statement,
+        {'p': project, 'k': person_key, 'states': list(states), 'cap': TOTAL_CAP + 1},
+        COUNT_BUDGET_MS,
+    )
+    return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
+
+
+async def face_for_crop(
+    session: AsyncSession, project: uuid.UUID, face_id: uuid.UUID
+) -> FaceForCrop | None:
+    """The box and photo of a face of the project (``uq_faces_face_id``), or ``None``."""
+    row = (await session.execute(_FACE_FOR_CROP, {'p': project, 'id': face_id})).first()
+    if row is None:
+        return None
+    x1, y1, x2, y2 = (float(v) for v in row.bbox)
+    return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
+
+
+async def albums_naming_people(
+    session: AsyncSession, project: uuid.UUID, person_ids: Sequence[uuid.UUID]
+) -> int:
+    """The smart albums whose rule names one of the people (forgetting them rewrites those rules)."""
+    if not person_ids:
+        return 0
+    patterns = [f'%"{i}"%' for i in person_ids]
+    return int(
+        (await session.execute(_ALBUMS_NAMING, {'p': project, 'patterns': patterns})).scalar_one()
+    )

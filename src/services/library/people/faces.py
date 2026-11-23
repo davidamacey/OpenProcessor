@@ -1,0 +1,116 @@
+"""A person's faces, the faces waiting for a yes or a no, and the crop of one face.
+
+``list_person_faces`` serves the faces ``face_state`` gives the person (``assigned``, ``confirmed``, or
+one state asked for); ``list_suggestions`` serves the review band, the faces the grouping thinks may be
+the person, closest first. The crop is the engine's derived file of the face's stored box, written once
+under a key of the box and size (:func:`src.services.curation.derived_files.crop_store_key`); no face
+crop is written at ingest.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import library_people_reads as reads
+from src.db.session import project_tx
+from src.domain.list_totals import Total
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_people import FaceCard, Faces, FacesQuery
+from src.services.curation.derived_files import crop_store_key
+from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
+from src.services.library.people.listing import face_thumbnail_url, require_person
+from src.services.rejections import rejection
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.keyset import SortSpec
+    from src.services.curation.derived_files import DerivedPhoto
+
+FACE_CROP_PAD = 0.25
+"""The margin a face crop keeps around the detector's box, a fraction of the box (head and hair)."""
+
+
+def _card(row: Mapping[str, Any]) -> FaceCard:
+    return FaceCard(
+        face_id=to_wire(row['face_id']),
+        image_id=to_wire(row['image_id']),
+        thumbnail_url=face_thumbnail_url(row['face_id']),
+        score=None if row['score'] is None else float(row['score']),
+        state=row['state'],
+        quality=None if row['quality'] is None else float(row['quality']),
+    )
+
+
+def _carried(cursor: str | None, sort_id: str) -> Total | None:
+    carry = None if cursor is None else cursor_carry(cursor, sort_id=sort_id)
+    if carry is None:
+        return None
+    return Total(int(carry['total']), bool(carry['total_capped']), bool(carry['total_unknown']))
+
+
+async def _page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_id: str,
+    sort: SortSpec,
+    states: tuple[str, ...],
+    q: FacesQuery,
+) -> Faces:
+    after = None if q.cursor is None else decode_cursor_state(q.cursor, sort).after
+    async with project_tx(session, project):
+        person = await require_person(session, project, person_id)
+        total = _carried(q.cursor, sort.sort_id)
+        if total is None:
+            total = await reads.faces_total(session, project, person.entity_key, states)
+        rows = await reads.faces_page(
+            session, project, person.entity_key, sort, states=states, after=after, limit=q.limit + 1
+        )
+    page, next_cursor = split_rows(rows, sort, q.limit, total.as_wire())
+    return Faces(faces=[_card(r) for r in page], next_cursor=next_cursor, **total.as_wire())
+
+
+async def list_person_faces(
+    session: AsyncSession, project: uuid.UUID, person_id: str, q: FacesQuery
+) -> Faces:
+    """One page of the person's faces by face key; ``q.state`` narrows to one state (``suggested``
+    faces are the review band's, asked for by state or through :func:`list_suggestions`).
+
+    Raises:
+        CursorError: a cursor of another list (400).
+    """
+    states = reads.OWNING if q.state is None else (q.state,)
+    return await _page(session, project, person_id, reads.FACE_SORT, states, q)
+
+
+async def list_suggestions(
+    session: AsyncSession, project: uuid.UUID, person_id: str, q: FacesQuery
+) -> Faces:
+    """One page of the faces the grouping suggests for the person, highest score first."""
+    return await _page(session, project, person_id, reads.SUGGESTION_SORT, reads.SUGGESTED, q)
+
+
+def face_uuid(face_id: str) -> uuid.UUID:
+    """The key form of a face's wire id (``ValueError`` for anything else)."""
+    return uuid.UUID(face_id)
+
+
+async def face_crop(
+    session: AsyncSession, project: uuid.UUID, face_id: uuid.UUID
+) -> tuple[reads.FaceForCrop, str]:
+    """The stored box of a face and the wire id of its photo; 404 for a face the project lacks.
+    The caller closes its session before it asks the engine for the crop."""
+    async with project_tx(session, project):
+        found = await reads.face_for_crop(session, project, face_id)
+    if found is None:
+        raise rejection(404, 'not_found', f'no face {to_wire(face_id)} in this library')
+    return found, to_wire(found.image_id)
+
+
+async def crop_key(photo: DerivedPhoto, found: reads.FaceForCrop, size: int) -> str:
+    """The store key of the face's crop at ``size`` pixels on the long side, with the face margin."""
+    return await crop_store_key(photo, found.bbox, pad=FACE_CROP_PAD, max_side=size)

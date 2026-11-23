@@ -271,6 +271,12 @@ const MANUAL_OVERRIDES: Array<{
     marker: 'export function getFacets(',
     queryParams: [...LIBRARY_FILTER_KEYS, 'fields', 'limit'],
   },
+  {
+    // `qs({ ...query })` of a Pick of the generated PeopleQuery; the keys are its members.
+    file: 'lib/api_libraryPeople.ts',
+    marker: 'export function getPeople(',
+    queryParams: ['cursor', 'limit', 'include_hidden', 'named', 'sort'],
+  },
 ];
 
 interface ResolvedCall {
@@ -573,16 +579,6 @@ const FRONT_ROUTES = new Set<string>(
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
 const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/send_to_project',
-  'GET /library/people',
-  'GET /library/people/*',
-  'PATCH /library/people/*',
-  'GET /library/people/*/faces',
-  'GET /library/people/*/suggestions',
-  'POST /library/people/*/faces/confirm',
-  'POST /library/people/*/faces/reject',
-  'POST /library/people/merge',
-  'POST /library/people/*/split',
-  'POST /library/people/*/forget',
   'GET /library/people/grouping/status',
   'POST /library/people/grouping/runs',
   'GET /library/places',

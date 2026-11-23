@@ -11,7 +11,7 @@ import type {
   ForgetResponse,
   GroupingStatus,
   JobRefWire,
-  MergeRequest,
+  PeopleMergeRequest,
   People,
   PeopleQuery,
   PeopleWriteResponse,
@@ -102,7 +102,7 @@ export function rejectFaces(id: string, faceIds: string[]): Promise<PeopleWriteR
 }
 
 /** `POST {L}/people/merge`: the other people become one person. */
-export function mergePeople(body: MergeRequest): Promise<Person> {
+export function mergePeople(body: PeopleMergeRequest): Promise<Person> {
   return apiFetch<Person>(`${scoped()}/library/people/merge`, {
     method: 'POST',
     ...json(body),

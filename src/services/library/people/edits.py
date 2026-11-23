@@ -1,0 +1,368 @@
+"""A person's edits: name, hide, cover, merge, split, and a yes or a no on a face.
+
+Each is one operation of the gallery's act path (kinds ``person_edit``, ``person_merge``,
+``person_split``, ``face_confirm``), written in one transaction and undone by withdrawing its claims
+(``POST {L}/operations/{op_id}/undo``). A name, a hide and a merge are claims on the person's
+entity; a merge folds the faces of the merged person to the end of the chain, so its undo gives them
+back. A yes, a no and a split are claims on faces; a split is a ``face_rejected`` on the person and a
+``face_confirmed`` on a new person.
+
+Every act holds the project's people lock before any row lock (``GallerySubjects.people``), the order
+the grouping and assignment jobs and the erasure of a person use, so a merge never races a grouping
+chunk on the same person's faces. A person whose forget runs is refused (409 ``in_use``); a stale
+``expected_revision`` is 409 ``revision_conflict``; a route resolves a merged-away id to the live
+person first, as the reads do.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos import library_people_reads as reads, person_faces
+from src.db.repos.entities import create_entity, entity_id_for
+from src.db.repos.faces import face_keys_by_id, face_refs
+from src.db.session import async_session_factory, project_tx
+from src.domain.claim_builders_entity import (
+    entity_cover_set,
+    entity_created,
+    entity_hidden,
+    entity_merged,
+    entity_named,
+)
+from src.domain.claim_builders_face import face_confirmed, face_rejected
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_people import (
+    FaceActRequest,
+    PeopleMergeRequest,
+    PeopleWriteResponse,
+    Person,
+    PersonPatch,
+    SplitRequest,
+    SplitResponse,
+)
+from src.services.library.people import listing
+from src.services.record import human
+from src.services.rejections import rejection
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.claims import ClaimDraft
+
+SPLIT_SLOT = 'split'
+"""The slot of the person a split creates (``create_entity``): one new person per operation."""
+
+
+def _people_subjects(
+    entities: Sequence[int] = (), faces: Sequence[int] = ()
+) -> human.GallerySubjects:
+    return human.GallerySubjects(
+        entity_keys=tuple(sorted(set(entities))), face_keys=tuple(sorted(set(faces))), people=True
+    )
+
+
+async def live_people(project: uuid.UUID, person_ids: Sequence[str]) -> list[reads.PersonRow]:
+    """The live people the ids name (404 for a deleted one), refused with 409 ``in_use`` when a forget
+    of one of them runs. A person's id may be a merged-away one: it names the person it was merged into."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        rows = await listing.require_people(session, project, person_ids)
+        busy = await person_faces.persons_under_forget(session, project)
+    for row in rows:
+        if row.entity_key in busy:
+            raise rejection(
+                409,
+                'in_use',
+                f'person {listing.person_wire(row.person_id)} is being forgotten: no edits',
+            )
+    return rows
+
+
+async def _page(project: uuid.UUID, person_id: uuid.UUID) -> Person:
+    async with async_session_factory()() as session:
+        return await listing.person_detail(session, project, listing.person_wire(person_id))
+
+
+async def _one(
+    project: uuid.UUID,
+    *,
+    kind: str,
+    params: dict[str, Any],
+    subjects: human.GallerySubjects,
+    build_for: human.GalleryBuilderFor,
+    expected_revision: int | None = None,
+) -> human.GalleryOneResult:
+    try:
+        done = await human.run_gallery_one(
+            project,
+            kind=kind,
+            params=params,
+            subjects=subjects,
+            build_for=build_for,
+            expected_revision=expected_revision,
+        )
+    except human.RevisionConflictError as exc:
+        raise rejection(
+            409, 'revision_conflict', f'the person changed since you saw it (revision {exc.actual})'
+        ) from exc
+    if done.status == 'missing':
+        raise rejection(404, 'not_found', 'a person or face of this act is gone')
+    return done
+
+
+def _fixed(drafts: Callable[[str], list[ClaimDraft]]) -> human.GalleryBuilderFor:
+    """The builder of an act whose claims need only the operation's id."""
+
+    async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
+        made = drafts(op_id)
+        return lambda _seen: made
+
+    return make
+
+
+async def _cover(
+    project: uuid.UUID, person: reads.PersonRow, face_id: str
+) -> tuple[int, uuid.UUID]:
+    """The photo of ``face_id`` when it is one of the person's faces: its key and wire id."""
+    try:
+        wanted = uuid.UUID(face_id)
+    except ValueError:
+        raise rejection(404, 'not_found', f'no face {face_id!r} in this library') from None
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = await reads.owned_face_photo(session, project, person.entity_key, wanted)
+    if found is None:
+        raise rejection(
+            422, 'validation_failed', f'face {face_id} is not one of the faces of this person'
+        )
+    return found
+
+
+async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) -> Person:
+    """Name, hide or unhide, and set the cover of a person, in one operation checked against
+    ``expected_revision``. A change that is already so writes nothing (no operation).
+
+    Raises:
+        RequestRejectedError: 404 unknown person, 409 ``revision_conflict`` or ``in_use``, 422 for a
+            cover face that is not the person's.
+    """
+    (person,) = await live_people(project, [person_id])
+    name = None if patch.name is None else ' '.join(patch.name.split())
+    if patch.name is not None and not name:
+        raise rejection(422, 'validation_failed', 'a name has a letter in it')
+    cover = (
+        None if patch.cover_face_id is None else await _cover(project, person, patch.cover_face_id)
+    )
+
+    def drafts(op_id: str) -> list[ClaimDraft]:
+        made: list[ClaimDraft] = []
+        if name is not None and name != person.name:
+            made.append(entity_named(person.entity_key, name=name, op_id=op_id))
+        if patch.hidden is not None and patch.hidden != person.hidden:
+            made.append(entity_hidden(person.entity_key, hidden=patch.hidden, op_id=op_id))
+        if cover is not None:
+            photo_key, image_id = cover
+            made.append(
+                entity_cover_set(
+                    person.entity_key, photo_key=photo_key, photo_id=to_wire(image_id), op_id=op_id
+                )
+            )
+        return made
+
+    asked = {'name': name, 'hidden': patch.hidden, 'cover_face_id': patch.cover_face_id}
+    await _one(
+        project,
+        kind='person_edit',
+        params={
+            'person': listing.person_wire(person.person_id),
+            **{k: v for k, v in asked.items() if v is not None},
+        },
+        subjects=_people_subjects([person.entity_key]),
+        build_for=_fixed(drafts),
+        expected_revision=patch.expected_revision,
+    )
+    return await _page(project, person.person_id)
+
+
+async def merge_people(project: uuid.UUID, request: PeopleMergeRequest) -> Person:
+    """Merge the people into ``into_person_id``: each gets a ``entity_merged`` claim and its faces
+    fold to the target. Every person is checked against the revision the caller saw; a person already
+    merged into the target is left as it is.
+
+    Raises:
+        RequestRejectedError: 404 unknown person, 409 ``revision_conflict`` or ``in_use``, 422 when
+            one person is named with two different revisions.
+    """
+    named = [*request.person_ids, request.into_person_id]
+    rows = await live_people(project, named)
+    expected: dict[int, int] = {}
+    for given, row in zip(named, rows, strict=True):
+        asked = request.expected_revisions[given]
+        if expected.setdefault(row.entity_key, asked) != asked:
+            raise rejection(
+                422, 'validation_failed', f'person {given} is named with two different revisions'
+            )
+    target = rows[-1]
+    sources = {r.entity_key: r for r in rows[:-1] if r.entity_key != target.entity_key}
+
+    def build_for(op_id: str) -> list[ClaimDraft]:
+        return [
+            entity_merged(key, into_entity_id=target.person_id, op_id=op_id)
+            for key in sorted(sources)
+        ]
+
+    async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
+        drafts = build_for(op_id)
+
+        def build(seen: human.GallerySeen) -> list[ClaimDraft]:
+            for key, revision in sorted(expected.items()):
+                human.require_revision(seen, entity_key=key, expected=revision)
+            return drafts
+
+        return build
+
+    if sources:
+        await _one(
+            project,
+            kind='person_merge',
+            params={
+                'into': listing.person_wire(target.person_id),
+                'merged': [listing.person_wire(r.person_id) for _k, r in sorted(sources.items())],
+            },
+            subjects=_people_subjects(list(expected)),
+            build_for=make,
+        )
+    return await _page(project, target.person_id)
+
+
+async def _faces_of(
+    project: uuid.UUID, face_ids: Sequence[str]
+) -> tuple[list[int], int, dict[int, tuple[int | None, str]]]:
+    """The keys of the faces (404 for one this library lacks), the number of photos holding them and
+    each face's person and state now."""
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            keys = await face_keys_by_id(session, project, face_ids)
+            refs = await face_refs(session, keys.values())
+            owners = await person_faces.people_of_faces(session, project, list(keys.values()))
+    except ValueError:
+        raise rejection(404, 'not_found', 'a face id is not an id') from None
+    unknown = sorted({str(uuid.UUID(f)) for f in face_ids} - {str(uuid.UUID(k)) for k in keys})
+    if unknown:
+        raise rejection(404, 'not_found', f'no face {unknown[0]} in this library')
+    return sorted(keys.values()), len({r.photo_key for r in refs.values()}), owners
+
+
+def _decide(
+    decide: Callable[..., ClaimDraft], person: reads.PersonRow, op_id: str, seen: human.GallerySeen
+) -> list[ClaimDraft]:
+    return [
+        decide(
+            seen.faces[key],
+            person_key=person.entity_key,
+            person_entity_id=person.person_id,
+            op_id=op_id,
+        )
+        for key in sorted(seen.faces)
+    ]
+
+
+async def decide_faces(
+    project: uuid.UUID, person_id: str, request: FaceActRequest, *, confirm: bool
+) -> PeopleWriteResponse:
+    """A yes (``confirm``) or a no on each face for the person: ``face_confirmed`` puts the face in
+    the person for good (a later grouping run keeps it), ``face_rejected`` keeps it out.
+
+    Raises:
+        RequestRejectedError: 404 unknown person or face, 409 ``in_use``.
+    """
+    (person,) = await live_people(project, [person_id])
+    keys, n_photos, _owners = await _faces_of(project, request.face_ids)
+    decide = face_confirmed if confirm else face_rejected
+
+    async def make(_session: AsyncSession, op_id: str) -> human.GalleryBuilder:
+        return lambda seen: _decide(decide, person, op_id, seen)
+
+    done = await _one(
+        project,
+        kind='face_confirm',
+        params={
+            'person': listing.person_wire(person.person_id),
+            'decision': 'confirmed' if confirm else 'rejected',
+            'n_faces': len(keys),
+            'n_photos': n_photos,
+        },
+        subjects=_people_subjects(faces=keys),
+        build_for=make,
+    )
+    return PeopleWriteResponse(
+        n_faces=len(keys), person_id=listing.person_wire(person.person_id), op_id=str(done.op_id)
+    )
+
+
+async def split_person(project: uuid.UUID, person_id: str, request: SplitRequest) -> SplitResponse:
+    """Move faces of the person to a new person: a ``face_rejected`` on the person (so no run puts
+    them back) and a ``face_confirmed`` on the new one, which is named ``new_name`` when given.
+
+    Raises:
+        RequestRejectedError: 404 unknown person or face, 409 ``in_use``, 422 for a face that is not
+            the person's.
+    """
+    (person,) = await live_people(project, [person_id])
+    keys, n_photos, owners = await _faces_of(project, request.face_ids)
+    strangers = [k for k in keys if owners.get(k, (None, ''))[0] != person.entity_key]
+    if strangers or any(owners[k][1] not in person_faces.OWNING for k in keys):
+        raise rejection(
+            422,
+            'validation_failed',
+            'a split moves only faces the person holds (assigned or confirmed)',
+        )
+    name = None if request.new_name is None else ' '.join(request.new_name.split())
+
+    async def make(session: AsyncSession, op_id: str) -> human.GalleryBuilder:
+        made = await create_entity(session, project, 'person', op_id=op_id, slot=SPLIT_SLOT)
+        new_id = uuid.UUID(made.entity_id)
+
+        def build(seen: human.GallerySeen) -> list[ClaimDraft]:
+            named = [entity_named(made.entity_key, name=name, op_id=op_id)] if name else []
+            out: list[ClaimDraft] = [
+                entity_created(made.entity_key, kind='person', name=name, op_id=op_id),
+                *named,
+            ]
+            for key in sorted(seen.faces):
+                ref = seen.faces[key]
+                out.append(
+                    face_rejected(
+                        ref,
+                        person_key=person.entity_key,
+                        person_entity_id=person.person_id,
+                        op_id=op_id,
+                    )
+                )
+                out.append(
+                    face_confirmed(
+                        ref, person_key=made.entity_key, person_entity_id=new_id, op_id=op_id
+                    )
+                )
+            return out
+
+        return build
+
+    done = await _one(
+        project,
+        kind='person_split',
+        params={
+            'person': listing.person_wire(person.person_id),
+            'new_name': name,
+            'n_faces': len(keys),
+            'n_photos': n_photos,
+        },
+        subjects=_people_subjects([person.entity_key], keys),
+        build_for=make,
+    )
+    new_id = entity_id_for(str(done.op_id), SPLIT_SLOT)
+    return SplitResponse(
+        person=await _page(project, person.person_id), new_person=await _page(project, new_id)
+    )

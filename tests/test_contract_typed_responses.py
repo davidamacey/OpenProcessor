@@ -27,6 +27,7 @@ STREAM_OR_FILE = frozenset(
         'GET /export/registry/{artifact}',
         'GET /images/{image_id}/file',
         'GET /images/{image_id}/thumbnail',
+        'GET /library/faces/{face_id}/thumbnail',
         'GET /library/photos/{image_id}/files/{role}',
         'GET /library/photos/{image_id}/preview',
         'GET /library/videos/{video_id}/file',

@@ -26,7 +26,7 @@ from src.schemas.curation.library_people import (
     ForgetRequest,
     ForgetResponse,
     GroupingRunRequest,
-    MergeRequest,
+    PeopleMergeRequest,
     PersonPatch,
     SendToProjectJobResult,
     SendToProjectRequest,
@@ -91,12 +91,12 @@ def test_a_merge_names_a_revision_for_every_person_and_no_other() -> None:
         'into_person_id': 'c',
         'expected_revisions': {'a': 1, 'b': 2, 'c': 3},
     }
-    MergeRequest.model_validate(ok)
+    PeopleMergeRequest.model_validate(ok)
     for revisions in ({'a': 1, 'b': 2}, {'a': 1, 'b': 2, 'c': 3, 'd': 4}):
         with pytest.raises(ValidationError):
-            MergeRequest.model_validate({**ok, 'expected_revisions': revisions})
+            PeopleMergeRequest.model_validate({**ok, 'expected_revisions': revisions})
     with pytest.raises(ValidationError):
-        MergeRequest.model_validate({**ok, 'person_ids': []})
+        PeopleMergeRequest.model_validate({**ok, 'person_ids': []})
 
 
 def test_confirm_reject_and_split_need_faces_and_are_bounded() -> None:

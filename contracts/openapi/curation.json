@@ -15036,6 +15036,171 @@
         "title": "ExportYoloResponse",
         "type": "object"
       },
+      "FaceActRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``.",
+        "examples": [
+          {
+            "face_ids": [
+              "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001"
+            ]
+          }
+        ],
+        "properties": {
+          "face_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Face Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "face_ids"
+        ],
+        "title": "FaceActRequest",
+        "type": "object"
+      },
+      "FaceCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "quality": 0.88,
+            "score": 0.91,
+            "state": "confirmed",
+            "thumbnail_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail"
+          }
+        ],
+        "properties": {
+          "face_id": {
+            "title": "Face Id",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How close the face is to the person; null when unscored.",
+            "title": "Score"
+          },
+          "state": {
+            "enum": [
+              "unassigned",
+              "suggested",
+              "assigned",
+              "confirmed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "face_id",
+          "image_id",
+          "thumbnail_url",
+          "score",
+          "state",
+          "quality"
+        ],
+        "title": "FaceCard",
+        "type": "object"
+      },
+      "Faces": {
+        "additionalProperties": false,
+        "description": "Faces of a person; the suggestions route answers the review band, highest score first.",
+        "examples": [
+          {
+            "faces": [
+              {
+                "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "quality": 0.88,
+                "score": 0.91,
+                "state": "confirmed",
+                "thumbnail_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "faces": {
+            "items": {
+              "$ref": "#/components/schemas/FaceCard"
+            },
+            "title": "Faces",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "faces"
+        ],
+        "title": "Faces",
+        "type": "object"
+      },
       "FacetCount": {
         "properties": {
           "count": {
@@ -15234,6 +15399,102 @@
           "filter"
         ],
         "title": "FilterTarget",
+        "type": "object"
+      },
+      "ForgetRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/forget``: needs the count the person saw unless a dry run.",
+        "examples": [
+          {
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Count"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "ForgetRequest",
+        "type": "object"
+      },
+      "ForgetResponse": {
+        "additionalProperties": false,
+        "description": "The dry-run counts of \"forget this person\", or the erasure job that does it.",
+        "examples": [
+          {
+            "dry_run": true,
+            "kept_for_models": {
+              "n_photos": 0,
+              "projects": [],
+              "sentence": ""
+            },
+            "n_faces": 455,
+            "n_memories": 3,
+            "n_photos": 412,
+            "n_rules": 1
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a dry run.",
+            "title": "Job Id"
+          },
+          "kept_for_models": {
+            "$ref": "#/components/schemas/KeptForModels"
+          },
+          "n_faces": {
+            "title": "N Faces",
+            "type": "integer"
+          },
+          "n_memories": {
+            "title": "N Memories",
+            "type": "integer"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_rules": {
+            "title": "N Rules",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_faces",
+          "n_photos",
+          "n_rules",
+          "n_memories",
+          "kept_for_models",
+          "job_id"
+        ],
+        "title": "ForgetResponse",
         "type": "object"
       },
       "GeoBox": {
@@ -29054,6 +29315,149 @@
         "title": "PendingPartition",
         "type": "object"
       },
+      "People": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "people": [
+              {
+                "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+                "hidden": false,
+                "name": "Ana",
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+                "photo_count": 412
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonCard"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "people"
+        ],
+        "title": "People",
+        "type": "object"
+      },
+      "PeopleMergeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/merge``: ``person_ids`` are merged into ``into_person_id``;\n``expected_revisions`` is the revision seen of every person named.",
+        "examples": [
+          {
+            "expected_revisions": {
+              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22": 2,
+              "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11": 4
+            },
+            "into_person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "person_ids": [
+              "1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22"
+            ]
+          }
+        ],
+        "properties": {
+          "expected_revisions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Expected Revisions",
+            "type": "object"
+          },
+          "into_person_id": {
+            "title": "Into Person Id",
+            "type": "string"
+          },
+          "person_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Person Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "person_ids",
+          "into_person_id",
+          "expected_revisions"
+        ],
+        "title": "PeopleMergeRequest",
+        "type": "object"
+      },
+      "PeopleWriteResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "n_faces": 3,
+            "op_id": "op-9",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "n_faces": {
+            "title": "N Faces",
+            "type": "integer"
+          },
+          "op_id": {
+            "description": "The recorded operation (undo it by id).",
+            "title": "Op Id",
+            "type": "string"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n_faces",
+          "person_id",
+          "op_id"
+        ],
+        "title": "PeopleWriteResponse",
+        "type": "object"
+      },
       "PerClassRow": {
         "properties": {
           "ap50": {
@@ -29196,6 +29600,205 @@
           "fn"
         ],
         "title": "PerClassRow",
+        "type": "object"
+      },
+      "Person": {
+        "additionalProperties": false,
+        "description": "``GET {L}/people/{person_id}``: the card with the counts and the revision to edit against.",
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+            "face_count": 455,
+            "hidden": false,
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "photo_count": 412,
+            "revision": 4,
+            "state": "named",
+            "suggested_count": 7
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "face_count": {
+            "title": "Face Count",
+            "type": "integer"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "description": "The grouping state of the person, as the backend names it.",
+            "title": "State",
+            "type": "string"
+          },
+          "suggested_count": {
+            "description": "Faces in the review band, waiting for a yes or a no.",
+            "title": "Suggested Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "hidden",
+          "photo_count",
+          "cover_url",
+          "face_count",
+          "suggested_count",
+          "state",
+          "revision"
+        ],
+        "title": "Person",
+        "type": "object"
+      },
+      "PersonCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+            "hidden": false,
+            "name": "Ana",
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+            "photo_count": 412
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the person is unnamed.",
+            "title": "Name"
+          },
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "person_id",
+          "name",
+          "hidden",
+          "photo_count",
+          "cover_url"
+        ],
+        "title": "PersonCard",
+        "type": "object"
+      },
+      "PersonPatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "expected_revision": 4,
+            "name": "Ana Maria"
+          }
+        ],
+        "properties": {
+          "cover_face_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Face Id"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "PersonPatch",
         "type": "object"
       },
       "PhotoAlong": {
@@ -44687,6 +45290,90 @@
           "ignored"
         ],
         "title": "SourceWebhookStatus",
+        "type": "object"
+      },
+      "SplitRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/split``.",
+        "examples": [
+          {
+            "face_ids": [
+              "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001"
+            ],
+            "new_name": "Ana (child)"
+          }
+        ],
+        "properties": {
+          "face_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Face Ids",
+            "type": "array"
+          },
+          "new_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Name"
+          }
+        },
+        "required": [
+          "face_ids"
+        ],
+        "title": "SplitRequest",
+        "type": "object"
+      },
+      "SplitResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "new_person": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+              "face_count": 455,
+              "hidden": false,
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+              "photo_count": 412,
+              "revision": 4,
+              "state": "named",
+              "suggested_count": 7
+            },
+            "person": {
+              "cover_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail",
+              "face_count": 455,
+              "hidden": false,
+              "name": "Ana",
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11",
+              "photo_count": 412,
+              "revision": 4,
+              "state": "named",
+              "suggested_count": 7
+            }
+          }
+        ],
+        "properties": {
+          "new_person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          }
+        },
+        "required": [
+          "person",
+          "new_person"
+        ],
+        "title": "SplitResponse",
         "type": "object"
       },
       "StartCampaignResponse": {
@@ -68938,6 +69625,66 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/faces/{face_id}/thumbnail": {
+      "get": {
+        "description": "The crop of one face, a square-ish JPEG with a margin around the box, at most `size` pixels\nlong. Written once on its first request and kept; no database session is open while the image\nengine works, a busy engine answers 503 with `Retry-After`.",
+        "operationId": "get_face_thumbnail_curation_projects__project__library_faces__face_id__thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "face_id",
+            "required": true,
+            "schema": {
+              "title": "Face Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Edge of the square crop in pixels.",
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "default": 160,
+              "description": "Edge of the square crop in pixels.",
+              "maximum": 512,
+              "minimum": 32,
+              "title": "Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Face Thumbnail",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/facets": {
       "get": {
         "description": "For each asked field (repeat `fields`), its values with the photos each would leave, most\nphotos first, at most `limit` per field.",
@@ -70051,6 +70798,753 @@
         "summary": "Undo Operation",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people": {
+      "get": {
+        "description": "The people with at least one photo, most photos first (or by name, or most recently changed).\nA person whose faces were all moved away is not listed; its id still answers.",
+        "operationId": "list_people_curation_projects__project__library_people_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_hidden",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Hidden",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "True: named people only; false: unnamed.",
+            "in": "query",
+            "name": "named",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True: named people only; false: unnamed.",
+              "title": "Named"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "photos",
+              "enum": [
+                "photos",
+                "name",
+                "recent"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/People"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List People",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/merge": {
+      "post": {
+        "description": "Merge `person_ids` into `into_person_id`; every person is checked against its revision\n(409 `revision_conflict`) and a person being forgotten is 409 `in_use`. One operation; undo gives\neach person its faces back.",
+        "operationId": "merge_people_curation_projects__project__library_people_merge_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeopleMergeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Merge People",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}": {
+      "get": {
+        "description": "One person with its face counts and the `revision` to edit against. A person merged into\nanother answers as that one; 404 for a deleted or forgotten person.",
+        "operationId": "get_person_curation_projects__project__library_people__person_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Person",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      },
+      "patch": {
+        "description": "Name, hide or unhide, and set the cover (one of the person's faces) in one operation, edited\nagainst `expected_revision` (409 `revision_conflict`).",
+        "operationId": "patch_person_curation_projects__project__library_people__person_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Person",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/faces": {
+      "get": {
+        "description": "The faces of the person (`assigned` and `confirmed`, or the one `state` asked for).",
+        "operationId": "list_person_faces_curation_projects__project__library_people__person_id__faces_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unassigned",
+                    "suggested",
+                    "assigned",
+                    "confirmed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Faces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Person Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/faces/confirm": {
+      "post": {
+        "description": "Say these faces are this person: a later grouping run keeps them there.",
+        "operationId": "confirm_faces_curation_projects__project__library_people__person_id__faces_confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceActRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleWriteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/faces/reject": {
+      "post": {
+        "description": "Say these faces are not this person: no grouping run puts them back.",
+        "operationId": "reject_faces_curation_projects__project__library_people__person_id__faces_reject_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaceActRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PeopleWriteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/forget": {
+      "post": {
+        "description": "Forget a person: its faces and their vectors and files go, the photos and their other faces\nstay, and the smart albums that name it stop matching. `dry_run` answers the counts; the write\nneeds `confirm_count` (the face count seen, 409 `confirm_mismatch` when it changed) and answers\nthe erasure job (`job_id`). 409 `in_use` while a forget of the person runs; 404 afterwards.",
+        "operationId": "forget_person_curation_projects__project__library_people__person_id__forget_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Person",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/split": {
+      "post": {
+        "description": "Move faces of the person to a new person (named `new_name` when given); 422 for a face the\nperson does not hold.",
+        "operationId": "split_person_curation_projects__project__library_people__person_id__split_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SplitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SplitResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Split Person",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/suggestions": {
+      "get": {
+        "description": "The faces that may be the person, highest score first: the review band's questions.",
+        "operationId": "list_person_suggestions_curation_projects__project__library_people__person_id__suggestions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unassigned",
+                    "suggested",
+                    "assigned",
+                    "confirmed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Faces"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Person Suggestions",
+        "tags": [
+          "Curation",
+          "Library people"
         ]
       }
     },
