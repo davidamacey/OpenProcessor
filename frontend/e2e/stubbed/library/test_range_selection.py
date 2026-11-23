@@ -51,7 +51,7 @@ def test_check_then_click_then_shift_click_select_a_range(stub, page, app_url):
     expect(page.get_by_test_id('library-bulk-bar')).to_have_count(0)
 
 
-def test_a_range_over_months_not_loaded_sends_their_keys(stub, page, app_url):
+def test_a_range_over_months_is_one_write_with_one_undo(stub, page, app_url):
     lib = _open(stub, page, app_url, total=20_000, n_months=40)
     first = lib.months[0].key
     _check(page, photo_id(first, 0)).click()
@@ -66,12 +66,17 @@ def test_a_range_over_months_not_loaded_sends_their_keys(stub, page, app_url):
     expect(page.get_by_test_id('bulk-count')).to_have_text(f'{expected:,} photos selected')
     page.get_by_test_id('bulk-favourite').click()
     expect(page.get_by_text(f'{expected:,} photos added to favourites')).to_be_visible()
+    # The single photos and the months are one request, so one operation and one undo.
     bodies = _sent(stub, '/library/photos/annotations')
-    sent_ids = [b['selection']['image_ids'] for b in bodies if b['selection']['image_ids']]
-    sent_months = [b['selection']['buckets'] for b in bodies if b['selection']['buckets']]
-    assert sent_months == [[m.key for m in lib.months[1:12]]], sent_months
-    assert sum(len(ids) for ids in sent_ids) == lib.months[0].count + 1
-    assert all(b['set']['favourite'] is True for b in bodies)
+    assert len(bodies) == 1, bodies
+    selection = bodies[0]['selection']
+    assert selection['buckets'] == [m.key for m in lib.months[1:12]]
+    assert len(selection['image_ids']) == lib.months[0].count + 1
+    assert selection['filter'] is not None
+    assert bodies[0]['set']['favourite'] is True
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_text('Undone')).to_be_visible()
+    assert len(_sent(stub, '/undo')) == 1
 
 
 def test_a_month_heading_selects_the_month_and_trash_offers_undo(stub, page, app_url):

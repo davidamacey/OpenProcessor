@@ -46,9 +46,30 @@ describe('LibrarySelection', () => {
     expect(sel.months.has('m2')).toBe(true);
     expect(sel.count).toBe(2 + 500 + 1);
     expect(sel.parts(NO_FILTER)).toEqual([
-      { image_ids: ['a2', 'a3', 'c1'], filter: null, buckets: null },
-      { image_ids: null, filter: NO_FILTER, buckets: ['m2'] },
+      { image_ids: ['a2', 'a3', 'c1'], filter: NO_FILTER, buckets: ['m2'] },
     ]);
+  });
+
+  it('sends only single photos as one part without a filter', () => {
+    const sel = new LibrarySelection(source);
+    sel.toggle(p('a1'));
+    sel.toggle(p('c2'));
+    expect(sel.parts(NO_FILTER)).toEqual([
+      { image_ids: ['a1', 'c2'], filter: null, buckets: null },
+    ]);
+  });
+
+  it('sends only months as one part without ids', () => {
+    const sel = new LibrarySelection(source);
+    sel.toggleMonth('m3');
+    sel.toggleMonth('m1');
+    expect(sel.parts(NO_FILTER)).toEqual([
+      { image_ids: null, filter: NO_FILTER, buckets: ['m1', 'm3'] },
+    ]);
+  });
+
+  it('sends nothing for an empty selection', () => {
+    expect(new LibrarySelection(source).parts(NO_FILTER)).toEqual([]);
   });
 
   it('chooses a month from its heading, and turning one photo off keeps the rest', () => {
@@ -83,5 +104,20 @@ describe('LibrarySelection', () => {
     sel.toggle({ id: 'x0', month: 'm' });
     sel.extendTo({ id: 'x5000', month: 'm' });
     expect(sel.parts(NO_FILTER).map((part) => part.image_ids?.length)).toEqual([5000, 1]);
+  });
+
+  it('puts the months on the first part when the ids need more than one', () => {
+    const many = Array.from({ length: 5001 }, (_, i) => `x${i}`);
+    const sel = new LibrarySelection({
+      buckets: [bucket('m', 5001), bucket('n', 40)],
+      photosOf: (key) => (key === 'm' ? many : null),
+    });
+    sel.toggle({ id: 'x0', month: 'm' });
+    sel.extendTo({ id: 'x5000', month: 'm' });
+    sel.toggleMonth('n');
+    const parts = sel.parts(NO_FILTER);
+    expect(parts.map((part) => part.image_ids?.length)).toEqual([5000, 1]);
+    expect(parts[0]).toMatchObject({ filter: NO_FILTER, buckets: ['n'] });
+    expect(parts[1]).toMatchObject({ filter: null, buckets: null });
   });
 });

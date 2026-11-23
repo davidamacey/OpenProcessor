@@ -54,9 +54,15 @@ class Month:
     count: int
 
 
-def months(total: int, n_months: int, newest: tuple[int, int] = (2024, 12)) -> list[Month]:
+UNDATED = 'undated'
+
+
+def months(
+    total: int, n_months: int, newest: tuple[int, int] = (2024, 12), undated: int = 0
+) -> list[Month]:
     """`n_months` month buckets, newest first, sharing `total` photos unevenly (as a real library
-    does: busy summers, quiet winters)."""
+    does: busy summers, quiet winters). `undated` adds the wire's last bucket for photos with no
+    capture time; its photos are on top of `total`."""
     weights = [2 + (i * 7) % 5 for i in range(n_months)]
     counts = [total * w // sum(weights) for w in weights]
     counts[0] += total - sum(counts)
@@ -67,6 +73,8 @@ def months(total: int, n_months: int, newest: tuple[int, int] = (2024, 12)) -> l
         month -= 1
         if month == 0:
             year, month = year - 1, 12
+    if undated:
+        out.append(Month(UNDATED, 'No date', undated))
     return out
 
 
@@ -79,16 +87,19 @@ def tile(key: str, i: int, label: str) -> dict[str, Any]:
     day = 28 - i % 27
     place = PLACES[i % len(PLACES)]
     image_id = photo_id(key, i)
+    dated = key != UNDATED
     return {
         'image_id': image_id,
         'aspect': ASPECTS[i % len(ASPECTS)],
         'thumbhash': THUMBHASHES[(i + len(key)) % len(THUMBHASHES)],
         'thumbnail_url': f'{LIBRARY_PREFIX}/library/photos/{image_id}/thumbnail',
-        'taken_local': f'{key}-{day:02d}T12:00:00',
+        'taken_local': f'{key}-{day:02d}T12:00:00' if dated else None,
         'favourite': i % 9 == 0,
         'pick': 'none',
         'badges': ['location'] if i % 4 == 0 else [],
-        'alt': f'Photo of {day} {label} in {place}',
+        'alt': f'Photo of {day} {label} in {place}'
+        if dated
+        else f'Photo without a date in {place}',
     }
 
 
@@ -107,12 +118,16 @@ class Library:
         return next(m for m in self.months if m.key == key)
 
 
+def undated_count(lib: Library) -> int:
+    return sum(m.count for m in lib.months if m.key == UNDATED)
+
+
 def summary(lib: Library) -> dict[str, Any]:
     return {
         'photos_total': lib.total,
         'videos_total': 0,
         'tracks_total': 0,
-        'photos_undated': 0,
+        'photos_undated': undated_count(lib),
         'coverage': {},
         'favourites': lib.total // 9,
         'albums': 4,
@@ -128,12 +143,12 @@ def buckets(lib: Library) -> dict[str, Any]:
                 'key': m.key,
                 'label': m.label,
                 'count': m.count,
-                'first_taken_local': f'{m.key}-01T08:00:00',
-                'last_taken_local': f'{m.key}-28T20:00:00',
+                'first_taken_local': f'{m.key}-01T08:00:00' if m.key != UNDATED else None,
+                'last_taken_local': f'{m.key}-28T20:00:00' if m.key != UNDATED else None,
             }
             for m in lib.months
         ],
-        'undated_count': 0,
+        'undated_count': undated_count(lib),
         'total': lib.total,
         'revision': 1,
     }
@@ -156,9 +171,10 @@ def photos_page(lib: Library, query: dict[str, list[str]]) -> dict[str, Any]:
     }
 
 
-def serve_library(stub: Any, total: int = 1204, n_months: int = 24) -> Library:
-    """Serve a library project and the Photos timeline's reads; returns what is served."""
-    lib = Library(months(total, n_months) if total else [])
+def serve_library(stub: Any, total: int = 1204, n_months: int = 24, undated: int = 0) -> Library:
+    """Serve a library project and the Photos timeline's reads; returns what is served.
+    `undated` adds the "No date" bucket last, as the wire serves it."""
+    lib = Library(months(total, n_months, undated=undated) if total else [])
     stub.on(
         'GET',
         rf'^{API_PREFIX}/projects$',
@@ -179,11 +195,14 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24) -> Library:
 
 
 def selected_photos(lib: Library, selection: dict[str, Any]) -> int:
-    """How many photos a `LibrarySelection` names, as the server would count them."""
-    if selection.get('image_ids'):
-        return len(selection['image_ids'])
+    """How many photos a `LibrarySelection` names, as the server would count them: the single
+    photos plus the chosen months, a photo in a chosen month once."""
+    ids = selection.get('image_ids') or []
+    if ids and not selection.get('buckets'):
+        return len(ids)
     keys = selection.get('buckets') or [m.key for m in lib.months]
-    return sum(lib.month(k).count for k in keys)
+    alone = [i for i in ids if not any(i.startswith(f'p{k.replace("-", "")}-') for k in keys)]
+    return len(alone) + sum(lib.month(k).count for k in keys)
 
 
 def serve_writes(stub: Any, lib: Library) -> None:
