@@ -30,6 +30,13 @@ on failure — under `artifacts_local/cw-live/live-shots/<run-timestamp>/
 NOT self-checking: per CLAUDE.md's "Live read-only tier" section, a human
 must actually open a sample of them after each run.
 
+`test_every_app_route_mounts_with_real_ids` then visits every route of the app, 57 `+page.svelte`
+files today, with ids read from the deployment itself (`fixtures/live_routes.py`: a photo, an album,
+a person, a track, a video, a smart album, and the config-store names); a library screen whose id
+cannot be read fails, one that needs something a user does first (a combine job) is skipped with the
+reason. It also fails on a console error and on a request that failed, which the hand-written
+list above does not.
+
 This is deliberately a shallow "did it mount cleanly" sweep, not a
 feature check — see test_data_agreement.py and test_deep_link.py for
 tests that check the UI's numbers actually match the API's.
@@ -37,11 +44,13 @@ tests that check the UI's numbers actually match the API's.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from conftest import api_get, is_allowlisted_bad_response, page_path
+from fixtures import live_axe, live_page, live_routes
 from fixtures.wire import REGION_TAB_URL_ID
 
 
@@ -281,3 +290,81 @@ def test_global_route_mounts_cleanly(
     page.wait_for_selector(ready_selector, timeout=15_000)
 
     _assert_route_clean(gp, path, screenshot_run_dir)
+
+
+APP_ROUTES = live_routes.app_routes()
+AXE_WIDTHS = (1440, 430)
+AXE_HEIGHT = 1000
+
+
+def _record_console_and_network(gp: Any) -> tuple[list[str], list[str]]:
+    """Console errors and failed requests of the page from now on; the response recorder already
+    has the 4xx and 5xx."""
+    console: list[str] = []
+    failed: list[str] = []
+    page = gp.page
+    # The browser's own "Failed to load resource" line names no address; the response handler has it.
+    page.on(
+        'console',
+        lambda m: (
+            console.append(m.text)
+            if m.type == 'error' and not m.text.startswith('Failed to load resource')
+            else None
+        ),
+    )
+    page.on(
+        'requestfailed',
+        lambda r: (
+            failed.append(f'{r.method} {r.url} {r.failure}')
+            if r.failure != 'net::ERR_ABORTED'
+            else None
+        ),
+    )
+    return console, failed
+
+
+def _run_axe(page: Any) -> list[dict[str, Any]]:
+    """axe-core at the desktop and the phone width on the screen as it stands: every finding of
+    each width, tagged with it."""
+    page.add_script_tag(path=str(live_axe.AXE_JS))
+    found: list[dict[str, Any]] = []
+    for width in AXE_WIDTHS:
+        page.set_viewport_size({'width': width, 'height': AXE_HEIGHT})
+        page.wait_for_function(live_axe.REFLOWED_JS, arg=width, timeout=15_000)
+        found += [{'width': width, **f} for f in live_axe.summarise(page.evaluate(live_axe.RUN_JS))]
+    return found
+
+
+@pytest.mark.parametrize('pattern', APP_ROUTES, ids=APP_ROUTES)
+def test_every_app_route_mounts_with_real_ids(
+    guarded_page: Any,
+    live_url: str,
+    live_app_routes: dict[str, live_routes.LiveRoute],
+    axe_report: list[dict[str, Any]],
+    pattern: str,
+    screenshot_run_dir: Path,
+) -> None:
+    """One browser pass per route: it mounts, logs no console error, makes no failed request, has no
+    sideways scroll or broken picture at 800 px, and axe finds nothing serious or critical at 1440 and
+    430 px. A redirect-only route must land under `redirects_to` and gets no axe run."""
+    route = live_app_routes[pattern]
+    if route.path is None:
+        if route.required:
+            pytest.fail(f'{pattern}: no real id: {route.reason}', pytrace=False)
+        pytest.skip(f'{pattern}: {route.reason}')
+    gp = guarded_page
+    page = gp.page
+    _wire_response_recorder(gp)
+    console, failed = _record_console_and_network(gp)
+
+    page.goto(f'{live_url}{route.path}', wait_until='domcontentloaded')
+    if route.redirects_to:
+        page.wait_for_url(lambda url: route.redirects_to in url, timeout=15_000)
+    live_page.wait_for_screen(page)
+    findings = [] if route.redirects_to else _run_axe(page)
+    axe_report.append({'route': pattern, 'path': route.path, 'findings': findings})
+    _assert_route_clean(gp, route.path, screenshot_run_dir)
+
+    assert console == [], f'{route.path}: console error(s): {console}'
+    assert failed == [], f'{route.path}: failed request(s): {failed}'
+    assert live_axe.blocking(findings) == [], json.dumps(live_axe.blocking(findings), indent=2)
