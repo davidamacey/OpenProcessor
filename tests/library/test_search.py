@@ -197,3 +197,22 @@ def test_build_keeps_the_filter_conjuncts_the_vector_search_receives() -> None:
     built = query.build(_scope(), query.ListSpec(LibraryFilterSpec(text='"red car"')))
     assert any('websearch_to_tsquery' in w for w in built.where)
     assert '"red car"' in built.params.values()
+
+
+def _request(encoder: Any) -> Any:
+    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(pe_encoder=encoder)))
+
+
+def test_a_cold_or_absent_text_encoder_is_503_naming_the_caller() -> None:
+    from fastapi import HTTPException
+
+    from src.routers.curation._search_params import ready_text_encoder
+
+    cold = SimpleNamespace(ensure_text_ready=lambda: False, text_model='pe_text')
+    for encoder in (None, cold):
+        with pytest.raises(HTTPException) as caught:
+            ready_text_encoder(_request(encoder), 'the library search')
+        assert caught.value.status_code == 503
+        assert 'the library search needs' in caught.value.detail
+    ready = SimpleNamespace(ensure_text_ready=lambda: True)
+    assert ready_text_encoder(_request(ready), 'x') is ready

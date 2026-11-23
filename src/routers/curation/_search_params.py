@@ -6,9 +6,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Annotated, Any
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 
 from src.config.env import env_bool
+from src.config.settings import TritonModelConfig
 
 
 def semantic_search_enabled() -> bool:
@@ -83,3 +84,31 @@ def require_search_enabled() -> None:
             status_code=400,
             detail='semantic search is disabled (OP_SEMANTIC_SEARCH_ENABLED is set off; unset it or set 1 to enable)',
         )
+
+
+def ready_text_encoder(request: Request, what: str) -> Any:
+    """The PE text encoder the lifespan put on ``app.state``, or 503 when it is absent or cold
+    (``what`` names the caller in the message)."""
+    encoder = getattr(request.app.state, 'pe_encoder', None)
+    if encoder is None or not encoder.ensure_text_ready():
+        model = TritonModelConfig.PE_TEXT_MODEL if encoder is None else encoder.text_model
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                f"{what} needs Triton's text model '{model}' and it is not ready: "
+                'install it with ./openprocessor models install and check GET /health/pe_text'
+            ),
+        )
+    return encoder
+
+
+def search_executor() -> Any:
+    """The shared executor the text encoding runs on; ``None`` (the event loop's default one) when
+    the lifespan has not run, as in a router-only TestClient. Looked up at call time so a test
+    replaces the accessor in one place (``src.app.resources``)."""
+    from src.app.resources import get_shared_executor
+
+    try:
+        return get_shared_executor()
+    except RuntimeError:
+        return None

@@ -9,15 +9,18 @@ used (the session holds no connection until its first statement).
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated
 
 from fastapi import Depends, HTTPException, Query, Request
 
 from src.config.project_context import current_project_id
-from src.config.settings import TritonModelConfig
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
-from src.routers.curation._search_params import require_search_enabled
+from src.routers.curation._search_params import (
+    ready_text_encoder,
+    require_search_enabled,
+    search_executor,
+)
 from src.schemas.curation.library_organise import (
     LibrarySearch,
     SearchQuery,
@@ -33,29 +36,6 @@ _LIBRARY = [Depends(require_library)]
 
 def _bad_request(exc: ValueError) -> HTTPException:
     return HTTPException(status_code=400, detail=str(exc))
-
-
-def _text_encoder(request: Request) -> Any:
-    encoder = getattr(request.app.state, 'pe_encoder', None)
-    if encoder is None or not encoder.ensure_text_ready():
-        model = TritonModelConfig.PE_TEXT_MODEL if encoder is None else encoder.text_model
-        raise HTTPException(
-            status_code=503,
-            detail=(
-                f"the library search needs Triton's text model '{model}' and it is not ready: "
-                'install it with ./openprocessor models install and check GET /health/pe_text'
-            ),
-        )
-    return encoder
-
-
-def _executor() -> Any:
-    from src.app.resources import get_shared_executor  # looked up at call time: tests replace it
-
-    try:
-        return get_shared_executor()
-    except RuntimeError:
-        return None
 
 
 @router.get(
@@ -75,7 +55,9 @@ async def get_library_search(
             session,
             current_project_id(),
             q,
-            search.TextEncoder(lambda: _text_encoder(request), _executor()),
+            search.TextEncoder(
+                lambda: ready_text_encoder(request, 'the library search'), search_executor()
+            ),
         )
     except ValueError as exc:
         raise _bad_request(exc) from exc
