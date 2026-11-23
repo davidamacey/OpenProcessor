@@ -227,7 +227,6 @@ _.MetadataErrorDetail  # src/schemas/curation/library_metadata.py wire model of 
 _.MetadataOpResponse  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.MetadataReport  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.MediaMetadata  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.SidecarExportRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M3 (chapter 4); entry removed by that lane
 _.People  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.PeopleQuery  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.PersonPatch  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane

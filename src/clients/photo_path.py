@@ -137,6 +137,25 @@ class KeptFile:
 
 
 @dataclass(frozen=True)
+class SidecarItem:
+    """One sidecar to write: the photo's key (``source/<root name>/<relative path>``), the sidecar's
+    key in the Rust store (:func:`src.domain.sidecar_tags.sidecar_key`) and the tag values."""
+
+    key: str
+    destination: str
+    tags: Mapping[str, str | list[str]]
+
+
+@dataclass(frozen=True)
+class SidecarWritten:
+    """One sidecar kept in the store; ``size`` is the byte count of the file."""
+
+    key: str
+    destination: str
+    size: int
+
+
+@dataclass(frozen=True)
 class LandedObject:
     """One object fetched into the landing folder."""
 
@@ -614,6 +633,24 @@ class PhotoPathClient:
             answer = await self._post('forget_derived', {'project_key': project_key, **body})
             deleted += int(answer['deleted'])
         return deleted
+
+    async def sidecar(
+        self, project_key: int, items: Sequence[SidecarItem]
+    ) -> list[SidecarWritten | PhotoPathError]:
+        """Write one XMP sidecar per item with ExifTool (never a hand-built file) into the project's
+        derived folder. The front refuses, per item, a destination outside
+        ``projects/<project key>/derived/sidecars/``, one that does not end in ``.xmp`` and a key
+        that is not a photo of a source folder; the original is never written."""
+        wire = [
+            {'key': rust_key(i.key), 'destination': i.destination, 'tags': dict(i.tags)}
+            for i in items
+        ]
+        entries = await self._results('sidecar', {'project_key': project_key}, 'items', wire)
+        return [
+            _error_of(e, i.key)
+            or SidecarWritten(key=i.key, destination=e['destination'], size=e['size'])
+            for e, i in zip(entries, items, strict=True)
+        ]
 
     async def land(
         self, project_key: int, objects: Sequence[ObjectLike]

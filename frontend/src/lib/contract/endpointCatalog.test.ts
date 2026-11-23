@@ -574,7 +574,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/photos/trash',
   'POST /library/operations/*/undo',
   'POST /library/send_to_project',
-  'POST /library/sidecars/export',
   'GET /library/people',
   'GET /library/people/*',
   'PATCH /library/people/*',

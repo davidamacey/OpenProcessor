@@ -8563,6 +8563,7 @@
               "keyword_has_children",
               "location_forbidden",
               "not_found",
+              "sidecars_beside_disabled",
               "crop_not_embedded",
               "box_not_found",
               "box_not_embedded",
@@ -43499,6 +43500,40 @@
         "title": "ServingActiveState",
         "type": "object"
       },
+      "SidecarExportRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/sidecars/export``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "destination": "mirror"
+          }
+        ],
+        "properties": {
+          "destination": {
+            "default": "mirror",
+            "description": "`beside_original` is refused unless the operator enabled it.",
+            "enum": [
+              "mirror",
+              "beside_original"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null means every edited medium."
+          }
+        },
+        "title": "SidecarExportRequest",
+        "type": "object"
+      },
       "SingleClassSplitCounts": {
         "properties": {
           "test": {
@@ -69840,6 +69875,60 @@
         "tags": [
           "Curation",
           "Library smart albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/sidecars/export": {
+      "post": {
+        "description": "Queue the export of XMP sidecars of the selected photos, or of every photo a person edited.\nThe files are made by ExifTool under the library's derived folder, never beside an original (409\n`sidecars_beside_disabled`); 409 `job_busy` while another export runs. Sidecars are for photos:\na video id of the selection is not exported.",
+        "operationId": "export_sidecars_curation_projects__project__library_sidecars_export_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SidecarExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Sidecars",
+        "tags": [
+          "Curation",
+          "Library metadata"
         ]
       }
     },

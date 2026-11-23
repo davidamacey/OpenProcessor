@@ -20,6 +20,8 @@ from src.clients.photo_path import (
     PhotoPathClient,
     PhotoPathError,
     PhotoPathUnavailableError,
+    SidecarItem,
+    SidecarWritten,
     UnservablePathError,
     file_key,
     get_photo_path_client,
@@ -704,3 +706,49 @@ async def test_tracks_waits_as_long_as_the_size_says(monkeypatch: pytest.MonkeyP
     await client.tracks('source/source_root/big.mp4', 4 * 1024**3)
     assert timeouts == [tracks_read_timeout(0), tracks_read_timeout(4 * 1024**3)]
     assert timeouts[1] > timeouts[0]
+
+
+@pytest.mark.asyncio
+async def test_sidecar_sends_items_in_batches_and_turns_item_errors_into_values() -> None:
+    bodies: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append((request.url.path, body))
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {'error': {'kind': 'not_allowed', 'detail': 'outside'}}
+                    if item['destination'].endswith('bad.xmp')
+                    else {'key': item['key'], 'destination': item['destination'], 'size': 700}
+                    for item in body['items']
+                ]
+            },
+        )
+
+    ok = SidecarItem(
+        'source/photos/a.jpg',
+        'projects/12/derived/sidecars/photos/a.jpg.xmp',
+        {'XMP-dc:Title': 'x', 'XMP-dc:Subject': ['p', 'q']},
+    )
+    bad = SidecarItem('source/photos/b.jpg', 'projects/12/derived/sidecars/bad.xmp', {})
+    many = [ok] * 600
+    got = await _client(handler).sidecar(12, [ok, bad])
+    assert bodies[0] == (
+        '/internal/photo-path/v1/sidecar',
+        {
+            'project_key': 12,
+            'items': [
+                {'key': ok.key, 'destination': ok.destination, 'tags': dict(ok.tags)},
+                {'key': bad.key, 'destination': bad.destination, 'tags': {}},
+            ],
+        },
+    )
+    assert got == [
+        SidecarWritten(ok.key, ok.destination, 700),
+        PhotoPathError(key=bad.key, kind='not_allowed', detail='outside'),
+    ]
+    bodies.clear()
+    assert len(await _client(handler).sidecar(12, many)) == 600
+    assert [len(b['items']) for _p, b in bodies] == [512, 88]

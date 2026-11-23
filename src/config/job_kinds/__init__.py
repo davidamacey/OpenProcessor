@@ -19,6 +19,7 @@ from src.config.job_kinds import (
     library_organise,
     library_people,
     library_scan,
+    library_sidecar,
     library_video,
     near_dup,
     near_dup_core,
@@ -56,6 +57,7 @@ _MODULES = (
     library_metadata,
     library_people,
     library_organise,
+    library_sidecar,
 )
 
 

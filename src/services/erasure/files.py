@@ -25,6 +25,7 @@ from src.db.repos.erasure import JobRow
 from src.db.repos.photos import lock_original_hashes
 from src.db.session import async_session_factory, project_tx
 from src.domain.derived_keys import box_id
+from src.domain.sidecar_tags import NotASourceKeyError, sidecar_relative
 from src.domain.storage_keys import original_sha
 
 
@@ -41,7 +42,6 @@ ORIGINAL = 'original'
 UPLOAD = 'upload'
 FACE = 'face'
 _SOURCE = 'source/'
-_SIDECARS = 'sidecars/'
 
 
 def upload_prefix(project_slug: str) -> str:
@@ -57,11 +57,12 @@ def _owned(key: str, project_key: int, project_slug: str) -> list[str]:
 
 
 def _sidecar(key: str) -> list[str]:
-    """A photo under a root has its sidecar at the same relative path; an upload in the store has
-    none."""
-    if not key.startswith(_SOURCE):
+    """The exported sidecar of a photo under a root (one key rule, :func:`sidecar_relative`); a photo
+    that is not under a root has none."""
+    try:
+        return [f'{SIDECAR}:{sidecar_relative(key)}']
+    except NotASourceKeyError:
         return []
-    return [f'{SIDECAR}:{_SIDECARS}{key.removeprefix(_SOURCE)}.xmp']
 
 
 def chunk_entries(
