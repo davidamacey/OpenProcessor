@@ -120,6 +120,31 @@ function read(rel: string): string {
   return readFileSync(path.join(srcRoot, rel), 'utf-8');
 }
 
+/** The query keys of the library filter, as `LibraryFilter` (generated `libraryWire.ts`) sends
+ *  them: the four library reads below spread it with `qs({ ...query })`, which the scanner cannot
+ *  expand, so their overrides list the keys. A test pins this list to the generated type. */
+const LIBRARY_FILTER_KEYS = [
+  'taken_from',
+  'taken_to',
+  'on_this_day',
+  'class_name',
+  'place',
+  'geo_bbox',
+  'camera_model',
+  'lens_model',
+  'keyword',
+  'favourite',
+  'pick',
+  'album',
+  'not_in_album',
+  'has_location',
+  'text',
+  'smart_album',
+  'person',
+  'person_any',
+  'visibility',
+];
+
 /**
  * A handful of call sites compose the path from a runtime object
  * property (a slot's own declared `endpoints`/`extras.datasetExport`
@@ -225,6 +250,26 @@ const MANUAL_OVERRIDES: Array<{
     path: '/cluster/umap/rebuild',
     method: 'POST',
     queryParams: [],
+  },
+  {
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelineBuckets(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelinePhotos(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit', 'order'],
+  },
+  {
+    file: 'lib/api_libraryMetadata.ts',
+    marker: 'export function getPhotoNeighbours(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'context'],
+  },
+  {
+    file: 'lib/api_libraryPlaces.ts',
+    marker: 'export function getFacets(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'fields', 'limit'],
   },
 ];
 
@@ -508,11 +553,6 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
-  // A spread of an intersection type (`LibraryFilter & {...}`) the scanner does not expand.
-  'lib/api_library.ts GET /library/timeline/buckets',
-  'lib/api_library.ts GET /library/timeline/photos',
-  'lib/api_libraryMetadata.ts GET /library/photos/*/neighbours',
-  'lib/api_libraryPlaces.ts GET /library/facets',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -693,5 +733,21 @@ describe('findOperation matching', () => {
 describe('endpoint catalog: query keys the scanner cannot resolve', () => {
   it('are exactly the named UNRESOLVED_QUERY entries', () => {
     expect([...unresolvedSeen].sort()).toEqual([...UNRESOLVED_QUERY].sort());
+  });
+});
+
+describe('endpoint catalog: the library filter keys', () => {
+  it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
+    const wire = readFileSync(
+      path.resolve(srcRoot, '..', '..', 'contracts', 'ts', 'libraryWire.ts'),
+      'utf-8',
+    );
+    const members = (name: string): string[] => {
+      const body =
+        new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(wire)?.[1] ?? '';
+      return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]);
+    };
+    expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
+    expect(members('NeighboursQuery')).toEqual([...LIBRARY_FILTER_KEYS, 'context']);
   });
 });
