@@ -3,7 +3,9 @@
 The caller opens the transaction (``project_tx``) after the query vector is made, so no session is
 held across the engine call. The filter is an ``item_state`` predicate (``FilterSql``); the search
 counts what it keeps, capped, and :func:`~src.services.vector_index.paths.choose_path` picks the
-exact read or the HNSW index. A box space ranks boxes; the answer keeps each item's best box.
+exact read or the HNSW index. A box space ranks boxes; the answer keeps each item's best box. A frame
+space (the library's) ranks photos: its filter is a ``photo_state`` predicate over alias ``s`` and a
+hit's ``item_key`` is the ``photo_key``.
 """
 
 from __future__ import annotations
@@ -70,12 +72,12 @@ async def search_space(
 ) -> SpaceHits:
     """The ``depth`` nearest items of ``space`` to ``vector`` among the rows ``where`` keeps.
 
-    ``excluded_key`` is the query's own subject (an ``item_key`` for an item space, a ``box_key``
-    for a box space). A space with no row in scope answers no hits without a search.
+    ``excluded_key`` is the query's own subject (an ``item_key`` for an item space, a ``photo_key``
+    for a frame space, a ``box_key`` for a box space). A space with no row in scope answers no hits without a search.
     ``count_missing`` is off for a space whose unembedded count nobody reads (a fused space)."""
     target = space.target
     wanted = (
-        depth if target is Target.ITEM else min(MAX_BOX_CANDIDATES, BOX_CANDIDATE_FACTOR * depth)
+        min(MAX_BOX_CANDIDATES, BOX_CANDIDATE_FACTOR * depth) if target is Target.BOX else depth
     )
     kept = await vector_search.count_filtered(
         session,
@@ -120,5 +122,5 @@ async def search_space(
         await vector_search.apply_scan_settings(session, scan_settings(path, wanted))
         # relaxed_order returns rows approximately in order: sort what came back
         rows = sorted(await read(vector_search.search_indexed), key=lambda hit: hit.distance)
-    ranked = rows if target is Target.ITEM else best_per_item(rows, depth)
+    ranked = best_per_item(rows, depth) if target is Target.BOX else rows
     return SpaceHits(ranked[:depth], path, unembedded)
