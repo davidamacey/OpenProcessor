@@ -3,7 +3,7 @@
 Adds to the library and to the neighbour's rows: a ledger row of the three kinds the summary and the
 detail read (1 percent of the library's rows open), the summaries (``sum_timeline``, ``sum_photos``),
 the photo scores, one whole-photo text line per photo and a face with its state on every fourth photo.
-No planner option is set; the tables are analysed at the end.
+No planner option is set; the tables are vacuumed and analysed at the end.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import uuid
 from typing import Any
 
 import _library_seed as seed
-from _plan_seed import analyse, ledger
+from _plan_seed import ledger
 from _storage_seed import analyser
 
 
@@ -88,9 +88,10 @@ def seed_library_photos(conn: Any) -> uuid.UUID:
             'SELECT project_id FROM photos GROUP BY project_id HAVING count(*) > %s', (BIG,)
         )
     ]
-    for each in projects:
-        _extras(conn, each, det)
-    analyse(
+    with seed.unchecked_loading(conn):
+        for each in projects:
+            _extras(conn, each, det)
+    seed.vacuum(
         conn, 'analysis_ledger', 'sum_timeline', 'sum_photos', 'photo_signals', 'text_lines',
         'faces', 'face_state', 'media_tracks',
     )  # fmt: skip
