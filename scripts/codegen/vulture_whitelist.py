@@ -203,14 +203,6 @@ _.TrashEmptyJobResult  # src/schemas/curation/library_organise.py wire model of 
 _.TrashPage  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.ByContentResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A2 (chapter 4); entry removed by that lane
 _.LibrarySummary  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineBuckets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineBucketsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineLocate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineLocateQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelinePhotos  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelinePhotosQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.NeighboursQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.PhotoNeighbours  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.Facets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.FacetsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.RuleInvalidDetail  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
@@ -280,7 +272,6 @@ _.probe_specs  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter
 _.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.display_size  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.MediaSettings  # src/config/media.py settings class: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.require_library  # src/services/library/scope.py FastAPI dependency of every library route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane

@@ -119,6 +119,37 @@ def buckets_clause(buckets: Sequence[BucketRange], b: Binder) -> str:
     return tests[0] if len(tests) == 1 else '(' + ' OR '.join(tests) + ')'
 
 
+# date_trunc units of the bucket granularities (constant fragments of the bucket statements)
+BUCKET_UNITS: dict[str, str] = {'year': 'year', 'month': 'month', 'day': 'day'}
+
+
+def grouped_buckets_sql(where: Sequence[str], granularity: str) -> str:
+    """The buckets of ``where`` at ``granularity`` in one ``GROUP BY``: the bucket start (NULL for the
+    photos with no date), the photos in it and its first and last ``taken_local``."""
+    trunc = f"date_trunc('{BUCKET_UNITS[granularity]}', s.taken_local)"
+    return (
+        f'SELECT {trunc} AS bucket, count(*) AS n, min(s.taken_local) AS first_taken, '  # nosec B608  constant fragments; values are bound
+        f'max(s.taken_local) AS last_taken FROM photo_state s WHERE {" AND ".join(where)} '
+        f'GROUP BY {trunc}'
+    )
+
+
+def bucket_bounds_sql(where: Sequence[str], granularity: str, *, starts_param: str) -> str:
+    """The first and last ``taken_local`` of ``where`` inside each bucket starting at the dates
+    ``:starts_param``, in one statement: per bucket a ``min``/``max`` the planner answers with one
+    probe each way on the timeline index (https://www.postgresql.org/docs/18/functions-aggregate.html)."""
+    unit = BUCKET_UNITS[granularity]
+    inner = (
+        'SELECT min(s.taken_local) AS first_taken, max(s.taken_local) AS last_taken '  # nosec B608  constant fragments; values are bound
+        f'FROM photo_state s WHERE {" AND ".join(where)} AND s.taken_local >= b.bucket '
+        f"AND s.taken_local < b.bucket + interval '1 {unit}'"
+    )
+    return (
+        'SELECT b.bucket, x.first_taken, x.last_taken '  # nosec B608  constant fragments
+        f'FROM unnest(CAST(:{starts_param} AS timestamp[])) AS b(bucket) CROSS JOIN LATERAL ({inner}) x'
+    )
+
+
 def clauses(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> list[str]:
     """The time fields of ``f``, through :func:`condition` (a filter and a rule run the same SQL)."""
     out: list[str] = []

@@ -158,12 +158,39 @@ def filter_conjuncts(f: LibraryFilterSpec, scope: FilterScope, b: Binder) -> lis
     return parts
 
 
+def segment_order(sort: SortSpec, seg: Segment, *, reverse: bool = False) -> str:
+    """``order_terms`` of segment ``seg`` with the nullable key's ``NULLS LAST`` (``NULLS FIRST``
+    read backwards) written out: inside ``v`` the key is never NULL, but the planner matches an
+    ORDER BY to an index only when its NULLS ordering equals the index column's
+    (https://www.postgresql.org/docs/18/indexes-ordering.html), and every library index on a
+    nullable key stores its missing rows last (``ix_photo_state_taken``: ``taken_local DESC NULLS
+    LAST``). A bare ``DESC`` means ``NULLS FIRST`` and would sort the whole list."""
+    terms = order_terms(sort, seg, reverse=reverse).split(', ')
+    nullable = sort.nullable_index
+    if nullable is not None and seg == 'v':
+        terms[nullable] += ' NULLS FIRST' if reverse else ' NULLS LAST'
+    return ', '.join(terms)
+
+
 def page_sql(where: Sequence[str], sort: SortSpec, seg: Segment, *, limit_param: str) -> str:
     """One segment of a page: the keys of up to ``:limit_param`` photos in the order of ``sort``,
     with the sort's columns ``k0..`` so the last row mints the next cursor."""
     return (
         f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
-        f'WHERE {" AND ".join(where)} ORDER BY {order_terms(sort, seg)} LIMIT :{limit_param}'
+        f'WHERE {" AND ".join(where)} ORDER BY {segment_order(sort, seg)} LIMIT :{limit_param}'
+    )
+
+
+def row_sql(
+    where: Sequence[str], sort: SortSpec, seg: Segment, *, reverse: bool, ordered: bool = True
+) -> str:
+    """One photo of ``where`` with the sort's columns ``k0..``: the first of segment ``seg`` in the
+    order of ``sort`` (``reverse``: read backwards, the row right before another), or, when not
+    ``ordered``, the one row ``where`` names (a photo by its key)."""
+    order = f' ORDER BY {segment_order(sort, seg, reverse=reverse)}' if ordered else ''
+    return (
+        f'SELECT s.photo_key, {sort.select_list()} FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'WHERE {" AND ".join(where)}{order} LIMIT 1'
     )
 
 
@@ -185,6 +212,15 @@ def summary_count_sql(vis_param: str, bucket_tests: Sequence[str]) -> str:
     return f'SELECT COALESCE(sum(n), 0) FROM sum_timeline_now WHERE {" AND ".join(where)}'  # nosec B608  constant fragments; values are bound
 
 
+def summary_buckets_sql(vis_param: str) -> str:
+    """The non-empty summary buckets (months; the no-date bucket ``0001-01-01``) of the visibility
+    values ``:vis_param`` from ``sum_timeline_now``, with their exact counts."""
+    return (
+        'SELECT bucket, sum(n)::bigint AS n FROM sum_timeline_now '  # nosec B608  constant fragments; values are bound
+        f'WHERE project_id = :sum_project AND vis = ANY(:{vis_param}) GROUP BY bucket HAVING sum(n) > 0'
+    )
+
+
 __all__ = [
     'FAMILIES',
     'ORDERS',
@@ -200,5 +236,8 @@ __all__ = [
     'known_fields',
     'page_sql',
     'refuse_pending',
+    'row_sql',
+    'segment_order',
+    'summary_buckets_sql',
     'summary_count_sql',
 ]

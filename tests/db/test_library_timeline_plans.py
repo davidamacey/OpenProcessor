@@ -1,0 +1,193 @@
+"""Plans of lane L-A3's library reads (pending the wave run: needs PostgreSQL 18 and 100,000 photos).
+
+Every statement is the one the builder compiles (``query.build`` and the SQL builders of
+``src/db/queries/library_filter``), never a copy: each case names the index its plan must use, and no
+plan holds a sequential scan of ``photo_state``. The planner keeps its defaults (ruling 8). As in
+``test_state_plans.py``: when ``OP_CH2_SEED_PROJECT`` names a project the plans are read against it;
+otherwise ``_library_query_seed`` builds a library of 100,000 photos beside a neighbour's 200,000.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import os
+import re
+from collections.abc import Callable
+from typing import Any
+
+import _library_query_seed as seed
+import psycopg
+import pytest
+
+from src.db.queries.keyset import before_clause, before_segments
+from src.db.queries.library_filter import (
+    LibraryScope,
+    capped_count_sql,
+    exact_count_sql,
+    row_sql,
+    summary_buckets_sql,
+)
+from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
+from src.domain.library_filter import LibraryFilterSpec, parse_bucket
+from src.services.library import query
+from src.services.library.tiles import TILES_SQL
+
+
+pytestmark = pytest.mark.db
+
+SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
+MONTHS = 600
+JUNE = dt.datetime.combine(dt.date(2022, 6, 14), dt.time(12))
+Statement = tuple[str, dict[str, Any]]
+
+
+def _psycopg(sql: str) -> str:
+    """The text of a bound statement with psycopg placeholders."""
+    return re.sub(r'(?<!:):(\w+)', r'%(\1)s', sql)
+
+
+def _built(
+    project: Any,
+    order: str = 'taken',
+    buckets: str | None = None,
+    max_key: int | None = None,
+    **f: Any,
+) -> query.BuiltList:
+    scope = LibraryScope(project_id=project, location_policy='store')
+    spec = query.ListSpec(
+        LibraryFilterSpec(**f),
+        order,
+        None if buckets is None else (parse_bucket(buckets),),
+        max_key,
+    )
+    return query.build(scope, spec)
+
+
+def _page(
+    order: str = 'taken', seg: Any = 'v', after: Any = None, limit: int = 201, **f: Any
+) -> Callable[[Any], Statement]:
+    return lambda p: _built(p, order, **f).statement(seg, after, limit)
+
+
+def _previous(p: Any) -> Statement:
+    built = _built(p)
+    seg, keyset = before_segments(built.sort, [JUNE, 10**12])[0]
+    sql = row_sql([*built.where, keyset.sql], built.sort, seg, reverse=True)
+    return sql, {**built.params, **keyset.params}
+
+
+def _locate(p: Any) -> Statement:
+    built = _built(p, buckets='2022-06')
+    before = before_clause(built.sort, [JUNE, 10**12])
+    return exact_count_sql([*built.where, before.sql]), {**built.params, **before.params}
+
+
+def _position(p: Any) -> Statement:
+    built = _built(p)
+    before = before_clause(built.sort, [JUNE, 10**12])
+    sql = capped_count_sql([*built.where, before.sql], cap_param='cap')
+    return sql, {**built.params, **before.params, 'cap': 10_001}
+
+
+def _count(p: Any) -> Statement:
+    built = _built(p, favourite=True)
+    return capped_count_sql(built.where, cap_param='cap'), {**built.params, 'cap': 10_001}
+
+
+def _grouped(p: Any) -> Statement:
+    built = _built(p, visibility='favourites')
+    return grouped_buckets_sql(built.where, 'month'), dict(built.params)
+
+
+def _bounds(p: Any) -> Statement:
+    built = _built(p)
+    starts = [
+        dt.datetime.combine(dt.date(1980 + m // 12, m % 12 + 1, 1), dt.time())
+        for m in range(MONTHS)
+    ]
+    return bucket_bounds_sql(built.where, 'month', starts_param='starts'), {
+        **built.params,
+        'starts': starts,
+    }
+
+
+def _summary(p: Any) -> Statement:
+    return summary_buckets_sql('vis'), {'sum_project': p, 'vis': [0]}
+
+
+def _tiles(keys: list[int]) -> Callable[[Any], Statement]:
+    return lambda p: (TILES_SQL, {'keys': keys, 'project': p})
+
+
+# (case, index the plan must use, statement of the bound project)
+CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
+    ('taken page', 'ix_photo_state_taken', _page()),
+    ('taken page after a cursor', 'ix_photo_state_taken', _page(after=[JUNE, 10**12])),
+    ('undated segment', 'ix_photo_state_taken', _page(seg='n')),
+    ('one month', 'ix_photo_state_taken', _page(buckets='2022-06')),
+    ('favourites', 'ix_photo_state_favourite', _page(visibility='favourites')),
+    ('hidden', 'ix_photo_state_hidden_archived', _page(visibility='hidden')),
+    ('archived', 'ix_photo_state_hidden_archived', _page(visibility='archived')),
+    ('added', 'ix_photo_state_added', _page(order='added')),
+    ('trashed', 'ix_photo_state_trashed', _page(order='trashed', visibility='trash')),
+    ('selection walk', 'ix_photo_state_taken', _page(limit=1001, max_key=10**12)),
+    ('previous photo', 'ix_photo_state_taken', _previous),
+    ('locate in a month', 'ix_photo_state_taken', _locate),
+    ('neighbour position', 'ix_photo_state_taken', _position),
+    ('favourite count', 'ix_photo_state_favourite', _count),
+    ('grouped buckets', 'ix_photo_state_favourite', _grouped),
+    ('bucket bounds at 600 months', 'ix_photo_state_taken', _bounds),
+    ('summary buckets', 'sum_timeline', _summary),
+)  # fmt: skip
+
+
+@pytest.fixture(scope='module')
+def planner(pg):
+    """``(connection, project, photo keys)``: the harness project of the gate, or a library of our own."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        if SEED_PROJECT:
+            row = conn.execute(
+                'SELECT id FROM projects WHERE slug = %s', (SEED_PROJECT,)
+            ).fetchone()
+            assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
+            project = row[0]
+        else:
+            project = seed.seed_library_query(conn)
+        keys = [
+            r[0]
+            for r in conn.execute(
+                'SELECT photo_key FROM photo_state WHERE project_id = %s ORDER BY photo_key LIMIT 500',
+                (project,),
+            )
+        ]
+        yield conn, project, keys
+
+
+def explain(conn: Any, statement: Statement) -> str:
+    sql, params = statement
+    plan = conn.execute('EXPLAIN ' + _psycopg(sql), params)
+    return '\n'.join(r[0] for r in plan.fetchall())
+
+
+@pytest.mark.parametrize(('case', 'index', 'make'), CASES, ids=[c[0] for c in CASES])
+def test_each_builder_statement_uses_its_index(planner, case: str, index: str, make: Any) -> None:
+    conn, project, _keys = planner
+    plan = explain(conn, make(project))
+    assert index in plan, f'{case}: {index} is not used:\n{plan}'
+    assert 'Seq Scan on photo_state' not in plan, plan
+
+
+def test_the_trash_order_walks_its_index_with_no_full_sort(planner) -> None:
+    conn, project, _keys = planner
+    plan = explain(conn, _page(order='trashed', visibility='trash')(project))
+    assert 'ix_photo_state_trashed' in plan, plan
+    assert not re.search(r'(?<!Incremental )Sort  ', plan), plan
+
+
+def test_a_page_of_tiles_reads_photo_state_by_its_key(planner) -> None:
+    conn, project, keys = planner
+    plan = explain(conn, _tiles(keys)(project))
+    assert 'pk_photo_state' in plan, plan
+    assert 'Seq Scan on photo_state' not in plan, plan

@@ -204,7 +204,7 @@ def build(scope: FilterScope, spec: ListSpec) -> BuiltList:
     return BuiltList(tuple(where), dict(b.params), order.sort, _segments(spec, order.sort))
 
 
-async def _walk(
+async def walk_rows(
     session: AsyncSession,
     built: BuiltList,
     state: tuple[Segment, Sequence[Any]] | None,
@@ -246,7 +246,7 @@ async def page_keys(
             msg = 'cursor segment is not one this list reads'
             raise CursorError(msg)
         state = (decoded.seg, decoded.after)
-    rows = await _walk(session, built, state, limit + 1)
+    rows = await walk_rows(session, built, state, limit + 1)
     kept, next_cursor = split_rows(rows, built.sort, limit, carry)
     return Page([int(r['photo_key']) for r in kept], next_cursor)
 
@@ -268,13 +268,19 @@ def _summary_buckets(buckets: Sequence[BucketRange] | None, b: Binder) -> list[s
     return ['(' + ' OR '.join(tests) + ')'] if tests else ['FALSE']
 
 
+def summary_vis_of(spec: ListSpec) -> tuple[int, ...] | None:
+    """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
+    summary cannot: a filter beyond the visibility list, a key bound, a view, or ``favourites``."""
+    if spec.max_key is not None or set_fields(spec.filter) - {'visibility'} or view_clauses():
+        return None
+    return summary_vis(spec.filter.visibility)
+
+
 async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total | None:
     """The exact count from ``sum_timeline_now`` when ``spec`` is a visibility list only (and its
     buckets are months, years or ``undated``), else ``None``."""
-    vis = summary_vis(spec.filter.visibility)
-    if vis is None or spec.max_key is not None or set_fields(spec.filter) - {'visibility'}:
-        return None
-    if view_clauses():
+    vis = summary_vis_of(spec)
+    if vis is None:
         return None
     b = Binder(prefix='sum')
     tests = _summary_buckets(spec.buckets, b)
@@ -330,9 +336,10 @@ async def _named_keys(
     return sorted(found.values()), len(wanted) - len(found)
 
 
-def _project(scope: FilterScope) -> uuid.UUID:
+def project_of(scope: FilterScope) -> uuid.UUID:
+    """The bound project of ``scope``. Raises ``ValueError`` when the scope has none."""
     if scope.project_id is None:
-        msg = 'a library selection needs the bound project'
+        msg = 'a library read needs the bound project'
         raise ValueError(msg)
     return scope.project_id
 
@@ -385,7 +392,7 @@ async def resolve_selection(
     built = None if spec is None else build(scope, spec)
     taken_sort = ORDERS['taken'].sort
     last_named, state = _resume_point(after, taken_sort)
-    named, missing = await _named_keys(session, _project(scope), selection.image_ids)
+    named, missing = await _named_keys(session, project_of(scope), selection.image_ids)
     named_set = set(named)
     if state is None:
         rest = [k for k in named if last_named is None or k > last_named]
@@ -401,7 +408,7 @@ async def resolve_selection(
     if built is None:
         return
     while True:
-        rows = await _walk(session, built, state, SELECTION_CHUNK + 1)
+        rows = await walk_rows(session, built, state, SELECTION_CHUNK + 1)
         page = rows[:SELECTION_CHUNK]
         more = len(rows) > SELECTION_CHUNK
         resume = cursor_for_row(built.sort, page[-1]) if more and page else None
@@ -429,7 +436,7 @@ async def count_selection(
         FilterNotMovedError: the filter sets a pending field (400).
         ValueError: a malformed filter value or bucket (400).
     """
-    named, _missing = await _named_keys(session, _project(scope), selection.image_ids)
+    named, _missing = await _named_keys(session, project_of(scope), selection.image_ids)
     spec = _filter_spec(selection, None)
     if cap is not None and len(named) > cap:
         return Total.of_count(len(named), cap)
@@ -463,8 +470,11 @@ __all__ = [
     'count_selection',
     'library_scope',
     'page_keys',
+    'project_of',
     'resolve_selection',
     'selection_watermark',
     'spec_of',
+    'summary_vis_of',
     'view_clauses',
+    'walk_rows',
 ]

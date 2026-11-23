@@ -445,6 +445,10 @@ UUID_JOB_ID: frozenset[tuple[str, str]] = frozenset(
 LIBRARY_PREFIX = '/library/'
 # The request a library route needs to get past validation (``params`` or ``json``), given the
 # world's path parameters (``LibraryWorld.params()``).
-LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {}
+LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {
+    # lane L-A3: the timeline
+    ('GET', '/library/timeline/photos'): lambda _p: {'params': {'bucket': '2019-06'}},
+    ('GET', '/library/timeline/locate'): lambda p: {'params': {'image_id': p['image_id']}},
+}
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {}
