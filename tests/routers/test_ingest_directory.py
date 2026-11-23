@@ -77,6 +77,29 @@ def test_a_finished_run_answers_its_counters(status: str, wire: str) -> None:
     assert (result.duplicates, result.errors_count) == (2, 1)
 
 
+def test_a_finished_run_reports_what_it_indexed_and_its_near_duplicates() -> None:
+    counters = {
+        'discovered': 4,
+        'ingested': 4,
+        'indexed_global': 4,
+        'indexed_vehicles': 3,
+        'indexed_people': 2,
+        'indexed_faces': 5,
+        'indexed_ocr': 1,
+        'near_duplicates': 2,
+    }
+    result = directory._result(_view('completed', counters), '/d')
+    assert result is not None
+    assert result.indexed.model_dump() == {
+        'global_': 4,
+        'vehicles': 3,
+        'people': 2,
+        'faces': 5,
+        'ocr': 1,
+    }
+    assert result.near_duplicates == 2
+
+
 @pytest.mark.parametrize('status', ['queued', 'running', 'cancelling', 'interrupted'])
 def test_a_live_run_has_no_result_yet(status: str) -> None:
     assert directory._result(_view(status, {}), '/d') is None

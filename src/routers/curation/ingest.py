@@ -26,6 +26,8 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.clients import photo_path
+from src.config.project_context import current_project
+from src.config.projects import CORE_SLUG
 from src.config.storage import configured_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
@@ -53,6 +55,7 @@ from src.routers.curation._ingest_config_models import (
     _PathLookupRequest,
     _PathLookupResponse,
 )
+from src.services.core_ingest_adapter import core_totals
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.image_serving import UNSERVABLE_PATH_ERROR, is_servable_image_path
 from src.services.curation.ingest_detector import (
@@ -190,6 +193,9 @@ async def curation_ingest_batch(
         if files
         else None
     )
+    if batch_result is not None and current_project().record.slug == CORE_SLUG:
+        # a run of the core library: the counts a directory ingest reports
+        batch_result.summary = await core_totals(batch_result)
     return batch_response(batch_result, failed_early)
 
 

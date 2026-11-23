@@ -202,7 +202,14 @@ def _result(view: JobView, directory: str | None) -> DirectoryIngestResponse | N
         processed=int(counters.get('ingested') or 0),
         duplicates=int(counters.get('duplicates') or 0),
         errors_count=int(counters.get('failed') or 0),
-        indexed=BatchIndexedCounts(),
+        indexed=BatchIndexedCounts(
+            global_=int(counters.get('indexed_global') or 0),
+            vehicles=int(counters.get('indexed_vehicles') or 0),
+            people=int(counters.get('indexed_people') or 0),
+            faces=int(counters.get('indexed_faces') or 0),
+            ocr=int(counters.get('indexed_ocr') or 0),
+        ),
+        near_duplicates=int(counters.get('near_duplicates') or 0),
         error=view.error_message,
     )
 

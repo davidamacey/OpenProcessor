@@ -23,7 +23,7 @@ from src.domain.object_classes import DetectionCategory, category_of_name
 from src.domain.wire_ids import public_image_id, to_uuid
 from src.schemas.curation.internal_ingest import CoreBatch, CoreCandidate, CorePhoto
 from src.services.config_store.bound_project import bound_project_id
-from src.services.curation.ingest_models import IngestResult
+from src.services.curation.ingest_models import IngestResult, IngestSummary
 from src.services.curation.ingest_recipe import CoreFlags, IngestRecipe, core_recipe
 from src.services.library.search import frame_space
 from src.services.near_duplicates import profiles
@@ -227,11 +227,10 @@ class _Stats:
         self.ocr_ran = recipe.runs('ocr', default=True)
 
 
-async def core_batch(
-    request: UploadedRequest, batch: BatchIngestResult, recipe: IngestRecipe
-) -> CoreBatch:
-    """The core part of the answer for ``batch`` (one entry per photo of ``request``, in order)."""
-    ids = client_ids(request)
+async def _read_stats(
+    batch: BatchIngestResult, recipe: IngestRecipe
+) -> tuple[dict[str, reads.PhotoName], _Stats]:
+    """The stored photos of ``batch`` by content id, and what the new ones hold."""
     project = await bound_project_id()
     wants_near = recipe.runs('near_duplicates', default=False)
     space = await frame_space() if wants_near else None  # before the session opens
@@ -259,8 +258,40 @@ async def core_batch(
                 key: [(neighbours[k], score) for k, score in hits if k in neighbours]
                 for key, hits in near.items()
             }
+    return names, stats
+
+
+async def core_batch(
+    request: UploadedRequest, batch: BatchIngestResult, recipe: IngestRecipe
+) -> CoreBatch:
+    """The core part of the answer for ``batch`` (one entry per photo of ``request``, in order)."""
+    ids = client_ids(request)
+    names, stats = await _read_stats(batch, recipe)
     photos = [
         _photo(result, ids[i], request.photos[i].identifier, names, stats)
         for i, result in enumerate(batch.results)
     ]
     return CoreBatch(faces_enabled=faces_enabled(), photos=photos)
+
+
+async def core_totals(batch: BatchIngestResult) -> IngestSummary:
+    """``batch``'s summary with the library counts of the photos it stored: the frame vectors,
+    vehicles, people, faces and photos with text indexed, and the photos with near-duplicate
+    candidates (the numbers the core ``/ingest/batch`` answer carries under ``indexed``). A directory run
+    ingests with every analysis on, so the recipe is the default one."""
+    names, stats = await _read_stats(batch, core_recipe(CoreFlags()))
+    totals = batch.summary.model_copy()
+    for result in batch.results:
+        stored = names.get(result.image_id)
+        if result.status != 'success' or stored is None:
+            continue
+        key = stored.photo_key
+        _, vehicles, people = _counts(stats.classes.get(key, {}))
+        texts = stats.texts.get(key)
+        totals.indexed_global += int(stats.frame_vectors)
+        totals.indexed_vehicles += vehicles
+        totals.indexed_people += people
+        totals.indexed_faces += stats.faces.get(key, 0)
+        totals.indexed_ocr += int(stats.ocr_ran and texts is not None and texts[0] > 0)
+        totals.near_duplicates += int(bool(stats.near.get(key)))
+    return totals

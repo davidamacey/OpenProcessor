@@ -193,6 +193,27 @@ async def test_a_stored_photo_gets_its_counts_by_category_and_its_clients_id(
 
 
 @pytest.mark.asyncio
+async def test_a_batch_summary_carries_the_library_counts_of_its_new_photos(
+    monkeypatch: pytest.MonkeyPatch, stored: dict[str, Any]
+) -> None:
+    async def space() -> object:
+        return object()
+
+    async def candidates(*_a: Any) -> dict[int, list[tuple[int, float]]]:
+        return {10: [(3, 0.97)]}
+
+    async def by_key(*_a: Any) -> dict[int, reads.PhotoName]:
+        return {3: stored['names'][OLD]}
+
+    monkeypatch.setattr(adapter, 'frame_space', space)
+    monkeypatch.setattr(adapter, '_candidates', candidates)
+    monkeypatch.setattr(reads, 'photo_names_by_key', by_key)
+    totals = await adapter.core_totals(_batch())
+    assert (totals.indexed_global, totals.indexed_vehicles, totals.indexed_people) == (1, 2, 1)
+    assert (totals.indexed_faces, totals.indexed_ocr, totals.near_duplicates) == (3, 1, 1)
+
+
+@pytest.mark.asyncio
 async def test_a_photo_sent_without_an_id_is_named_by_its_content(stored: dict[str, Any]) -> None:
     stored['names'][NEW] = reads.PhotoName(10, NEW, None)
     core = await adapter.core_batch(

@@ -204,6 +204,9 @@ class FakeSender:
                     'n_embedded': 2 * len(paths),
                     'n_not_embedded': 0,
                     'n_embed_failed': 0,
+                    'indexed_global': len(paths),
+                    'indexed_vehicles': 2 * len(paths),
+                    'near_duplicates': 1,
                     'decode_routes': routes,
                 },
                 'results': results,
@@ -276,6 +279,15 @@ def test_counts_duplicates_apart_from_ingested_images() -> None:
     assert (result['ingested'], result['duplicates'], result['failed']) == (4, 2, 0)
     assert ledger.count('done') == 6
     assert ledger.images['/served/imgs/002.jpg'] == '002.jpg'
+
+
+def test_the_library_counts_of_every_batch_add_up_in_the_result() -> None:
+    run, _ = _run(MemoryLedger(_paths(6)), FakeSender())
+    result = asyncio.run(run.run())
+    assert result['indexed_global'] == 6
+    assert result['indexed_vehicles'] == 12
+    assert result['near_duplicates'] >= 1
+    assert result['indexed_people'] == 0
 
 
 def test_images_the_route_refuses_are_failed_rows_with_their_reason_and_kind() -> None:

@@ -68,6 +68,14 @@ class IngestSummary(BaseModel):
     # Images per decode route (src/domain/decode_route.py); a duplicate or an image that failed
     # before decode has none, so the counts add up to the images this call decoded.
     decode_routes: dict[str, int] = Field(default_factory=dict)
+    # What a core-library batch left indexed (zero for every other project): photos with a frame
+    # vector, vehicles, people, faces, photos with text, and photos with near-duplicate candidates.
+    indexed_global: int = 0
+    indexed_vehicles: int = 0
+    indexed_people: int = 0
+    indexed_faces: int = 0
+    indexed_ocr: int = 0
+    near_duplicates: int = 0
 
 
 class IngestResult(BaseModel):
