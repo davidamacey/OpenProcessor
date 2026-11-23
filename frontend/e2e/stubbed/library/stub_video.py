@@ -298,7 +298,7 @@ def _ranged(route: Any, data: bytes, content_type: str, **headers: str) -> None:
     )
 
 
-def serve_media(stub: Any, *, flaky_segment: int = 0) -> Media:
+def serve_media(stub: Any, *, flaky_segment: int = 0, portrait: bool = False) -> Media:
     """The original (a WebM, with ranges) and the HLS set. With `flaky_segment` the second
     segment answers `503` with `Retry-After` that many times first, as a segment not yet written
     does."""
@@ -312,7 +312,11 @@ def serve_media(stub: Any, *, flaky_segment: int = 0) -> Media:
         media.requests.append((path, route.request.headers.get('range')))
         name = path.rsplit('/', 1)[-1]
         if name in ('file', 'remux'):
-            _ranged(route, (MEDIA / 'clip.webm').read_bytes(), 'video/webm')
+            _ranged(
+                route,
+                (MEDIA / ('clip_portrait.webm' if portrait else 'clip.webm')).read_bytes(),
+                'video/webm',
+            )
         elif name == 'index.m3u8':
             route.fulfill(
                 status=200,
@@ -361,14 +365,22 @@ def serve_video(
             state['scenario'] = 'remux_preparing'
         return plan(state['scenario'])
 
-    stub.on(
-        'GET', rf'/library/videos/{VIDEO_ID}$', detail(portrait=portrait, has_track=route == 'ok')
-    )
-    stub.on('GET', rf'/library/videos/{VIDEO_ID}/track$', track(route, source=source))
-    stub.on('GET', rf'/library/videos/{VIDEO_ID}/playback$', get_plan)
-    stub.on('POST', rf'/library/videos/{VIDEO_ID}/playback$', post_plan)
+    # Any `vid-N` is the same clip under its own id (the videos along a GPX track).
+    def one(_request: Any, match: Any) -> dict[str, Any]:
+        return {
+            **detail(portrait=portrait, has_track=route == 'ok'),
+            'video_id': match.group(1),
+        }
+
+    def its_track(_request: Any, match: Any) -> dict[str, Any]:
+        return {**track(route, source=source), 'video_id': match.group(1)}
+
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)$', one)
+    stub.on('GET', r'/library/videos/(vid-[0-9]+)/track$', its_track)
+    stub.on('GET', r'/library/videos/vid-[0-9]+/playback$', get_plan)
+    stub.on('POST', r'/library/videos/vid-[0-9]+/playback$', post_plan)
     stub.on('GET', rf'/library/tracks/{GPX_ID}$', track_detail())
-    return serve_media(stub, flaky_segment=flaky_segment)
+    return serve_media(stub, flaky_segment=flaky_segment, portrait=portrait)
 
 
 def along(video_id: str, name: str, offset_s: float) -> dict[str, Any]:

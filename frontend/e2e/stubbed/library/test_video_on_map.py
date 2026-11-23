@@ -295,6 +295,19 @@ def test_a_portrait_video_narrows_the_player_column(stub, page, app_url):
     assert player['width'] < map_box['width']
 
 
+@pytest.mark.parametrize('viewport', [DESKTOP, NARROW], ids=['1440', '430'])
+def test_a_portrait_video_fills_a_portrait_frame_that_fits_the_screen(
+    stub, page, app_url, viewport
+):
+    _open(stub, page, app_url, portrait=True, viewport=viewport)
+    _loaded(page)
+    frame = page.locator('video-skin').bounding_box()
+    assert frame['width'] / frame['height'] == pytest.approx(360 / 640, abs=0.01)
+    assert frame['height'] < viewport['height'], 'the frame does not fit the screen'
+    picture = page.locator('video').bounding_box()
+    assert picture['width'] / picture['height'] == pytest.approx(360 / 640, abs=0.02)
+
+
 def test_the_player_and_the_map_sit_side_by_side_at_desktop_width(stub, page, app_url):
     _open(stub, page, app_url)
     player = page.get_by_test_id('video-player').bounding_box()
