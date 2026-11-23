@@ -7,4 +7,6 @@ from src.config.queue import TaskQueues
 
 ROUTES: dict[str, str] = {
     'op.library_organise.bulk_op': TaskQueues.LIBRARY,
+    'op.library_organise.trash_empty': TaskQueues.LIBRARY,
+    'op.library_organise.trash_expire': TaskQueues.LIBRARY,
 }

@@ -14,6 +14,7 @@ from src.services.periodic import (
     ingest_dispatch,
     job_stats,
     keyword_import,
+    library_trash,
     near_dup_ticks,
     open_vocab_sweep,
     reload_promoted,
@@ -134,3 +135,9 @@ def video_cache_tick() -> None:
 def keyword_import_tick() -> None:
     """Start the read-keyword import of each library that has photos above its mark."""
     run_periodic('keyword_import', keyword_import.tick())
+
+
+@app.task(name='op.periodic.library_trash_expire', **_TICK)
+def library_trash_expire_tick() -> None:
+    """Start the erase of the photos that outlived the trash retention, in each library that has any."""
+    run_periodic('library_trash_expire', library_trash.tick())

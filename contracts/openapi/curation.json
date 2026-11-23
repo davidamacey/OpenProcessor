@@ -20612,6 +20612,82 @@
         "title": "JobView",
         "type": "object"
       },
+      "KeptForModels": {
+        "additionalProperties": false,
+        "description": "Copies kept because a trained model used them; the backend writes the sentence.",
+        "examples": [
+          {
+            "n_photos": 0,
+            "projects": [],
+            "sentence": ""
+          },
+          {
+            "n_photos": 5,
+            "projects": [
+              {
+                "n_photos": 3,
+                "project": "cars"
+              },
+              {
+                "n_photos": 2,
+                "project": "vans"
+              }
+            ],
+            "sentence": "5 photos stay as training data of the models of cars and vans."
+          }
+        ],
+        "properties": {
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/KeptProject"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "sentence": {
+            "description": "The served sentence; empty when nothing is kept.",
+            "title": "Sentence",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n_photos",
+          "projects",
+          "sentence"
+        ],
+        "title": "KeptForModels",
+        "type": "object"
+      },
+      "KeptProject": {
+        "additionalProperties": false,
+        "description": "A project whose trained model still uses copies of erased photos.",
+        "examples": [
+          {
+            "n_photos": 3,
+            "project": "cars"
+          }
+        ],
+        "properties": {
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "n_photos"
+        ],
+        "title": "KeptProject",
+        "type": "object"
+      },
       "KeymapActionWire": {
         "properties": {
           "available": {
@@ -46556,6 +46632,105 @@
         "title": "TrainingSetSaved",
         "type": "object"
       },
+      "TrashEmptyRequest": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The count the person saw; required unless a dry run.",
+            "title": "Confirm Count"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "TrashEmptyRequest",
+        "type": "object"
+      },
+      "TrashEmptyResponse": {
+        "additionalProperties": false,
+        "description": "``POST {L}/trash/empty``: the dry-run counts, or the job that does it.",
+        "examples": [
+          {
+            "dry_run": true,
+            "kept_for_models": {
+              "n_photos": 5,
+              "projects": [
+                {
+                  "n_photos": 3,
+                  "project": "cars"
+                },
+                {
+                  "n_photos": 2,
+                  "project": "vans"
+                }
+              ],
+              "sentence": "5 photos stay as training data of the models of cars and vans."
+            },
+            "n_faces": 9,
+            "n_items": 20,
+            "n_photos": 12
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a dry run.",
+            "title": "Job Id"
+          },
+          "kept_for_models": {
+            "$ref": "#/components/schemas/KeptForModels"
+          },
+          "n_faces": {
+            "title": "N Faces",
+            "type": "integer"
+          },
+          "n_items": {
+            "title": "N Items",
+            "type": "integer"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_photos",
+          "n_items",
+          "n_faces",
+          "kept_for_models",
+          "job_id"
+        ],
+        "title": "TrashEmptyResponse",
+        "type": "object"
+      },
       "TrashPage": {
         "additionalProperties": false,
         "examples": [
@@ -72244,6 +72419,59 @@
           }
         },
         "summary": "List Trash",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/trash/empty": {
+      "post": {
+        "description": "Erase everything in the trash for good. A dry run answers the counts and the copies a trained\nmodel keeps; the real call needs `confirm_count` (409 when the trash changed) and starts a job.",
+        "operationId": "empty_trash_curation_projects__project__library_trash_empty_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashEmptyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashEmptyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Empty Trash",
         "tags": [
           "Curation"
         ]

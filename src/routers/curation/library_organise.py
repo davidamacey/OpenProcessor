@@ -16,10 +16,11 @@ from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.schemas.curation.library_metadata import LibraryOperations, MetadataOpResponse
 from src.schemas.curation.library_organise import (
-    DEFAULT_PAGE,
-    MAX_PAGE,
     AnnotationsRequest,
     LibraryOpResponse,
+    PageQuery,
+    TrashEmptyRequest,
+    TrashEmptyResponse,
     TrashPage,
     TrashRequest,
 )
@@ -36,8 +37,6 @@ from src.services.library.scope import require_library
 
 
 LibraryGuard = Depends(require_library)
-Cursor = Annotated[str | None, Query(description='The `next_cursor` of the previous page.')]
-Limit = Annotated[int, Query(ge=1, le=MAX_PAGE)]
 
 
 async def _act(act: PhotoAct, request: AnnotationsRequest | TrashRequest) -> LibraryOpResponse:
@@ -77,24 +76,36 @@ async def restore_photos(request: TrashRequest) -> LibraryOpResponse:
 
 
 @router.get('/library/trash', response_model=TrashPage, dependencies=[LibraryGuard])
-async def list_trash(
-    session: DbSessionDep, cursor: Cursor = None, limit: Limit = DEFAULT_PAGE
-) -> TrashPage:
+async def list_trash(session: DbSessionDep, page: Annotated[PageQuery, Query()]) -> TrashPage:
     """The trash, newest trashed first, with the days each photo has left."""
     try:
-        return await trash.list_trash(session, current_project_id(), cursor=cursor, limit=limit)
+        return await trash.list_trash(
+            session, current_project_id(), cursor=page.cursor, limit=page.limit
+        )
     except CursorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@router.post('/library/trash/empty', response_model=TrashEmptyResponse, dependencies=[LibraryGuard])
+async def empty_trash(request: TrashEmptyRequest) -> TrashEmptyResponse:
+    """Erase everything in the trash for good. A dry run answers the counts and the copies a trained
+    model keeps; the real call needs `confirm_count` (409 when the trash changed) and starts a job."""
+    try:
+        return await trash.empty_trash(
+            current_project_id(), dry_run=request.dry_run, confirm_count=request.confirm_count
+        )
+    except trash.TrashChangedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.get('/library/operations', response_model=LibraryOperations, dependencies=[LibraryGuard])
 async def list_operations(
-    session: DbSessionDep, cursor: Cursor = None, limit: Limit = DEFAULT_PAGE
+    session: DbSessionDep, page: Annotated[PageQuery, Query()]
 ) -> LibraryOperations:
     """The library's operations, newest first, each with its served sentence."""
     try:
         return await operations.list_operations(
-            session, current_project_id(), cursor=cursor, limit=limit
+            session, current_project_id(), cursor=page.cursor, limit=page.limit
         )
     except CursorError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

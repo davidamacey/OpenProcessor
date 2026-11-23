@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -30,23 +31,28 @@ class PhotoMarks:
     trashed_at: dt.datetime | None = None
 
 
+def marks_statement(
+    project: uuid.UUID, photo_keys: list[int]
+) -> Select[int, bool, str, bool, bool, dt.datetime | None]:
+    """The marks of the photos by ``photo_state``'s primary key."""
+    return select(
+        PhotoState.photo_key,
+        PhotoState.favourite,
+        PhotoState.pick,
+        PhotoState.hidden,
+        PhotoState.archived,
+        PhotoState.trashed_at,
+    ).where(PhotoState.project_id == project, any_of(PhotoState.photo_key, photo_keys))
+
+
 async def photo_marks(
     session: AsyncSession, project: uuid.UUID, photo_keys: Iterable[int]
 ) -> dict[int, PhotoMarks]:
-    """The marks of each photo that has a row, in one statement (``photo_state``'s primary key)."""
+    """The marks of each photo that has a row, in one statement."""
     wanted = sorted(set(photo_keys))
     if not wanted:
         return {}
-    rows = await session.execute(
-        select(
-            PhotoState.photo_key,
-            PhotoState.favourite,
-            PhotoState.pick,
-            PhotoState.hidden,
-            PhotoState.archived,
-            PhotoState.trashed_at,
-        ).where(PhotoState.project_id == project, any_of(PhotoState.photo_key, wanted))
-    )
+    rows = await session.execute(marks_statement(project, wanted))
     return {
         r.photo_key: PhotoMarks(r.favourite, r.pick, r.hidden, r.archived, r.trashed_at)
         for r in rows

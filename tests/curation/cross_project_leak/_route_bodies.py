@@ -67,7 +67,14 @@ def route_params(slug: str) -> dict[str, str]:
         # Postgres-backed ids are uuids: a well-formed one that no project owns (a 404, not a 422)
         **{
             name: str(uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-{name}'))
-            for name in ('partition_id', 'group_id', 'decision_id', 'cluster_uid', 'smart_album_id')
+            for name in (
+                'partition_id',
+                'group_id',
+                'decision_id',
+                'cluster_uid',
+                'smart_album_id',
+                'keyword_id',
+            )
         },
     }
 
