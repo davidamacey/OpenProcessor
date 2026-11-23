@@ -43,6 +43,7 @@ if TYPE_CHECKING:
 
     from src.config.projects import ProjectRecord
     from src.services.projects.combine.plan import Analysis
+    from src.services.projects.combine.selection import SendSelection
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
@@ -63,23 +64,33 @@ class Plan:
     request: CombineRequest
     mapping: CombineMapping
     images_total: int
+    selection: SendSelection | None = None
+    """A send's photo keys; ``None`` for a combine of whole projects."""
 
 
 def plan_documents(analysis: Analysis, preview_sha: str) -> tuple[dict[str, Any], dict[str, Any]]:
     """``(job params, run class_mapping document)`` of a previewed combine."""
     params = {**analysis.request.model_dump(mode='json'), 'preview_sha': preview_sha}
-    document = {
-        'target_classes': analysis.mapping.target_classes,
+    return params, mapping_document(analysis.mapping, sum(s.images for s in analysis.stats))
+
+
+def mapping_document(mapping: CombineMapping, images_total: int) -> dict[str, Any]:
+    """The run's ``class_mapping`` document: the previewed plan a resume reads back."""
+    return {
+        'target_classes': mapping.target_classes,
         'per_source': {
             slug: {name: {'kind': t.kind, 'class_name': t.class_name} for name, t in table.items()}
-            for slug, table in analysis.mapping.per_source.items()
+            for slug, table in mapping.per_source.items()
         },
-        'images_total': sum(s.images for s in analysis.stats),
+        'images_total': images_total,
     }
-    return params, document
 
 
-def load_plan(params: Mapping[str, Any], document: Mapping[str, Any]) -> Plan:
+def load_plan(
+    params: Mapping[str, Any],
+    document: Mapping[str, Any],
+    selection: SendSelection | None = None,
+) -> Plan:
     raw = dict(params)
     raw.pop('preview_sha', None)
     request = CombineRequest.model_validate(raw)
@@ -93,7 +104,7 @@ def load_plan(params: Mapping[str, Any], document: Mapping[str, Any]) -> Plan:
             for slug, table in document['per_source'].items()
         },
     )
-    return Plan(request, mapping, int(document.get('images_total') or 0))
+    return Plan(request, mapping, int(document.get('images_total') or 0), selection)
 
 
 async def build_target_registry(target: ProjectRecord, names: list[str]) -> dict[str, int]:
@@ -264,6 +275,7 @@ async def _copy_all(
                 limit=page_size(),
                 include=include,
                 with_vectors=bool(plans[index]),
+                selection=plan.selection,
             )
             after = page.last_key
             if page.photos:
@@ -320,6 +332,7 @@ __all__ = [
     'SettleError',
     'build_target_registry',
     'load_plan',
+    'mapping_document',
     'plan_documents',
     'run_combine',
 ]

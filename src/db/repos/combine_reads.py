@@ -125,6 +125,17 @@ def source_photos_statement(
     )
 
 
+def source_photos_of_keys_statement(
+    project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> Select[*tuple[Any, ...]]:
+    """R1 for a send: the named photos of a project, in ``photo_key`` order (the primary key)."""
+    return (
+        select(*(getattr(Photo, c) for c in PHOTO_COLUMNS))
+        .where(Photo.project_id == project_id, any_of(Photo.photo_key, sorted(set(photo_keys))))
+        .order_by(Photo.photo_key)
+    )
+
+
 def items_of_photos_statement(
     project_id: uuid.UUID, photo_keys: Sequence[int]
 ) -> Select[*tuple[Any, ...]]:
@@ -249,6 +260,13 @@ async def source_photo_rows(
 ) -> list[Any]:
     """The photo rows of one page (R1), in ``photo_key`` order."""
     return list(await session.execute(source_photos_statement(project_id, after, limit)))
+
+
+async def source_photo_rows_of(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> list[Any]:
+    """The photo rows of the named keys (R1 for a send), in ``photo_key`` order."""
+    return list(await session.execute(source_photos_of_keys_statement(project_id, photo_keys)))
 
 
 async def source_items(
