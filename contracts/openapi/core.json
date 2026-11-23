@@ -225,63 +225,6 @@
         "title": "AnalyzeResponse",
         "type": "object"
       },
-      "AssignResponse": {
-        "description": "Response for cluster assignment endpoint.",
-        "properties": {
-          "documents_found": {
-            "default": 0,
-            "description": "Unclustered documents found",
-            "title": "Documents Found",
-            "type": "integer"
-          },
-          "documents_updated": {
-            "default": 0,
-            "description": "Documents assigned to clusters",
-            "title": "Documents Updated",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "index_name": {
-            "description": "Index processed",
-            "title": "Index Name",
-            "type": "string"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Status message",
-            "title": "Message"
-          },
-          "status": {
-            "description": "'success' or 'error'",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "index_name"
-        ],
-        "title": "AssignResponse",
-        "type": "object"
-      },
       "BalanceCheckResponse": {
         "description": "Response for cluster balance check.",
         "properties": {
@@ -5118,48 +5061,6 @@
         "title": "JobView",
         "type": "object"
       },
-      "ListAlbumsResponse": {
-        "description": "Response for list albums endpoint.",
-        "properties": {
-          "albums": {
-            "description": "Album list",
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Albums",
-            "type": "array"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "status": {
-            "description": "'success' or 'error'",
-            "title": "Status",
-            "type": "string"
-          },
-          "total_albums": {
-            "description": "Total number of albums",
-            "title": "Total Albums",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "status",
-          "total_albums"
-        ],
-        "title": "ListAlbumsResponse",
-        "type": "object"
-      },
       "ListPersonsResponse": {
         "description": "Response for list persons endpoint.",
         "properties": {
@@ -6760,75 +6661,6 @@
         "title": "TextRegion",
         "type": "object"
       },
-      "TrainResponse": {
-        "description": "Response for cluster training endpoint.",
-        "properties": {
-          "avg_cluster_size": {
-            "description": "Average cluster size",
-            "title": "Avg Cluster Size",
-            "type": "number"
-          },
-          "documents_updated": {
-            "description": "Documents with cluster assignments",
-            "title": "Documents Updated",
-            "type": "integer"
-          },
-          "empty_clusters": {
-            "description": "Number of empty clusters",
-            "title": "Empty Clusters",
-            "type": "integer"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message if failed",
-            "title": "Error"
-          },
-          "index_name": {
-            "description": "Index that was trained",
-            "title": "Index Name",
-            "type": "string"
-          },
-          "n_clusters": {
-            "description": "Number of clusters created",
-            "title": "N Clusters",
-            "type": "integer"
-          },
-          "n_vectors": {
-            "description": "Number of vectors trained",
-            "title": "N Vectors",
-            "type": "integer"
-          },
-          "status": {
-            "description": "'success' or 'error'",
-            "title": "Status",
-            "type": "string"
-          },
-          "training_time_s": {
-            "description": "Training time in seconds",
-            "title": "Training Time S",
-            "type": "number"
-          }
-        },
-        "required": [
-          "status",
-          "index_name",
-          "n_vectors",
-          "n_clusters",
-          "avg_cluster_size",
-          "empty_clusters",
-          "documents_updated",
-          "training_time_s"
-        ],
-        "title": "TrainResponse",
-        "type": "object"
-      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -7112,106 +6944,18 @@
         ]
       }
     },
-    "/clusters/albums": {
-      "get": {
-        "description": "List auto-generated albums from global index clusters.\n\nAlbums are clusters of visually similar images. Each album is identified\nby its cluster_id, which can be used to retrieve members via\nGET /clusters/global/{cluster_id}.\n\nArgs:\n    min_size: Minimum images in album (default: 5)\n\nReturns:\n    List of albums sorted by size (largest first).",
-        "operationId": "list_albums_clusters_albums_get",
-        "parameters": [
-          {
-            "description": "Minimum cluster size to include",
-            "in": "query",
-            "name": "min_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "description": "Minimum cluster size to include",
-              "minimum": 1,
-              "title": "Min Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAlbumsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Albums",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
-    "/clusters/assign/{index}": {
-      "post": {
-        "description": "Assign clusters to unclustered documents.\n\nFinds documents without a cluster_id and assigns them to their nearest\ncluster centroid. Use this after ingesting new images to update cluster\nassignments without full retraining.\n\nRequires: Index must be trained first via POST /clusters/train/{index}\n\nArgs:\n    index: Index to process (global, vehicles, people, faces)\n\nReturns:\n    Assignment statistics.",
-        "operationId": "assign_unclustered_clusters_assign__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssignResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Assign Unclustered",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/clusters/balance/{index}": {
       "get": {
-        "description": "Check if clusters need rebalancing.\n\nAnalyzes cluster distribution and recommends rebalancing when:\n- Max cluster is >10x larger than min cluster\n- Empty clusters exceed 10% of total\n- Significant new data added since training\n\nArgs:\n    index: Index to check (global, vehicles, people, faces)\n\nReturns:\n    Balance assessment with recommendation.",
+        "description": "Whether the serving run still fits the index.\n\nA new run is advised when the largest cluster is over 10 times the smallest, or when the items\nof the category outside the run's clusters exceed half of those inside (`vectors_since_training`\ncounts them: items added since the run, or left unclustered by it). `empty_ratio` is 0: a\ncluster of a run is never empty. The beat tick starts new runs by itself.",
         "operationId": "check_cluster_balance_clusters_balance__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -7245,59 +6989,18 @@
         ]
       }
     },
-    "/clusters/rebalance/{index}": {
-      "post": {
-        "description": "Force rebalance clusters by re-training.\n\nRe-trains the FAISS index from current data. Use when:\n- Cluster distribution has become uneven\n- Significant new data has been added since training\n- Manual rebalancing is needed\n\nThis is equivalent to calling train with auto-calculated parameters.\n\nArgs:\n    index: Index to rebalance (global, vehicles, people, faces)\n\nReturns:\n    Training statistics (same as /clusters/train).",
-        "operationId": "rebalance_clusters_clusters_rebalance__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Rebalance Clusters",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/clusters/stats/{index}": {
       "get": {
-        "description": "Get detailed cluster statistics.\n\nReturns FAISS index stats and OpenSearch cluster aggregations.\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n\nReturns:\n    Cluster statistics from both FAISS and OpenSearch.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_clusters_stats__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -7331,98 +7034,18 @@
         ]
       }
     },
-    "/clusters/train/{index}": {
-      "post": {
-        "description": "Train FAISS IVF clustering for an index.\n\nExtracts embeddings from OpenSearch and trains a FAISS IVF index.\nThis creates visual clusters that can be used as auto-generated albums.\n\nTraining time scales with embedding count:\n- 10K images: ~2s\n- 100K images: ~15s\n- 1M images: ~120s\n\nAfter training, all documents are assigned to their nearest cluster.\n\nArgs:\n    index: Index to train (global, vehicles, people, faces)\n    n_clusters: Number of clusters (auto-calculated if not provided)\n    max_samples: Maximum samples for training (all if not provided)\n\nReturns:\n    Training statistics and timing.",
-        "operationId": "train_clusters_clusters_train__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Number of clusters (auto if not set)",
-            "in": "query",
-            "name": "n_clusters",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 8192,
-                  "minimum": 16,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Number of clusters (auto if not set)",
-              "title": "N Clusters"
-            }
-          },
-          {
-            "description": "Max samples for training (all if not set)",
-            "in": "query",
-            "name": "max_samples",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minimum": 100,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Max samples for training (all if not set)",
-              "title": "Max Samples"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Train Clusters",
-        "tags": [
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/clusters/{index}/{cluster_id}": {
       "get": {
-        "description": "Get members of a specific cluster (album view).\n\nRetrieves all images/detections assigned to a cluster, sorted by distance\nto the cluster centroid (closest first).\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n    cluster_id: Cluster ID to retrieve\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n\nReturns:\n    Paginated list of cluster members.",
+        "description": "Members of one cluster of the serving run, best score first.\n\n`cluster_distance` is the cosine distance (1 minus the score) to the cluster's nearest\nprototype, `score` the detector's confidence for the item. A page is found by a keyset walk,\nso `page * size` is at most 10,000; a deeper page is a 400. A run with no such cluster, or no\nrun, answers `status` `error`.",
         "operationId": "get_cluster_members_clusters__index___cluster_id__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -10664,108 +10287,18 @@
         ]
       }
     },
-    "/v1/clusters/albums": {
-      "get": {
-        "description": "List auto-generated albums from global index clusters.\n\nAlbums are clusters of visually similar images. Each album is identified\nby its cluster_id, which can be used to retrieve members via\nGET /clusters/global/{cluster_id}.\n\nArgs:\n    min_size: Minimum images in album (default: 5)\n\nReturns:\n    List of albums sorted by size (largest first).",
-        "operationId": "list_albums_v1_clusters_albums_get",
-        "parameters": [
-          {
-            "description": "Minimum cluster size to include",
-            "in": "query",
-            "name": "min_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "description": "Minimum cluster size to include",
-              "minimum": 1,
-              "title": "Min Size",
-              "type": "integer"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ListAlbumsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Albums",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
-    "/v1/clusters/assign/{index}": {
-      "post": {
-        "description": "Assign clusters to unclustered documents.\n\nFinds documents without a cluster_id and assigns them to their nearest\ncluster centroid. Use this after ingesting new images to update cluster\nassignments without full retraining.\n\nRequires: Index must be trained first via POST /clusters/train/{index}\n\nArgs:\n    index: Index to process (global, vehicles, people, faces)\n\nReturns:\n    Assignment statistics.",
-        "operationId": "assign_unclustered_v1_clusters_assign__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssignResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Assign Unclustered",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/v1/clusters/balance/{index}": {
       "get": {
-        "description": "Check if clusters need rebalancing.\n\nAnalyzes cluster distribution and recommends rebalancing when:\n- Max cluster is >10x larger than min cluster\n- Empty clusters exceed 10% of total\n- Significant new data added since training\n\nArgs:\n    index: Index to check (global, vehicles, people, faces)\n\nReturns:\n    Balance assessment with recommendation.",
+        "description": "Whether the serving run still fits the index.\n\nA new run is advised when the largest cluster is over 10 times the smallest, or when the items\nof the category outside the run's clusters exceed half of those inside (`vectors_since_training`\ncounts them: items added since the run, or left unclustered by it). `empty_ratio` is 0: a\ncluster of a run is never empty. The beat tick starts new runs by itself.",
         "operationId": "check_cluster_balance_v1_clusters_balance__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -10800,60 +10333,18 @@
         ]
       }
     },
-    "/v1/clusters/rebalance/{index}": {
-      "post": {
-        "description": "Force rebalance clusters by re-training.\n\nRe-trains the FAISS index from current data. Use when:\n- Cluster distribution has become uneven\n- Significant new data has been added since training\n- Manual rebalancing is needed\n\nThis is equivalent to calling train with auto-calculated parameters.\n\nArgs:\n    index: Index to rebalance (global, vehicles, people, faces)\n\nReturns:\n    Training statistics (same as /clusters/train).",
-        "operationId": "rebalance_clusters_v1_clusters_rebalance__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Rebalance Clusters",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/v1/clusters/stats/{index}": {
       "get": {
-        "description": "Get detailed cluster statistics.\n\nReturns FAISS index stats and OpenSearch cluster aggregations.\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n\nReturns:\n    Cluster statistics from both FAISS and OpenSearch.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_v1_clusters_stats__index__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }
@@ -10888,99 +10379,18 @@
         ]
       }
     },
-    "/v1/clusters/train/{index}": {
-      "post": {
-        "description": "Train FAISS IVF clustering for an index.\n\nExtracts embeddings from OpenSearch and trains a FAISS IVF index.\nThis creates visual clusters that can be used as auto-generated albums.\n\nTraining time scales with embedding count:\n- 10K images: ~2s\n- 100K images: ~15s\n- 1M images: ~120s\n\nAfter training, all documents are assigned to their nearest cluster.\n\nArgs:\n    index: Index to train (global, vehicles, people, faces)\n    n_clusters: Number of clusters (auto-calculated if not provided)\n    max_samples: Maximum samples for training (all if not provided)\n\nReturns:\n    Training statistics and timing.",
-        "operationId": "train_clusters_v1_clusters_train__index__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "index",
-            "required": true,
-            "schema": {
-              "title": "Index",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Number of clusters (auto if not set)",
-            "in": "query",
-            "name": "n_clusters",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "maximum": 8192,
-                  "minimum": 16,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Number of clusters (auto if not set)",
-              "title": "N Clusters"
-            }
-          },
-          {
-            "description": "Max samples for training (all if not set)",
-            "in": "query",
-            "name": "max_samples",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minimum": 100,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Max samples for training (all if not set)",
-              "title": "Max Samples"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrainResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Train Clusters",
-        "tags": [
-          "API v1",
-          "Clustering & Albums"
-        ]
-      }
-    },
     "/v1/clusters/{index}/{cluster_id}": {
       "get": {
-        "description": "Get members of a specific cluster (album view).\n\nRetrieves all images/detections assigned to a cluster, sorted by distance\nto the cluster centroid (closest first).\n\nArgs:\n    index: Index to query (global, vehicles, people, faces)\n    cluster_id: Cluster ID to retrieve\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n\nReturns:\n    Paginated list of cluster members.",
+        "description": "Members of one cluster of the serving run, best score first.\n\n`cluster_distance` is the cosine distance (1 minus the score) to the cluster's nearest\nprototype, `score` the detector's confidence for the item. A page is found by a keyset walk,\nso `page * size` is at most 10,000; a deeper page is a 400. A run with no such cluster, or no\nrun, answers `status` `error`.",
         "operationId": "get_cluster_members_v1_clusters__index___cluster_id__get",
         "parameters": [
           {
+            "description": "Index to query: vehicles or people",
             "in": "path",
             "name": "index",
             "required": true,
             "schema": {
+              "description": "Index to query: vehicles or people",
               "title": "Index",
               "type": "string"
             }

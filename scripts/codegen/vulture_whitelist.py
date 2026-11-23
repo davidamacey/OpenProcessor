@@ -144,3 +144,8 @@ _.delete_image_everywhere  # src/services/image_admin.py: its last caller, the o
 _.fetch_image_data  # src/services/image_admin.py: same, the old GET /query/image; entry removed by lane K3a
 _.get_index_stats  # src/services/visual_search/lifecycle.py: its last caller, the old GET /query/stats, now reads PostgreSQL (lane K1a); entry removed by lane K3a
 _.inference  # src/services/visual_search/__init__.py, face_identity/__init__.py: the text encoder the removed search mixin used; entry removed by lane K3a
+_.get_all_embeddings  # src/clients/opensearch/clusters.py: its last caller, the FAISS ClusteringService, went with the old /clusters routes (lane K2, chapter 4); the OpenSearch client goes with lane K3a
+_.get_cluster_members  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
+_.get_cluster_stats  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
+_.get_unclustered_embeddings  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
+_.update_cluster_assignments  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a

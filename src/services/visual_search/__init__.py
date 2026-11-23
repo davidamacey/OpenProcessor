@@ -29,12 +29,11 @@ Usage:
     results = await service.search_people(query_embedding, top_k=10)
 
 The service is assembled from per-concern mixins: ``ingest_single``,
-``ingest_batch``, ``lifecycle`` and ``clusters``.
+``ingest_batch`` and ``lifecycle``.
 """
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.services.inference import InferenceService
-from src.services.visual_search.clusters import ClusterMixin
 from src.services.visual_search.ingest_batch import IngestBatchMixin
 from src.services.visual_search.ingest_single import IngestSingleMixin
 from src.services.visual_search.lifecycle import IndexLifecycleMixin
@@ -44,7 +43,6 @@ class VisualSearchService(
     IngestSingleMixin,
     IngestBatchMixin,
     IndexLifecycleMixin,
-    ClusterMixin,
 ):
     """
     Service for visual search operations combining inference and OpenSearch.
