@@ -8,8 +8,10 @@ machine edges, a person's confirm and reject claims, names, merges and a running
 :func:`seed_people` is the plan tests' library: 100,000 faces (one per photo) with ``face_state`` and
 edges, 2,000 persons with ten reference faces each, a ``face_grouping`` ledger row on every photo
 (one in a hundred ``pending``) and more than a million ``done`` rows of other kinds, beside another
-project of 200,000 photos with faces, states, edges and ledger rows of its own; one ``INSERT ...
-SELECT`` per kind of row, then ``ANALYZE``; no planner option.
+project of 200,000 photos with faces, states, edges and ledger rows of its own; the library's face
+vector table (the product's DDL, one 512-wide vector per face) and finished erasures of both
+projects beside one running forget; one ``INSERT ... SELECT`` per kind of row, then ``ANALYZE``; no
+planner option.
 """
 
 from __future__ import annotations
@@ -278,6 +280,11 @@ NEIGHBOUR_PHOTOS = 200_000
 OTHER_KINDS = ('detector', 'encoder', 'face_detector', 'text_reader', 'capture_parser')
 
 
+FACE_DIM = 512
+"""The face model's dimension (``arcface_w600k_r50``): the vector rows are as wide as the product's."""
+ERASURES = 2_000
+
+
 @dataclass(frozen=True)
 class PeopleSeed:
     project: uuid.UUID
@@ -285,6 +292,7 @@ class PeopleSeed:
     face_keys: list[int]
     person_keys: list[int]
     analysers: dict[str, int]
+    face_table: str
 
 
 def _analyser(conn: Any, kind: str, name: str) -> int:
@@ -371,7 +379,41 @@ def _ledger(conn: Any, project: uuid.UUID, ids: dict[str, int], kinds: Sequence[
         )
 
 
-def seed_people(conn: Any) -> PeopleSeed:
+def _face_vectors(conn: Any, project: uuid.UUID, app_role: str) -> str:
+    """The library's face vector table, made by the product's DDL, one vector per face."""
+    from src.db import vector_ddl
+
+    lock_key = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()[0]
+    for statement in vector_ddl.create_statements(
+        lock_key, 'face', 'face_plan', FACE_DIM, app_role=app_role
+    ):
+        conn.execute(statement)
+    table = vector_ddl.qualified(lock_key, 'face', 'face_plan')
+    conn.execute(
+        f'INSERT INTO {table} (subject_key, project_id, embedding) '  # nosec B608  built by the DDL
+        'SELECT face_key, project_id, array_fill(0.1::real, ARRAY[%s])::halfvec FROM faces '
+        'WHERE project_id = %s ORDER BY face_key',
+        (FACE_DIM, project),
+    )
+    return table
+
+
+def _erasures(conn: Any, projects: Sequence[uuid.UUID], persons: Sequence[int]) -> None:
+    """Finished erasures of both projects, and one running forget of a library person."""
+    for project in projects:
+        conn.execute(
+            'INSERT INTO erasure_jobs (project_id, subject_kind, photo_keys, state) '
+            "SELECT %s, 'photo', ARRAY[n], 'done' FROM generate_series(1, %s) n",
+            (project, ERASURES),
+        )
+    conn.execute(
+        'INSERT INTO erasure_jobs (project_id, subject_kind, entity_key, state) '
+        "VALUES (%s, 'person', %s, 'running')",
+        (projects[0], persons[0]),
+    )
+
+
+def seed_people(conn: Any, *, app_role: str) -> PeopleSeed:
     """The library of :data:`LIBRARY_FACES` faces and its persons, beside the neighbour's."""
     from _plan_seed import analyse, photos_only
     from _research_seed import make_project
@@ -390,9 +432,14 @@ def seed_people(conn: Any) -> PeopleSeed:
         _faces_and_people(conn, p, ids, persons)
     _ledger(conn, project, ids, OTHER_KINDS)
     _ledger(conn, other, ids, OTHER_KINDS[:3])
+    table = _face_vectors(conn, project, app_role)
+    first_person = conn.execute(
+        "SELECT min(entity_key) FROM entities WHERE project_id = %s AND kind = 'person'", (project,)
+    ).fetchone()[0]
+    _erasures(conn, [project, other], [first_person])
     analyse(
         conn, 'photos', 'faces', 'face_state', 'entities', 'entity_state', 'entity_edges',
-        'analysis_ledger', 'analysers',
+        'analysis_ledger', 'analysers', 'erasure_jobs', table,
     )  # fmt: skip
 
     def keys(sql: str) -> list[int]:
@@ -407,4 +454,5 @@ def seed_people(conn: Any) -> PeopleSeed:
             'ORDER BY entity_key LIMIT 3'
         ),
         ids,
+        table,
     )
