@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _content_fake import serve_photos_from
@@ -22,6 +23,7 @@ from integration.ingest_fakes import FakeTritonPool, file_engine
 
 from src.config import DetectionProfile, get_curation_config
 from src.services.curation.dataset_import import job as import_job, runner
+from src.services.erasure import files as erasure_files
 
 
 if TYPE_CHECKING:
@@ -219,6 +221,15 @@ def _item_count(pg, slug) -> int:
     return int(count)
 
 
+def _photo_count(pg, slug) -> int:
+    [(count,)] = sql(
+        pg,
+        'SELECT count(*) FROM photos i JOIN projects p ON p.id = i.project_id WHERE p.slug = %s',
+        slug,
+    )
+    return int(count)
+
+
 @pytest.mark.asyncio
 async def test_cancel_while_queued_cancels_the_job_and_the_import(
     app, client, pg, producer, tmp_path
@@ -355,17 +366,24 @@ async def test_a_dataset_that_changed_fails_the_job_and_a_restored_one_resumes(
 
 @pytest.mark.asyncio
 async def test_undo_is_a_queued_job_that_removes_what_the_import_wrote(
-    app, client, pg, producer, worker_app, worker, tmp_path
+    app, client, pg, producer, worker_app, worker, tmp_path, monkeypatch
 ) -> None:
+    front = MagicMock()  # the erasure runner's forget calls (the undo erases the import's photos)
+    front.forget_derived = AsyncMock(return_value=1)
+    front.forget_originals = AsyncMock(return_value=1)
+    monkeypatch.setattr(erasure_files, 'get_photo_path_client', lambda: front)
     slug, _pid, root = _setup(app, pg, tmp_path)
     started = (await _start(client, slug, root)).json()
     assert (await _run(worker_app, 'dataset_import', started['job_id'])).successful()
     base = f'/curation/projects/{slug}/datasets/imports/{started["import_id"]}'
+    photos = _photo_count(pg, slug)
 
     dry = await client.post(f'{base}/undo', json={'dry_run': True})
     assert dry.status_code == 200, dry.text
     assert dry.json()['items_deleted'] == 3
+    assert (dry.json()['images_deleted'], dry.json()['images_kept']) == (photos, 0)
     assert _item_count(pg, slug) == 3  # a dry run changes nothing
+    assert _photo_count(pg, slug) == photos
 
     reply = await client.post(f'{base}/undo', json={'dry_run': False})
 
@@ -384,6 +402,8 @@ async def test_undo_is_a_queued_job_that_removes_what_the_import_wrote(
     after = (await client.get(base)).json()
     assert after['status'] == 'undone'
     assert after['undo']['items_deleted'] == 3
+    assert after['undo']['images_deleted'] == photos > 0
+    assert _photo_count(pg, slug) == 0  # remove_images is the request's default
     ledger = sql(
         pg,
         'SELECT DISTINCT status FROM dataset_import_images WHERE import_id = %s',

@@ -4,8 +4,9 @@ Each case plans the statement the repository sends (read from ``src/db/repos/era
 statement is the one planned) on lane GF's library (``_library_gf_seed``: 200,000 photos with their state,
 claims, edges, memberships and files, beside a neighbour), plus the rows the runner reaches that the seed
 lacks: source files of every photo (revision 0019b's ``ix_ingest_source_files_image``) and faces with a
-person on one in five. The planner keeps its defaults (ruling 8). A chunk statement by subject key uses
-its index, never a sequential scan of its large table.
+person on one in five, and an import ledger with provenance for every photo. The planner keeps its
+defaults (ruling 8). A chunk statement by subject key uses its index, never a sequential scan of its
+large table.
 """
 
 from __future__ import annotations
@@ -46,6 +47,9 @@ CASES: tuple[tuple[str, str, str, str], ...] = (
     ('a face still names the set', 'ix_face_state_person_entity_key', 'face_state', _psycopg(erasure._SET_HAS_FACES)),
     ('claims on the faces', 'ix_claims_photo', 'claims', _psycopg(erasure._FACE_CLAIMS)),
     ('person operations', 'ix_claims_entity', 'claims', _psycopg(erasure._PERSON_OPERATIONS)),
+    ('photos an undo erases (ledger)', 'ix_dataset_import_images_photo_key', 'dataset_import_images', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
+    ('photos an undo erases (provenance)', 'uq_photo_provenance_source', 'photo_provenance', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
+    ('photos an undo erases (claims)', 'ix_claims_photo', 'claims', _psycopg(erasure._IMPORT_PHOTOS_TO_ERASE)),
 )  # fmt: skip
 
 
@@ -92,9 +96,29 @@ def planner(pg):
             "THEN 'assigned' ELSE 'unassigned' END FROM faces WHERE project_id = %s",
             (PERSON_EVERY, persons, PERSON_EVERY, project),
         )
+        # an import that brought in every photo of the library: its ledger and provenance rows
+        created = conn.execute(
+            'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+            "VALUES (%s, 'src', 'yolo', '[]', '{}') RETURNING id",
+            (project,),
+        ).fetchone()
+        assert created is not None
+        import_id = created[0]
+        conn.execute(
+            'INSERT INTO dataset_import_images (import_id, image_key, photo_key, status, detail) '
+            "SELECT %s, 'k' || photo_key, photo_key, 'written', jsonb_build_object('image_created', true) "
+            'FROM photos WHERE project_id = %s',
+            (import_id, project),
+        )
+        conn.execute(
+            'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id) '
+            "SELECT photo_key, project_id, 'import', %s FROM photos WHERE project_id = %s",
+            (import_id, project),
+        )
         conn.execute(
             'ANALYZE ingest_sources, ingest_source_files, faces, face_state, entities, '
-            'photos, photo_files, photo_state, claims, entity_edges'
+            'photos, photo_files, photo_state, claims, entity_edges, dataset_import_images, '
+            'photo_provenance'
         )
         photos = gallery.photo_keys[:1000]
         rows = conn.execute(
@@ -131,6 +155,7 @@ def planner(pg):
                 'face_ids': face_ids,
                 'only': None,
                 'kinds': list(erasure.PERSON_OPERATION_KINDS),
+                'import': import_id,
             },
         )
 

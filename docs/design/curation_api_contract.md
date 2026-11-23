@@ -2161,9 +2161,12 @@ Issues carry `code`, `severity` (`error`, `warning`, `info`), `blocking`,
   import's ledger row, and undoing that import reinstates it.
 - Undo (`dry_run` default `true`) withdraws the import's claims, deletes items
   the import created that no person claimed, and optionally deprecates created
-  classes (`deprecate_created_classes`). Items a human edited are kept. Photos
-  always stay in the library (`images_kept`); there is no image-removal option
-  until a photo delete exists. A second undo reports zeros.
+  classes (`deprecate_created_classes`). Items a human edited are kept. With
+  `remove_images` (default `true`) the photos the import created that no other
+  import, no combine and no live human claim holds are erased through the
+  erasure runner (`images_deleted`, one counts-only audit row per page); the
+  others stay (`images_kept`). A dry run counts them and erases nothing. A
+  second undo reports zeros.
 - Imported items carry `import_ids`, `dataset_split`, `imported_at`,
   `proposed_by_import`, `on_negative_frame` and `import_standalone_region`.
   Browse them with the `import_id`, `dataset_split`, `on_negative_frame` and

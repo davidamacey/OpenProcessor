@@ -427,6 +427,37 @@ async def finish_chunk(
     )
 
 
+# The photos of an import page its undo erases (lane ER-a step 9): the import created the photo
+# (its ledger row, ix_dataset_import_images_photo_key), no other import and no combine names it
+# (uq_photo_provenance_source leads with photo_key), and no live human claim holds it
+# (ix_claims_photo, then uq_claims_withdraws). Read after the page's withdrawals, in their transaction.
+_IMPORT_PHOTOS_TO_ERASE = text(
+    """SELECT g.photo_key FROM dataset_import_images g
+WHERE g.import_id = :import AND g.photo_key = ANY(:keys)
+  AND (g.detail->>'image_created')::boolean
+  AND NOT EXISTS (SELECT 1 FROM photo_provenance o
+    WHERE o.photo_key = g.photo_key AND o.project_id = :p AND o.import_id IS DISTINCT FROM :import)
+  AND NOT EXISTS (SELECT 1 FROM claims c
+    WHERE c.photo_key = g.photo_key AND c.project_id = :p AND c.actor_kind = 'human'
+      AND c.kind <> 'withdraw'
+      AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id))
+ORDER BY g.photo_key"""
+).bindparams(bindparam('keys', type_=_KEYS))
+
+
+async def import_photos_to_erase(
+    session: AsyncSession, project_id: uuid.UUID, import_id: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """The photos among ``photo_keys`` that ``import_id`` brought in and nothing else holds."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return []
+    rows = await session.execute(
+        _IMPORT_PHOTOS_TO_ERASE, {'p': project_id, 'import': import_id, 'keys': wanted}
+    )
+    return [r.photo_key for r in rows]
+
+
 _FINISH_JOB = text(
     """UPDATE erasure_jobs SET state = 'done', finished_at = now(), photo_keys = NULL, entity_key = NULL
 WHERE job_id = :job AND state = 'running'"""

@@ -1,0 +1,3 @@
+# Lane ER-a step 9 (chapter 4): import undo removes its photos again (reverses 22b96e153 as ruled).
+tests/curation/dataset_import/test_undo_wire.py::test_the_request_refuses_remove_images	gone: remove_images is back on the request (default true); held by tests/curation/dataset_import/test_undo_wire.py::test_the_request_removes_images_unless_told_not_to
+tests/curation/dataset_import/test_undo_wire.py::test_the_report_has_no_images_deleted_on_either_side	gone: images_deleted is back on both sides; held by tests/curation/dataset_import/test_undo_wire.py::test_the_report_counts_images_deleted_on_both_sides

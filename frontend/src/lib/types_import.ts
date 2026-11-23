@@ -310,6 +310,7 @@ export interface DatasetUndoReport {
   boxes_kept_human_edited: number;
   proposals_deleted: number;
   holdout_flags_cleared: number;
+  images_deleted: number;
   images_kept: number;
   classes_deprecated: string[];
   samples?: Record<string, unknown[]>;
@@ -317,6 +318,7 @@ export interface DatasetUndoReport {
 
 export interface DatasetUndoRequest {
   dry_run: boolean;
+  remove_images: boolean;
   deprecate_created_classes: boolean;
 }
 
