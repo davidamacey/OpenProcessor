@@ -182,3 +182,47 @@ async def test_undo_without_remove_images_keeps_every_photo(
     report = await h.undo(store.import_id, created_classes={})
     assert (report.images_deleted, report.images_kept) == (0, 2)
     assert len(_rows('SELECT 1 FROM photos WHERE project_id = %s', current_project_id())) == 2
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_photo_a_person_labels_between_the_page_and_its_erase_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.dataset_import import undo
+
+    h = Harness(tmp_path, monkeypatch)
+    h.registry.add('car')
+    root = tmp_path / 'ds'
+    write_yolo(root, names=['car'], images={'a': ['0 0.3 0.3 0.2 0.2'], 'b': []})
+    store, _ = await h.run(h.request(root, map_all(h.registry, 'car')))
+    front = MagicMock()
+    front.forget_derived = AsyncMock(return_value=1)
+    front.forget_originals = AsyncMock(return_value=1)
+    monkeypatch.setattr(files, 'get_photo_path_client', lambda: front)
+    project = current_project_id()
+    photos = _photos_by_stem(store.import_id)
+    erase = undo.erase_photos
+
+    async def label_then_erase(*args: Any, **kwargs: Any) -> Any:
+        # the page has committed; a person's act (the photo lock, then the claim) commits first
+        with psycopg.connect(harness.PG.conninfo('super')) as conn:
+            conn.execute(
+                'SELECT 1 FROM photos WHERE photo_key = %s FOR NO KEY UPDATE', (photos['b'],)
+            )
+            conn.execute(
+                'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+                """payload) VALUES (%s, 'human', 'api', 'favourite_set', 'photo', %s, """
+                """'{"value": true}')""",
+                (project, photos['b']),
+            )
+        return await erase(*args, **kwargs)
+
+    monkeypatch.setattr(undo, 'erase_photos', label_then_erase)
+    report = await h.undo(
+        store.import_id, remove_images=True, job_id=_undo_job(project), created_classes={}
+    )
+
+    assert (report.images_deleted, report.images_kept) == (1, 1)
+    left = {k for (k,) in _rows('SELECT photo_key FROM photos WHERE project_id = %s', project)}
+    assert left == {photos['b']}

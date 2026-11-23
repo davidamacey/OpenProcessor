@@ -12,8 +12,11 @@ every step finds only what is left.
 
 With ``remove_images`` the photos the import brought in (its ledger says it created them) that no
 other import, no combine and no live human claim holds are erased for good after the page commits,
-through the erasure runner (``erase_photos`` with the page's keys, ``reach_copies=False``: a
-workspace undo never reaches copies in other projects); the others stay (``images_kept``). The undo
+through the erasure runner (``erase_photos`` with the page's keys as ``ImportPhotos``,
+``reach_copies=False``: a workspace undo never reaches copies in other projects); the others stay
+(``images_kept``). A person may label one of them between the commit and the erase: the runner's
+chunk checks the same rule again under its photo locks and keeps such a photo, and the report counts
+it kept. The undo
 was refused as a whole when a trained model saw any photo of the import
 (``refuse_protected_undo``), so the runner asks no protection again.
 
@@ -43,7 +46,7 @@ from src.domain.label_ops import UndoOutcome, live_claims_beside, live_claims_of
 from src.services.classes.registry import get_class_registry
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.training_protection import refuse_protected_undo
-from src.services.erasure.runner import PhotoKeys, erase_photos
+from src.services.erasure.runner import ImportPhotos, erase_photos, photos_erased
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
 from src.services.record.human import Act, chunks, write_chunk
@@ -185,6 +188,7 @@ async def _walk(
     the runner under ``job_id`` after the page commits (an erased photo's provenance row goes with
     it, so a resumed walk does not meet it again)."""
     after = 0
+    erased = await photos_erased(job_id) if session is None and job_id is not None else 0
     while True:
         if session is not None:
             photos, after = await _pages(session, project, import_id, after)
@@ -202,7 +206,13 @@ async def _walk(
                 own, project, import_id, photos, report, remove_images=remove_images
             )
         if erase and job_id is not None:
-            await erase_photos(job_id, project, PhotoKeys(tuple(erase)), reach_copies=False)
+            result = await erase_photos(
+                job_id, project, ImportPhotos(tuple(erase), import_id), reach_copies=False
+            )
+            held_meanwhile = len(erase) - (result.n_photos - erased)
+            erased = result.n_photos
+            report.images_deleted -= held_meanwhile
+            report.images_kept += held_meanwhile
 
 
 async def _deprecate_classes(
