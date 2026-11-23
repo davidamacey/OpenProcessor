@@ -7,6 +7,7 @@ a root or name an ambiguous path.
 
 from __future__ import annotations
 
+import re
 from typing import NamedTuple
 
 from src.domain import derived_keys
@@ -21,6 +22,9 @@ ROOT_NAMES = frozenset(
 STORE_ROOT = 'store'
 _STORE_PREFIX = f'{STORE_ROOT}/'
 _RUST_STORE_AREA = 'projects/'
+_ORIGINAL_KEY = re.compile(
+    r'store/projects/(?P<project>\d+)/originals/[0-9a-f]{2}/(?P<sha>[0-9a-f]{64})'
+)
 
 
 class ParsedKey(NamedTuple):
@@ -105,3 +109,12 @@ def rust_key(key: str) -> str:
 def python_key(key: str) -> str:
     """The key as Python records it: a ``projects/...`` key of the Rust store gets ``store/`` in front."""
     return f'{_STORE_PREFIX}{key}' if key.startswith(_RUST_STORE_AREA) else key
+
+
+def original_sha(key: str, project_key: int) -> str | None:
+    """The SHA-256 (hex) of a kept original of ``project_key``
+    (``store/projects/<project key>/originals/<xx>/<sha256>``); ``None`` for any other key."""
+    match = _ORIGINAL_KEY.fullmatch(key)
+    if match is None or int(match['project']) != project_key:
+        return None
+    return match['sha']

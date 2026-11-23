@@ -12,7 +12,11 @@ group of photos in ONE transaction of the bound project or none of it (15a secti
 2. the ``imohash`` locks of the new photos (rank 3), sorted;
 3. a stored photo with the same SHA-256 answers ``duplicate``; an id another photo took meanwhile
    (an ``imohash`` collision stored first) fails that photo, a retry resolves it;
-4. the original-hash locks (``LIBRARY_ORIGINAL_HASH``) of the photos it inserts, then the photo rows;
+4. the original-hash locks (``LIBRARY_ORIGINAL_HASH``) of the photos it inserts, then the photo rows.
+   The original was kept in the store before this transaction (the upload's ``keep``, combine's
+   ``place_files``), so an erase of the same bytes may have forgotten it in between: under the lock
+   each kept original is looked up in the store, and a photo whose original is gone is not stored
+   (it fails, a new upload keeps it again), so no row ever names a removed original;
 5. :func:`~src.services.record.attach.attach` (the photo locks, rank 5, then the items): the found
    objects become items with their ``detections`` rows, the ``photo_derivatives`` and
    ``photo_capture`` rows, and the fold;
@@ -27,6 +31,7 @@ the others. A pool timeout and a lost connection raise (the request answers 503)
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -34,6 +39,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
+from src.clients.photo_path import key_path
 from src.config.project_context import current_project, current_project_key
 from src.core.logging import get_logger
 from src.db.repos.analysers import LedgerEntry, record_ledger, renditions_analyser
@@ -56,6 +62,7 @@ from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_table
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED, FAILED
+from src.domain.storage_keys import original_sha
 from src.domain.tallies import Membership
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
@@ -393,8 +400,25 @@ class PhotoStore:
     """Not stored, the id names other bytes already (an imohash collision stored first)."""
     raced: set[str]
     """Not stored, a concurrent transaction stored the id between the read and the insert."""
+    lost: set[str]
+    """Not stored, the kept original was erased between its ``keep`` and the original's lock."""
     unframed: set[str]
     """The ``unframed`` photos of the call that are neither duplicate nor taken."""
+
+
+async def _originals_gone(lock_key: int, rows: Sequence[NewPhoto]) -> set[str]:
+    """The image ids of the rows naming a kept original of the project that is no longer in the
+    store. Called under the originals' locks: an erase that forgot one has committed, and none can
+    forget one until this transaction ends. A store with no local directory raises
+    (``RootNotConfiguredError``): a kept original that cannot be looked up is not recorded."""
+    kept = {r.image_id: r.storage_key for r in rows if original_sha(r.storage_key, lock_key)}
+    if not kept:
+        return set()
+
+    def gone() -> set[str]:
+        return {image_id for image_id, key in kept.items() if not key_path(key).is_file()}
+
+    return await asyncio.to_thread(gone)
 
 
 async def store_new_photos(
@@ -428,6 +452,8 @@ async def store_new_photos(
             seen.add(row.image_id)
             fresh.append(row)
     await lock_original_hashes(session, lock_key, [r.content_sha256.hex() for r in fresh])
+    lost = await _originals_gone(lock_key, fresh)
+    fresh = [r for r in fresh if r.image_id not in lost]
     stored = await insert_photos(session, project, fresh)
     raced = {r.image_id for r in fresh if r.image_id not in stored}
     return PhotoStore(
@@ -435,6 +461,7 @@ async def store_new_photos(
         duplicate=duplicate,
         taken=taken,
         raced=raced,
+        lost=lost,
         unframed={
             r.image_id for r in unframed if r.image_id not in duplicate and r.image_id not in taken
         },
@@ -475,6 +502,9 @@ async def _insert_new(
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
         elif row.image_id in answer.raced:
             msg = f'image {row.image_id} was stored meanwhile; retry'
+            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
+        elif row.image_id in answer.lost:
+            msg = f'the kept original of image {row.image_id} was erased meanwhile; upload it again'
             group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
         else:
             group.photo_keys[i] = answer.stored[row.image_id]
