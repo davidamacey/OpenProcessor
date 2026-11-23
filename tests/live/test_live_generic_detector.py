@@ -7,6 +7,8 @@ from typing import Any
 
 import pytest
 
+from tests.live._gate import skip_unless_seeded
+
 
 pytestmark = pytest.mark.live
 
@@ -117,15 +119,15 @@ def test_embed_missing_dry_run_reports_exact_counts(api_client: Any) -> None:
 def test_region_box_edit_reports_the_vector_refresh(api_client: Any) -> None:
     regions = api_client.get('/regions', params={'limit': 1})
     if regions.status_code == 409:
-        pytest.skip('no region profile is active on this harness')
+        skip_unless_seeded('no region profile is active on this harness')
     regions.raise_for_status()
     rows = regions.json().get('items') or regions.json().get('rows') or []
     if not rows:
-        pytest.skip('no region rows seeded')
+        skip_unless_seeded('no region rows seeded')
     crop_id = rows[0]['crop_id']
     r = api_client.put(
         f'/crops/{crop_id}/regions', json={'boxes': [{'box_id': rows[0].get('region_box_id')}]}
     )
     if r.status_code != 200:
-        pytest.skip(f'region edit refused on this harness: {r.status_code}')
+        skip_unless_seeded(f'region edit refused on this harness: {r.status_code}')
     assert set(r.json()['vector_refresh']) == {'embedded', 'pending'}

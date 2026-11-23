@@ -19,7 +19,7 @@ import os
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from conftest import api_get, page_path
+from conftest import api_get, page_path, skip_unless_seeded
 from fixtures import video_pictures
 from playwright.sync_api import Error as PlaywrightError
 
@@ -86,7 +86,7 @@ def test_the_marker_follows_every_video_of_the_library(
     limit = int(os.environ.get('OP_LIVE_VIDEO_LIMIT') or DEFAULT_LIMIT)
     videos = api_get(live_url, live_library, f'/library/videos?limit={limit}')['videos']
     if not videos:
-        pytest.skip(f'project {live_library["slug"]} has no video')
+        skip_unless_seeded(f'project {live_library["slug"]} has no video')
     pictures = screenshots_dir or screenshot_run_dir / 'video'
     failed: list[str] = []
     skipped: list[str] = []

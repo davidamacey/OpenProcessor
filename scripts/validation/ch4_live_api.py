@@ -39,7 +39,10 @@ def _auth_headers(environ: dict[str, str] | None) -> dict[str, str]:
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.auth_headers(environ)  # type: ignore[no-any-return]
+    try:
+        return module.auth_headers(environ)  # type: ignore[no-any-return]
+    except module.LiveAuthError as exc:
+        raise ApiError(0, 'login', '-', str(exc)) from exc
 
 
 class LiveApi:
@@ -71,6 +74,18 @@ class LiveApi:
         except OSError as exc:
             raise ApiError(0, method, path, str(exc)) from exc
         return json.loads(raw) if raw else None
+
+    def get_raw(self, path: str) -> tuple[int, bytes]:
+        """A GET whose answer is not JSON (a page, a script): the status and the body. An unreachable
+        server answers `(0, b'')`."""
+        req = urllib.request.Request(f'{self.base_url}{path}', headers=self._headers)
+        try:
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as response:  # nosec B310  scheme checked in __init__
+                return response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            return exc.code, exc.read()
+        except OSError:
+            return 0, b''
 
     def get(self, path: str) -> Any:
         return self.request('GET', path)

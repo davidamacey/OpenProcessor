@@ -37,6 +37,7 @@ Chromium launch args: this tier overrides the stubbed tier's `--disable-gpu` (se
 from __future__ import annotations
 
 import datetime as dt
+import importlib.util
 import json
 import os
 import re
@@ -52,6 +53,51 @@ from fixtures.read_only_posts import is_allowed_request, load_read_only_post_pat
 
 
 API_PREFIX = '/curation'
+
+# Gate mode (OP_E2E_GATE=1): a skip for want of data or of a stack is a RED unless the written list
+# names it. The helper is the repository's one (`scripts/dev/gate_pytest.py`), loaded by path.
+_GATE_HELPER = Path(__file__).resolve().parents[3] / 'scripts' / 'dev' / 'gate_pytest.py'
+_gate_spec = importlib.util.spec_from_file_location('gate_pytest', _GATE_HELPER)
+assert _gate_spec is not None
+assert _gate_spec.loader is not None
+gate_pytest = importlib.util.module_from_spec(_gate_spec)
+_gate_spec.loader.exec_module(gate_pytest)
+skip_unless_seeded = gate_pytest.skip_unless_seeded
+skip_or_fail = gate_pytest.skip_or_fail
+
+# Before a browser run the stack must be steady over a window, not just answer once
+# (`scripts/validation/ch4_stack_steady.py`): in gate mode, or with OP_LIVE_STEADY=1. The compose
+# project whose containers must not restart is OP_LIVE_STEADY_PROJECT.
+_STEADY_SCRIPT = (
+    Path(__file__).resolve().parents[3] / 'scripts' / 'validation' / 'ch4_stack_steady.py'
+)
+# Failure evidence for the live tier: a trace and a picture of every failing test.
+FAILURE_EVIDENCE = {'tracing': 'retain-on-failure', 'screenshot': 'only-on-failure'}
+
+
+def apply_failure_evidence(option: Any) -> None:
+    """Turn tracing and screenshots on for this tier unless the run already chose (pytest-playwright
+    options `--tracing` and `--screenshot`, both `off` by default)."""
+    for name, value in FAILURE_EVIDENCE.items():
+        if getattr(option, name, None) in (None, 'off'):
+            setattr(option, name, value)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    apply_failure_evidence(config.option)
+
+
+def steady_problems(url: str) -> list[str]:
+    """Why the stack at `url` is not steady, from the shared preflight; empty when it is."""
+    spec = importlib.util.spec_from_file_location('ch4_stack_steady', _STEADY_SCRIPT)
+    assert spec is not None
+    assert spec.loader is not None
+    steady = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(steady)
+    return steady.run_checks(  # type: ignore[no-any-return]
+        steady.LiveApi(url), steady.LiveApi(url), os.environ.get('OP_LIVE_STEADY_PROJECT') or None
+    )
+
 
 # e2e/live/conftest.py -> e2e/live -> e2e -> repo root.
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,7 +146,7 @@ def _require_live_url() -> None:
     Playwright ever launches a browser.
     """
     if _env_live_url() is None:
-        pytest.skip(
+        skip_or_fail(
             'live tier skipped: set OP_CROPWRIGHT_LIVE_URL (e.g. '
             'http://localhost:5184) to run it against a real deployment — '
             "see CLAUDE.md's 'Live read-only tier' section. Never set in "
@@ -127,10 +173,14 @@ def live_url(_require_live_url: None) -> str:
         with urllib.request.urlopen(health_req, timeout=10) as resp:
             status = resp.status
     except (urllib.error.URLError, OSError) as exc:
-        pytest.skip(f'live tier skipped: preflight GET {health_url} failed: {exc}')
+        skip_or_fail(f'live tier skipped: preflight GET {health_url} failed: {exc}')
         return ''  # unreachable, keeps type-checkers happy
     if status != 200:
-        pytest.skip(f'live tier skipped: preflight GET {health_url} returned {status}, not 200')
+        skip_or_fail(f'live tier skipped: preflight GET {health_url} returned {status}, not 200')
+    if gate_pytest.gate_on() or os.environ.get('OP_LIVE_STEADY') == '1':
+        problems = steady_problems(url)
+        if problems:
+            skip_or_fail(f'live tier skipped: the stack is not steady: {problems}')
     return url
 
 
@@ -149,7 +199,7 @@ def live_project(live_url: str) -> dict[str, Any]:
     default_slug = os.environ.get('OP_CROPWRIGHT_LIVE_PROJECT') or payload['default_slug']
     match = next((p for p in payload['projects'] if p['slug'] == default_slug), None)
     if match is None:
-        pytest.skip(
+        skip_or_fail(
             f'live tier skipped: project {default_slug!r} not present in '
             f'GET {API_PREFIX}/projects response'
         )
@@ -228,7 +278,7 @@ def require_region_profile(live_region_profile: dict[str, Any] | None) -> dict[s
     deployment has none. Still strict when one IS served: the test body runs
     unchanged and fails on any disagreement."""
     if live_region_profile is None:
-        pytest.skip(NO_REGION_PROFILE_SKIP)
+        skip_unless_seeded(NO_REGION_PROFILE_SKIP)
     return live_region_profile
 
 
@@ -438,5 +488,5 @@ def live_library(live_url: str) -> dict[str, Any]:
             os.environ.get(live_routes.LIBRARY_ENV) or None,
         )
     except live_routes.LiveRoutesError as exc:
-        pytest.skip(f'live tier skipped: {exc}')
+        skip_or_fail(f'live tier skipped: {exc}')
     return {'slug': row['slug'], 'prefix': row['prefix']}

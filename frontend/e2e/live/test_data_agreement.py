@@ -17,8 +17,14 @@ from __future__ import annotations
 import re
 from typing import Any
 
-import pytest
-from conftest import agrees_with_retry, api_get, int_field, page_path, wait_for_stable_text
+from conftest import (
+    agrees_with_retry,
+    api_get,
+    int_field,
+    page_path,
+    skip_unless_seeded,
+    wait_for_stable_text,
+)
 from fixtures.wire import REGION_TAB_URL_ID
 
 
@@ -68,7 +74,7 @@ def test_dashboard_cluster_count_agrees_with_stats_dataset(
         api_get(live_url, live_project, '/stats/dataset'), 'clusters', 'cluster_count'
     )
     if served == 0:
-        pytest.skip('the live project has no clusters yet; nothing to agree on')
+        skip_unless_seeded('the live project has no clusters yet; nothing to agree on')
     page = guarded_page.page
     page.goto(f'{live_url}{page_path(live_project, "/dashboard")}', wait_until='domcontentloaded')
     # The cluster count sits in the collapsed "Pipeline details" block.
@@ -218,12 +224,12 @@ def test_regions_filter_spec_select_matches_served_options(
     tabs = api_get(live_url, live_project, '/review/tabs')['tabs']
     regions_tab = next((t for t in tabs if t['id'] == 'regions'), None)
     if regions_tab is None or not regions_tab.get('filter_specs'):
-        pytest.skip('backend serves no filter_specs for the regions tab right now')
+        skip_unless_seeded('backend serves no filter_specs for the regions tab right now')
     # Only `enum` specs carry options; bool/number/text/class_names/multi_enum
     # render other controls (checked by their own stubbed tests).
     specs = [s for s in regions_tab['filter_specs'] if s.get('kind', 'enum') == 'enum']
     if not specs:
-        pytest.skip('backend serves no enum filter_specs for the regions tab right now')
+        skip_unless_seeded('backend serves no enum filter_specs for the regions tab right now')
 
     page = guarded_page.page
     page.goto(
@@ -280,14 +286,14 @@ def test_rejection_reason_label_renders_for_a_live_item(
     vocab = api_get(live_url, live_project, '/regions/vocabulary')
     vocab_entries = vocab.get('rejection_reasons', [])
     if not vocab_entries:
-        pytest.skip('backend serves no rejection_reasons vocabulary right now')
+        skip_unless_seeded('backend serves no rejection_reasons vocabulary right now')
 
     rejected = api_get(
         live_url, live_project, '/review/regions?region_status=verify_rejected&limit=50'
     )
     items = rejected.get('items', [])
     if not items:
-        pytest.skip('no verify_rejected items in the live dataset right now')
+        skip_unless_seeded('no verify_rejected items in the live dataset right now')
 
     expected_labels = {
         _resolve_reason_label(item['region_rejection_reason'], vocab_entries)
@@ -296,7 +302,7 @@ def test_rejection_reason_label_renders_for_a_live_item(
     }
     expected_labels.discard(None)
     if not expected_labels:
-        pytest.skip('no verify_rejected item resolves to a served rejection_reasons label')
+        skip_unless_seeded('no verify_rejected item resolves to a served rejection_reasons label')
 
     page = guarded_page.page
     path = review_queue_path(REGION_TAB_URL_ID, region_status='verify_rejected')
@@ -372,7 +378,7 @@ def test_gallery_total_agrees_with_images_total(
 ) -> None:
     served = int_field(api_get(live_url, live_project, '/images?limit=1'), 'total')
     if served == 0:
-        pytest.skip('the live project has no images yet; nothing to agree on')
+        skip_unless_seeded('the live project has no images yet; nothing to agree on')
     page = guarded_page.page
     page.goto(
         f'{live_url}{page_path(live_project, "/workspace?view=gallery")}',
