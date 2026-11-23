@@ -706,6 +706,103 @@
         "title": "AlbumRef",
         "type": "object"
       },
+      "AnnotationSet": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "favourite": true
+          }
+        ],
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite"
+          },
+          "hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pick",
+                  "reject",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pick"
+          }
+        },
+        "title": "AnnotationSet",
+        "type": "object"
+      },
+      "AnnotationsRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/annotations``.",
+        "examples": [
+          {
+            "dry_run": false,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "set": {
+              "favourite": true
+            }
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          },
+          "set": {
+            "$ref": "#/components/schemas/AnnotationSet"
+          }
+        },
+        "required": [
+          "selection",
+          "set"
+        ],
+        "title": "AnnotationsRequest",
+        "type": "object"
+      },
       "ApiErrorResponse": {
         "description": "The body of every error :func:`api_error` raises.",
         "properties": {
@@ -21839,6 +21936,410 @@
         "title": "LatencyStats",
         "type": "object"
       },
+      "LibraryFilter": {
+        "additionalProperties": false,
+        "description": "The query parameters of every library list; each term narrows the list.",
+        "examples": [
+          {
+            "class_name": [
+              "car"
+            ],
+            "place": [
+              "country:PT"
+            ],
+            "taken_from": "2019-06-01"
+          }
+        ],
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An `album_id`.",
+            "title": "Album"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Model"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All of these classes, by name.",
+            "title": "Class Name"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Favourite"
+          },
+          "geo_bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "West, south, east, north.",
+            "title": "Geo Bbox"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Location"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Keyword paths, with descendants.",
+            "title": "Keyword"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Model"
+          },
+          "not_in_album": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not In Album"
+          },
+          "on_this_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On This Day"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "All of these `person_id`s.",
+            "title": "Person"
+          },
+          "person_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `person_id`s.",
+            "title": "Person Any"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pick",
+                  "reject",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pick"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "title": "Place"
+          },
+          "smart_album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `smart_album_id`.",
+            "title": "Smart Album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Text read in the photo; quoted is exact.",
+            "title": "Text"
+          },
+          "visibility": {
+            "default": "default",
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "enum": [
+              "default",
+              "favourites",
+              "archived",
+              "hidden",
+              "trash"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "title": "LibraryFilter",
+        "type": "object"
+      },
+      "LibraryOpResponse": {
+        "additionalProperties": false,
+        "description": "The answer of a bulk act: what a dry run would change, or what the operation changed.",
+        "examples": [
+          {
+            "changes": {
+              "favourite": 12
+            },
+            "dry_run": true,
+            "n_photos": 12
+          }
+        ],
+        "properties": {
+          "changes": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos changed, by field.",
+            "title": "Changes",
+            "type": "object"
+          },
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that finishes a large act; null when inline.",
+            "title": "Job Id"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_photos",
+          "changes",
+          "op_id",
+          "job_id"
+        ],
+        "title": "LibraryOpResponse",
+        "type": "object"
+      },
+      "LibraryOperations": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "operations": [
+              {
+                "created_at": "2026-11-20T10:00:00Z",
+                "kind": "capture_edit",
+                "label": "Shifted capture time by 60 minutes",
+                "n_media": 40,
+                "op_id": "op-7",
+                "undone": false
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "operations": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/OperationRow"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "operations"
+        ],
+        "title": "LibraryOperations",
+        "type": "object"
+      },
       "LibraryRule-Input": {
         "additionalProperties": false,
         "description": "``library_rule/1``: nested all, any or none; the schema route gives the limits.",
@@ -21949,6 +22450,62 @@
           "rules"
         ],
         "title": "LibraryRule",
+        "type": "object"
+      },
+      "LibrarySelection": {
+        "additionalProperties": false,
+        "description": "The photos an act applies to: named ids, all a filter (and its buckets) matches, or both at\nonce (their union, one operation). Never an exclusion list.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "buckets": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timeline buckets narrowing `filter`.",
+            "title": "Buckets"
+          },
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LibraryFilter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "image_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Ids"
+          }
+        },
+        "title": "LibrarySelection",
         "type": "object"
       },
       "LibrarySummary": {
@@ -27551,6 +28108,57 @@
           "gate_reasons"
         ],
         "title": "OpenVocabVocabulary",
+        "type": "object"
+      },
+      "OperationRow": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "created_at": "2026-11-20T10:00:00Z",
+            "kind": "capture_edit",
+            "label": "Shifted capture time by 60 minutes",
+            "n_media": 40,
+            "op_id": "op-7",
+            "undone": false
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The operation kind, as recorded.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "kind",
+          "label",
+          "created_at",
+          "n_media",
+          "undone"
+        ],
+        "title": "OperationRow",
         "type": "object"
       },
       "OverrideRow": {
@@ -45946,6 +46554,232 @@
           "excluded_detectors"
         ],
         "title": "TrainingSetSaved",
+        "type": "object"
+      },
+      "TrashPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "days_left": 12,
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "trashed_at": "2026-11-01T10:00:00"
+              }
+            ],
+            "retention_days": 30,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/TrashTile"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "retention_days": {
+            "title": "Retention Days",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos",
+          "retention_days"
+        ],
+        "title": "TrashPage",
+        "type": "object"
+      },
+      "TrashRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/photos/trash`` and ``/restore``, and add or remove on an album.",
+        "examples": [
+          {
+            "dry_run": true,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "TrashRequest",
+        "type": "object"
+      },
+      "TrashTile": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "days_left": 12,
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "trashed_at": "2026-11-01T10:00:00"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "days_left": {
+            "title": "Days Left",
+            "type": "integer"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "trashed_at": {
+            "title": "Trashed At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "trashed_at",
+          "days_left"
+        ],
+        "title": "TrashTile",
         "type": "object"
       },
       "TriggersWire": {
@@ -67853,6 +68687,184 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/operations": {
+      "get": {
+        "description": "The library's operations, newest first, each with its served sentence.",
+        "operationId": "list_operations_curation_projects__project__library_operations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOperations"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Operations",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/operations/{op_id}/undo": {
+      "post": {
+        "description": "Undo one library operation: its claims are withdrawn, a later change to the same photo is\nkept. An operation already undone answers `n_media` 0.",
+        "operationId": "undo_operation_curation_projects__project__library_operations__op_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "op_id",
+            "required": true,
+            "schema": {
+              "title": "Op Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetadataOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Undo Operation",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/annotations": {
+      "post": {
+        "description": "Set favourite, pick, archive or hidden on a selection, as one operation. A photo already at\nthe asked value is left alone. More than 200 photos run as a job (`job_id`).",
+        "operationId": "annotate_photos_curation_projects__project__library_photos_annotations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnotationsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Annotate Photos",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/photos/by_content/{image_id}": {
       "get": {
         "description": "Whether this library holds the photo with that image id. The id derives from the bytes, so a\nworkspace project's image has the same id here when this library has the same file.",
@@ -67903,6 +68915,112 @@
         "tags": [
           "Curation",
           "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/restore": {
+      "post": {
+        "description": "Move a selection out of the trash, as one operation.",
+        "operationId": "restore_photos_curation_projects__project__library_photos_restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Photos",
+        "tags": [
+          "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/trash": {
+      "post": {
+        "description": "Move a selection to the trash, as one operation.",
+        "operationId": "trash_photos_curation_projects__project__library_photos_trash_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrashRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trash Photos",
+        "tags": [
+          "Curation"
         ]
       }
     },
@@ -71055,6 +72173,79 @@
         "tags": [
           "Curation",
           "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/trash": {
+      "get": {
+        "description": "The trash, newest trashed first, with the days each photo has left.",
+        "operationId": "list_trash_curation_projects__project__library_trash_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Trash",
+        "tags": [
+          "Curation"
         ]
       }
     },
