@@ -481,11 +481,11 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'json': {'selection': {'image_ids': [p['image_id']]}}
     },
     ('POST', '/library/trash/empty'): lambda _p: {'json': {'dry_run': True}},
-    # lane L-P3: a dry run of a send of the world's first photo into an existing project
+    # lane L-P3: a dry run of a send of the world's first photo into a workspace of the sweep (alpha)
     ('POST', '/library/send_to_project'): lambda p: {
         'json': {
             'selection': {'image_ids': [p['image_id']]},
-            'target': {'slug': 'sweep-target'},
+            'target': {'slug': 'alpha'},
             'dry_run': True,
         }
     },
