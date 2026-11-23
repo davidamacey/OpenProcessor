@@ -1,22 +1,10 @@
 /**
  * What the metadata report prints for a camera row: its name and the two breakdowns (where the
  * time came from, which UTC offset was found). The counts are the server's; this only gives the
- * served keys their plain words and keeps an unknown key as it came.
+ * served keys their plain words (the report carries them) and keeps an unknown key as it came.
  */
 import type { CameraRow, MetadataReport } from '$contracts/ts/libraryWire';
 import { formatCount } from '$lib/format/count';
-
-/** `time_sources` keys (`TimeSource` of the capture reader), in words. */
-export const SOURCE_LABELS: Record<string, string> = {
-  exif_original: 'Camera clock',
-  exif_digitized: 'Scan or import time',
-  gps_utc: 'GPS time',
-  user: 'Set by you',
-  none: 'No time found',
-};
-
-/** `offsets` keys: a UTC offset such as `+01:00` stands for itself. */
-export const OFFSET_LABELS: Record<string, string> = { none: 'Not recorded' };
 
 export interface BreakdownLine {
   key: string;

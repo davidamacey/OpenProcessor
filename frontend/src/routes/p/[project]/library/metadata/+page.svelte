@@ -136,7 +136,11 @@
           description="None of the files carry camera tags."
         />
       {:else}
-        <CameraTable cameras={view.report.cameras} />
+        <CameraTable
+          cameras={view.report.cameras}
+          timeSourceLabels={view.report.time_source_labels}
+          offsetLabels={view.report.offset_labels}
+        />
       {/if}
     </Section>
     <p class="flex items-center gap-1 text-meta text-fg-3" data-testid="report-parser">
