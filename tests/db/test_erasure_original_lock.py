@@ -21,6 +21,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from src.services.curation import ingest_index
 from src.services.erasure import files, runner
 
 
@@ -182,7 +183,7 @@ _HOLD_S = 0.5
 
 
 class FileStore:
-    """``forget_originals`` of the front over a ``file://`` store directory."""
+    """``forget_originals`` and ``originals_present`` of the front over a ``file://`` store directory."""
 
     def __init__(self, root: Path, on_forget: Any = None) -> None:
         self.root = root
@@ -203,6 +204,9 @@ class FileStore:
         for key in keys:
             self.path(key).unlink(missing_ok=True)
         return len(keys)
+
+    async def originals_present(self, _project_key: int, keys: list[str]) -> list[bool]:
+        return [self.path(key).is_file() for key in keys]
 
 
 def _new_photo(sha: bytes, key: str) -> Any:
@@ -257,7 +261,9 @@ async def _erase_files(pg: Any, project: uuid.UUID, key: str, store: FileStore) 
 def _front(monkeypatch: pytest.MonkeyPatch, store: FileStore) -> None:
     client = MagicMock()
     client.forget_originals = store.forget_originals
+    client.originals_present = store.originals_present
     monkeypatch.setattr(files, 'get_photo_path_client', lambda: client)
+    monkeypatch.setattr(ingest_index, 'get_photo_path_client', lambda: client)
 
 
 def _rows_name_only_present_originals(pg: Any, project: uuid.UUID, store: FileStore) -> int:
