@@ -133,8 +133,9 @@ async def get_cluster_stats(session: DbSessionDep, index: IndexPath) -> ClusterS
     A cluster of the index is a cluster of the library's serving run that holds at least one item
     of its category. `faiss` describes those clusters (`is_trained` is true while a run serves,
     `trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never
-    empty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer
-    has `status` `error` and no clusters.
+    empty); `opensearch_clusters` lists the 100 largest. Sizes count the live items of a cluster
+    (not excluded, not held out), read from kept summaries. While no run serves the index, or the
+    first run's summaries are still being written, the answer has `status` `error` and no clusters.
     """
     name = validate_index_name(index)
     stats = await core_clusters.cluster_stats(session, name)

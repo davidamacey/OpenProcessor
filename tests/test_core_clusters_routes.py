@@ -34,7 +34,7 @@ def client() -> Iterator[TestClient]:
 
 def _run() -> reads.ServingRun:
     when = dt.datetime(2026, 11, 23, tzinfo=dt.UTC)
-    return reads.ServingRun(uuid.UUID(int=1), 9, when, when)
+    return reads.ServingRun(uuid.UUID(int=1), 9, when, when, False)
 
 
 def test_the_train_assign_rebalance_and_albums_routes_are_gone(client: TestClient) -> None:

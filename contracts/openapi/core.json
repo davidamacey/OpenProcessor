@@ -6160,7 +6160,7 @@
     },
     "/clusters/stats/{index}": {
       "get": {
-        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. Sizes count the live items of a cluster\n(not excluded, not held out), read from kept summaries. While no run serves the index, or the\nfirst run's summaries are still being written, the answer has `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_clusters_stats__index__get",
         "parameters": [
           {
@@ -9399,7 +9399,7 @@
     },
     "/v1/clusters/stats/{index}": {
       "get": {
-        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. Sizes count the live items of a cluster\n(not excluded, not held out), read from kept summaries. While no run serves the index, or the\nfirst run's summaries are still being written, the answer has `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_v1_clusters_stats__index__get",
         "parameters": [
           {

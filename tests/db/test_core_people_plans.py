@@ -210,6 +210,7 @@ def _scaled_run(conn: Any, project: uuid.UUID, world: cw.ClusterWorld) -> uuid.U
         'FROM generate_series(1, %s)',
         (big, NEIGHBOUR_ACTIVATIONS),
     )
+    _seed_summaries(conn, project, big)
     conn.execute('SET session_replication_role = DEFAULT')
     conn.execute(
         "UPDATE cluster_partitions SET status = 'ready', finished_at = now(), n_items = %s, "
@@ -223,6 +224,40 @@ def _scaled_run(conn: Any, project: uuid.UUID, world: cw.ClusterWorld) -> uuid.U
     return big
 
 
+def _seed_summaries(conn: Any, project: uuid.UUID, big: uuid.UUID) -> None:
+    """What the run's fill keeps (``sum_cluster_class``: one row per cluster and class), the project's
+    item totals, and the neighbours' summaries and pending deltas the reads must not walk."""
+    conn.execute(
+        'INSERT INTO sum_cluster_class (partition_id, project_id, cluster_uid, detector_class_name, '
+        "class_id, n) SELECT %s, %s, md5(g::text)::uuid, 'car', 1, %s FROM generate_series(1, %s) g",
+        (big, project, MEMBERS // CLUSTERS, CLUSTERS),
+    )
+    conn.execute(
+        'INSERT INTO sum_cluster_class (partition_id, project_id, cluster_uid, detector_class_name, '
+        "class_id, n) SELECT p, pr, gen_random_uuid(), 'car', 1, 3 "
+        'FROM (SELECT gen_random_uuid() AS p, gen_random_uuid() AS pr '
+        'FROM generate_series(1, %s)) r CROSS JOIN generate_series(1, %s) c',
+        (NEIGHBOUR_RUNS, CLUSTERS),
+    )
+    conn.execute(
+        'INSERT INTO sum_deltas (project_id, kind, source, partition_id, cluster_uid, '
+        "detector_class_name, class_id, n) SELECT gen_random_uuid(), 8, 'x', p, gen_random_uuid(), "
+        "'car', 1, 1 FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 200)) r "
+        'CROSS JOIN generate_series(1, 1000) c'
+    )
+    conn.execute(
+        'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+        "class_validated, excluded, holdout, n) SELECT %s, 'upload', 1, 'detector', '', false, "
+        'e, h, 100 FROM (VALUES (false), (true)) a(e) CROSS JOIN (VALUES (false), (true)) b(h)',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+        "class_validated, excluded, holdout, n) SELECT gen_random_uuid(), 'upload', c, 'detector', "
+        "'', false, false, false, 5 FROM generate_series(1, 20000) g CROSS JOIN generate_series(1, 3) c"
+    )
+
+
 # (case, index alternatives, tables never scanned in full, statement)
 CLUSTER_CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     (
@@ -233,11 +268,17 @@ CLUSTER_CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ),
     (
         'clusters of a category by size',
-        'pk_cluster_memberships|ix_cluster_memberships_score|ix_cluster_memberships_cluster',
-        # the count reads every member of the run once (the run is the unit of the answer): the run is
-        # read by its key prefix and its items hashed; neither table is read beyond the run
-        ('cluster_memberships',),
+        'pk_sum_cluster_class|sum_cluster_class_pkey',
+        # the sizes are the kept summary of the run (one row per cluster and class) plus the deltas
+        # not yet compacted, read by their partition key; no member of the run is read
+        ('sum_cluster_class', 'sum_deltas', 'cluster_memberships', 'item_state'),
         _psycopg(cluster_reads._COUNTS),
+    ),
+    (
+        'the live items of a category',
+        'pk_sum_items|sum_items_pkey',
+        ('sum_items', 'sum_deltas', 'item_state'),
+        _psycopg(cluster_reads._CATEGORY_ITEMS),
     ),
     (
         'the cluster of a display number',

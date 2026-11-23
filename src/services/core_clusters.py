@@ -4,8 +4,9 @@
 :mod:`src.domain.object_classes`); a cluster of the index is a cluster of the serving run that
 holds at least one of them, and ``cluster_id`` is the cluster's display number in that run. A run
 is served only in the primary item space of ``OP_CORE_ENCODER`` (the encoder rule), so a run made
-in the other encoder's space answers as "no run yet". Every figure is measured on the run's rows;
-nothing is estimated and nothing is padded with a default.
+in the other encoder's space answers as "no run yet". Cluster sizes are read from the kept cluster
+summaries (``sum_cluster_class_now``), which count the live members of a cluster: not excluded and not
+held out, as every cluster card does. Nothing is estimated and nothing is padded with a default.
 """
 
 from __future__ import annotations
@@ -50,16 +51,17 @@ class IndexScope:
     run: reads.ServingRun | None
     class_ids: list[int]
     category_items: int
+    """Live items (not excluded, not held out) of the category, the base of ``unplaced``."""
 
 
 @dataclass(frozen=True)
 class ClusterStats:
     run: reads.ServingRun
     sizes: list[tuple[int, int]]
-    """``(display_no, items)`` largest first, at most :data:`COUNT_CAP` clusters."""
+    """``(display_no, live items)`` largest first, at most :data:`COUNT_CAP` clusters."""
     in_clusters: int
     unplaced: int
-    """Items of the category the run holds no cluster for (never placed, or left unclustered)."""
+    """Live items of the category the run holds no cluster for (never placed, or left unclustered)."""
 
 
 @dataclass(frozen=True)
@@ -78,18 +80,19 @@ async def _scope(session: AsyncSession, index: str) -> IndexScope:
     async with project_tx(session, project):
         run = await reads.serving_run(session, project, space.vector_field)
         class_ids = await photo_reads.class_ids_of(session, project, names)
-        by_class = await photo_reads.item_counts_by_class(session, project)
-    return IndexScope(run, class_ids, sum(by_class.get(n, 0) for n in names))
+        items = await reads.category_items(session, project, class_ids)
+    return IndexScope(run, class_ids, items)
 
 
 async def _stats(session: AsyncSession, scope: IndexScope) -> ClusterStats | None:
-    if scope.run is None or not scope.class_ids:
+    if scope.run is None or scope.run.filling or not scope.class_ids:
+        # a run still being counted has no sizes yet; a partial number would read as a real one
         return None
     async with project_tx(session, current_project_id()):
         counts = await reads.category_counts(
             session, scope.run.partition_id, scope.class_ids, COUNT_CAP
         )
-    sizes = [(no, n) for no, n in counts.items() if no is not None]
+    sizes = list(counts.items())
     in_clusters = sum(n for _, n in sizes)
     return ClusterStats(scope.run, sizes, in_clusters, max(0, scope.category_items - in_clusters))
 
