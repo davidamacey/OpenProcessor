@@ -22,6 +22,8 @@ rows of the old global index). This revision removes what is left:
   policy of every table that carried it (``ALTER POLICY``), the NULL branch from ``op_scope_allows``,
   the ``core`` case from ``op_scope_project`` (a stray ``op.scope = 'core'`` now fails closed like any
   unknown scope), the dead default-calibration read policy, and the function ``op_scope_is_core``;
+* ``class_registries.migrated_from`` loses the value ``opensearch_registry_doc`` (no code writes it; a row that
+  held it is set to NULL, the check keeps ``class_registry_file``);
 * the erasure subjects ``faces_all`` and ``text_all`` (ruling M9: the CLI purges of all faces and all
   text run on the erasure runner) join the closed list of ``erasure_jobs.subject_kind``.
 
@@ -158,7 +160,19 @@ def _set_subjects(values: tuple[str, ...]) -> None:
     )
 
 
+def _set_migrated_from(values: str) -> None:
+    op.execute('ALTER TABLE class_registries DROP CONSTRAINT ck_class_registries_migrated_from')
+    op.execute(
+        'ALTER TABLE class_registries ADD CONSTRAINT ck_class_registries_migrated_from '
+        f'CHECK (migrated_from IN ({values}))'
+    )
+
+
 def upgrade() -> None:
+    op.execute(
+        "UPDATE class_registries SET migrated_from = NULL WHERE migrated_from = 'opensearch_registry_doc'"
+    )
+    _set_migrated_from("'class_registry_file'")
     for table in _TRIGGERED:
         op.execute(f'ALTER TABLE {table} DISABLE TRIGGER USER')
     for table in _WIPE:
@@ -181,6 +195,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    _set_migrated_from("'class_registry_file', 'opensearch_registry_doc'")
     _set_subjects(_SUBJECTS_BEFORE)
     _restore_core_scope()
     _set_policies(_WITH_CORE)
