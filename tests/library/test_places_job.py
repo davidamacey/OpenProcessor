@@ -234,3 +234,13 @@ def test_a_malformed_data_file_is_refused_before_anything_is_written(
     with pytest.raises(places_load.PlaceDataError, match='19'):
         asyncio.run(places_load.load(tmp_path))
     assert w.sql('SELECT count(*) FROM geo_places') == [(len(TOWNS),)]
+
+
+def test_the_bench_lookup_names_the_country_the_job_would(w: PeopleWorld) -> None:
+    import psycopg
+
+    from scripts.bench import library_eval_places as bench
+
+    labels = [(38.7, -9.1, 'PT'), (48.9, 2.4, 'FR'), (30.0, -40.0, 'PT')]
+    with psycopg.connect(w.pg.conninfo('super'), autocommit=True) as conn:
+        assert bench.lookup(conn, labels) == ['PT', 'FR', None]

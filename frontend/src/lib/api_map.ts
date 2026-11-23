@@ -1,7 +1,8 @@
 /**
  * Map wrappers: whether the project has a map, and its grid cells as GeoJSON. Import from
- * `$lib/api_map` directly; types live in `$lib/types_map`. Both routes take the shared item
- * filter (`ItemFilterQuery`).
+ * `$lib/api_map` directly; types live in `$lib/types_map`. The workspace routes take the shared
+ * item filter (`ItemFilterQuery`); a library's own routes (`{L}/map`, `{L}/map/cells`) read the
+ * position after its edits and geotags under the library filter.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type { ItemFilterQuery } from '$lib/types_itemFilter';
@@ -21,6 +22,24 @@ export function getMapCells(
 ): Promise<MapCellCollection> {
   return apiFetch<MapCellCollection>(
     `${scoped()}/map/cells${qs({ ...filter, zoom: view.zoom, bbox: view.bbox })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/map`: whether the library has a map (a position and a policy that allows it). */
+export function getLibraryMapMeta(signal?: AbortSignal): Promise<MapMeta> {
+  return apiFetch<MapMeta>(`${scoped()}/library/map`, {}, signal);
+}
+
+/** `GET {L}/map/cells`: the library's photos in grid cells at `zoom`, inside `bbox`
+ *  (`west,south,east,north`). 400 on a malformed box. */
+export function getLibraryMapCells(
+  view: MapViewQuery,
+  signal?: AbortSignal,
+): Promise<MapCellCollection> {
+  return apiFetch<MapCellCollection>(
+    `${scoped()}/library/map/cells${qs({ zoom: view.zoom, bbox: view.bbox })}`,
     {},
     signal,
   );

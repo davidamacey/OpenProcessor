@@ -40,6 +40,8 @@ SERVED = {
     'archived': ('bool', ('is',)),
     'has_location': ('bool', ('is',)),
     'pick': ('string_list', ('in',)),
+    'place': ('string_list', ('contains_any', 'contains_none')),
+    'text': ('text', ('matches',)),
 }
 
 
@@ -48,6 +50,8 @@ def _value(row: RuleFieldSpecRow) -> Any:
         return [row.choices[0]]
     if row.field == 'year':
         return ['2019']
+    if row.field == 'place':
+        return ['country:PT']
     return SAMPLES[row.value_kind]
 
 

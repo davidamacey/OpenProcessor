@@ -52,7 +52,7 @@ def _built(project: Any, **f: Any) -> query.BuiltList:
 
 def _nearest(_project: Any) -> Statement:
     n = 50
-    return str(library_places._NEAREST), {
+    return str(library_places.NEAREST), {
         'keys': list(range(1, n + 1)),
         'lats': [-80.0 + 3.1 * i for i in range(n)],
         'lons': [-170.0 + 6.5 * i for i in range(n)],

@@ -1,0 +1,1 @@
+tests/domain/test_library_filter_registry.py::test_place_text_and_people_are_registered_refusals	gone: the place and text families are served now; the people refusal stays in test_people_are_registered_refusals (lane L-A6)

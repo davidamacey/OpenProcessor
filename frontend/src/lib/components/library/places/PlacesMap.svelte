@@ -13,7 +13,7 @@
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { apiErrorText } from '$lib/api_errors';
-  import { getMapCells } from '$lib/api_map';
+  import { getLibraryMapCells } from '$lib/api_map';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
   import { MapMetaStore } from '$lib/library/mapMetaStore.svelte';
@@ -32,7 +32,7 @@
     cellsCtrl?.abort();
     const ctrl = (cellsCtrl = new AbortController());
     try {
-      const got = await getMapCells(view, {}, ctrl.signal);
+      const got = await getLibraryMapCells(view, ctrl.signal);
       if (ctrl.signal.aborted) return;
       cells = got;
       cellsError = null;

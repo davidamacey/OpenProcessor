@@ -38,7 +38,7 @@ _PENDING = text(
 _POSITIONS = text(
     'SELECT photo_key, lat, lon FROM photo_state WHERE photo_key = ANY(:keys) AND lat IS NOT NULL'
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
-_NEAREST = text(
+NEAREST = text(
     f"""
     SELECT t.photo_key, g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin2_name, g.km
     FROM unnest(:keys, :lats, :lons) AS t(photo_key, lat, lon)
@@ -131,7 +131,7 @@ async def nearest_places(
         return {}
     keys = sorted(located)
     rows = await session.execute(
-        _NEAREST,
+        NEAREST,
         {
             'keys': keys,
             'lats': [located[k][0] for k in keys],

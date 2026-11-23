@@ -222,6 +222,8 @@ async def test_not_of_each_condition_keeps_every_other_photo(world: dict[str, An
         'archived': ('is', False),
         'has_location': ('is', True),
         'pick': ('in', ['none']),
+        'place': ('contains_any', ['country:DE']),
+        'text': ('matches', 'harbour'),
     }
     assert set(samples) == set(rule_fields())
     for field, (op, value) in samples.items():

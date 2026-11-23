@@ -553,6 +553,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
+  // A spread of the library filter and the search terms (`SearchQuery`).
+  'lib/api_libraryPlaces.ts GET /library/search',
 ]);
 const unresolvedSeen = new Set<string>();
 

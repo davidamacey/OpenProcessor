@@ -40,13 +40,11 @@ def test_no_rule_field_is_served_twice() -> None:
 @pytest.mark.parametrize(
     ('field', 'value'),
     [
-        ('place', ['country:PT']),
-        ('text', 'harbour'),
         ('person', ['5d0b8a0e1c0e4f7e8d3a0a4c9a2b7e11']),
         ('person_any', ['5d0b8a0e1c0e4f7e8d3a0a4c9a2b7e11']),
     ],
 )
-def test_place_text_and_people_are_registered_refusals(field: str, value: object) -> None:
+def test_people_are_registered_refusals(field: str, value: object) -> None:
     wire = LibraryFilter(**{field: value})
     with pytest.raises(FilterNotMovedError) as refused:
         build(SCOPE, ListSpec(spec_of(wire)))
