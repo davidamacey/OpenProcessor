@@ -426,6 +426,15 @@ class _Now:
             return True
         return person in self.alive and rules.chain_end(person, self.merged) not in self.closed
 
+    def on_stored(self, person: int, stored: set[int]) -> int:
+        """The person to write a face's edge to: the person its stored edge names when that
+        person's chain ends at ``person`` (a merged-away person keeps its faces' edges, so a merge
+        withdrawn later gives them back), else ``person``."""
+        if person in stored:
+            return person
+        same = sorted(k for k in stored if rules.chain_end(k, self.merged) == person)
+        return same[0] if same else person
+
     def frozen(self, person: int | None, state: str) -> bool:
         """Whether a face is its forgetting person's: left exactly as it is."""
         return (
@@ -459,7 +468,9 @@ async def write_chunk(
     The plan is minutes old by the last chunk, so the chunk re-reads, under the lock lane ER-a's
     erasure also takes, the persons that still exist and those whose forget is running: a face of
     a forgetting person is not touched, and no edge goes to a forgetting or deleted person (its
-    face stays unassigned until the next run)."""
+    face stays unassigned until the next run). A face's edge stays on the person it names when
+    that person's merge chain now ends at the planned person, so undoing a merge after a run
+    still gives the person its faces back."""
     await repo.lock_person_assign(session, lock_key, wait=True)
     now = await _now(session, project)
     locked = await lock_faces(session, [f.face_key for f in chunk])
@@ -472,8 +483,14 @@ async def write_chunk(
             session, project, PERSON, None, {'analyser_id': analysers.by_name['face_grouping']}
         )
         plan.keys[slot] = made.entity_key
+    stored = await repo.edge_persons(session, project, faces, repo.OWNED)
     writes = [
-        repo.EdgeWrite(e.face_key, _key(plan, e.slot), analysers.by_name[e.analyser], e.weight)
+        repo.EdgeWrite(
+            e.face_key,
+            now.on_stored(_key(plan, e.slot), stored.get(e.face_key, set())),
+            analysers.by_name[e.analyser],
+            e.weight,
+        )
         for e in planned
     ]
     changed = await repo.replace_face_edges(session, project, faces, repo.OWNED, writes)

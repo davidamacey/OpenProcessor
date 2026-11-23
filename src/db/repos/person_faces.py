@@ -130,6 +130,13 @@ WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:fac
     bindparam('keep_person', type_=_KEYS),
     bindparam('keep_analyser', type_=ARRAY(Integer())),
 )
+# The people service's edges of some faces, with the person each names (ix_entity_edges_subject).
+_EDGES_OF_FACES = text(
+    """SELECT e.subject_key, e.entity_key FROM entity_edges e
+JOIN analysers a ON a.analyser_id = e.analyser_id
+WHERE e.project_id = :p AND e.subject_kind = 'face' AND e.subject_key = ANY(:faces)
+  AND a.kind = 'face_grouping' AND a.name = ANY(:names)"""
+).bindparams(bindparam('faces', type_=_KEYS), bindparam('names', type_=ARRAY(Text())))
 # The open face_grouping rows (ix_analysis_ledger_open: project, kind, photo; state <> 'done').
 _PENDING = text(
     "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
@@ -230,6 +237,21 @@ async def prototypes(session: AsyncSession, project: uuid.UUID) -> list[Prototyp
     return [
         Prototype(r.subject_key, r.entity_key, r.person_entity_key, r.person_state) for r in rows
     ]
+
+
+async def edge_persons(
+    session: AsyncSession, project: uuid.UUID, face_keys: Sequence[int], names: Sequence[str]
+) -> dict[int, set[int]]:
+    """The persons the faces' edges of analysers ``names`` name, as stored (not chain ends)."""
+    if not face_keys:
+        return {}
+    rows = await session.execute(
+        _EDGES_OF_FACES, {'p': project, 'faces': sorted(face_keys), 'names': list(names)}
+    )
+    out: dict[int, set[int]] = {}
+    for r in rows:
+        out.setdefault(r.subject_key, set()).add(r.entity_key)
+    return out
 
 
 async def replace_face_edges(

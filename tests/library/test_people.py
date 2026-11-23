@@ -525,3 +525,30 @@ def test_a_library_past_the_face_bound_fails_before_any_vector_is_read(
     with pytest.raises(graph.TooManyFacesError) as raised:
         w.run(lambda s: _decisions_and_world(w, s))
     assert raised.value.code == 'too_many_faces'
+
+
+@pytest.mark.db
+def test_a_merge_reverted_after_a_run_gives_the_person_its_faces_back(
+    people_world: PeopleWorld,
+) -> None:
+    # a run reads chains from the current state and keeps each face's edge on the person it names,
+    # so withdrawing the merge refolds the faces to their own person
+    w = people_world
+    ada, bea = w.person(), w.person()
+    w.name(ada, 'Ada')
+    w.name(bea, 'Bea')
+    of_ada = put_faces(w, [(look(0), n) for n in (1, 2, 3)])
+    of_bea = put_faces(w, [(look(1), n) for n in (4, 5, 6)])
+    for face in of_ada:
+        w.assign(face, ada)
+    for face in of_bea:
+        w.assign(face, bea)
+    w.merge(ada, bea)
+    w.fold(of_ada)
+    plan, analysers = w.run(lambda s: _plan(w, s))
+    _write(w, plan, analysers)
+    assert [w.state(f) for f in of_ada] == [(bea, 'assigned')] * 3
+    w.sql('UPDATE entity_state SET merged_into = NULL WHERE entity_key = %s', ada)
+    w.fold(of_ada)
+    assert [w.state(f) for f in of_ada] == [(ada, 'assigned')] * 3
+    assert [w.state(f) for f in of_bea] == [(bea, 'assigned')] * 3
