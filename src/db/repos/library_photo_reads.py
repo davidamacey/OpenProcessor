@@ -130,6 +130,10 @@ FILES_SQL = text(
     'AND project_id = :project ORDER BY role, storage_key'
 )
 
+ROLE_FILES_SQL = text(
+    'SELECT storage_key FROM photo_files WHERE photo_key = :key AND project_id = :project '
+    'AND role = :role ORDER BY storage_key'
+)
 MERGE_CHAIN_MAX = 16
 """How many ``merged_into`` hops are followed; the writer refuses a cycle, this bounds a damaged one."""
 
@@ -281,3 +285,13 @@ async def photo_member_files(
     (``photo_files`` primary key)."""
     rows = await session.execute(FILES_SQL, {'key': photo_key, 'project': project_id})
     return [(r.role, r.storage_key) for r in rows]
+
+
+async def role_file_keys(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int, role: str
+) -> list[str]:
+    """The storage keys of the photo's files of one role in key order (``photo_files`` primary key)."""
+    rows = await session.execute(
+        ROLE_FILES_SQL, {'key': photo_key, 'project': project_id, 'role': role}
+    )
+    return [r.storage_key for r in rows]

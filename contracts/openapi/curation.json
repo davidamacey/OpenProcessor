@@ -63062,6 +63062,128 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/photos/{image_id}/files/{role}": {
+      "get": {
+        "description": "One other file of the photo's bundle (motion clip, edited copy, recipe, raw file or sidecar),\nas stored. 404 when the photo has no such file, `source_missing` when the file is gone.",
+        "operationId": "get_member_file_curation_projects__project__library_photos__image_id__files__role__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "role",
+            "required": true,
+            "schema": {
+              "enum": [
+                "motion",
+                "edited",
+                "recipe",
+                "raw",
+                "sidecar"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Which file of the role, in storage-key order.",
+            "in": "query",
+            "name": "n",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Which file of the role, in storage-key order.",
+              "maximum": 999,
+              "minimum": 0,
+              "title": "N",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Member File",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{image_id}/preview": {
+      "get": {
+        "description": "The photo as a JPEG at most 1600 px long, written once on its first view and kept. No\ndatabase session is open while the image engine works; a busy engine answers 503 with\n`Retry-After`, a photo whose original is gone the typed `source_missing` 404.",
+        "operationId": "get_photo_preview_curation_projects__project__library_photos__image_id__preview_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Preview",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
     "/curation/projects/{project}/location_policy": {
       "get": {
         "description": "The project's location policy and the settings revision to send back on a change.",

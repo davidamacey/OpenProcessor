@@ -13,15 +13,18 @@ import asyncio
 import json
 import uuid
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import psycopg
+from integration.ingest_fakes import jpeg_bytes
 
 from src.domain.wire_ids import to_wire
 
 
 LIBRARY_SLUG = 'shelf'
 LIBRARY_PHOTOS = 3
+EDITED_NAME = 'IMG_E0.jpg'
 
 
 @dataclass(frozen=True)
@@ -67,10 +70,15 @@ async def _photos(project: uuid.UUID) -> list[int]:
     from src.db.repos.photos import NewPhoto, insert_photos
     from src.db.session import async_session_factory, project_tx
 
+    folder = Path(os.environ['OP_SOURCE_ROOT']) / LIBRARY_SLUG
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(LIBRARY_PHOTOS):
+        (folder / f'{i}.jpg').write_bytes(jpeg_bytes(i))
+    (folder / EDITED_NAME).write_bytes(jpeg_bytes(99))
     new = [
         NewPhoto(
-            uuid.uuid4().hex, os.urandom(16), os.urandom(32), f'shelf/{i}.jpg', 10, 4, 3, 1, 'gpu',
-            'upload',
+            uuid.uuid4().hex, os.urandom(16), os.urandom(32),
+            f'source/source_root/{LIBRARY_SLUG}/{i}.jpg', 10, 300, 200, 1, 'gpu', 'upload',
         )
         for i in range(LIBRARY_PHOTOS)
     ]  # fmt: skip
@@ -92,6 +100,11 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             "UPDATE photo_state SET taken_local = TIMESTAMP '2019-06-14 18:22:05' + photo_key * "
             "interval '1 hour', lat = 38.7, lon = -9.1 WHERE photo_key = ANY(%s)",
             (keys[:-1],),
+        )
+        conn.execute(
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+            "SELECT photo_key, project_id, 'edited', %s, 1 FROM photos WHERE photo_key = %s",
+            (f'source/source_root/{LIBRARY_SLUG}/{EDITED_NAME}', keys[0]),
         )
         album_key, album_id = conn.execute(
             "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') "

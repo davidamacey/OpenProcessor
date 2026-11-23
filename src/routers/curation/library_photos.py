@@ -2,6 +2,8 @@
 
 - ``GET {L}``                           the library summary (counts equal to the lists they open)
 - ``GET {L}/photos/{image_id}``         one photo with its provenance
+- ``GET {L}/photos/{image_id}/preview`` the 1600 px picture, rendered on its first view
+- ``GET {L}/photos/{image_id}/files/{role}``  one member file of the photo's bundle
 
 ``{L}`` is ``/library`` under the bound project; every route refuses a workspace project
 (``require_library``).
@@ -9,15 +11,22 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException
+import asyncio
+from typing import Annotated
+
+from fastapi import Depends, HTTPException, Query, Response
+from fastapi.responses import FileResponse
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter.scope import FilterScope
-from src.db.session import project_tx
+from src.db.session import async_session_factory, project_tx
 from src.routers.curation._common import router
-from src.schemas.curation.library_organise import LibrarySummary, PhotoDetail
-from src.services.curation.image_serving import find_photo
+from src.routers.curation._derived_send import send_derived, source_missing
+from src.schemas.curation.library_organise import FileRole, LibrarySummary, PhotoDetail
+from src.services.curation.derived_files import rendition_store_key
+from src.services.curation.image_serving import derived_photo, find_photo
+from src.services.library.member_files import find_member_file
 from src.services.library.photo_detail import read_photo_detail
 from src.services.library.query import library_scope
 from src.services.library.scope import require_library
@@ -25,6 +34,10 @@ from src.services.library.summary import library_summary
 
 
 _LIBRARY = [Depends(require_library)]
+PREVIEW_SIDE = 1600
+# A derived file is written only when its key is missing (derived_files.rendition_store_key) and the
+# key names the content-derived image id (derived_keys), so the bytes at a URL never change.
+_PREVIEW_HEADERS = {'Cache-Control': 'public, max-age=31536000, immutable'}
 
 
 @router.get('/library', response_model=LibrarySummary, dependencies=_LIBRARY, tags=['Library'])
@@ -57,3 +70,54 @@ async def get_photo_detail(image_id: str, session: DbSessionDep) -> PhotoDetail:
     if detail is None:
         raise HTTPException(status_code=404, detail=f'image not found: {image_id}')
     return detail
+
+
+@router.get(
+    '/library/photos/{image_id}/preview',
+    response_class=Response,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_photo_preview(image_id: str) -> Response:
+    """The photo as a JPEG at most 1600 px long, written once on its first view and kept. No
+    database session is open while the image engine works; a busy engine answers 503 with
+    `Retry-After`, a photo whose original is gone the typed `source_missing` 404."""
+    async with async_session_factory()() as session:
+        found = await find_photo(session, current_project_id(), image_id)
+    photo = derived_photo(found)
+    return await send_derived(
+        rendition_store_key(photo, PREVIEW_SIDE),
+        photo.image_path,
+        _PREVIEW_HEADERS,
+        'preview render failed',
+    )
+
+
+@router.get(
+    '/library/photos/{image_id}/files/{role}',
+    response_class=Response,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_member_file(
+    image_id: str,
+    role: FileRole,
+    n: Annotated[
+        int, Query(ge=0, le=999, description='Which file of the role, in storage-key order.')
+    ] = 0,
+) -> Response:
+    """One other file of the photo's bundle (motion clip, edited copy, recipe, raw file or sidecar),
+    as stored. 404 when the photo has no such file, `source_missing` when the file is gone."""
+    project = current_project_id()
+    async with async_session_factory()() as session:
+        found = await find_photo(session, project, image_id)
+        async with project_tx(session, project):
+            member = await find_member_file(session, project, found.photo_key, role, n)
+    if not await asyncio.to_thread(member.path.is_file):
+        raise source_missing(str(member.path))
+    return FileResponse(
+        member.path,
+        media_type=member.media_type,
+        filename=member.display_name,
+        content_disposition_type='inline',
+    )
