@@ -195,7 +195,9 @@ def _even(value: float) -> int:
     return max(2, 2 * round(value / 2))
 
 
-def _transcode_size(facts: VideoFacts) -> tuple[int, int] | None:
+def transcode_size(facts: VideoFacts) -> tuple[int, int] | None:
+    """The size the transcode writes, and the probe asks about: the display size with the shorter
+    side at most :data:`TRANSCODE_MAX_LINES`, even-rounded; ``None`` when the size is unknown."""
     size = display_size(facts)
     if size is None:
         return None
@@ -208,7 +210,7 @@ def _transcode_size(facts: VideoFacts) -> tuple[int, int] | None:
 
 
 def _transcode(facts: VideoFacts) -> ProbeSpec:
-    size = _transcode_size(facts)
+    size = transcode_size(facts)
     video = None
     if size is not None:
         video = ProbeVideoSpec(

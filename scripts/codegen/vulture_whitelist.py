@@ -245,19 +245,11 @@ _.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a
 _.SendToProjectResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectJobResult  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
-_.PlaybackQuery  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.PlaybackRequest  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.PlaybackPlan  # src/schemas/curation/library_video.py wire model of a route: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
 _.timeline_deltas  # src/domain/tallies.py the kind 11 rows of one photo_state write: first caller lane GF (chapter 4); entry removed by that lane
 _.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: first caller lane GF (chapter 4); entry removed by that lane
-_.hls_file  # src/domain/video_keys.py a file of an HLS folder: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.live_capable  # src/db/repos/worker_liveness.py a fresh row whose capability is true: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.prepare  # src/services/library/video/lifecycle.py start or join a prepared version: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.record_play  # src/services/library/video/lifecycle.py record a play: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.view  # src/services/library/video/lifecycle.py the state of one mode of one video: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.run_gallery_act  # src/services/record/human.py bulk library act: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.run_gallery_one  # src/services/record/human.py one-subject library act: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.undo_gallery_operation  # src/services/record/human.py undo of a library operation: first caller lane L-A1 (chapter 4); entry removed by that lane

@@ -29787,6 +29787,166 @@
         "title": "PlaceWire",
         "type": "object"
       },
+      "PlaybackPlan": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "can_retry": false,
+            "duration_s": 245.3,
+            "media": "video",
+            "mime": "video/mp4",
+            "mode": "remux",
+            "note": "Preparing this video for your browser.",
+            "retry_after_s": 2,
+            "state": "preparing",
+            "url": "/curation/projects/demo/library/videos/8c1d2f4e-6a3b-4e57-9b0c-2d7e5f1a4c33/remux"
+          }
+        ],
+        "properties": {
+          "can_retry": {
+            "description": "A failed preparation may be asked again now.",
+            "title": "Can Retry",
+            "type": "boolean"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "enum": [
+                  "video",
+                  "hls"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Which media element to mount.",
+            "title": "Media"
+          },
+          "mime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mime"
+          },
+          "mode": {
+            "enum": [
+              "direct",
+              "remux",
+              "transcode",
+              "none"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "note": {
+            "description": "The served sentence for the state.",
+            "title": "Note",
+            "type": "string"
+          },
+          "ready_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Seconds ready while preparing, read from the playlist.",
+            "title": "Ready S"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Poll interval while preparing.",
+            "title": "Retry After S"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "not_started",
+              "preparing",
+              "failed",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          }
+        },
+        "required": [
+          "mode",
+          "state",
+          "media",
+          "url",
+          "mime",
+          "ready_s",
+          "duration_s",
+          "retry_after_s",
+          "can_retry",
+          "note"
+        ],
+        "title": "PlaybackPlan",
+        "type": "object"
+      },
+      "PlaybackRequest": {
+        "additionalProperties": false,
+        "description": "``POST .../playback``: start or join the preparation of one mode.",
+        "examples": [
+          {
+            "mode": "remux"
+          }
+        ],
+        "properties": {
+          "mode": {
+            "enum": [
+              "remux",
+              "transcode"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "PlaybackRequest",
+        "type": "object"
+      },
       "PolicyPreviewClass": {
         "properties": {
           "name": {
@@ -72733,6 +72893,307 @@
           }
         },
         "summary": "Get Video File Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/hls/index.m3u8": {
+      "get": {
+        "description": "The HLS playlist: every segment listed from the first second, `#EXT-X-ENDLIST` at the end, so a\nplayer plays it from 0 with the true duration. 404 until the job has written it.",
+        "operationId": "get_video_hls_playlist_route_curation_projects__project__library_videos__video_id__hls_index_m3u8_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Hls Playlist Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/hls/{name}": {
+      "get": {
+        "description": "`init.mp4` or one `seg_NNNNN.m4s`. A part the job has not written yet answers 503 with\n`Retry-After` while the job is alive (a player retries a 5xx) and 404 once it is not; any other\nname is 404.",
+        "operationId": "get_video_hls_file_route_curation_projects__project__library_videos__video_id__hls__name__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Hls File Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/playback": {
+      "get": {
+        "description": "How to play this video for what the browser said it can play: the original as it is, a remux,\nor an HLS version made on the server's graphics card, with the state of that version and a served\nsentence. Writes nothing. 404 for an id this library does not hold.",
+        "operationId": "get_playback_route_curation_projects__project__library_videos__video_id__playback_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The probe keys the browser said yes to.",
+            "in": "query",
+            "name": "supported",
+            "required": true,
+            "schema": {
+              "description": "The probe keys the browser said yes to.",
+              "items": {
+                "enum": [
+                  "original",
+                  "remux",
+                  "transcode"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Supported",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Keys that gave no picture: an error, or a width of 0 after the metadata.",
+            "in": "query",
+            "name": "failed",
+            "required": false,
+            "schema": {
+              "description": "Keys that gave no picture: an error, or a width of 0 after the metadata.",
+              "items": {
+                "enum": [
+                  "original",
+                  "remux",
+                  "transcode"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Failed",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Playback Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      },
+      "post": {
+        "description": "Start the preparation of `remux` or `transcode`, or join the one that is running (a repeat\nstarts nothing new), and record that the video is being played so the cache keeps it. A mode the\nrules refuse answers the `none` plan and starts nothing. 404 for an id this library does not hold.",
+        "operationId": "post_playback_route_curation_projects__project__library_videos__video_id__playback_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlaybackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Playback Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos/{video_id}/remux": {
+      "get": {
+        "description": "The remuxed MP4 (the video stream copied into a file a browser opens), with byte ranges as the\noriginal's file route. 404 until the version is ready.",
+        "operationId": "get_video_remux_route_curation_projects__project__library_videos__video_id__remux_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "video_id",
+            "required": true,
+            "schema": {
+              "title": "Video Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Video Remux Route",
         "tags": [
           "Curation",
           "Library tracks"
