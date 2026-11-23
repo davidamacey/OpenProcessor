@@ -14,10 +14,10 @@ and builds the library scope once.
 
 from __future__ import annotations
 
-import dataclasses
 import datetime as dt
 import hashlib
 import json
+from dataclasses import replace as with_fields
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
@@ -103,7 +103,7 @@ def _smart_album(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
     if f.smart_album not in (None, arg):
         msg = 'context: the filter names another smart album'
         raise ValueError(msg)
-    return query.ListSpec(dataclasses.replace(f, smart_album=arg))
+    return query.ListSpec(with_fields(f, smart_album=arg))
 
 
 NEIGHBOUR_CONTEXTS: dict[str, Callable[[str | None, LibraryFilterSpec], query.ListSpec]] = {

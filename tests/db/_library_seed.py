@@ -9,13 +9,24 @@ time order, then ``ANALYZE``. Other lanes add their own ``_library_<lane>_seed.p
 from __future__ import annotations
 
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from _plan_seed import NEIGHBOUR_PHOTOS, ROWS, analyse, library, neighbour, photos_only
 from _storage_seed import analyser
 
 
-__all__ = ['NEIGHBOUR_PHOTOS', 'ROWS', 'geo_places', 'library_state', 'neighbour', 'seed_library']
+__all__ = [
+    'NEIGHBOUR_PHOTOS',
+    'ROWS',
+    'geo_places',
+    'library_state',
+    'neighbour',
+    'seed_library',
+    'unchecked_loading',
+    'vacuum',
+]
 
 KEYWORDS = 300
 ALBUMS = 50
@@ -39,6 +50,24 @@ _TABLES = (
     'entity_edges', 'photo_files', 'photo_provenance', 'label_operations', 'library_videos',
     'media_tracks', 'media_track_points', 'video_playables', 'photo_search',
 )  # fmt: skip
+
+
+@contextmanager
+def unchecked_loading(conn: Any) -> Iterator[None]:
+    """Load generated rows without the foreign-key and guard triggers: the rows are consistent, so
+    they have nothing to check, and a superuser session in replica mode seeded 2.5 times faster."""
+    conn.execute('SET session_replication_role = replica')
+    try:
+        yield
+    finally:
+        conn.execute('RESET session_replication_role')
+
+
+def vacuum(conn: Any, *tables: str) -> None:
+    """``VACUUM ANALYZE``: a plan that needs an index-only scan needs the visibility map too, and
+    autovacuum sets it on its own schedule, so a fast seed would otherwise race it."""
+    for table in tables:
+        conn.execute(f'VACUUM ANALYZE {table}')
 
 
 def library_state(conn: Any, project: uuid.UUID, rows: int = ROWS) -> None:
@@ -191,12 +220,13 @@ def seed_library(conn: Any) -> uuid.UUID:
     of the library under test."""
     from _research_seed import make_project
 
-    project = make_project(conn, f'lib-{uuid.uuid4().hex[:8]}')
-    library(conn, project)
-    library_state(conn, project)
-    other = neighbour(conn)
-    photos_only(conn, other, NEIGHBOUR_PHOTOS)
-    library_state(conn, other, 40_000)
-    geo_places(conn)
-    analyse(conn, 'photos', 'items', 'item_state')
+    with unchecked_loading(conn):
+        project = make_project(conn, f'lib-{uuid.uuid4().hex[:8]}')
+        library(conn, project)
+        library_state(conn, project)
+        other = neighbour(conn)
+        photos_only(conn, other, NEIGHBOUR_PHOTOS)
+        library_state(conn, other, 40_000)
+        geo_places(conn)
+    vacuum(conn, 'photos', 'items', 'item_state', 'geo_places', *_TABLES)
     return project

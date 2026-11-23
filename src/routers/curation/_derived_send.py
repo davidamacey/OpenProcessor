@@ -10,7 +10,7 @@ from fastapi.responses import FileResponse
 from src.core.logging import get_logger
 from src.routers._errors import server_error
 from src.services.curation.derived_files import DerivedBusyError, DerivedRenderError, served_file
-from src.services.curation.image_serving import resolve_crop_root, source_missing_detail
+from src.services.curation.image_serving import source_missing_detail_for
 
 
 if TYPE_CHECKING:
@@ -26,9 +26,7 @@ _BUSY_DETAIL = 'the image engine is busy; retry shortly'
 
 def source_missing(image_path: str) -> HTTPException:
     """The typed ``source_missing`` 404 for a file whose original is gone."""
-    return HTTPException(
-        status_code=404, detail=source_missing_detail(resolve_crop_root(image_path), image_path)
-    )
+    return HTTPException(status_code=404, detail=source_missing_detail_for(image_path))
 
 
 async def send_derived(

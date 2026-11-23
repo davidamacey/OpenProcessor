@@ -120,6 +120,31 @@ function read(rel: string): string {
   return readFileSync(path.join(srcRoot, rel), 'utf-8');
 }
 
+/** The query keys of the library filter, as `LibraryFilter` (generated `libraryWire.ts`) sends
+ *  them: the four library reads below spread it with `qs({ ...query })`, which the scanner cannot
+ *  expand, so their overrides list the keys. A test pins this list to the generated type. */
+const LIBRARY_FILTER_KEYS = [
+  'taken_from',
+  'taken_to',
+  'on_this_day',
+  'class_name',
+  'place',
+  'geo_bbox',
+  'camera_model',
+  'lens_model',
+  'keyword',
+  'favourite',
+  'pick',
+  'album',
+  'not_in_album',
+  'has_location',
+  'text',
+  'smart_album',
+  'person',
+  'person_any',
+  'visibility',
+];
+
 /**
  * A handful of call sites compose the path from a runtime object
  * property (a slot's own declared `endpoints`/`extras.datasetExport`
@@ -225,6 +250,26 @@ const MANUAL_OVERRIDES: Array<{
     path: '/cluster/umap/rebuild',
     method: 'POST',
     queryParams: [],
+  },
+  {
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelineBuckets(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'granularity'],
+  },
+  {
+    file: 'lib/api_library.ts',
+    marker: 'export function getTimelinePhotos(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'bucket', 'cursor', 'limit', 'order'],
+  },
+  {
+    file: 'lib/api_libraryMetadata.ts',
+    marker: 'export function getPhotoNeighbours(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'context'],
+  },
+  {
+    file: 'lib/api_libraryPlaces.ts',
+    marker: 'export function getFacets(',
+    queryParams: [...LIBRARY_FILTER_KEYS, 'fields', 'limit'],
   },
 ];
 
@@ -525,23 +570,10 @@ const FRONT_ROUTES = new Set<string>(
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
 const PENDING_LIBRARY_ROUTES = new Set<string>([
-  'GET /library',
-  'GET /library/timeline/buckets',
-  'GET /library/timeline/photos',
   'POST /library/photos/annotations',
   'POST /library/photos/trash',
   'POST /library/operations/*/undo',
-  'GET /library/photos/*',
-  'GET /library/photos/*/neighbours',
-  'GET /library/media/*/metadata',
-  'POST /library/media/capture_time',
-  'POST /library/media/location',
-  'POST /library/media/text',
-  'POST /library/media/keywords',
-  'GET /library/keywords',
-  'POST /library/tracks/*/geotag',
   'POST /library/send_to_project',
-  'GET /library/metadata/report',
   'POST /library/sidecars/export',
   'GET /library/people',
   'GET /library/people/*',
@@ -556,28 +588,17 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/people/grouping/status',
   'POST /library/people/grouping/runs',
   'DELETE /library/albums/*',
-  'DELETE /library/keywords/*',
-  'DELETE /library/smart_albums/*',
   'GET /library/albums',
   'GET /library/albums/*',
-  'GET /library/rules/schema',
-  'GET /library/smart_albums',
-  'GET /library/smart_albums/*',
   'GET /library/trash',
   'PATCH /library/albums/*',
-  'PATCH /library/keywords/*',
   'POST /library/albums',
   'POST /library/albums/*/photos/remove',
-  'POST /library/keywords',
   'POST /library/photos/restore',
-  'POST /library/smart_albums',
-  'POST /library/smart_albums/preview',
   'POST /library/trash/empty',
-  'PUT /library/smart_albums/*',
   'GET /library/places',
   'GET /library/search',
   'GET /library/search/suggest',
-  'GET /library/facets',
   'GET /library/videos/*/playback',
   'POST /library/videos/*/playback',
 ]);
@@ -698,5 +719,21 @@ describe('findOperation matching', () => {
 describe('endpoint catalog: query keys the scanner cannot resolve', () => {
   it('are exactly the named UNRESOLVED_QUERY entries', () => {
     expect([...unresolvedSeen].sort()).toEqual([...UNRESOLVED_QUERY].sort());
+  });
+});
+
+describe('endpoint catalog: the library filter keys', () => {
+  it('are exactly the members of the generated LibraryFilter and NeighboursQuery types', () => {
+    const wire = readFileSync(
+      path.resolve(srcRoot, '..', '..', 'contracts', 'ts', 'libraryWire.ts'),
+      'utf-8',
+    );
+    const members = (name: string): string[] => {
+      const body =
+        new RegExp(`export interface ${name} \\{([^}]*)\\}`).exec(wire)?.[1] ?? '';
+      return [...body.matchAll(/^\s*(\w+)\??:/gm)].map((m) => m[1]);
+    };
+    expect(members('LibraryFilter')).toEqual(LIBRARY_FILTER_KEYS);
+    expect(members('NeighboursQuery')).toEqual([...LIBRARY_FILTER_KEYS, 'context']);
   });
 });

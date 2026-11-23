@@ -49,11 +49,12 @@ if TYPE_CHECKING:
 _SIGNALS: Final = ('sharpness', 'exposure', 'aesthetic', 'utility_class')
 _PERSON_STATES: Final = frozenset({'assigned', 'confirmed'})
 _SERIAL_SUFFIX: Final = 4
+_FORWARD_SLASHES: Final = str.maketrans('\\', '/')
 
 
 def stored_folder(source_identifier: str | None, storage_key: str) -> str:
     """The folder part of the name :func:`stored_file_name` shows (empty when the name has none)."""
-    return posixpath.dirname((source_identifier or storage_key).replace('\\', '/'))
+    return posixpath.dirname((source_identifier or storage_key).translate(_FORWARD_SLASHES))
 
 
 def _iso(value: Any) -> str | None:
