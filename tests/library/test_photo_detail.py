@@ -161,3 +161,29 @@ async def test_a_photo_that_vanishes_is_404(bound_library, monkeypatch: pytest.M
         await library_photos.get_photo_detail('a' * 32, SimpleNamespace())  # type: ignore[arg-type]
     assert caught.value.status_code == 404
     assert photo_detail.read_photo_detail is not None
+
+
+@pytest.mark.asyncio
+async def test_by_content_asks_the_unique_image_id_and_a_malformed_id_is_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.routers.curation.library_photos import get_photo_by_content
+
+    @asynccontextmanager
+    async def tx(*_a: Any):
+        yield
+
+    asked: list[uuid.UUID] = []
+
+    async def present(_s: Any, _p: Any, image_id: uuid.UUID) -> bool:
+        asked.append(image_id)
+        return image_id.int % 2 == 1
+
+    monkeypatch.setattr(library_photos, 'project_tx', tx)
+    monkeypatch.setattr(library_photos, 'current_project_id', uuid.uuid4)
+    monkeypatch.setattr(reads, 'image_present', present)
+    held = await get_photo_by_content(uuid.UUID(int=3).hex, SimpleNamespace())  # type: ignore[arg-type]
+    absent = await get_photo_by_content(uuid.UUID(int=4).hex, SimpleNamespace())  # type: ignore[arg-type]
+    junk = await get_photo_by_content('not-an-id', SimpleNamespace())  # type: ignore[arg-type]
+    assert (held.present, absent.present, junk.present) == (True, False, False)
+    assert asked == [uuid.UUID(int=3), uuid.UUID(int=4)]

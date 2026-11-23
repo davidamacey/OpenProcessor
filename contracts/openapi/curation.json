@@ -4869,6 +4869,32 @@
         "title": "BulkSourceWire",
         "type": "object"
       },
+      "ByContentResponse": {
+        "additionalProperties": false,
+        "description": "``GET {L}/photos/by_content/{image_id}``: is a workspace project's image in this library.",
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "present": true
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "present": {
+            "title": "Present",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "image_id",
+          "present"
+        ],
+        "title": "ByContentResponse",
+        "type": "object"
+      },
       "CampaignRunSpec": {
         "additionalProperties": false,
         "description": "One row inside a campaign payload.",
@@ -63003,6 +63029,59 @@
           }
         },
         "summary": "Get Library Summary",
+        "tags": [
+          "Curation",
+          "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/by_content/{image_id}": {
+      "get": {
+        "description": "Whether this library holds the photo with that image id. The id derives from the bytes, so a\nworkspace project's image has the same id here when this library has the same file.",
+        "operationId": "get_photo_by_content_curation_projects__project__library_photos_by_content__image_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "image_id",
+            "required": true,
+            "schema": {
+              "title": "Image Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ByContentResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo By Content",
         "tags": [
           "Curation",
           "Library"

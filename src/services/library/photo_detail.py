@@ -21,7 +21,7 @@ from src.db.repos.photo_reads import analyser_names
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.fold_photo import CORRECTED_TIME_SOURCE
 from src.domain.location_policy import apply_location_policy
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.schemas.curation.library_organise import (
     AlbumRef,
     CaptureLocationWire,
@@ -263,3 +263,13 @@ async def read_photo_detail(
         files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
         faces=faces,
     )
+
+
+async def library_holds(session: AsyncSession, project: uuid.UUID, image_id: str) -> bool:
+    """Whether the library holds the photo with this content-derived id (the session is inside its
+    ``project_tx``); an id that is not a wire id names no photo."""
+    try:
+        wanted = to_uuid(image_id)
+    except WireIdError:
+        return False
+    return await reads.image_present(session, project, wanted)

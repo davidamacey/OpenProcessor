@@ -1,6 +1,7 @@
 """Curation router sub-module: the library's home counts and one photo's detail, preview and files.
 
 - ``GET {L}``                           the library summary (counts equal to the lists they open)
+- ``GET {L}/photos/by_content/{image_id}``  whether this library holds the photo with that content id
 - ``GET {L}/photos/{image_id}``         one photo with its provenance
 - ``GET {L}/photos/{image_id}/preview`` the 1600 px picture, rendered on its first view
 - ``GET {L}/photos/{image_id}/files/{role}``  one member file of the photo's bundle
@@ -23,11 +24,16 @@ from src.db.queries.item_filter.scope import FilterScope
 from src.db.session import async_session_factory, project_tx
 from src.routers.curation._common import router
 from src.routers.curation._derived_send import send_derived, source_missing
-from src.schemas.curation.library_organise import FileRole, LibrarySummary, PhotoDetail
+from src.schemas.curation.library_organise import (
+    ByContentResponse,
+    FileRole,
+    LibrarySummary,
+    PhotoDetail,
+)
 from src.services.curation.derived_files import rendition_store_key
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.library.member_files import find_member_file
-from src.services.library.photo_detail import read_photo_detail
+from src.services.library.photo_detail import library_holds, read_photo_detail
 from src.services.library.query import library_scope
 from src.services.library.scope import require_library
 from src.services.library.summary import library_summary
@@ -47,6 +53,21 @@ async def get_library_summary(session: DbSessionDep) -> LibrarySummary:
     project = current_project_id()
     async with project_tx(session, project):
         return await library_summary(session, FilterScope(project_id=project))
+
+
+@router.get(
+    '/library/photos/by_content/{image_id}',
+    response_model=ByContentResponse,
+    dependencies=_LIBRARY,
+    tags=['Library'],
+)
+async def get_photo_by_content(image_id: str, session: DbSessionDep) -> ByContentResponse:
+    """Whether this library holds the photo with that image id. The id derives from the bytes, so a
+    workspace project's image has the same id here when this library has the same file."""
+    project = current_project_id()
+    async with project_tx(session, project):
+        present = await library_holds(session, project, image_id)
+    return ByContentResponse(image_id=image_id, present=present)
 
 
 @router.get(

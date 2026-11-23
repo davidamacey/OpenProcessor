@@ -99,8 +99,9 @@ SIGNALS_SQL = text(
     'FROM photo_signals WHERE photo_key = :key'
 )
 TRACK_SQL = text(
-    'SELECT track_id FROM media_tracks WHERE project_id = :project '
-    'AND start_utc <= :t AND end_utc >= :t ORDER BY start_utc DESC, track_key DESC LIMIT 1'
+    'SELECT track_id FROM (SELECT track_id, end_utc FROM media_tracks WHERE project_id = :project '
+    'AND start_utc <= :t ORDER BY start_utc DESC, track_key DESC LIMIT :nearest) latest '
+    'WHERE end_utc >= :t LIMIT 1'
 )
 PLACE_SQL = text(
     'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name '
@@ -134,6 +135,13 @@ ROLE_FILES_SQL = text(
     'SELECT storage_key FROM photo_files WHERE photo_key = :key AND project_id = :project '
     'AND role = :role ORDER BY storage_key'
 )
+IMAGE_PRESENT_SQL = text(
+    'SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'
+)
+
+TRACK_PROBE = 20
+"""How many of the latest-starting tracks before a time are looked at for one covering it: a bounded
+probe of ``ix_media_tracks_start`` (tracks that overlap are a handful, never thousands)."""
 MERGE_CHAIN_MAX = 16
 """How many ``merged_into`` hops are followed; the writer refuses a cycle, this bounds a damaged one."""
 
@@ -245,8 +253,11 @@ async def photo_signal_row(session: AsyncSession, photo_key: int) -> Mapping[str
 async def covering_track(
     session: AsyncSession, project_id: uuid.UUID, taken_utc: dt.datetime
 ) -> uuid.UUID | None:
-    """The newest track whose time range covers ``taken_utc``: one probe of ``ix_media_tracks_start``."""
-    result = await session.execute(TRACK_SQL, {'project': project_id, 't': taken_utc})
+    """A track whose time range covers ``taken_utc``, the latest-starting first: a bounded probe of
+    ``ix_media_tracks_start`` (:data:`TRACK_PROBE` tracks)."""
+    result = await session.execute(
+        TRACK_SQL, {'project': project_id, 't': taken_utc, 'nearest': TRACK_PROBE}
+    )
     return result.scalar_one_or_none()
 
 
@@ -295,3 +306,9 @@ async def role_file_keys(
         ROLE_FILES_SQL, {'key': photo_key, 'project': project_id, 'role': role}
     )
     return [r.storage_key for r in rows]
+
+
+async def image_present(session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID) -> bool:
+    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``)."""
+    result = await session.execute(IMAGE_PRESENT_SQL, {'project': project_id, 'image_id': image_id})
+    return result.first() is not None
