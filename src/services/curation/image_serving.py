@@ -363,3 +363,8 @@ def source_missing_detail(
         'image_path': rel_path,
         'message': message,
     }
+
+
+def source_missing_detail_for(image_path: str) -> dict[str, Any]:
+    """:func:`source_missing_detail` for ``image_path`` under the root :func:`resolve_crop_root` picks."""
+    return source_missing_detail(resolve_crop_root(image_path), image_path)
