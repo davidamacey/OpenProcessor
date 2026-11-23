@@ -4918,6 +4918,423 @@
         "title": "CancelResponse",
         "type": "object"
       },
+      "CaptureLocationWire": {
+        "additionalProperties": false,
+        "description": "A valid fix, signed decimal degrees (WGS 84).",
+        "examples": [
+          {
+            "accuracy_m": 5.0,
+            "altitude_m": 12.0,
+            "datum": "WGS-84",
+            "latitude": 38.7223,
+            "longitude": -9.1393,
+            "precision": "exact"
+          }
+        ],
+        "properties": {
+          "accuracy_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy M"
+          },
+          "altitude_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Altitude M"
+          },
+          "datum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Datum"
+          },
+          "direction_ref": {
+            "anyOf": [
+              {
+                "enum": [
+                  "T",
+                  "M"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "North of heading.",
+            "title": "Direction Ref"
+          },
+          "heading_deg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heading Deg"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          },
+          "precision": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "coarse"
+            ],
+            "title": "Precision",
+            "type": "string"
+          },
+          "speed_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Mps"
+          }
+        },
+        "required": [
+          "latitude",
+          "longitude",
+          "altitude_m",
+          "accuracy_m",
+          "heading_deg",
+          "precision",
+          "speed_mps",
+          "direction_ref",
+          "datum"
+        ],
+        "title": "CaptureLocationWire",
+        "type": "object"
+      },
+      "CaptureWire": {
+        "additionalProperties": false,
+        "description": "The wire form of ``CaptureMetadata``: when, with what and where one photo was taken.",
+        "examples": [
+          {
+            "camera_make": "Fujifilm",
+            "camera_model": "X-T3",
+            "caption": "The first one of the trip.",
+            "exif_status": "ok",
+            "focal_length_35mm": 52.0,
+            "focal_length_mm": 35.0,
+            "has_location": true,
+            "keywords_read": [
+              "food",
+              "lisbon"
+            ],
+            "lens_model": "XF35mmF2",
+            "location": {
+              "accuracy_m": 5.0,
+              "altitude_m": 12.0,
+              "datum": "WGS-84",
+              "latitude": 38.7223,
+              "longitude": -9.1393,
+              "precision": "exact"
+            },
+            "offset_minutes": 60,
+            "offset_source": "exif_offset",
+            "orientation": 1,
+            "parser": "capture@2",
+            "serial_suffix": "4821",
+            "software": "X-T3 Ver.5.10",
+            "taken_local": "2019-06-14T18:22:05",
+            "taken_utc": "2019-06-14T17:22:05",
+            "time_precision": "second",
+            "time_source": "exif_original",
+            "title": "Pastel de nata"
+          }
+        ],
+        "properties": {
+          "camera_make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Make"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Camera Model"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "exif_status": {
+            "enum": [
+              "ok",
+              "absent",
+              "malformed",
+              "unknown"
+            ],
+            "title": "Exif Status",
+            "type": "string"
+          },
+          "focal_length_35mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focal Length 35Mm"
+          },
+          "focal_length_mm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Focal Length Mm"
+          },
+          "has_location": {
+            "default": false,
+            "title": "Has Location",
+            "type": "boolean"
+          },
+          "keywords_read": {
+            "description": "Keywords in the file.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Keywords Read",
+            "type": "array"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lens Model"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureLocationWire"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Left out when the location policy forbids serving positions."
+          },
+          "offset_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Offset Minutes"
+          },
+          "offset_source": {
+            "default": "none",
+            "enum": [
+              "exif_offset",
+              "gps_utc_delta",
+              "container_offset",
+              "make_table",
+              "track_utc_delta",
+              "user",
+              "none"
+            ],
+            "title": "Offset Source",
+            "type": "string"
+          },
+          "orientation": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orientation"
+          },
+          "parser": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parser"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last four serial characters.",
+            "title": "Serial Suffix"
+          },
+          "software": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Software"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 8601, no zone: wall-clock time.",
+            "title": "Taken Local"
+          },
+          "taken_utc": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set only when an offset is known.",
+            "title": "Taken Utc"
+          },
+          "time_precision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "subsecond",
+                  "second"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time Precision"
+          },
+          "time_source": {
+            "default": "none",
+            "enum": [
+              "exif_original",
+              "exif_digitized",
+              "gps_utc",
+              "container",
+              "sidecar",
+              "user",
+              "none"
+            ],
+            "title": "Time Source",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "exif_status",
+          "parser",
+          "taken_local",
+          "taken_utc",
+          "offset_minutes",
+          "time_source",
+          "offset_source",
+          "time_precision",
+          "camera_make",
+          "camera_model",
+          "lens_model",
+          "focal_length_mm",
+          "focal_length_35mm",
+          "orientation",
+          "location",
+          "has_location",
+          "serial_suffix",
+          "software",
+          "title",
+          "caption",
+          "keywords_read"
+        ],
+        "title": "CaptureWire",
+        "type": "object"
+      },
       "ClassCount": {
         "properties": {
           "class_name": {
@@ -7793,6 +8210,9 @@
               "model_name_reserved",
               "internal_isolation_error",
               "revision_conflict",
+              "keyword_exists",
+              "keyword_has_children",
+              "location_forbidden",
               "not_found",
               "crop_not_embedded",
               "box_not_found",
@@ -20216,6 +20636,38 @@
         "title": "KeymapValidateResponse",
         "type": "object"
       },
+      "KeywordRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+            "path": "Travel/Portugal",
+            "source": "user"
+          }
+        ],
+        "properties": {
+          "keyword_id": {
+            "title": "Keyword Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "description": "Whether the file carried it or a person added it.",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword_id",
+          "path",
+          "source"
+        ],
+        "title": "KeywordRef",
+        "type": "object"
+      },
       "LabelOp": {
         "description": "One recorded bulk label or move. Class ids are never served: identity is the name.",
         "properties": {
@@ -22700,6 +23152,166 @@
           "source"
         ],
         "title": "MatrixModel",
+        "type": "object"
+      },
+      "MediaMetadata": {
+        "additionalProperties": false,
+        "description": "``GET {L}/media/{media_id}/metadata``: what the file says beside what is served.",
+        "examples": [
+          {
+            "effective": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
+            },
+            "keywords": [
+              {
+                "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+                "path": "Travel/Portugal",
+                "source": "user"
+              }
+            ],
+            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "overrides": [
+              {
+                "field": "taken_local",
+                "op_id": "op-7",
+                "value": "2019-06-14T18:22:05"
+              }
+            ],
+            "read": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "caption": "The first one of the trip.",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "keywords_read": [
+                "food",
+                "lisbon"
+              ],
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "datum": "WGS-84",
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "serial_suffix": "4821",
+              "software": "X-T3 Ver.5.10",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original",
+              "title": "Pastel de nata"
+            }
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/CaptureWire"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordRef"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/OverrideRow"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "read": {
+            "$ref": "#/components/schemas/CaptureWire"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "media_id",
+          "read",
+          "effective",
+          "overrides",
+          "title",
+          "caption",
+          "keywords",
+          "track_id"
+        ],
+        "title": "MediaMetadata",
         "type": "object"
       },
       "MethodAxis": {
@@ -25633,6 +26245,48 @@
           "gate_reasons"
         ],
         "title": "OpenVocabVocabulary",
+        "type": "object"
+      },
+      "OverrideRow": {
+        "additionalProperties": false,
+        "description": "One value a person set over what the file says.",
+        "examples": [
+          {
+            "field": "taken_local",
+            "op_id": "op-7",
+            "value": "2019-06-14T18:22:05"
+          }
+        ],
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "op_id"
+        ],
+        "title": "OverrideRow",
         "type": "object"
       },
       "PackTestCropResult": {
@@ -61743,6 +62397,59 @@
         "summary": "Undo Op",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/media/{media_id}/metadata": {
+      "get": {
+        "description": "The photo's file values, served values, the corrections over them, title, caption and\nkeywords. 404 for a photo of another project or one that is gone.",
+        "operationId": "get_media_metadata_curation_projects__project__library_media__media_id__metadata_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "media_id",
+            "required": true,
+            "schema": {
+              "title": "Media Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaMetadata"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Media Metadata",
+        "tags": [
+          "Curation",
+          "Library metadata"
         ]
       }
     },

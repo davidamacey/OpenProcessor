@@ -29,6 +29,7 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/near_dup_profiles',
     '/embedding',
     '/location_policy',
+    '/library/media',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

@@ -311,3 +311,6 @@ _.entity_hidden  # src/domain/claim_builders_entity.py builder: first caller lan
 _.face_confirmed  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.face_rejected  # src/domain/claim_builders_face.py builder: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks: first caller lane L-M2 (chapter 4); entry removed by that lane
+_.edit_capture_time  # src/services/library/metadata/edits.py: first caller the capture_time route, lane L-M2 step 2 (chapter 4); entry removed by that step
+_.edit_location  # src/services/library/metadata/edits.py: first caller the location route, lane L-M2 step 2 (chapter 4); entry removed by that step
+_.edit_text  # src/services/library/metadata/text.py: first caller the text route, lane L-M2 step 2 (chapter 4); entry removed by that step

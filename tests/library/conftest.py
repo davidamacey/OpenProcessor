@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import replace
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -14,6 +16,9 @@ from src.config.projects import ProjectRecord, new_project_record
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+# the database-tier seeds live in tests/db
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
 
 
 @pytest.fixture

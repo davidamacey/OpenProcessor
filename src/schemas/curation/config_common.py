@@ -48,6 +48,10 @@ ErrorCode = Literal[
     'model_name_reserved',
     'internal_isolation_error',
     'revision_conflict',
+    # the library's metadata edits
+    'keyword_exists',
+    'keyword_has_children',
+    'location_forbidden',
     'not_found',
     # GET /search/similar: the source crop exists but has no stored vector.
     'crop_not_embedded',
