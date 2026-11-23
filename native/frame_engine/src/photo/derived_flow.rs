@@ -1,7 +1,9 @@
 //! The derived files of one photo inside its flow (`derived` input of the request, section 7 of
 //! the interface): the plain crop of each detected object, the variant cuts and the thumbnails
 //! are written to the store instead of answered as JPEG bytes, and the photo answers their names
-//! (`derived_names`: crops in detection order, then cuts in the order given, then thumbnails).
+//! (`derived_names`: crops in detection order, then cuts in the order given, then thumbnails),
+//! and the photo's ThumbHash placeholder (`thumbhash`, made from the same frame by the rendition
+//! job and encoded on the finish pool).
 //!
 //! The files are made by the jobs the flow already has (the crop and rendition jobs) or, for a
 //! variant cut, by [`Device::cut_jpeg`]; each is written when its job is collected, one after the
@@ -14,7 +16,7 @@ use bytes::Bytes;
 use gpu_frame::JobHandle;
 use op_storage::keys::DerivedKind;
 
-use super::clock::{CROP_COPY, CROP_JPEG};
+use super::clock::{CROP_COPY, CROP_JPEG, DERIVATIVE_RENDER};
 use super::cut::{self, Cut};
 use super::derived_files::{
     DerivedRequest, DerivedStore, WriteError, crop_name, rendition_file_name,
@@ -23,6 +25,7 @@ use super::device::{CutSpec, Device};
 use super::rounds::Work;
 use super::{PhotoFlow, Stop, engine, job_failed};
 use crate::branches::crops::CropJpeg;
+use crate::branches::derivatives::{self, Pixels};
 use crate::fault::GpuFault;
 use crate::pipeline::{Photo, Tensor};
 use crate::wire::plan::RenditionSpec;
@@ -43,6 +46,8 @@ pub(super) struct DerivedWork {
     crops: Vec<String>,
     cuts: Vec<String>,
     thumbs: Vec<String>,
+    /// The placeholder's hash; none when the photo could not give one.
+    thumbhash: Option<Vec<u8>>,
 }
 
 impl DerivedWork {
@@ -54,6 +59,7 @@ impl DerivedWork {
             crops: Vec::new(),
             cuts: Vec::new(),
             thumbs: Vec::new(),
+            thumbhash: None,
         }
     }
 
@@ -69,13 +75,15 @@ impl DerivedWork {
         }
     }
 
-    /// The answer's `derived_names`.
-    pub fn into_output(self) -> (String, Tensor) {
+    /// The answer's `derived_names`, then its `thumbhash` when the photo has one.
+    pub fn into_outputs(self) -> Vec<(String, Tensor)> {
         let names = [self.crops, self.cuts, self.thumbs].concat();
-        (
+        let mut outputs = vec![(
             DERIVED_NAMES.to_owned(),
             Tensor::Bytes(names.into_iter().map(Bytes::from).collect()),
-        )
+        )];
+        outputs.extend(self.thumbhash.map(derivatives::thumbhash_output));
+        outputs
     }
 }
 
@@ -181,6 +189,23 @@ impl<D: Device> Work<'_, D> {
             d.write(DerivedKind::Crops, &name, bytes).await?;
             d.crops.push(name);
         }
+        Ok(())
+    }
+
+    /// The hash of the placeholder's pixels, encoded on the finish pool; no pixels, or a picture
+    /// the encoder refuses, leaves the photo without a `thumbhash`.
+    pub(super) async fn encode_placeholder(&mut self, pixels: Option<Pixels>) -> Result<(), Stop> {
+        let (Some(pixels), Some(d)) = (pixels, self.derived.as_mut()) else {
+            return Ok(());
+        };
+        let job = self
+            .device
+            .host(move || derivatives::thumbhash(&pixels), &self.cancel)
+            .map_err(|e| Stop::Fail(job_failed(DERIVATIVE_RENDER, &e)))?;
+        d.thumbhash = job
+            .wait()
+            .await
+            .map_err(|e| Stop::Fail(job_failed(DERIVATIVE_RENDER, &e)))??;
         Ok(())
     }
 

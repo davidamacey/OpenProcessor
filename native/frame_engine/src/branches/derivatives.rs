@@ -8,6 +8,11 @@
 //! and stream (`gpu_frame::Encoder`, the Python engine's settings). The job starts after the
 //! round-2 model calls went out so the encodes overlap them; `derivative_jpegs` holds one JPEG
 //! per rendition in plan order, and one failed encode fails the photo, not a model call.
+//!
+//! A photo that carries `derived` also gets its ThumbHash placeholder: one more resample of the
+//! frame to at most 100 by 100 on the same stream, read back once (a few kilobytes), and encoded
+//! on the host by [`thumbhash()`]. A placeholder that cannot be made leaves the output out; it
+//! never fails the photo.
 
 use std::sync::Arc;
 
@@ -27,6 +32,10 @@ use crate::wire::plan::RenditionSpec;
 
 /// The output holding the encoded renditions (`wire.DERIVATIVE_JPEGS`).
 pub const DERIVATIVE_JPEGS: &str = "derivative_jpegs";
+/// The output holding the photo's ThumbHash placeholder (`wire.THUMBHASH`).
+pub const THUMBHASH: &str = "thumbhash";
+/// The longest side of the picture a placeholder is made from (ThumbHash's own limit).
+pub const PLACEHOLDER_SIDE: u32 = 100;
 /// The interleave kernel's CUDA source (this engine's own; the Python engine uses CuPy's copy).
 pub const INTERLEAVE_SOURCE: &str = include_str!("../../kernels/planes_to_rgb.cu");
 /// Threads per block of the interleave.
@@ -41,6 +50,15 @@ pub struct Rendition {
     pub resample: Option<Resample>,
     /// JPEG quality, 1 to 100.
     pub quality: u32,
+}
+
+/// Interleaved RGB read back from the card: `size.0 * size.1 * 3` bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pixels {
+    /// Width and height.
+    pub size: (u32, u32),
+    /// The pixels, row by row.
+    pub rgb: Vec<u8>,
 }
 
 /// `Derivatives._render`'s geometry for every rendition of a `w x h` frame, in plan order.
@@ -72,6 +90,47 @@ pub fn plan(w: u32, h: u32, specs: &[RenditionSpec]) -> Result<Vec<Rendition>, S
             })
         })
         .collect()
+}
+
+/// The placeholder's picture for a `w x h` frame: the frame scaled to at most
+/// [`PLACEHOLDER_SIDE`] on its long side, or `None` for a frame with no pixel.
+///
+/// # Errors
+/// A size past the kernels' range.
+pub fn plan_placeholder(w: u32, h: u32) -> Result<Option<Rendition>, String> {
+    if w == 0 || h == 0 {
+        return Ok(None);
+    }
+    let spec = RenditionSpec {
+        name: THUMBHASH.to_owned(),
+        side: PLACEHOLDER_SIDE,
+        quality: 0,
+        format: "jpeg".to_owned(),
+    };
+    Ok(plan(w, h, &[spec])?.pop())
+}
+
+/// The ThumbHash of `pixels` (Evan Wallace's reference encoder, opaque alpha): at most 25 bytes.
+/// `None` for a picture the encoder refuses: no pixel, a side past 100, or a wrong byte count.
+pub fn thumbhash(pixels: &Pixels) -> Option<Vec<u8>> {
+    let (w, h) = (pixels.size.0 as usize, pixels.size.1 as usize);
+    let side = PLACEHOLDER_SIDE as usize;
+    if w == 0 || h == 0 || w > side || h > side || pixels.rgb.len() != 3 * w * h {
+        return None;
+    }
+    let rgba: Vec<u8> = pixels
+        .rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2], u8::MAX])
+        .collect();
+    Some(thumbhash::rgba_to_thumb_hash(w, h, &rgba))
+}
+
+/// The output tensor of a placeholder: one hash.
+pub fn thumbhash_output(hash: Vec<u8>) -> (String, Tensor) {
+    (THUMBHASH.to_owned(), Tensor::Bytes(vec![Bytes::from(hash)]))
 }
 
 /// The rendition sides of the plan, for the frame budget (`need_bytes(header, sides)`).
@@ -159,6 +218,8 @@ pub struct RenditionJob<F> {
     pub frame: Arc<F>,
     /// What to make, in plan order.
     pub renditions: Vec<Rendition>,
+    /// The placeholder's picture, when the photo asks for one.
+    pub placeholder: Option<Rendition>,
     /// The request the job belongs to, for its stage and cancel state.
     pub request: Arc<RequestState>,
 }
@@ -167,6 +228,8 @@ pub struct RenditionJob<F> {
 pub struct Rendered {
     /// One JPEG per rendition, in plan order.
     pub jpegs: Vec<Bytes>,
+    /// The placeholder's pixels read back from the card; `None` when none was asked for or made.
+    pub placeholder: Option<Pixels>,
     /// Seconds per stage measured inside the job.
     pub stages: Stages,
 }
@@ -214,8 +277,36 @@ fn render_one(
     Ok(rgb)
 }
 
+/// The placeholder's picture, resampled on the encoder's stream and copied to the host once (the
+/// copy waits for the stream).
+fn read_placeholder(
+    t: &mut RenderTools<'_>,
+    frame: &dyn FrameRef,
+    r: &Rendition,
+    clock: &mut JobClock,
+) -> Result<Pixels, GpuFault> {
+    let wanted = 3 * r.size.0 as usize * r.size.1 as usize;
+    let stream = Arc::clone(t.encoder.stream());
+    let rgb = clock.time(DERIVATIVE_RENDER, || match &r.resample {
+        Some(resample) => {
+            let buf = render_one(t, frame, resample, wanted / 3)?;
+            Ok(stream.read_to_host(&buf)?)
+        }
+        None => Ok::<_, GpuFault>(stream.read_to_host(frame)?),
+    })?;
+    if rgb.len() != wanted {
+        return Err(GpuFault::Failed(format!(
+            "placeholder read {} bytes for a {:?} picture",
+            rgb.len(),
+            r.size
+        )));
+    }
+    Ok(Pixels { size: r.size, rgb })
+}
+
 /// Every rendition of the job, rendered and encoded one after the other on the encoder's
-/// stream; each encode returns after its stream wait.
+/// stream; each encode returns after its stream wait. The placeholder's pixels follow, when
+/// asked for: a failure of theirs other than memory or a lost context leaves them out.
 ///
 /// # Errors
 /// An allocation, launch or encode fails.
@@ -223,8 +314,9 @@ pub fn render(
     mut t: RenderTools<'_>,
     frame: &dyn FrameRef,
     renditions: &[Rendition],
+    placeholder: Option<&Rendition>,
     clock: &mut JobClock,
-) -> Result<Vec<Bytes>, GpuFault> {
+) -> Result<(Vec<Bytes>, Option<Pixels>), GpuFault> {
     let mut jpegs = Vec::with_capacity(renditions.len());
     for r in renditions {
         let pixels = r.size.0 as usize * r.size.1 as usize;
@@ -245,7 +337,16 @@ pub fn render(
             .map_err(|e| encode_fault(&e))?;
         jpegs.push(Bytes::from(jpeg));
     }
-    Ok(jpegs)
+    let pixels = match placeholder.map(|r| read_placeholder(&mut t, frame, r, clock)) {
+        Some(Ok(pixels)) => Some(pixels),
+        Some(Err(e @ (GpuFault::OutOfMemory(_) | GpuFault::ContextLost(_)))) => return Err(e),
+        Some(Err(e)) => {
+            tracing::warn!("no placeholder for this photo: {e}");
+            None
+        }
+        None => None,
+    };
+    Ok((jpegs, pixels))
 }
 
 #[cfg(test)]

@@ -54,6 +54,10 @@ def _profile(origin: tuple[str, str], name: str) -> DetectionProfile:
     )
 
 
+#: The placeholder the engine's answer carries in these tests.
+PLACEHOLDER = b'\x01\x02\x03th'
+
+
 def _service(*, later: tuple[DetectionProfile, ...] = (), mode: str = 'all') -> Any:
     async def location_policy() -> str:
         return 'drop'
@@ -88,6 +92,7 @@ def _photo(
     created: bool = True,
     frame: int | None = 6,
     image_id: str | None = None,
+    thumbhash: bytes | None = PLACEHOLDER,
 ) -> PreparedImage:
     """One decoded photo as ``prepare_image`` hands it over: the file, the engine's answer (size
     400 x 300, ``frame``, the stored key, the grid thumbnail) and its objects."""
@@ -103,7 +108,13 @@ def _photo(
         content=content,
         source='upload',
         gpu_frame=cast(
-            'Any', SimpleNamespace(frame=frame, storage_key=f'up/{seed}.jpg', grid_key='grid.jpg')
+            'Any',
+            SimpleNamespace(
+                frame=frame,
+                storage_key=f'up/{seed}.jpg',
+                grid_key='grid.jpg',
+                thumbhash=thumbhash,
+            ),
         ),
         decode_route='gpu',
     )
@@ -254,6 +265,17 @@ async def test_an_object_of_no_detector_of_the_project_fails_its_photo(
 OV = OpenVocabOrigin('street', '3', {'segmenter': 'sam3'})
 
 
+@pytest.mark.asyncio
+async def test_a_photo_the_engine_gave_no_placeholder_for_is_stored_with_a_null_one(
+    record_rows: Record,
+) -> None:
+    await _commit(_photo('none', thumbhash=None))
+
+    [(_, row)] = [r for r in record_rows.results if r[0] == 'photo_derivatives']
+    assert row['thumbhash'] is None
+    assert row['grid_key'] == 'grid.jpg'
+
+
 def _hit(n: int, origin: tuple[str, str] = OV.pair) -> DetectedItem:
     item = _item(n, origin)
     item.extra_fields = {'source_prompt': 'cone', 'mask_polygon': [[0.1, 0.2], [0.3, 0.4]]}
@@ -316,7 +338,7 @@ async def test_each_new_photo_gets_a_derivatives_row_of_the_renditions_analyser(
         {
             'photo_key': record_rows.photo_keys[p.ctx.image_id],
             'analyser_id': renditions,
-            'thumbhash': None,
+            'thumbhash': PLACEHOLDER,
             'aspect': 400 / 300,
             'grid_key': 'grid.jpg',
         }

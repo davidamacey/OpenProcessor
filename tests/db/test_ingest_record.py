@@ -94,7 +94,9 @@ def _prepared(seed_name: str, dims: dict[Target, int], n_items: int = 2) -> Prep
         source='upload',
         gpu_frame=cast(
             'Any',
-            SimpleNamespace(frame=1, storage_key=f'up/{seed_name}.jpg', grid_key='grid.jpg'),
+            SimpleNamespace(
+                frame=1, storage_key=f'up/{seed_name}.jpg', grid_key='grid.jpg', thumbhash=b'th'
+            ),
         ),
         decode_route='gpu',
     )

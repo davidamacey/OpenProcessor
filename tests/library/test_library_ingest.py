@@ -69,12 +69,23 @@ def _vectors(n: int) -> np.ndarray:
     return rows
 
 
+PLACEHOLDER = b'\x11\x22\x33'
+
+
 def _answer(
-    plan: wire.EnginePlan, *, faces: int = 2, failed: str | None = None, lines: int = 2
+    plan: wire.EnginePlan,
+    *,
+    faces: int = 2,
+    failed: str | None = None,
+    lines: int = 2,
+    placeholder: bytes | None = PLACEHOLDER,
 ) -> frame_engine.EngineAnswer:
-    """The fake engine's answer for ``plan`` with face and text tensors the plan asks for."""
+    """The fake engine's answer for ``plan`` with face and text tensors the plan asks for, and the
+    placeholder the engine adds to an answer to a request with ``derived`` (none when it has none)."""
     base = engine_answer(plan, W, H, failed_branch=failed)
     out: dict[str, Any] = dict(base.outputs)
+    if placeholder is not None:
+        out[wire.THUMBHASH] = [placeholder]
     if plan.runs('faces') and failed != 'faces':
         out.update(
             {
@@ -166,6 +177,34 @@ async def test_a_workspace_stage_has_no_library_answer_and_tolerates_no_branch(
     assert not calls.plans[0].runs('faces')
     assert not calls.plans[0].runs('ocr')
     assert calls.tolerated[0] == frozenset()
+
+
+@pytest.mark.asyncio
+async def test_the_library_stage_reads_the_placeholder_of_the_answer(
+    tmp_path, monkeypatch, bound_library
+) -> None:
+    svc, _ = _stage(tmp_path, monkeypatch)
+    staged = await _run(svc)
+    assert isinstance(staged, EngineStaged)
+    assert staged.frame.thumbhash == PLACEHOLDER
+
+
+@pytest.mark.asyncio
+async def test_the_workspace_stage_reads_it_too(tmp_path, monkeypatch, bound_workspace) -> None:
+    svc, _ = _stage(tmp_path, monkeypatch)
+    staged = await _run(svc)
+    assert isinstance(staged, EngineStaged)
+    assert staged.frame.thumbhash == PLACEHOLDER
+
+
+@pytest.mark.asyncio
+async def test_an_answer_without_a_placeholder_leaves_it_none(
+    tmp_path, monkeypatch, bound_library
+) -> None:
+    svc, _ = _stage(tmp_path, monkeypatch, placeholder=None)
+    staged = await _run(svc)
+    assert isinstance(staged, EngineStaged)
+    assert staged.frame.thumbhash is None
 
 
 @pytest.mark.asyncio
@@ -383,7 +422,11 @@ def _photo(seed: str, answer: LibraryAnswer | None) -> PreparedImage:
         gpu_frame=cast(
             'Any',
             SimpleNamespace(
-                frame=1, storage_key=f'up/{seed}.jpg', grid_key='grid.jpg', library=answer
+                frame=1,
+                storage_key=f'up/{seed}.jpg',
+                grid_key='grid.jpg',
+                thumbhash=PLACEHOLDER,
+                library=answer,
             ),
         ),
         decode_route='gpu',
@@ -582,6 +625,9 @@ async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
         'refresh',
     }  # fmt: skip
     assert {e.kind for e in record_rows.ledger} == {'renditions', 'capture_parser', 'detector'}
+    # the one column that differs from chapter 2: a workspace photo stores its placeholder too
+    [(_, derivative)] = [r for r in record_rows.results if r[0] == 'photo_derivatives']
+    assert derivative['thumbhash'] == PLACEHOLDER
     assert record_rows.vectors_of('face_space') == {}
     assert writes.faces == []
     assert not [
