@@ -18,6 +18,8 @@
   }
   let { buckets, offsets, scrollTop, viewport, onscrollto }: Props = $props();
 
+  /** The key the server gives the bucket of photos with no capture time. */
+  const UNDATED = 'undated';
   /** A year label needs this much room above the next one. */
   const LABEL_ROOM = 20;
 
@@ -34,10 +36,13 @@
 
   const current = $derived(monthAt(scrollTop));
   const thumb = $derived(toBar(scrollTop));
-  // The year is the first four characters of the served month key (`2019-06`).
+  // The year is the first four characters of the served month key (`2019-06`). The wire's
+  // `undated` bucket has no year: it keeps its place on the bar and in the keyboard walk, but
+  // gets no mark.
   const years = $derived.by(() => {
     const out: { year: string; y: number }[] = [];
     buckets.forEach((b, i) => {
+      if (b.key === UNDATED) return;
       const year = b.key.slice(0, 4);
       if (i > 0 && buckets[i - 1]!.key.slice(0, 4) === year) return;
       const y = toBar(offsets[i]!);
