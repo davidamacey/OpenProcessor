@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
+from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.db.models import ErasureJob
 
 
@@ -519,7 +520,20 @@ async def person_set(session: AsyncSession, project_id: uuid.UUID, entity_key: i
     return [r.entity_key for r in rows]
 
 
-# Rank 4, FOR UPDATE: the last transaction deletes the rows.
+# The people lock of the project (the two-key advisory form,
+# https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS): every writer of person
+# edges takes it before its faces, so a chunk that holds it sees no assignment run in flight.
+_LOCK_PEOPLE = text('SELECT pg_advisory_xact_lock(:c, :k)')
+
+
+async def lock_people(session: AsyncSession, project_lock_key: int) -> None:
+    """Wait for the project's people lock (released at commit), before any row lock."""
+    await session.execute(_LOCK_PEOPLE, {'c': LIBRARY_PERSON_ASSIGN, 'k': project_lock_key})
+
+
+# Rank 4, FOR UPDATE: a writer that would name the entities (a claim, an edge, a face_state row)
+# waits on its foreign-key check (FOR KEY SHARE) until the chunk commits, and the chunk that finds no
+# face left deletes the rows.
 _LOCK_ENTITIES = text(
     """SELECT entity_key FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)
 ORDER BY entity_key FOR UPDATE"""
@@ -554,6 +568,21 @@ FROM face_state s JOIN faces f ON f.face_key = s.face_key JOIN photos p ON p.pho
 WHERE s.project_id = :p AND s.face_key = ANY(:keys) AND s.person_entity_key = ANY(:set)
 ORDER BY s.face_key"""
 ).bindparams(bindparam('keys', type_=_KEYS), bindparam('set', type_=_KEYS))
+
+
+_SET_HAS_FACES = text(
+    """SELECT EXISTS (SELECT 1 FROM face_state
+WHERE project_id = :p AND person_entity_key = ANY(:set))"""
+).bindparams(bindparam('set', type_=_KEYS))
+
+
+async def set_has_faces(
+    session: AsyncSession, project_id: uuid.UUID, person_keys: Sequence[int]
+) -> bool:
+    """Whether a face still names a person of the set (ix_face_state_person_entity_key), in any
+    ``person_state``: ``suggested`` faces included."""
+    found = await session.execute(_SET_HAS_FACES, {'p': project_id, 'set': list(person_keys)})
+    return bool(found.scalar_one())
 
 
 async def lock_person_faces(

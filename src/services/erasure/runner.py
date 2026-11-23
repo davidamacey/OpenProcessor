@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import get_photo_path_client
 from src.db.repos import erasure as repo, privacy_purges
-from src.db.repos.entities import entity_keys_by_id, lock_entities
+from src.db.repos.entities import entity_keys_by_id
 from src.db.repos.gallery_state import store_face_states
 from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.projects import get_by_id
@@ -248,6 +248,50 @@ def _added(counts: Mapping[str, int], **moves: int) -> dict[str, int]:
     return out
 
 
+async def _take_faces(
+    session: AsyncSession,
+    project: ProjectRow,
+    faces: list[repo.PersonFace],
+    person_keys: list[int],
+    *,
+    keep_faces: bool,
+) -> tuple[dict[str, int], list[str]]:
+    """Erase the locked faces that are the person's (with ``keep_faces``, none) and detach the
+    others, which the ``face_state`` writer refolds; the numbers moved and the file entries."""
+    erased = [] if keep_faces else [f for f in faces if f.erased_with_the_person]
+    detached = [f for f in faces if f not in erased]
+    operations = 0
+    if erased:
+        keys = tuple(sorted(f.face_key for f in erased))
+        spaces = await repo.vector_spaces(session, project.id)
+        await repo.delete_vectors(
+            session,
+            [
+                (vector_delete_statement(project.lock_key, target, space), keys)
+                for target, space in spaces
+                if target == 'face'
+            ],
+        )
+        operations = await repo.delete_faces(session, project.id, erased, person_keys)
+    if detached:
+        operations += await repo.detach_faces(session, project.id, detached, person_keys)
+        await store_face_states(session, project.id, [f.face_key for f in detached])
+    moved = {'faces': len(erased), 'faces_unassigned': len(detached), 'operations': operations}
+    return moved, files.face_entries((f.image_id, f.bbox) for f in erased)
+
+
+async def _delete_person_rows(
+    session: AsyncSession, project: ProjectRow, person_keys: list[int]
+) -> dict[str, int]:
+    """The set's own rows, once no face names it: its operations, the smart-album clauses that name
+    it, then the entity rows (the cascades take their state, edges, memberships and claims)."""
+    operations = await repo.delete_person_operations(session, project.id, person_keys)
+    ids = await repo.entity_ids(session, project.id, person_keys)
+    albums = await repo.forget_in_smart_albums(session, project.id, ids)
+    persons = await repo.delete_entities(session, project.id, person_keys)
+    return {'persons': persons, 'operations': operations, 'smart_albums': albums}
+
+
 async def _person_chunk(
     project: ProjectRow,
     row: repo.JobRow,
@@ -256,65 +300,33 @@ async def _person_chunk(
     keep_faces: bool,
     seen: set[int],
 ) -> tuple[repo.JobRow, bool]:
-    """One chunk of the set's faces in one transaction: the entities (rank 4), then the faces
-    (rank 7); the row with its new numbers, and whether to go on."""
+    """One chunk of the set's faces in one transaction; the row with its new numbers, and whether to
+    go on. The chunk that leaves no face naming the set deletes the set in the same transaction.
+
+    Locks, in the order every writer takes them (15a section 7): the project's people lock (an
+    assignment run in flight finishes first; one that starts later reads the job's ``running`` row
+    and leaves the set alone), the entities ``FOR UPDATE`` (rank 4: a writer that would name them
+    waits on its foreign-key check until this commit, then finds them gone), then the faces (rank
+    7). So no face can join the set between the last read and the delete."""
     async with async_session_factory()() as session, deployment_tx(session, _REASON):
         await repo.set_guard(session, row.id)
-        await lock_entities(session, person_keys)
-        faces = await repo.lock_person_faces(session, project.id, person_keys, CHUNK)
-        if not faces:
+        await repo.lock_people(session, project.lock_key)
+        locked = await repo.lock_entities_for_erase(session, project.id, person_keys)
+        if not locked:
             return row, False
-        if seen.issuperset(f.face_key for f in faces):
+        faces = await repo.lock_person_faces(session, project.id, locked, CHUNK)
+        if faces and seen.issuperset(f.face_key for f in faces):
             msg = f'erasure job row {row.id}: the faces of the person set did not leave it'
             raise RuntimeError(msg)
         seen.update(f.face_key for f in faces)
-        erased = [] if keep_faces else [f for f in faces if f.erased_with_the_person]
-        operations = 0
-        detached = [f for f in faces if f not in erased]
-        if erased:
-            keys = tuple(sorted(f.face_key for f in erased))
-            spaces = await repo.vector_spaces(session, project.id)
-            await repo.delete_vectors(
-                session,
-                [
-                    (vector_delete_statement(project.lock_key, target, space), keys)
-                    for target, space in spaces
-                    if target == 'face'
-                ],
-            )
-            operations = await repo.delete_faces(session, project.id, erased, person_keys)
-        if detached:
-            operations += await repo.detach_faces(session, project.id, detached, person_keys)
-            await store_face_states(session, project.id, [f.face_key for f in detached])
-        entries = files.face_entries((f.image_id, f.bbox) for f in erased)
-        counts = _added(
-            row.counts,
-            faces=len(erased),
-            faces_unassigned=len(detached),
-            operations=operations,
-        )
+        moved, entries = await _take_faces(session, project, faces, locked, keep_faces=keep_faces)
+        counts = _added(row.counts, **moved)
+        more = await repo.set_has_faces(session, project.id, locked)
+        if not more:
+            counts = _added(counts, **await _delete_person_rows(session, project, locked))
         await repo.finish_chunk(session, project.id, row.id, counts, entries)
     pending = (*row.pending_files, *entries)
-    return repo.JobRow(row.id, row.project_id, row.state, counts, pending), True
-
-
-async def _delete_person_rows(
-    project: ProjectRow, row: repo.JobRow, person_keys: list[int]
-) -> repo.JobRow:
-    """The set's last transaction: its operations, the smart-album clauses that name it, then the
-    entity rows (the cascades take their state, edges, memberships and claims)."""
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
-        await repo.set_guard(session, row.id)
-        locked = await repo.lock_entities_for_erase(session, project.id, person_keys)
-        if not locked:
-            return row
-        operations = await repo.delete_person_operations(session, project.id, locked)
-        ids = await repo.entity_ids(session, project.id, locked)
-        albums = await repo.forget_in_smart_albums(session, project.id, ids)
-        persons = await repo.delete_entities(session, project.id, locked)
-        counts = _added(row.counts, persons=persons, operations=operations, smart_albums=albums)
-        await repo.finish_chunk(session, project.id, row.id, counts, [])
-    return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files)
+    return repo.JobRow(row.id, row.project_id, row.state, counts, pending), more
 
 
 async def erase_person(
@@ -322,7 +334,10 @@ async def erase_person(
 ) -> ErasureResult:
     """Erase a person and every person merged into it; resumable from the job's row. The photos
     stay; with ``keep_faces`` the faces stay too and fold to ``unassigned``. A person never reaches
-    copies in other projects (its ``kept_for_models`` is the empty answer)."""
+    copies in other projects (its ``kept_for_models`` is the empty answer).
+
+    The job's ``running`` row (committed first) is the mark the people service reads: it assigns no
+    face to a person under a forget."""
     project = await _project(project_id)
     row = await _open(job_id, project_id, 'person', entity_key=person_entity_key)
     if row.state == repo.RUNNING:
@@ -336,8 +351,6 @@ async def erase_person(
                 project, row, person_keys, keep_faces=keep_faces, seen=seen
             )
             row = await files.remove_pending(project, row)
-        if person_keys:
-            row = await _delete_person_rows(project, row, person_keys)
         await _finish(job_id, 'person', PERSON_COUNTS)
     return await _result(job_id)
 

@@ -278,3 +278,174 @@ def test_keep_faces_keeps_every_face_as_unassigned(pg: Any, front: MagicMock) ->
     entities = 'SELECT entity_key FROM entities WHERE project_id = %s'
     assert _rows(pg, entities, world.project) == [(world.persons['C'],)]
     assert not [c for c in front.forget_derived.await_args_list if 'boxes' in c.kwargs]
+
+
+# --- an assignment racing the erase ----------------------------------------------------------------
+
+STALE = (
+    'SELECT count(*) FROM face_state WHERE project_id = %s AND person_entity_key IS NULL '
+    "AND person_state <> 'unassigned'"
+)
+
+
+def _assign_late(conn: Any, world: World) -> int:
+    """What an assignment run writes: a new face of photo 1 placed on A (its edge and its state)."""
+    from _storage_seed import analyser
+
+    detector = analyser(conn, 'face_detector', 'scrfd')
+    grouper = analyser(conn, 'score', 'person-grouper')
+    ((face,),) = conn.execute(
+        'INSERT INTO faces (project_id, photo_key, face_id, analyser_id, bbox, landmarks, '
+        "det_score) VALUES (%s, %s, %s, %s, %s::real[], '{0,0,0,0,0,0,0,0,0,0}', 0.9) "
+        'RETURNING face_key',
+        (world.project, world.photos[1], uuid.uuid4(), detector, [0.5, 0.5, 0.7, 0.7]),
+    ).fetchall()
+    conn.execute(
+        'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
+        "analyser_id, weight) VALUES (%s, %s, 'face', %s, %s, 0.8)",
+        (world.persons['A'], world.project, face, grouper),
+    )
+    conn.execute(
+        'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
+        "VALUES (%s, %s, %s, 'assigned')",
+        (face, world.project, world.persons['A']),
+    )
+    return face
+
+
+def _at_the_entity_lock(
+    monkeypatch: pytest.MonkeyPatch, *, before: Any = None, after: Any = None
+) -> list[int]:
+    """Run ``before``/``after`` around the first time the erase locks the person set for its delete."""
+    original = runner.repo.lock_entities_for_erase
+    calls: list[int] = []
+
+    async def hooked(session: Any, project_id: uuid.UUID, keys: Any) -> list[int]:
+        calls.append(1)
+        if len(calls) == 1 and before is not None:
+            before()
+        locked = await original(session, project_id, keys)
+        if len(calls) == 1 and after is not None:
+            after()
+        return locked
+
+    monkeypatch.setattr(runner.repo, 'lock_entities_for_erase', hooked)
+    return calls
+
+
+def _waiting_on_a_lock(pg: Any, application_name: str) -> bool:
+    rows = _rows(
+        pg,
+        "SELECT count(*) FROM pg_stat_activity WHERE application_name = %s AND wait_event_type = 'Lock'",
+        application_name,
+    )
+    return rows[0][0] > 0
+
+
+def test_an_assignment_committed_just_before_the_delete_leaves_no_stale_face(
+    pg: Any, front: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    world = _world(pg, 'forget-race-committed')
+    late: list[int] = []
+    marker: list[Any] = []
+
+    def assign() -> None:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            marker.extend(
+                conn.execute(
+                    'SELECT entity_key FROM erasure_jobs WHERE project_id = %s '
+                    "AND subject_kind = 'person' AND state = 'running'",
+                    (world.project,),
+                ).fetchall()
+            )
+            late.append(_assign_late(conn, world))
+
+    calls = _at_the_entity_lock(monkeypatch, before=assign)
+    result = _erase(pg, world, keep_faces=False)
+
+    assert calls
+    assert late
+    assert marker == [(world.persons['A'],)]  # what the people service reads as "under a forget"
+    assert _rows(pg, STALE, world.project) == [(0,)]
+    assert _rows(pg, 'SELECT count(*) FROM faces WHERE face_key = %s', late[0]) == [(0,)]
+    assert result.n_faces == 3
+
+
+def test_an_assignment_open_while_the_erase_locks_the_person_is_erased_after_it_commits(
+    pg: Any, front: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    import psycopg
+
+    world = _world(pg, 'forget-race-open')
+    conn = psycopg.connect(pg.conninfo('super'))
+    late: list[int] = []
+    timer = threading.Timer(1.0, conn.commit)
+
+    def assign_and_hold() -> None:
+        late.append(_assign_late(conn, world))  # holds FOR KEY SHARE on A until the timer commits
+        timer.start()
+
+    _at_the_entity_lock(monkeypatch, before=assign_and_hold)
+    try:
+        result = _erase(pg, world, keep_faces=False)
+    finally:
+        timer.join(TIMEOUT_S)
+        conn.close()
+
+    assert _rows(pg, STALE, world.project) == [(0,)]
+    assert _rows(pg, 'SELECT count(*) FROM faces WHERE face_key = %s', late[0]) == [(0,)]
+    assert result.n_faces == 3
+
+
+def test_an_assignment_after_the_erase_locks_the_person_waits_and_then_fails(
+    pg: Any, front: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+    import time
+
+    import psycopg
+
+    world = _world(pg, 'forget-race-after')
+    ((lock_key,),) = _rows(pg, 'SELECT lock_key FROM projects WHERE id = %s', world.project)
+    people_lock_free: list[bool] = []
+    errors: list[BaseException] = []
+    name = f'late-assign-{uuid.uuid4().hex[:8]}'
+
+    def assign() -> None:
+        with psycopg.connect(pg.conninfo('super'), application_name=name) as conn:
+            conn.execute("SET lock_timeout = '60s'")
+            try:
+                _assign_late(conn, world)
+                conn.commit()
+            except psycopg.Error as exc:
+                errors.append(exc)
+
+    worker = threading.Thread(target=assign)
+
+    def assign_now() -> None:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as probe:
+            ((free,),) = probe.execute(
+                'SELECT pg_try_advisory_xact_lock(%s, %s)',
+                (runner.repo.LIBRARY_PERSON_ASSIGN, lock_key),
+            ).fetchall()
+            people_lock_free.append(free)
+        worker.start()
+        deadline = time.monotonic() + 10
+        while not _waiting_on_a_lock(pg, name) and time.monotonic() < deadline:
+            time.sleep(0.05)
+
+    _at_the_entity_lock(monkeypatch, after=assign_now)
+    result = _erase(pg, world, keep_faces=False)
+    worker.join(TIMEOUT_S)
+
+    assert people_lock_free == [
+        False
+    ]  # the transaction that deletes the person holds the people lock
+    assert len(errors) == 1
+    assert isinstance(errors[0], psycopg.errors.ForeignKeyViolation)
+    assert _rows(pg, STALE, world.project) == [(0,)]
+    assert result.n_faces == 2

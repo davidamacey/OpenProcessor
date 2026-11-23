@@ -43,6 +43,7 @@ CASES: tuple[tuple[str, str, str, str], ...] = (
     ('rows naming an original (photos)', 'uq_photos_sha256', 'photos', _psycopg(erasure._ROWS_NAMING_ORIGINAL)),
     ('rows naming an original (files)', 'ix_photo_files_sha256', 'photo_files', _psycopg(erasure._ROWS_NAMING_ORIGINAL)),
     ('faces of the person set', 'ix_face_state_person_entity_key', 'face_state', _psycopg(erasure._PERSON_FACE_PAGE)),
+    ('a face still names the set', 'ix_face_state_person_entity_key', 'face_state', _psycopg(erasure._SET_HAS_FACES)),
     ('claims on the faces', 'ix_claims_photo', 'claims', _psycopg(erasure._FACE_CLAIMS)),
     ('person operations', 'ix_claims_entity', 'claims', _psycopg(erasure._PERSON_OPERATIONS)),
 )  # fmt: skip
