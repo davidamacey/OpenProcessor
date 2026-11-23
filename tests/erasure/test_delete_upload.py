@@ -77,3 +77,18 @@ def test_a_folder_is_refused(store: RootedStore, tmp_path: Path) -> None:
     with pytest.raises(IsADirectoryError):
         store.delete_upload('source/project_state/cars/uploads/combined', SLUG)
     assert (tmp_path / 'state/cars/uploads/combined/vans/b.jpg').exists()
+
+
+def test_a_combined_copy_goes_with_its_copy_project_and_the_source_projects_files_stay(
+    store: RootedStore, tmp_path: Path
+) -> None:
+    # the copy project is "vans": its combined copy of a "cars" photo is its own upload; the file the
+    # copy was made from, under "cars", is the source project's and is refused for this slug
+    combined = tmp_path / 'state/vans/uploads/combined/cars/a.jpg'
+    combined.parent.mkdir(parents=True)
+    combined.write_bytes(b'x')
+    assert store.delete_upload('source/project_state/vans/uploads/combined/cars/a.jpg', 'vans')
+    assert not combined.exists()
+    with pytest.raises(ValueError, match='upload copy'):
+        store.delete_upload('source/project_state/cars/uploads/set/a.jpg', 'vans')
+    assert (tmp_path / 'state/cars/uploads/set/a.jpg').exists()

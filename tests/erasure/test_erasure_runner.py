@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from src.services.erasure import files, runner
+from src.services.erasure import files, kept, runner
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
@@ -90,7 +90,7 @@ def test_the_job_refuses_parameters_it_cannot_act_on(
 
 
 def test_the_job_result_is_the_trash_dialog_answer() -> None:
-    result = runner.ErasureResult(3, 5, 2, 9, runner.nothing_kept())
+    result = runner.ErasureResult(3, 5, 2, 9, kept.kept_answer({}))
     assert runner.job_result(result) == {
         'n_photos': 3,
         'n_items': 5,

@@ -448,3 +448,102 @@ async def count_rows_naming_original(
         return {}
     rows = await session.execute(_ROWS_NAMING_ORIGINAL, {'p': project_id, 'hexes': wanted})
     return {r.sha: int(r.n) for r in rows}
+
+
+@dataclass(frozen=True)
+class CopyRow:
+    """A photo of another project that a combine run made from, or matched to, an erased photo."""
+
+    project_id: uuid.UUID
+    photo_key: int
+    image_id: uuid.UUID
+    made_by_combine: bool
+    """False for a photo the project ingested on its own that combine only matched by content."""
+
+
+# ix_photo_provenance_origin (origin_project_slug, origin_image_id), then the photos primary key.
+_FIND_COPIES = text(
+    """SELECT p.project_id, p.photo_key, ph.image_id,
+       (p.combine_job_id IS NULL OR ph.ingest_run_tag = p.combine_job_id::text) AS made_by_combine
+  FROM photo_provenance p JOIN photos ph ON ph.photo_key = p.photo_key
+ WHERE p.kind = 'combine' AND p.origin_project_slug = :slug AND p.origin_image_id = ANY(:ids)"""
+).bindparams(bindparam('ids', type_=_UUIDS))
+
+
+async def find_copies(
+    session: AsyncSession, slug: str, image_ids: Sequence[uuid.UUID]
+) -> list[CopyRow]:
+    """The photos whose combine provenance names (``slug``, one of ``image_ids``): one statement,
+    at most 1,000 ids (the caller's chunk). A photo with several rows is listed once per row."""
+    if not image_ids:
+        return []
+    rows = await session.execute(_FIND_COPIES, {'slug': slug, 'ids': sorted(set(image_ids))})
+    return [CopyRow(r.project_id, r.photo_key, r.image_id, bool(r.made_by_combine)) for r in rows]
+
+
+# Both statements start at uq_photo_provenance_source (leading photo_key). A cleared row has no origin;
+# the unique index treats NULLs as equal, so a photo keeps at most one: the first drops what would collide.
+_DROP_COLLIDING_ORIGINS = text(
+    """DELETE FROM photo_provenance p
+ WHERE p.photo_key = ANY(:keys) AND p.kind = 'combine'
+   AND p.origin_project_slug = :slug AND p.origin_image_id = ANY(:erased)
+   AND EXISTS (SELECT 1 FROM photo_provenance q
+                WHERE q.photo_key = p.photo_key AND q.kind = 'combine' AND q.import_id IS NULL
+                  AND q.provenance_key <> p.provenance_key
+                  AND ((q.origin_project_slug IS NULL AND q.origin_image_id IS NULL)
+                       OR (q.origin_project_slug = :slug AND q.origin_image_id = ANY(:erased)
+                           AND q.provenance_key < p.provenance_key)))"""
+).bindparams(bindparam('keys', type_=_KEYS), bindparam('erased', type_=_UUIDS))
+_CLEAR_ORIGINS = text(
+    """UPDATE photo_provenance SET origin_project_slug = NULL, origin_image_id = NULL
+ WHERE photo_key = ANY(:keys) AND kind = 'combine'
+   AND origin_project_slug = :slug AND origin_image_id = ANY(:erased)"""
+).bindparams(bindparam('keys', type_=_KEYS), bindparam('erased', type_=_UUIDS))
+
+
+async def clear_origin(
+    session: AsyncSession,
+    keys: Sequence[int],
+    slug: str,
+    erased: Sequence[uuid.UUID],
+) -> int:
+    """Make the combine provenance rows of ``keys`` (at most 1,000 photos of one project) that name
+    (``slug``, one of ``erased``) name nothing; the rows cleared. The photo, its files and labels stay."""
+    if not keys or not erased:
+        return 0
+    params = {'keys': sorted(set(keys)), 'slug': slug, 'erased': sorted(set(erased))}
+    await session.execute(_DROP_COLLIDING_ORIGINS, params)
+    result = await session.execute(_CLEAR_ORIGINS, params)
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+# The trash of a library in the order of ix_photo_state_trashed read backwards, after a cursor: the
+# read-only walk of ``kept_preview`` (a run re-reads from the start because it erases what it read).
+_TRASHED_AFTER = text(
+    """SELECT photo_key, trashed_at FROM photo_state
+WHERE project_id = :p AND trashed_at IS NOT NULL AND trashed_at <= :watermark
+  AND (trashed_at, photo_key) > (:after_at, :after_key)
+ORDER BY trashed_at, photo_key LIMIT :n"""
+)
+
+
+async def trashed_after(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    watermark: dt.datetime,
+    after: tuple[dt.datetime, int],
+    limit: int,
+) -> list[tuple[int, dt.datetime]]:
+    """The next ``limit`` trashed photos up to the watermark after the cursor ``(trashed_at,
+    photo_key)``; each with its ``trashed_at`` for the next cursor."""
+    rows = await session.execute(
+        _TRASHED_AFTER,
+        {
+            'p': project_id,
+            'watermark': watermark,
+            'after_at': after[0],
+            'after_key': after[1],
+            'n': limit,
+        },
+    )
+    return [(r.photo_key, r.trashed_at) for r in rows]
