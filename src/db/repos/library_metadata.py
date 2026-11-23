@@ -55,8 +55,9 @@ WHERE p.photo_key = ANY(:keys)"""
 ).bindparams(bindparam('keys', type_=_KEYS))
 # uq_media_tracks_track_id
 _TRACK_SPAN = text(
-    'SELECT track_key, start_utc, end_utc FROM media_tracks '
-    'WHERE project_id = :p AND track_id = :track'
+    'SELECT t.track_key, t.start_utc, t.end_utc FROM media_tracks t '
+    'LEFT JOIN library_videos v ON v.video_key = t.video_key '
+    'WHERE t.project_id = :p AND t.track_id = :track AND t.trashed_at IS NULL AND v.trashed_at IS NULL'
 ).bindparams(bindparam('track', type_=PG_UUID(as_uuid=True)))
 # ix_photo_state_taken (the local time within a day of the span), then the exact test on the UTC time
 _UNLOCATED_IN_SPAN = text(
@@ -105,9 +106,10 @@ ORDER BY es.path"""
 )
 # ix_media_tracks_start: the newest track that started at or before the time, when it still covers it
 _COVERING_TRACK = text(
-    """SELECT track_id FROM media_tracks
-WHERE project_id = :p AND start_utc <= :t AND source_kind = 'gpx' AND end_utc >= :t
-ORDER BY start_utc DESC, track_key DESC LIMIT 1"""
+    """SELECT t.track_id FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key
+WHERE t.project_id = :p AND t.start_utc <= :t AND t.source_kind = 'gpx' AND t.end_utc >= :t
+  AND t.trashed_at IS NULL AND v.trashed_at IS NULL
+ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1"""
 ).bindparams(bindparam('t', type_=TIMESTAMP(timezone=True)))
 
 
