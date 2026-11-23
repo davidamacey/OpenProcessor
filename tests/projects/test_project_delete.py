@@ -366,6 +366,32 @@ def test_a_record_without_a_key_is_refused_by_the_originals_step() -> None:
 
     record = replace(new_project_record('keyless', base_curation_config()), lock_key=None)
     with pytest.raises(ProjectHasNoKeyError):
-        asyncio.run(delete_mod._forget_originals(record))
-    with pytest.raises(ProjectHasNoKeyError):
-        asyncio.run(delete_mod._forget_derived(record))
+        asyncio.run(delete_mod._forget_in_store(record))
+
+
+def test_a_finished_delete_writes_one_counts_only_audit_row_of_kind_project(pg: Any) -> None:
+    import psycopg
+
+    client = FakeLifecycleOpenSearch()
+    registry = _registry_for(client)
+    asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
+    asyncio.run(registry.ensure_fresh())
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        before = conn.execute(
+            "SELECT count(*) FROM privacy_purges WHERE kind = 'project'"
+        ).fetchone()
+
+    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
+    asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        rows = conn.execute(
+            "SELECT counts FROM privacy_purges WHERE kind = 'project' ORDER BY at"
+        ).fetchall()
+    assert before is not None
+    assert len(rows) == before[0] + 1
+    counts = rows[-1][0]
+    assert counts
+    assert all(isinstance(v, int) for v in counts.values())
+    assert 'alpha' not in str(counts)

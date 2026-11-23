@@ -21,6 +21,7 @@ import socket
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.clients.photo_path import get_photo_path_client
 from src.db.repos import erasure as repo, privacy_purges
 from src.db.repos.items import item_keys_of_photos, lock_items
 from src.db.repos.projects import get_by_id
@@ -29,6 +30,7 @@ from src.db.session import async_session_factory, deployment_tx
 from src.schemas.curation.library_organise import KeptForModels, TrashEmptyJobResult
 from src.services.erasure import files
 from src.services.erasure.catalogue import vector_delete_statement
+from src.services.privacy_audit import record_purge
 
 
 if TYPE_CHECKING:
@@ -223,6 +225,19 @@ async def erase_photos(
             row = await files.remove_pending(project, row)
         await _finish(job_id, 'photos')
     return await _result(job_id)
+
+
+async def erase_project_files(project_key: int) -> None:
+    """A project delete's files: every kept original, then every derived file of the project (the
+    front calls with no keys send ``all``). A front failure rises for the caller to answer."""
+    client = get_photo_path_client()
+    await client.forget_originals(project_key)
+    await client.forget_derived(project_key)
+
+
+async def record_project_erased(totals: Mapping[str, int]) -> None:
+    """The counts-only audit row of a project delete: the rows deleted per table."""
+    await record_purge('project', dict(totals))
 
 
 LIBRARY = 'library'
