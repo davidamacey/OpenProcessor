@@ -13,7 +13,7 @@ of its height, order left-to-right, then constrain the character set);
 PaddleOCR itself does no such selection -- its pipeline returns every
 detected line with a recognition score.
 
-Everything here is pure (no Triton, no OpenSearch) so the selection
+Everything here is pure (no Triton, no database) so the selection
 rules are unit-testable against synthetic OCR lines. Every threshold
 comes from :class:`~src.config.DetectionProfile` (``text_*`` fields,
 env ``OP_REGION_DETECTION_TEXT_*``); :meth:`DominantTextConfig.from_profile`

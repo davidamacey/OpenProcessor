@@ -1,7 +1,7 @@
 """The cluster-sampled auto-label loop record: runs, iterations, nodes, selections, proposals,
 reviews, budgets and the budget ledger, plus the hourly VLM usage every caller writes.
 
-Item ids are OpenSearch document ids; class identity is the normalized name, never an id.
+Item ids are the record store's item keys; class identity is the normalized name, never an id.
 """
 
 import datetime as dt

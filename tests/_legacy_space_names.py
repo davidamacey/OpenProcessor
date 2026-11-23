@@ -8,18 +8,13 @@ data, not production names.
 
 from __future__ import annotations
 
-from src.domain.embedding_spaces import (
-    BOX_SPACE_NESTED_PREFIX,
-    LEGACY_BOX_NESTED_PATH,
-    LEGACY_ITEM_VECTOR_FIELD,
-    Target,
-)
+from src.domain.embedding_spaces import LEGACY_BOX_NESTED_PATH, LEGACY_ITEM_VECTOR_FIELD, Target
 
 
 def physical_vector_field(key: str, target: Target) -> str:
     """The field of a space made after the 0.6.0 layout (not a project's first primary)."""
     if target is Target.BOX:
-        return f'{BOX_SPACE_NESTED_PREFIX}{key}.embedding'
+        return f'boxvec_{key}.embedding'
     return f'vec_{key}'
 
 

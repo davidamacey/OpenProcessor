@@ -48,13 +48,11 @@ Locality = Literal['compose', 'host', 'private', 'external', 'unknown']
 
 #: Non-VLM services of this stack (compose service names plus the aliases
 #: docs/env use). A VLM endpoint must never be pointed at these: the probe
-#: and the labeler would become a request proxy into OpenSearch, Triton,
+#: and the labeler would become a request proxy into Triton,
 #: the API itself, the trainer, ... (``tests/curation/test_vlm_url_policy.py``
 #: pins that every non-``vlm`` service in docker-compose.yml is listed).
 DENIED_INTERNAL_SERVICES: frozenset[str] = frozenset(
     {
-        'opensearch',
-        'opensearch-dashboards',
         'triton-server',
         'frame-engine',
         'triton-sdk',

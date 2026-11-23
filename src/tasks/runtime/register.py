@@ -39,8 +39,8 @@ def register_job(
     """Register ``handler`` as the task of ``kind`` and return the Celery task.
 
     ``client_factories`` maps a name to an async factory the handler reaches through
-    ``await ctx.client(name)``; the OpenSearch factory is injected here by the image's own handler
-    module, because this package never imports an OpenSearch client (review R-2).
+    ``await ctx.client(name)``; a factory is injected here by the image's own handler
+    module, because this package never imports a client (review R-2).
     """
     spec = KINDS[kind]
     _ensure_inventory_writer(spec.queue)

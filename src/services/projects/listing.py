@@ -4,7 +4,7 @@
 (``ORDER BY <value>, slug`` with a ``(value, slug)`` row-comparison predicate and ``LIMIT``; see
 ``repo.list_page``). The cursor format is the shared one in ``services.curation.list_cursor``.
 
-``items:desc`` has no stored count: item counts live in OpenSearch, one query per project. It
+``items:desc`` has no stored count: item counts live in the record store, one query per project. It
 therefore ranks only the ``ITEMS_SORT_CAP`` most recently updated matches and serves a single
 page; the response carries ``sort_cap`` so a client can say so. It is never run over an
 unbounded set.

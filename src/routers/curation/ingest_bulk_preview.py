@@ -63,9 +63,6 @@ def preview_config() -> BulkPreviewConfig:
         header_sample=PREVIEW_LIMITS.header_sample,
         rates=[PreviewRateWire(**asdict(r)) for r in preflight_rates.RATES],
         embeddings_per_image=PreviewMeasuredWire(**asdict(preflight_rates.EMBEDDINGS_PER_IMAGE)),
-        opensearch_bytes_per_image=PreviewMeasuredWire(
-            **asdict(preflight_rates.OPENSEARCH_BYTES_PER_IMAGE)
-        ),
         source_document='docs/PERFORMANCE.md',
     )
 

@@ -36,7 +36,6 @@ export interface BulkPreviewConfig {
   header_sample: number;
   rates: PreviewRate[];
   embeddings_per_image: PreviewMeasured;
-  opensearch_bytes_per_image: PreviewMeasured;
   /** The document the figures are measured in (named per figure by `source_section`). */
   source_document: string;
 }
@@ -81,7 +80,6 @@ export interface PreviewEstimate {
   duration_s_min: number;
   duration_s_max: number;
   vectors: number;
-  opensearch_bytes: number;
 }
 
 export type PreviewStopReason = 'file_cap' | 'time_cap' | 'cancelled';

@@ -103,7 +103,12 @@ def test_a_deployment_job_writes_its_attempt_and_item_rows_under_the_deployment_
             "INSERT INTO job_items (job_id, position, item_id) VALUES (%s, 0, 'i')",
             (world['deployment_job'],),
         )
-        assert conn.execute('SELECT count(*) FROM job_attempts').fetchone()[0] == 1
+        assert (
+            conn.execute(
+                'SELECT count(*) FROM job_attempts WHERE job_id = %s', (world['deployment_job'],)
+            ).fetchone()[0]
+            == 1
+        )
         conn.rollback()
 
 

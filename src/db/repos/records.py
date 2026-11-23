@@ -3,7 +3,7 @@
 Three small record families that used to be files under the project's state directory:
 
 - ``holdout_freezes``: the audit trail of every freeze, one row current per project. Membership
-  stays the items' ``test_holdout`` flag in OpenSearch; the row records who froze how many.
+  stays the items' ``test_holdout`` flag; the row records who froze how many.
 - ``label_operations``: the record of an act (its kind, status and parameters); what the act wrote
   is its claims and machine opinions, found by the operation's id.
 - ``project_state``: small per-project markers (``region_drain``, ``region_dependency_health``)

@@ -1784,7 +1784,7 @@
         "type": "object"
       },
       "ClusterInfo": {
-        "description": "Single cluster info from OpenSearch aggregation.",
+        "description": "Single cluster info from the serving run.",
         "properties": {
           "cluster_id": {
             "description": "Cluster ID",
@@ -1992,6 +1992,14 @@
       "ClusterStatsResponse": {
         "description": "Response for cluster statistics endpoint.",
         "properties": {
+          "clusters": {
+            "description": "Top clusters of the serving run",
+            "items": {
+              "$ref": "#/components/schemas/ClusterInfo"
+            },
+            "title": "Clusters",
+            "type": "array"
+          },
           "error": {
             "anyOf": [
               {
@@ -2020,23 +2028,15 @@
             "title": "Index Name",
             "type": "string"
           },
-          "opensearch_clusters": {
-            "description": "Top clusters from OpenSearch",
-            "items": {
-              "$ref": "#/components/schemas/ClusterInfo"
-            },
-            "title": "Opensearch Clusters",
-            "type": "array"
-          },
           "status": {
             "description": "'success' or 'error'",
             "title": "Status",
             "type": "string"
           },
-          "total_clusters_in_opensearch": {
+          "total_clusters": {
             "default": 0,
             "description": "Total clusters with documents",
-            "title": "Total Clusters In Opensearch",
+            "title": "Total Clusters",
             "type": "integer"
           }
         },
@@ -6160,7 +6160,7 @@
     },
     "/clusters/stats/{index}": {
       "get": {
-        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_clusters_stats__index__get",
         "parameters": [
           {
@@ -6817,7 +6817,7 @@
     },
     "/faces/recognize": {
       "post": {
-        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - OpenSearch k-NN\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
+        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - nearest-neighbour search over the stored embeddings\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
         "operationId": "recognize_faces_faces_recognize_post",
         "parameters": [
           {
@@ -9399,7 +9399,7 @@
     },
     "/v1/clusters/stats/{index}": {
       "get": {
-        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `opensearch_clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
+        "description": "Statistics of the clusters the serving run holds for an index.\n\nA cluster of the index is a cluster of the library's serving run that holds at least one item\nof its category. `faiss` describes those clusters (`is_trained` is true while a run serves,\n`trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never\nempty); `clusters` lists the 100 largest. While no run serves the index the answer\nhas `status` `error` and no clusters.",
         "operationId": "get_cluster_stats_v1_clusters_stats__index__get",
         "parameters": [
           {
@@ -10046,7 +10046,7 @@
     },
     "/v1/faces/recognize": {
       "post": {
-        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - OpenSearch k-NN\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
+        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - nearest-neighbour search over the stored embeddings\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
         "operationId": "recognize_faces_v1_faces_recognize_post",
         "parameters": [
           {

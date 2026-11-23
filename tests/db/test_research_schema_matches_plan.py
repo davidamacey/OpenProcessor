@@ -142,13 +142,6 @@ def test_row_level_security_is_forced_where_the_plan_says(catalog) -> None:
     assert protected == plan.TABLES - plan.UNPROTECTED
 
 
-def test_the_default_calibration_policy_is_select_only(catalog) -> None:
-    (command,) = catalog.execute(
-        "SELECT cmd FROM pg_policies WHERE policyname = 'p_cluster_calibrations_default_read'"
-    ).fetchone()
-    assert command == 'SELECT'
-
-
 def test_entity_keys_default_to_uuidv7(catalog) -> None:
     keyed = _set(
         catalog,

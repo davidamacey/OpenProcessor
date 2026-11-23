@@ -25,7 +25,7 @@ class VlmVerifyRegionBatchItem(BaseModel):
     Mirrors the single-crop ``/curation/vlm/verify_region`` shape. The
     caller is responsible for cropping the sub-region out of its source
     crop and base64-encoding the JPEG bytes — the API does not re-derive
-    the region JPEG from OpenSearch on this path so the batch endpoint
+    the region JPEG from the store on this path so the batch endpoint
     can serve callers (e.g. a detection worker, training scripts) that
     already hold the JPEG in memory.
     """

@@ -89,14 +89,6 @@ _SERVICES = (
         '/prometheus/',
     ),
     _Service(
-        'opensearch_dashboards',
-        'OpenSearch Dashboards',
-        'dashboards',
-        'DASHBOARDS',
-        'http://opensearch-dashboards:5601/api/status',
-        '/dashboards/',
-    ),
-    _Service(
         'mlflow', 'MLflow', 'mlflow', 'MLFLOW', 'http://curation-mlflow:5000/health', '/mlflow/'
     ),
 )

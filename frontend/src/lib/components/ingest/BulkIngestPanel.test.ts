@@ -269,7 +269,6 @@ describe('BulkIngestPanel preview', () => {
         duration_s_min: 60,
         duration_s_max: 120,
         vectors: 100,
-        opensearch_bytes: 1000,
       },
     });
     expect(byId('bulk-preview')?.textContent).toContain('1m 00s to 2m 00s');

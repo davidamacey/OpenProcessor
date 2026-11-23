@@ -1,6 +1,6 @@
 """Dataset scanning: read a directory (YOLO, COCO, Pascal VOC or Open Images
 format) into an ordered, format-neutral :class:`DatasetScan` — no writes,
-no OpenSearch, no Triton. ``POST /datasets/preview`` and the import job
+no database, no Triton. ``POST /datasets/preview`` and the import job
 both call :func:`scan_dataset`; the job re-runs the same scan so preview
 stays advisory and the job authoritative.
 

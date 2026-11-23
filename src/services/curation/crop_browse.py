@@ -1,5 +1,5 @@
-"""Query helpers for ``GET /crops``: the ``sort`` whitelist and the
-confidence band. Kept out of the router so it stays a thin HTTP layer."""
+"""Query helpers for ``GET /crops``: the ``sort`` whitelist and the empty-state texts.
+Kept out of the router so it stays a thin HTTP layer."""
 
 from __future__ import annotations
 
@@ -9,27 +9,6 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from src.schemas.curation.views import SortOption
 
-
-# Sortable item fields -> the ``unmapped_type`` OpenSearch needs when a
-# shard has no document carrying the field yet.
-CROP_SORT_FIELDS: dict[str, str] = {
-    'updated_at': 'date',
-    'created_at': 'date',
-    'confidence': 'float',
-    'detector_confidence': 'float',
-    'crop_rank_in_image': 'integer',
-    'crop_area_norm': 'float',
-    'blur_lap_ratio': 'float',
-    'cluster_score': 'float',
-    'mistakenness_score': 'float',
-    'uniqueness_score': 'float',
-    'class_name': 'keyword',
-    'detector_class_name': 'keyword',
-    'validated': 'boolean',
-}
-
-# A sort id that names a stored field under another name.
-_STORED_FIELD = {'validated': 'class_validated'}
 
 # What each direction of each sort id means, as the user reads it.
 CROP_SORT_LABELS: dict[str, dict[str, str]] = {
@@ -57,6 +36,9 @@ CROP_SORT_LABELS: dict[str, dict[str, str]] = {
     'validated': {'asc': 'Not validated first', 'desc': 'Validated first'},
 }
 
+# Sortable item fields: every sort id of the labels below.
+CROP_SORT_FIELDS: frozenset[str] = frozenset(CROP_SORT_LABELS)
+
 DEFAULT_CROP_SORT = 'updated_at:desc'
 
 CROP_SORT_OPTIONS: list[SortOption] = [
@@ -66,12 +48,11 @@ CROP_SORT_OPTIONS: list[SortOption] = [
 ]
 
 
-def parse_crop_sort(sort: str | None) -> tuple[str, list[dict[str, Any]]]:
-    """``'<field>[:asc|desc]'`` -> the canonical sort id and its OpenSearch sort clause.
+def parse_crop_sort(sort: str | None) -> str:
+    """``'<field>[:asc|desc]'`` -> the canonical sort id ``'<field>:<direction>'``.
 
     Raises ``ValueError`` (the router maps it to 400) for an unknown field
-    or direction, listing the valid choices. Missing values sort last in
-    either direction. The clause has no tiebreak: the paging helper appends ``crop_id``.
+    or direction, listing the valid choices.
     """
     spec = (sort or DEFAULT_CROP_SORT).strip()
     field, _, direction = spec.partition(':')
@@ -83,29 +64,7 @@ def parse_crop_sort(sort: str | None) -> tuple[str, list[dict[str, Any]]]:
     if direction not in ('asc', 'desc'):
         msg = f"unknown sort direction {direction!r}; use 'asc' or 'desc'"
         raise ValueError(msg)
-    clause = {
-        _STORED_FIELD.get(field, field): {
-            'order': direction,
-            'missing': '_last',
-            'unmapped_type': CROP_SORT_FIELDS[field],
-        }
-    }
-    return f'{field}:{direction}', [clause]
-
-
-def confidence_band(conf_min: float | None, conf_max: float | None) -> dict[str, Any] | None:
-    """Inclusive ``confidence`` range clause, or None when neither bound is set."""
-    if conf_min is None and conf_max is None:
-        return None
-    if conf_min is not None and conf_max is not None and conf_min > conf_max:
-        msg = f'conf_min ({conf_min}) is greater than conf_max ({conf_max})'
-        raise ValueError(msg)
-    rng: dict[str, float] = {}
-    if conf_min is not None:
-        rng['gte'] = conf_min
-    if conf_max is not None:
-        rng['lte'] = conf_max
-    return {'range': {'confidence': rng}}
+    return f'{field}:{direction}'
 
 
 EMPTY_MESSAGES: dict[str, str] = {
@@ -166,7 +125,6 @@ __all__ = [
     'CROP_SORT_LABELS',
     'CROP_SORT_OPTIONS',
     'DEFAULT_CROP_SORT',
-    'confidence_band',
     'crops_page',
     'parse_crop_sort',
 ]

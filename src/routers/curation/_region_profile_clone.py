@@ -100,7 +100,7 @@ async def clone_region_profile(name: str, body: RegionProfileCloneRequest) -> Re
             cloned_from=cloned_from,
         )
     except RevisionConflictError as exc:
-        # M-5 fix: a name visible in OpenSearch but not yet to this
+        # M-5 fix: a name committed but not yet visible to this
         # process's stale/cold store snapshot must still 409, not 500.
         raise api_error(409, 'name_conflict', f'{body.new_name!r} is already taken') from exc
     return _to_doc(record, validation=report)

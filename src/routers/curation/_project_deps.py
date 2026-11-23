@@ -88,9 +88,8 @@ def install_project_exception_handlers(app: FastAPI) -> None:
     config store cannot confirm -> 503 ``config_store_unavailable``; a service's refusal
     (:class:`RequestRejectedError`) -> the status and body it carries."""
     from src.config.project_context import ProjectNotBound
-    from src.core.error_handlers import nested_limit_response, request_rejected_response
+    from src.core.error_handlers import request_rejected_response
     from src.core.exceptions import RequestRejectedError
-    from src.domain.nested_limit import NestedLimitError
     from src.services.curation.ingest_detector import IngestProfileUnresolvedError
 
     async def _isolation_error(_request: Request, exc: Exception) -> JSONResponse:
@@ -119,4 +118,3 @@ def install_project_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(IngestProfileUnresolvedError, _ingest_profile_unresolved)
     app.add_exception_handler(ProjectNotBound, _isolation_error)
     app.exception_handler(RequestRejectedError)(request_rejected_response)
-    app.exception_handler(NestedLimitError)(nested_limit_response)

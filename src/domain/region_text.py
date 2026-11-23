@@ -1,13 +1,12 @@
 """Match keys for a box's text: the compact form and the confusable-folded form.
 
 ``text_norm`` is the reading with every character that is not a letter or a digit removed, accents
-folded and upper-cased -- the same chain as the ``op_text_compact`` normalizer the items index had:
+folded and upper-cased -- the same chain the retired items index applied at write time:
 ``pattern_replace`` char filter, then the
 ``asciifolding`` and ``uppercase`` token filters. ``text_fold`` is ``text_norm`` after the
 profile's confusable map (O to 0 and the like). The map is per profile and the index analysis is
-fixed per index, so it is applied here, never in the index. Both are storage-only match keys.
+fixed per index, so it is applied here, never in the store. Both are storage-only match keys.
 
-OpenSearch normalizers: https://docs.opensearch.org/latest/analyzers/normalizers/
 """
 
 from __future__ import annotations

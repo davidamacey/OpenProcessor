@@ -98,10 +98,6 @@
       <dd class="text-fg-1">{duration}</dd>
     </div>
     <div>
-      <dt class="text-fg-3">Estimated index size</dt>
-      <dd class="text-fg-1">{formatBytes(est.opensearch_bytes)}</dd>
-    </div>
-    <div>
       <dt class="text-fg-3">Estimated vectors</dt>
       <dd class="text-fg-1">{Math.round(est.vectors)}</dd>
     </div>
@@ -120,11 +116,6 @@
       <li>
         {config.embeddings_per_image.value}
         {config.embeddings_per_image.unit} ({config.embeddings_per_image.source_section})
-      </li>
-      <li>
-        {config.opensearch_bytes_per_image.value}
-        {config.opensearch_bytes_per_image.unit} ({config.opensearch_bytes_per_image
-          .source_section})
       </li>
       <li>
         {est.basis === 'megapixel_sample'

@@ -5,7 +5,7 @@ Celery message per item would duplicate the index state and lose batching); each
 whole projects (02b section 5, D-53). The claim statement is the design's, verbatim in effect:
 the fencing token moves up only when a different worker takes a project over (review R-8), so a
 renewal keeps it and a takeover tells the old holder it lost the project. The token does not
-fence the OpenSearch writes: their correctness is the per-item OCC and the lock rule.
+fence the item writes: their correctness is the per-item OCC and the lock rule.
 
 Functions take the caller's sync session inside its deployment transaction and never commit.
 """

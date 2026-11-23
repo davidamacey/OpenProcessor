@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.config.box_limit import MAX_BOXES_PER_ITEM
 from src.config.env import (
     env_bool,
     env_float,
@@ -25,7 +26,6 @@ from src.config.env import (
     env_path,
     env_str,
 )
-from src.config.nested_limit import MAX_BOXES_PER_ITEM_DEFAULT_SPACE, NESTED_DOCS_LIMIT
 from src.domain.frame_engine_detectors import MAX_DETECTORS
 
 
@@ -192,11 +192,9 @@ class CurationConfig:
 
     # The most boxes one region-box write may carry (PUT .../regions, batch PUT, batch_box_state
     # targets), served on /health and /regions/vocabulary as
-    # region_profile.limits.max_boxes_per_write. It is bounded by the nested-document limit of
-    # one item document (OpenSearch k-NN issue 3623; src/config/nested_limit.py): a value above
-    # the bound is refused at startup. The exact per-item check happens at write time
-    # (src/domain/nested_limit.py) and also counts further box spaces and assist attributes.
-    region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM_DEFAULT_SPACE
+    # region_profile.limits.max_boxes_per_write. It is bounded by MAX_BOXES_PER_ITEM
+    # (src/config/box_limit.py): a value above the bound is refused at startup.
+    region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM
 
     # The most detectors one ingest profile may list (the engine takes at most
     # ``MAX_DETECTORS``, a limit the product setting may lower, never raise). Read by Python only; every detector adds one
@@ -226,13 +224,10 @@ class CurationConfig:
                 f'{MAX_DETECTORS} detectors on a photo'
             )
             raise ValueError(msg)
-        if not 1 <= self.region_max_boxes_per_write <= MAX_BOXES_PER_ITEM_DEFAULT_SPACE:
+        if not 1 <= self.region_max_boxes_per_write <= MAX_BOXES_PER_ITEM:
             msg = (
                 f'OP_REGION_MAX_BOXES_PER_WRITE={self.region_max_boxes_per_write} is outside '
-                f'1..{MAX_BOXES_PER_ITEM_DEFAULT_SPACE}: an item document with '
-                f'{NESTED_DOCS_LIMIT} or more nested documents (each box takes two: the box and '
-                "its vector) is read back with another document's vectors, "
-                'https://github.com/opensearch-project/k-NN/issues/3623'
+                f'1..{MAX_BOXES_PER_ITEM}: one item holds at most that many boxes'
             )
             raise ValueError(msg)
         unset_paths = [

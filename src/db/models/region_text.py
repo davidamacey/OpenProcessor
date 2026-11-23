@@ -1,7 +1,7 @@
 """Region text: reader runs, consensus groups and their members (research plate text plan 09h 5.2).
 
 The tables hold codes, run bookkeeping and group membership only; the readable text lives in the
-OpenSearch region boxes (owner decision D-79). ``jurisdiction`` is the issuing jurisdiction of a
+region boxes of the record store (owner decision D-79). ``jurisdiction`` is the issuing jurisdiction of a
 consensus reading (D-81), nullable with its own confidence. Every table has a non-null
 ``project_id``; groups and members repeat it in a composite key so a row cannot name a parent of
 another project. The policies are in revision ``0007_region_text``.

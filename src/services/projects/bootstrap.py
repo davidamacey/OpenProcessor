@@ -76,7 +76,7 @@ async def bootstrap_default_project() -> ProjectRecord:
 
 async def _bootstrap_once() -> Any:
     """Upsert ``default``, read the registry and seed each project's region
-    class. Raises while OpenSearch is unreachable or the registry unread."""
+    class. Raises while the database is unreachable or the registry unread."""
     from src.services.projects.registry import get_project_registry
 
     await bootstrap_default_project()
@@ -130,7 +130,7 @@ _BOOTSTRAP_RETRY_MAX_S = 30.0
 
 async def startup_bootstrap_project_registry_safe() -> Any | None:
     """``startup_bootstrap_project_registry``, but never raises: when
-    OpenSearch is not reachable yet (a fresh install starts everything at
+    the database is not reachable yet (a fresh install starts everything at
     once), the returned task keeps retrying with backoff and then runs the
     poll loop, so ``default`` still gets created and seeded."""
     import asyncio

@@ -1,7 +1,7 @@
 """The bound project's class registry, read and written through PostgreSQL.
 
 Each method opens its own short ``project_tx`` (https://docs.sqlalchemy.org/en/20/orm/session_transaction.html),
-so a caller needs no session and no OpenSearch client. Reads return a :class:`RegistryDoc` (a
+so a caller needs no session. Reads return a :class:`RegistryDoc` (a
 copy; the cache is keyed by ``class_registries.revision`` and costs one indexed read). The
 project's id is looked up once per slug: a slug is retired when its project is deleted, so it
 never names a second project.

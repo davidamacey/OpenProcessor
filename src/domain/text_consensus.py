@@ -1,6 +1,6 @@
 """The reader consensus of a region's text: which of the VLM's and the OCR reader's readings wins.
 
-Pure rules with no Triton, no OpenSearch and no database. The region-text worker calls
+Pure rules with no Triton and no database. The region-text worker calls
 :func:`resolve_region_text` while it writes a box; the fold calls it again, through the closure
 ``src.services.record.context`` builds, over the readings stored in ``box_texts`` (15a Q12). A
 reading's validity rules are an input: anything with an ``invalid_reason`` method (the

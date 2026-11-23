@@ -255,3 +255,25 @@ tests/installer/test_retired_opensearch_data.py::test_a_host_path_value_is_refus
 tests/installer/test_retired_opensearch_data.py::test_a_volume_name_value_is_refused_with_the_volume_steps	python: tests/installer/test_retired_opensearch_data.py::test_the_cli_refuses_a_retired_search_variable
 tests/installer/test_retired_opensearch_data.py::test_old_host_path_full_and_named_volume_empty_is_stopped_by_the_retired_key_refusal	python: tests/installer/test_retired_opensearch_data.py::test_the_cli_refuses_a_retired_search_variable
 tests/installer/test_retired_opensearch_data.py::test_the_compose_file_no_longer_reads_it	gone: the compose files lose every search service name in lane K3b; tests/test_no_search_service.py holds it
+# The nested-document limit was a workaround for an upstream bug of the retired search index: no store holds boxes as nested documents now. The bound of 74 boxes per item stays as src/config/box_limit.py.
+tests/curation/test_bulk_ingest_preflight.py::test_every_rate_and_footprint_figure_is_in_performance_md	python: tests/curation/test_bulk_ingest_preflight.py::test_every_rate_figure_is_in_performance_md
+tests/curation/test_curation_config.py::test_a_box_limit_above_the_nested_limit_bound_is_refused_at_startup	python: tests/curation/test_curation_config.py::test_a_box_limit_above_the_box_bound_is_refused_at_startup
+tests/curation/test_curation_config.py::test_region_max_boxes_per_write_default_is_the_nested_limit_bound	python: tests/curation/test_curation_config.py::test_region_max_boxes_per_write_default_is_the_box_bound
+tests/curation/test_profile_validation.py::test_max_regions_per_item_never_exceeds_the_nested_limit_bound	python: tests/curation/test_profile_validation.py::test_max_regions_per_item_never_exceeds_the_box_bound
+tests/domain/test_nested_limit.py::test_a_box_write_that_stays_over_the_limit_is_not_a_repair	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_a_second_box_space_lowers_the_box_limit	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_an_embedding_write_on_an_item_under_the_limit_counts_the_real_list	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_an_empty_update_is_a_noop	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_assist_attributes_count_against_the_limit	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_box_vector_paths_include_the_default_and_extra_spaces	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_count_covers_boxes_vectors_and_assist	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_limit_is_the_upstream_threshold	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_max_boxes_per_item_follows_the_live_box_spaces	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_other_writes_on_an_over_limit_item_are_refused	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_repair_write_under_the_limit_drops_every_box_vector	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_unread_box_vector_lists_count_one_entry_per_box	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_write_at_the_limit_is_refused_and_nothing_is_returned	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/domain/test_nested_limit.py::test_write_just_below_the_limit_is_accepted	gone: the nested-document rule and its error left with the retired search index (lane K3a)
+tests/embedding_spaces/test_readers.py::test_a_configured_box_limit_below_the_bound_wins	python: tests/embedding_spaces/test_readers.py::test_the_box_limit_is_the_configured_value_and_not_lowered_by_box_spaces
+tests/embedding_spaces/test_readers.py::test_the_box_limit_falls_with_each_live_box_space	python: tests/embedding_spaces/test_readers.py::test_the_box_limit_is_the_configured_value_and_not_lowered_by_box_spaces
+tests/db/test_research_schema_matches_plan.py::test_the_default_calibration_policy_is_select_only	gone: the default calibration read policy is dropped with the core scope (ruling M20); test_triggers_functions_and_policies holds the policy list

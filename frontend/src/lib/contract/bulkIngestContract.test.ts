@@ -83,7 +83,6 @@ describe('bulk ingest contract', () => {
         'header_sample',
         'rates',
         'embeddings_per_image',
-        'opensearch_bytes_per_image',
         'source_document',
       ],
       'BulkPreviewConfig',
@@ -124,7 +123,7 @@ describe('bulk ingest contract', () => {
       'PreviewMegapixelsWire',
     );
     pin<PreviewEstimate>(
-      ['basis', 'duration_s_min', 'duration_s_max', 'vectors', 'opensearch_bytes'],
+      ['basis', 'duration_s_min', 'duration_s_max', 'vectors'],
       'PreviewEstimateWire',
     );
   });

@@ -25,8 +25,6 @@ MAX_LIVE_SPACES_PER_TARGET = 3
 # Field names of the 0.6.0 search documents: scripts that still seed or read them name them here.
 LEGACY_ITEM_VECTOR_FIELD = 'pe_embedding'
 LEGACY_BOX_NESTED_PATH = 'region_box_embeddings'
-# A box space's nested list in a 0.6.0 search document (nested_limit.py reads it).
-BOX_SPACE_NESTED_PREFIX = 'boxvec_'
 
 
 class Target(StrEnum):

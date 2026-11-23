@@ -1,6 +1,6 @@
 """Bind the project a job runs for, for the body of its handler.
 
-The OpenSearch guard, the index names and the embedding-space resolver all read the bound
+The row-level-security scope and the embedding-space resolver both read the bound
 project, so a handler that touches any of them runs inside this context. A job with no project,
 or one the registry does not know, refuses (fail closed).
 """

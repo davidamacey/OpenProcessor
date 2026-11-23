@@ -2,7 +2,7 @@
 
 ``build_steps`` is pure: it turns :class:`WorkflowFacts` into the steps, so every step state is
 tested without a database. ``gather_facts`` reads the facts: the images and class registry from
-OpenSearch and the registry, the partitions, near-duplicate runs, exports, training runs and
+the record store and the registry, the partitions, near-duplicate runs, exports, training runs and
 promotions from PostgreSQL. ``workspace_default_view`` is decided only here.
 """
 

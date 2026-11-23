@@ -304,7 +304,6 @@ def test_estimate_uses_the_measured_rates_and_footprint_only(tmp_path: Path) -> 
         == pytest.approx(4 / rates['cpu_small'].images_per_s)
     )
     assert est.vectors == pytest.approx(4 * preflight_rates.EMBEDDINGS_PER_IMAGE.value)
-    assert est.opensearch_bytes == round(4 * preflight_rates.OPENSEARCH_BYTES_PER_IMAGE.value)
 
 
 def test_without_headers_the_estimate_is_a_range_across_the_measured_routes() -> None:
@@ -315,11 +314,10 @@ def test_without_headers_the_estimate_is_a_range_across_the_measured_routes() ->
     assert est.duration_s_max == pytest.approx(100 / min(rates))
 
 
-def test_every_rate_and_footprint_figure_is_in_performance_md() -> None:
+def test_every_rate_figure_is_in_performance_md() -> None:
     text = (REPO / 'docs' / 'PERFORMANCE.md').read_text(encoding='utf-8')
     figures = [r.images_per_s for r in preflight_rates.RATES] + [
         preflight_rates.EMBEDDINGS_PER_IMAGE.value,
-        preflight_rates.OPENSEARCH_BYTES_PER_IMAGE.value,
     ]
     for value in figures:
         shown = str(value) if isinstance(value, int) else f'{value:.1f}'
@@ -327,7 +325,6 @@ def test_every_rate_and_footprint_figure_is_in_performance_md() -> None:
     for measured in [
         *preflight_rates.RATES,
         preflight_rates.EMBEDDINGS_PER_IMAGE,
-        preflight_rates.OPENSEARCH_BYTES_PER_IMAGE,
     ]:
         assert measured.source_section in text  # type: ignore[attr-defined]
 

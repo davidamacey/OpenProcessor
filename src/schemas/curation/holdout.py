@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict
 
 
 class HoldoutClassBucket(BaseModel):
-    # An OpenSearch terms bucket plus ``deficient``; any further bucket key is kept.
+    # A terms bucket plus ``deficient``; any further bucket key is kept.
     model_config = ConfigDict(extra='allow')
 
     key: int

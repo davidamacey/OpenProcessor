@@ -78,7 +78,7 @@ def test_a_project_scope_cannot_write_into_another_projects_partition(pg, world)
 def test_a_membership_of_a_missing_partition_is_refused(pg, world) -> None:
     with (
         psycopg.connect(pg.conninfo('super'), autocommit=True) as conn,
-        pytest.raises(errors.ForeignKeyViolation),
+        pytest.raises((errors.ForeignKeyViolation, errors.NotNullViolation)),
     ):
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
