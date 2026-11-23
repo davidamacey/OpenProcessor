@@ -15089,6 +15089,102 @@
         "title": "FilterTarget",
         "type": "object"
       },
+      "ForgetRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/people/{person_id}/forget``: needs the count the person saw unless a dry run.",
+        "examples": [
+          {
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Count"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "ForgetRequest",
+        "type": "object"
+      },
+      "ForgetResponse": {
+        "additionalProperties": false,
+        "description": "The dry-run counts of \"forget this person\", or the erasure job that does it.",
+        "examples": [
+          {
+            "dry_run": true,
+            "kept_for_models": {
+              "n_photos": 0,
+              "projects": [],
+              "sentence": ""
+            },
+            "n_faces": 455,
+            "n_memories": 3,
+            "n_photos": 412,
+            "n_rules": 1
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null on a dry run.",
+            "title": "Job Id"
+          },
+          "kept_for_models": {
+            "$ref": "#/components/schemas/KeptForModels"
+          },
+          "n_faces": {
+            "title": "N Faces",
+            "type": "integer"
+          },
+          "n_memories": {
+            "title": "N Memories",
+            "type": "integer"
+          },
+          "n_photos": {
+            "title": "N Photos",
+            "type": "integer"
+          },
+          "n_rules": {
+            "title": "N Rules",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_faces",
+          "n_photos",
+          "n_rules",
+          "n_memories",
+          "kept_for_models",
+          "job_id"
+        ],
+        "title": "ForgetResponse",
+        "type": "object"
+      },
       "GeoBox": {
         "properties": {
           "east": {
@@ -70148,6 +70244,69 @@
           }
         },
         "summary": "Reject Faces",
+        "tags": [
+          "Curation",
+          "Library people"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/people/{person_id}/forget": {
+      "post": {
+        "description": "Forget a person: its faces and their vectors and files go, the photos and their other faces\nstay, and the smart albums that name it stop matching. `dry_run` answers the counts; the write\nneeds `confirm_count` (the face count seen, 409 `confirm_mismatch` when it changed) and answers\nthe erasure job (`job_id`). 409 `in_use` while a forget of the person runs; 404 afterwards.",
+        "operationId": "forget_person_curation_projects__project__library_people__person_id__forget_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "person_id",
+            "required": true,
+            "schema": {
+              "title": "Person Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ForgetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Forget Person",
         "tags": [
           "Curation",
           "Library people"

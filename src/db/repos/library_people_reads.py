@@ -110,6 +110,12 @@ _OWNED_FACE = text(
     'JOIN photos ph ON ph.photo_key = f.photo_key WHERE f.project_id = :p AND f.face_id = :id '
     'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states)'
 ).bindparams(_STATES)
+# Smart albums are what a person made by hand (tens per library): the project's rows are read through
+# the prefix of uq_smart_albums_smart_album_id and filtered on the rule's text, as the erasure
+# runner's rewrite does. A rule names a person by its wire id, unique, so its quoted text names nothing else.
+_ALBUMS_NAMING = text(
+    'SELECT count(*) FROM smart_albums WHERE project_id = :p AND rule::text LIKE ANY(:patterns)'
+).bindparams(bindparam('patterns', type_=ARRAY(Text())))
 _FACE_COUNTS = text(
     """SELECT person_state, count(*) AS n FROM face_state
 WHERE project_id = :p AND person_entity_key = :k GROUP BY person_state"""
@@ -314,3 +320,15 @@ async def face_for_crop(
         return None
     x1, y1, x2, y2 = (float(v) for v in row.bbox)
     return FaceForCrop(row.face_key, (x1, y1, x2, y2), row.image_id, row.width, row.height)
+
+
+async def albums_naming_people(
+    session: AsyncSession, project: uuid.UUID, person_ids: Sequence[uuid.UUID]
+) -> int:
+    """The smart albums whose rule names one of the people (forgetting them rewrites those rules)."""
+    if not person_ids:
+        return 0
+    patterns = [f'%"{i}"%' for i in person_ids]
+    return int(
+        (await session.execute(_ALBUMS_NAMING, {'p': project, 'patterns': patterns})).scalar_one()
+    )

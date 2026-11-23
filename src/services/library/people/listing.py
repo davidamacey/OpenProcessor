@@ -29,6 +29,12 @@ if TYPE_CHECKING:
 STATE_NAMED, STATE_UNNAMED, STATE_HIDDEN = 'named', 'unnamed', 'hidden'
 
 
+def person_wire(person_id: uuid.UUID) -> str:
+    """A person is an entity: its wire id is the hyphenated uuid, as an album's and a keyword's (the
+    content-derived ids of photos and faces are 32 hex digits)."""
+    return str(person_id)
+
+
 def face_thumbnail_url(face_id: uuid.UUID) -> str:
     """The route that serves a face's crop, under the bound project."""
     return f'{project_api_base()}/library/faces/{to_wire(face_id)}/thumbnail'
@@ -42,7 +48,7 @@ def _state(row: reads.PersonRow) -> str:
 
 def card_of(row: reads.PersonRow) -> PersonCard:
     return PersonCard(
-        person_id=to_wire(row.person_id),
+        person_id=person_wire(row.person_id),
         name=row.name,
         hidden=row.hidden,
         photo_count=row.photo_count,

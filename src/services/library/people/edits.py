@@ -74,14 +74,16 @@ async def live_people(project: uuid.UUID, person_ids: Sequence[str]) -> list[rea
     for row in rows:
         if row.entity_key in busy:
             raise rejection(
-                409, 'in_use', f'person {to_wire(row.person_id)} is being forgotten: no edits'
+                409,
+                'in_use',
+                f'person {listing.person_wire(row.person_id)} is being forgotten: no edits',
             )
     return rows
 
 
 async def _page(project: uuid.UUID, person_id: uuid.UUID) -> Person:
     async with async_session_factory()() as session:
-        return await listing.person_detail(session, project, to_wire(person_id))
+        return await listing.person_detail(session, project, listing.person_wire(person_id))
 
 
 async def _one(
@@ -174,7 +176,7 @@ async def edit_person(project: uuid.UUID, person_id: str, patch: PersonPatch) ->
         project,
         kind='person_edit',
         params={
-            'person': to_wire(person.person_id),
+            'person': listing.person_wire(person.person_id),
             **{k: v for k, v in asked.items() if v is not None},
         },
         subjects=_people_subjects([person.entity_key]),
@@ -226,8 +228,8 @@ async def merge_people(project: uuid.UUID, request: PeopleMergeRequest) -> Perso
             project,
             kind='person_merge',
             params={
-                'into': to_wire(target.person_id),
-                'merged': [to_wire(r.person_id) for _k, r in sorted(sources.items())],
+                'into': listing.person_wire(target.person_id),
+                'merged': [listing.person_wire(r.person_id) for _k, r in sorted(sources.items())],
             },
             subjects=_people_subjects(list(expected)),
             build_for=make,
@@ -287,7 +289,7 @@ async def decide_faces(
         project,
         kind='face_confirm',
         params={
-            'person': to_wire(person.person_id),
+            'person': listing.person_wire(person.person_id),
             'decision': 'confirmed' if confirm else 'rejected',
             'n_faces': len(keys),
             'n_photos': n_photos,
@@ -296,7 +298,7 @@ async def decide_faces(
         build_for=make,
     )
     return PeopleWriteResponse(
-        n_faces=len(keys), person_id=to_wire(person.person_id), op_id=str(done.op_id)
+        n_faces=len(keys), person_id=listing.person_wire(person.person_id), op_id=str(done.op_id)
     )
 
 
@@ -352,7 +354,7 @@ async def split_person(project: uuid.UUID, person_id: str, request: SplitRequest
         project,
         kind='person_split',
         params={
-            'person': to_wire(person.person_id),
+            'person': listing.person_wire(person.person_id),
             'new_name': name,
             'n_faces': len(keys),
             'n_photos': n_photos,

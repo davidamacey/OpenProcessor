@@ -24,7 +24,7 @@ def world(pg, bound_async_engine) -> PeopleWorld:
 
 
 def _wire(w: PeopleWorld, person: int) -> str:
-    return to_wire(w.sql('SELECT entity_id FROM entities WHERE entity_key = %s', person)[0][0])
+    return str(w.sql('SELECT entity_id FROM entities WHERE entity_key = %s', person)[0][0])
 
 
 def _people(w: PeopleWorld, **query: Any) -> Any:

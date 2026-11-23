@@ -4,7 +4,8 @@
 ``.../faces`` and ``.../suggestions`` list its faces and the faces waiting for a yes or a no, and
 ``GET {L}/faces/{face_id}/thumbnail`` serves a face crop. ``PATCH`` a person names, hides and sets its
 cover, ``POST .../merge``, ``.../split``, ``.../faces/confirm`` and ``.../faces/reject`` change who is
-who; each is one operation the library's undo takes back. Thin adapters over
+who; each is one operation the library's undo takes back. ``POST .../forget`` counts and starts the
+erasure job of a person. Thin adapters over
 :mod:`src.services.library.people`; every route needs a library project (409 ``project_not_library``).
 A person merged into another answers as the person it was merged into; a forgotten one is 404.
 """
@@ -26,6 +27,8 @@ from src.schemas.curation.library_people import (
     Faces,
     FacesQuery,
     FaceThumbnailQuery,
+    ForgetRequest,
+    ForgetResponse,
     People,
     PeopleMergeRequest,
     PeopleQuery,
@@ -37,7 +40,7 @@ from src.schemas.curation.library_people import (
 )
 from src.services.curation.image_serving import derived_photo, find_photo
 from src.services.curation.list_cursor import CursorError
-from src.services.library.people import edits, faces, listing
+from src.services.library.people import edits, faces, forget, listing
 from src.services.library.scope import require_library
 from src.services.rejections import rejection
 
@@ -114,6 +117,20 @@ async def split_person(person_id: str, body: SplitRequest) -> SplitResponse:
     """Move faces of the person to a new person (named `new_name` when given); 422 for a face the
     person does not hold."""
     return await edits.split_person(current_project_id(), person_id, body)
+
+
+@router.post(
+    '/library/people/{person_id}/forget',
+    response_model=ForgetResponse,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def forget_person(person_id: str, body: ForgetRequest) -> ForgetResponse:
+    """Forget a person: its faces and their vectors and files go, the photos and their other faces
+    stay, and the smart albums that name it stop matching. `dry_run` answers the counts; the write
+    needs `confirm_count` (the face count seen, 409 `confirm_mismatch` when it changed) and answers
+    the erasure job (`job_id`). 409 `in_use` while a forget of the person runs; 404 afterwards."""
+    return await forget.forget_person(current_project_id(), person_id, body)
 
 
 @router.get(
