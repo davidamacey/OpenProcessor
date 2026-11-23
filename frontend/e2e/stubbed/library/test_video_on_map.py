@@ -11,7 +11,7 @@ import pytest
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_PREFIX, LIBRARY_URL
-from stub_video import GPX_ID, NOTES, VIDEO_ID, VIDEO_URL, serve_track_page, serve_video
+from stub_video import GPX_ID, GPX_NAME, NOTES, VIDEO_ID, VIDEO_URL, serve_track_page, serve_video
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -252,10 +252,24 @@ def test_a_failed_version_can_be_asked_for_again_when_the_server_allows_it(stub,
 @pytest.mark.parametrize('kind', ['no_track', 'not_stored', 'no_time', 'outside'])
 def test_an_empty_route_says_the_served_note_and_the_player_still_plays(stub, page, app_url, kind):
     _open(stub, page, app_url, route=kind, ready='[data-testid="empty-state"]')
+    expect(page.get_by_test_id('empty-state')).to_contain_text('No route to show')
     expect(page.get_by_test_id('empty-state')).to_contain_text(NOTES[kind])
     _loaded(page)
     _play(page)
     page.wait_for_function("document.querySelector('video').currentTime > 0.3")
+
+
+@pytest.mark.parametrize(
+    ('source', 'chip', 'caption'),
+    [
+        ('video', 'GPS from the video', "From the video's own GPS"),
+        ('gpx', f'GPS from {GPX_NAME}', f'From {GPX_NAME}'),
+    ],
+)
+def test_the_source_of_the_route_is_in_the_served_words(stub, page, app_url, source, chip, caption):
+    _open(stub, page, app_url, source=source)
+    expect(page.get_by_text(chip, exact=True)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('video-source')).to_have_text(caption)
 
 
 def test_a_moment_outside_the_recorded_part_greys_the_marker_and_says_why_once(stub, page, app_url):
