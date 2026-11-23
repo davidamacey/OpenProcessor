@@ -511,13 +511,14 @@ def _photo_rows(
     ledger: list[LedgerEntry] = []
     for i in sorted(group.inserted):
         ctx, key = group.prepared[i].ctx, group.photo_keys[i]
+        frame = ctx.require_frame()
         derivatives.append(
             {
                 'photo_key': key,
                 'analyser_id': renditions,
-                'thumbhash': None,
+                'thumbhash': frame.thumbhash,
                 'aspect': ctx.width / ctx.height,
-                'grid_key': ctx.require_frame().grid_key,
+                'grid_key': frame.grid_key,
             }
         )
         ledger.append(LedgerEntry(key, 'renditions', renditions, 'done'))

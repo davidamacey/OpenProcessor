@@ -124,6 +124,9 @@ class GpuDecodeFrame:
     ``photos.storage_key`` of a new photo."""
     grid_key: str | None = None
     """The grid thumbnail's file name when the engine answered it among ``derived_names``."""
+    thumbhash: bytes | None = None
+    """The photo's ThumbHash placeholder when the engine answered one; ``None`` when it could not
+    make one (the photo is stored without it)."""
     library: LibraryAnswer | None = None
     """The faces and text of a photo of a library project; ``None`` for a workspace project."""
 
@@ -487,6 +490,7 @@ async def run_engine_stage(
         frame=frame_code,
         storage_key=photo.key,
         grid_key=_grid_name(out),
+        thumbhash=_thumbhash(out),
         library=library_answer(answer, width, height, faces_on=faces_enabled())
         if library
         else None,
@@ -512,6 +516,12 @@ def _grid_name(out: dict[str, Any]) -> str | None:
     name = rendition_file_name(GRID_RENDITION)
     written = {bytes(n).decode() for n in out.get(wire.DERIVED_NAMES, [])}
     return name if name in written else None
+
+
+def _thumbhash(out: dict[str, Any]) -> bytes | None:
+    """The placeholder's bytes when the engine answered one."""
+    items = out.get(wire.THUMBHASH)
+    return bytes(items[0]) if items is not None and len(items) else None
 
 
 def answered_frame(out: dict[str, Any]) -> int | None:
