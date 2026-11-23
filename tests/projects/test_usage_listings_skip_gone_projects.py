@@ -10,7 +10,6 @@ import asyncio
 from typing import TYPE_CHECKING
 
 import pytest
-from curation.cross_project_leak._seeded_files import fake_index
 from curation.cross_project_leak._seeders import _clear_activations, _promoted_model
 from fastapi.testclient import TestClient
 
@@ -21,7 +20,7 @@ from src.services.projects.store import run_repo
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
@@ -30,11 +29,8 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 SEEDED_VLM = 'shared-vlm'
 
 
-def _remove(env: LeakEnv, slug: str, status: str) -> None:
-    """What delete-finish leaves behind: the project's data is gone and
-    its registry record carries the new status."""
-    for role in ('images', 'items'):
-        env.transport.store.pop(fake_index(slug, role), None)
+def _remove(slug: str, status: str) -> None:
+    """What delete-finish leaves behind: its registry record carries the new status."""
 
     async def _flip() -> None:
         await run_repo('test', repo.mark_deleting, slug, from_states=('active',))
@@ -65,7 +61,7 @@ def test_every_listing_drops_a_project_once_it_is_deleted(leak_env: LeakEnv, sta
     assert refused.status_code == 409
     assert refused.json()['detail']['projects'] == ['beta']
 
-    _remove(leak_env, 'beta', status)
+    _remove('beta', status)
 
     assert 'beta' not in _vlm_runners(SEEDED_VLM)
     assert 'beta' not in _vlm_runners('env')
@@ -80,6 +76,6 @@ def test_a_project_with_no_activation_that_still_exists_runs_env(leak_env: LeakE
 def test_the_activation_listing_skips_gone_projects(leak_env: LeakEnv) -> None:
     from src.services.config_store.vlm_usage import activations_by_project
 
-    _remove(leak_env, 'beta', 'deleted')
+    _remove('beta', 'deleted')
     seen = asyncio.run(activations_by_project())
     assert set(seen) == {'alpha', 'default'}

@@ -17,7 +17,7 @@ from curation.cross_project_leak._constants import SCOPED, UNKNOWN_IMAGE_ID, cro
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 pytestmark = pytest.mark.db
 

@@ -1,4 +1,4 @@
-"""The three-project environment (app, records, fake transport) the isolation tests share."""
+"""The three-project environment (app, records, fake VLM and engine) the isolation tests share."""
 
 from __future__ import annotations
 
@@ -14,16 +14,11 @@ from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
 
 from curation import _ingest_profile_world as ingest_profile_world
 from curation.cross_project_leak._constants import CLASS_NAMES, EMBED_DIM
+from curation.cross_project_leak._env_types import _FAKE_VLM_HOST, LeakEnv, _fake_vlm_reply
 from curation.cross_project_leak._pg_rows import seed_pg_rows
 from curation.cross_project_leak._pg_world import seed_world_files
-from curation.cross_project_leak._seeded_files import _docs, _seed_files, _vec, fake_index
+from curation.cross_project_leak._seeded_files import _seed_files, _vec
 from curation.cross_project_leak._seeders import _seed_vlm
-from curation.cross_project_leak._transport import (
-    _FAKE_VLM_HOST,
-    LeakEnv,
-    _fake_vlm_reply,
-    _FakeTransport,
-)
 from curation.derived_fakes import FakeDerivedEngine
 from curation.engine_fakes import Engine
 from src.clients import photo_path
@@ -80,8 +75,8 @@ def leak_env(
     pg: Any,
     captured_events: list[dict[str, Any]],
 ) -> Any:
-    """The real app, three seeded projects, a recording layer above the
-    real guard, and no way out of the process (no network, no subprocess)."""
+    """The real app, three seeded projects on PostgreSQL, and no way out of the process (no
+    network, no subprocess)."""
     from cachetools import TTLCache
     from fixtures.job_fixtures import FakeProducer
 
@@ -199,10 +194,6 @@ def leak_env(
     asyncio.run(_seed_projects())
     records = dict(registry.snapshot())
 
-    store: dict[str, dict[str, dict[str, Any]]] = {}
-    for slug in records:
-        for role_value, docs in _docs(slug).items():
-            store[fake_index(slug, role_value)] = docs
     for slug, record in records.items():
         registry_of(record).seed_rows(
             [
@@ -214,14 +205,9 @@ def leak_env(
 
     registry_mod.set_project_registry(registry)
 
-    accesses: list[tuple[str | None, str, str, str]] = []
-    fake = _FakeTransport(store)
-
     env = LeakEnv(
         app=None,
         records=records,
-        accesses=accesses,
-        transport=fake,
         own_dirs=own_dirs,
         root=tmp_path,
     )
@@ -230,6 +216,7 @@ def leak_env(
     env.events = captured_events
     env.pg_ids = seed_pg_rows(pg, records, tmp_path)
     env.pg_conninfo = pg.conninfo('super')
+    env.pg_app_conninfo = pg.conninfo('app')
     for slug, record in records.items():
         seed_world_files(
             record, env.pg_ids[slug]['train_job_id'], tmp_path, env.pg_ids[slug]['loop_id']

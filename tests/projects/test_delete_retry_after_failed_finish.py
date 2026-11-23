@@ -18,7 +18,7 @@ from src.services.projects import delete as delete_mod
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
     from fixtures.job_fixtures import FakeProducer
 
 

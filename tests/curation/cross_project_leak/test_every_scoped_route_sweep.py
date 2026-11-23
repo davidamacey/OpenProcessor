@@ -1,50 +1,39 @@
-"""The isolation proof (projects_plan.md §10 P1): every scoped curation
-route, swept first as one project and then as the other (alpha then beta,
-and beta then alpha), reads and writes only the bound project's
-OpenSearch indexes, directories, caches and event stream.
+"""The isolation proof (projects_plan.md §10 P1): every scoped curation route, swept first as one
+project and then as the other (alpha then beta, and beta then alpha), on a world that holds the
+default workspace, alpha, beta and a library, touches only the bound project's rows, directories
+and event stream. Its assertions are on behaviour, read from PostgreSQL and the file tree:
 
-Why two passes: a process cache primed by the first project is read back
-by the second one. A single sweep as one project can never see that.
+(a) every scoped route is called as project A; no response carries a public id (a uuid or 32-hex
+    id found in the rows) of another project, nor another project's slug-derived marker, and every
+    served URL is under A's prefix;
+(b) after every write route, the snapshot of every other project's rows (count and an md5 of the
+    ordered rows, per table, over every project-scoped table found in the catalogue) is unchanged;
+(c) :func:`test_row_level_security_hides_every_foreign_row`: one direct check per table and pair
+    of projects that the application role, under A's scope, reads none of the other's rows.
 
-Setup: three ordinary projects -- ``default``, ``alpha`` and ``beta`` --
-on a fake OpenSearch transport behind the real
-project guard. Each is seeded with its own items, images, labels and
-classes, and with filesystem state under its own resources (job state,
-a training run, an FP centroid store). Every id and class name embeds
-the project slug, so a leak is greppable.
+A sweep that checked nothing is red: the number of routes exercised, of responses scanned and of
+snapshot comparisons that held rows are asserted.
 
-Per route, both passes assert:
-- no OpenSearch access to another project's index (recorded *above* the
-  guard with this file's own parser, so a refused or swallowed access
-  still counts, and ``mget``/``msearch``/``bulk`` bodies are read whatever
-  their Python type);
-- the bound project never drifts;
-- no other project's marker in the response, and every served URL is
-  under the bound project's prefix;
-- no event reaching another project's stream, and no event on the
-  global stream;
+Also, per route and pass:
+- the bound project never drifts and no event reaches another project's stream or the global one;
 - no 5xx unless listed in ``EXPECTED_5XX`` with a reason;
-- a mutating route sends a valid body (a 422 means "unmapped body") and
-  really writes (to the bound project's indexes or dirs) unless listed in
-  ``NO_WRITE`` with a reason.
-- every file a request adds to the derived-file store lies under the bound
-  project's key (``projects/<key>/``); a read may cut a file, never under
-  another project's key.
-Across the second pass, the first project's directories are byte-for-byte
-unchanged, and so is the listing of its derived files in the store (a route of
-the second project that erases them is a leak).
+- a mutating route sends a valid body (a 422 means "unmapped body") and really writes (A's rows or
+  dirs change) unless listed in ``NO_WRITE`` with a reason;
+- every file a request adds to the derived-file store lies under the bound project's key
+  (``projects/<key>/``); a read may cut a file, never under another project's key.
+Across the second pass, the first project's directories are byte-for-byte unchanged, and so is the
+listing of its derived files in the store (a route of the second project that erases them is a leak).
 
-Routes are enumerated from the app's route table, so a route added later
-is covered automatically; a new path parameter, streaming route or
-mutating route fails the test until it is mapped below.
+Routes are enumerated from the app's route table, so a route added later is covered automatically;
+a new path parameter, streaming route or mutating route fails the test until it is mapped below.
 """
 
 from __future__ import annotations
 
-import collections
 import hashlib
 import inspect
 import re
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -62,13 +51,17 @@ from curation.cross_project_leak._constants import (
     crop_wire_id,
     image_id,
 )
+from curation.cross_project_leak._foreign_witness import (
+    ForeignWitness,
+    other_rows_hidden,
+    projects_of,
+)
 from curation.cross_project_leak._library_world import (
     LIBRARY_SLUG,
     LibraryWorld,
     library_rows,
     seed_library_world,
 )
-from curation.cross_project_leak._pg_rows import record_rows
 from curation.cross_project_leak._record_routes import FOREIGN_REFUSED, OWN_SERVES
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
@@ -90,7 +83,7 @@ from curation.cross_project_leak._route_tables import (
     UUID_JOB_ID,
     WRITES_FIRST,
 )
-from curation.cross_project_leak._seeded_files import fake_index
+from curation.cross_project_leak._row_witness import scoped_tables
 from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
 from curation.cross_project_leak._store_scope import (
     added_outside_project,
@@ -102,7 +95,7 @@ from curation.cross_project_leak._store_scope import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
 pytestmark = pytest.mark.db
@@ -231,46 +224,30 @@ def _dir_digest(dirs: list[Path]) -> dict[str, str]:
     return digest
 
 
-Shape = tuple[str, str, str]  # (index role, HTTP verb, OpenSearch action)
+@dataclass
+class SweepResult:
+    """What one pass as one project found and covered."""
+
+    leaks: list[str] = field(default_factory=list)
+    wrote: set[tuple[str, str]] = field(default_factory=set)
+    statuses: dict[tuple[str, str], int] = field(default_factory=dict)
+    exercised: int = 0
+    write_routes: int = 0
 
 
-def _shape(role_of: dict[str, str], verb: str, os_url: str, index: str) -> Shape:
-    parts = [p for p in os_url.split('?', 1)[0].split('/') if p]
-    action = next((p for p in parts if p.startswith('_')), '<index>')
-    return role_of.get(index, 'foreign'), verb, action
-
-
-def _sweep(
-    env: LeakEnv, slug: str, only: Any = None
-) -> tuple[
-    list[str],
-    set[tuple[str, str]],
-    dict[tuple[str, str], collections.Counter[Shape]],
-    dict[tuple[str, str], int],
-]:
-    """Call every scoped route (or those ``only`` accepts) as ``slug``.
-    Returns (leaks, routes that wrote, the OpenSearch request shapes each
-    route issued, counted per index role, the status each route answered)."""
+def _sweep(env: LeakEnv, slug: str, foreign: ForeignWitness) -> SweepResult:
+    """Call every scoped route as ``slug``: its leaks, the routes that wrote, the status each
+    answered and how many routes were exercised."""
     app, records = env.app, env.records
-    own_indexes = {fake_index(slug, role) for role in ('images', 'items')}
     project_key = records[slug].lock_key
     assert project_key is not None, f'{slug} has no lock_key'
     # An event names its project by the bound record's row id (a record without one by slug).
     own_event_targets = {slug, str(records[slug].id)}
-    foreign_indexes = {
-        name: other
-        for other, record in records.items()
-        if other != slug
-        for name in (fake_index(other, 'images'), fake_index(other, 'items'))
-    }
     foreign_markers = [m for other in SLUGS if other != slug for m in _markers(other)]
     bodies = route_bodies(slug)
 
-    role_of = {fake_index(slug, role): role for role in ('images', 'items')}
-    leaks: list[str] = []
-    wrote: set[tuple[str, str]] = set()
-    roles: dict[tuple[str, str], collections.Counter[Shape]] = {}
-    statuses: dict[tuple[str, str], int] = {}
+    result = SweepResult()
+    leaks = result.leaks
     client = TestClient(app, raise_server_exceptions=False)
     # Reads first, against the seeded state; then the writes that need it whole, then every other write.
     ordered = sorted(
@@ -284,23 +261,18 @@ def _sweep(
         if template in STREAMING_ROUTES:
             continue
         key = (method, template[len(SCOPED) :])
-        if only is not None and not only(key):
-            continue
         url = _fill(template, slug, key, env.pg_ids.get(slug))
         if _is_library(key):
             ask: dict[str, Any] = {} if method in ('GET', 'DELETE') else {'json': {}}
             refused = client.request(method, url, **ask)
             leaks.extend(_refused_as_workspace(refused, f'[{slug}] {method} {key[1]}'))
             continue
-        before_access, before_write, before_events = (
-            len(env.accesses),
-            len(env.transport.writes),
-            len(env.events),
-        )
+        before_events = len(env.events)
         if key in PREPARE:
             PREPARE[key](env, slug)
         tree_before = _written_tree(env, slug) if method != 'GET' else {}
-        rows_before = record_rows(env.pg_conninfo) if method != 'GET' else {}
+        own_before = foreign.rows_of_asker() if method != 'GET' else {}
+        others_before = foreign.rows_of_others() if method != 'GET' else {}
         store_before = store_files(env.root / 'store')
         kwargs: dict[str, Any] | None = bodies.get(key) or READ_QUERIES.get(key)
         if key in SLUG_QUERIES:
@@ -308,8 +280,7 @@ def _sweep(
         if kwargs is None:
             kwargs = {} if method in ('GET', 'DELETE') else {'json': {}}
         response = client.request(method, url, **kwargs)
-        route_accesses = env.accesses[before_access:]
-        route_writes = env.transport.writes[before_write:]
+        result.exercised += 1
         route_events = env.events[before_events:]
         leaks.extend(
             f'[{slug}] {method} {key[1]}: added {path} to the store, outside projects/{project_key}/'
@@ -318,20 +289,6 @@ def _sweep(
             )
         )
         tag = f'[{slug}] {method} {key[1]}'
-        roles[key] = collections.Counter(
-            shape
-            for _b, verb, os_url, index in route_accesses
-            if (shape := _shape(role_of, verb, os_url, index))[0] != 'registry'
-        )
-
-        for bound, _verb, os_url, index in route_accesses:
-            if index == '*' or index in foreign_indexes:
-                leaks.append(
-                    f'{tag}: bound={bound} reached {foreign_indexes.get(index, "every")!r} '
-                    f'index {index} ({os_url})'
-                )
-            if bound != slug and key not in UNBOUND_BY_DESIGN:
-                leaks.append(f'{tag}: OpenSearch call bound to {bound!r}')
         leaks.extend(
             f'{tag}: event {event.get("type")} went to project {event.get("project")!r}'
             for event in route_events
@@ -339,6 +296,7 @@ def _sweep(
         )
 
         body = response.text
+        leaks.extend(foreign.scan(response, tag))
         leaks.extend(f'{tag}: response carries {m!r}' for m in foreign_markers if m in body)
         if response.headers.get('content-type', '').startswith('application/json'):
             leaks.extend(
@@ -348,7 +306,7 @@ def _sweep(
             )
         if response.status_code >= 500 and key not in EXPECTED_5XX:
             leaks.append(f'{tag}: unexpected {response.status_code} {body[:300]}')
-        statuses[key] = response.status_code
+        result.statuses[key] = response.status_code
         if key in OWN_SERVES and not OWN_SERVES[key](response, slug):
             leaks.append(
                 f"{tag}: does not serve the bound project's own seeded row "
@@ -358,27 +316,19 @@ def _sweep(
         if (key in READ_QUERIES or key in SLUG_QUERIES) and response.status_code == 422:
             leaks.append(f'{tag}: unmapped query (422 {body[:200]})')
         if method != 'GET':
+            result.write_routes += 1
             if response.status_code == 422 and key not in NO_WRITE:
                 leaks.append(f'{tag}: unmapped body (422 {body[:200]})')
-            # A write is an OpenSearch write to its own index or any file it
-            # created/changed (another project's dirs are checked apart).
-            rows_after = record_rows(env.pg_conninfo)
-            leaks.extend(
-                f'{tag}: the rows of project {project} changed: {rows_before.get(project)} -> {rows}'
-                for project, rows in rows_after.items()
-                if project != records[slug].id and rows != rows_before.get(project)
-            )
-            if (
-                any(w in own_indexes for w in route_writes)
-                or _written_tree(env, slug) != tree_before
-                or rows_after.get(records[slug].id) != rows_before.get(records[slug].id)
-            ):
-                wrote.add(key)
+            leaks.extend(foreign.unchanged(others_before, tag))
+            # A write changes a row of the bound project or a file it created or changed
+            # (another project's dirs are checked apart).
+            if _written_tree(env, slug) != tree_before or foreign.rows_of_asker() != own_before:
+                result.wrote.add(key)
             elif key not in NO_WRITE and key not in UNSEEDED_WRITES:
                 leaks.append(
                     f'{tag}: mutating route wrote nothing ({response.status_code} {body[:200]})'
                 )
-    return leaks, wrote, roles, statuses
+    return result
 
 
 def _read_kwargs(key: tuple[str, str], slug: str) -> dict[str, Any]:
@@ -414,25 +364,6 @@ def _foreign_ids_refused(env: LeakEnv, owner: str, asker: str) -> list[str]:
     return out
 
 
-def _cache_parity(
-    first: str,
-    second: str,
-    shapes_first: dict[tuple[str, str], collections.Counter[Shape]],
-    shapes_second: dict[tuple[str, str], collections.Counter[Shape]],
-) -> list[str]:
-    """A process cache keyed without the project answers the second project
-    from the first one's data, so the route skips (some of) its own
-    queries. Each route is the first call of its kind for each project, so
-    the same route must issue the same requests, per index role and
-    OpenSearch action, as either project."""
-    return [
-        f'[{second}] {m} {p}: issued {sorted(shapes_second.get((m, p), {}).items())}, '
-        f'but as {first} {sorted(shapes_first[(m, p)].items())} (unkeyed cache?)'
-        for (m, p) in shapes_first
-        if shapes_first[(m, p)] != shapes_second.get((m, p))
-    ]
-
-
 def _unreached(
     statuses: dict[tuple[str, str], int], wrote: set[tuple[str, str]], slug: str
 ) -> list[str]:
@@ -454,6 +385,7 @@ def _unreached(
 
 
 @pytest.mark.parametrize(('first', 'second'), [('alpha', 'beta'), ('beta', 'alpha')])
+@pytest.mark.usefixtures('library_world')
 def test_every_scoped_route_stays_inside_the_bound_project(
     leak_env: LeakEnv, first: str, second: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -489,7 +421,10 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     )
     assert not stale, f'entries for routes that no longer exist: {stale}'
 
-    leaks_first, _, roles_first, status_first = _sweep(leak_env, first)
+    expected = sum(
+        1 for m, p in routes if p not in STREAMING_ROUTES and not _is_library((m, p[len(SCOPED) :]))
+    )
+    pass_first, foreign_first = _pass(leak_env, first)
     first_dirs = _dir_digest(leak_env.own_dirs[first])
     first_key = leak_env.records[first].lock_key
     assert first_key is not None
@@ -498,30 +433,62 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     assert first_store, (
         f"the first pass cut no file under {first}'s key: the erase check would be vacuous"
     )
-    leaks_second, wrote, roles_second, status_second = _sweep(leak_env, second)
-    skipped = _cache_parity(first, second, roles_first, roles_second)
+    pass_second, foreign_second = _pass(leak_env, second)
     changed = sorted(
         path
         for path, digest in _dir_digest(leak_env.own_dirs[first]).items()
         if first_dirs.get(path) != digest
     ) + sorted(set(first_dirs) - set(_dir_digest(leak_env.own_dirs[first])))
 
-    leaks = leaks_first + leaks_second + skipped
+    leaks = pass_first.leaks + pass_second.leaks
     leaks.extend(_foreign_ids_refused(leak_env, first, second))
     leaks.extend(_foreign_ids_refused(leak_env, second, first))
-    leaks.extend(_unreached(status_first, wrote, first))
-    leaks.extend(_unreached(status_second, wrote, second))
+    leaks.extend(_unreached(pass_first.statuses, pass_first.wrote, first))
+    leaks.extend(_unreached(pass_second.statuses, pass_second.wrote, second))
     leaks.extend(f"[{second}] changed {first}'s file {p}" for p in changed)
     leaks.extend(
         f"[{second}] removed {first}'s derived file {p}"
         for p in sorted(first_store - files_of_project(store, first_key))
     )
     assert not leaks, 'cross-project leak(s):\n' + '\n'.join(sorted(set(leaks)))
-    # Not vacuous: every mutating route not excused in NO_WRITE really wrote.
+    # Not vacuous: every route was called, every other project's rows were compared after every
+    # write, and every mutating route not excused in NO_WRITE really wrote.
+    for done, foreign in ((pass_first, foreign_first), (pass_second, foreign_second)):
+        assert done.exercised == expected, f'exercised {done.exercised} of {expected} routes'
+        assert done.write_routes == len(mutating), (
+            f'{done.write_routes} write routes of {len(mutating)}'
+        )
+        foreign.assert_checked(routes=expected, write_routes=len(mutating))
     expected_writers = mutating - set(NO_WRITE) - set(UNSEEDED_WRITES)
+    wrote = pass_second.wrote
     assert expected_writers <= wrote, f'routes that never wrote: {sorted(expected_writers - wrote)}'
     stale_excuses = sorted(set(NO_WRITE) & wrote)
     assert not stale_excuses, f'these routes do write; drop them from NO_WRITE: {stale_excuses}'
+
+
+def test_row_level_security_hides_every_foreign_row(
+    leak_env: LeakEnv, library_world: LibraryWorld
+) -> None:
+    """(c) For every project-scoped table the catalogue lists, and every ordered pair of the world's
+    projects (default, alpha, beta, the library): the application role, under the first project's
+    scope, reads none of the second's rows. Most pairs hold rows to hide (a count of checks that
+    had none fails the test, so an empty world cannot pass)."""
+    projects = projects_of(leak_env.pg_conninfo)
+    assert set(projects.values()) == {*SLUGS, LIBRARY_SLUG}, projects
+    tables = scoped_tables(leak_env.pg_conninfo)
+    assert len(tables) > 40, f'the catalogue lists {len(tables)} project-scoped tables'
+    leaks, checks, armed = other_rows_hidden(
+        leak_env.pg_conninfo, leak_env.pg_app_conninfo, tables, projects
+    )
+    assert not leaks, 'row-level security leak(s):\n' + '\n'.join(leaks)
+    assert checks == len(tables) * len(projects) * (len(projects) - 1)
+    assert armed > checks // 4, f'only {armed} of {checks} checks had foreign rows to hide'
+
+
+def _pass(leak_env: LeakEnv, slug: str) -> tuple[SweepResult, ForeignWitness]:
+    """One sweep as ``slug``, with the other projects' ids and rows watched."""
+    foreign = ForeignWitness.open(leak_env.pg_conninfo, leak_env.pg_app_conninfo, slug)
+    return _sweep(leak_env, slug, foreign), foreign
 
 
 @pytest.fixture
@@ -571,12 +538,15 @@ def test_every_library_route_stays_inside_the_library(
     assert not stale, f'library entries for routes that no longer exist: {stale}'
     workspace_markers = [m for slug in SLUGS for m in _markers(slug)]
     client = TestClient(leak_env.app, raise_server_exceptions=False)
+    foreign = ForeignWitness.open(conninfo, leak_env.pg_app_conninfo, LIBRARY_SLUG)
     leaks: list[str] = []
+    writes = 0
     for method, template in sorted(routes, key=lambda r: (r[0] != 'GET', r[1])):
         key = (method, template[len(SCOPED) :])
         tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
-        before = record_rows(conninfo), library_rows(conninfo, library_world.project)
+        before = foreign.rows_of_others(), library_rows(conninfo, library_world.project)
         response = _library_request(client, method, template, library_world)
+        leaks.extend(foreign.scan(response, tag))
         leaks.extend(
             f'{tag}: response carries {m!r}' for m in workspace_markers if m in response.text
         )
@@ -591,15 +561,13 @@ def test_every_library_route_stays_inside_the_library(
             leaks.append(f'{tag}: answered {response.status_code} {response.text[:200]}')
         if method == 'GET':
             continue
-        rows_after = record_rows(conninfo)
-        leaks.extend(
-            f'{tag}: the rows of project {project} changed'
-            for project, rows in rows_after.items()
-            if project != library_world.project and rows != before[0].get(project)
-        )
+        writes += 1
+        leaks.extend(foreign.unchanged(before[0], tag))
         if (
             library_rows(conninfo, library_world.project) == before[1]
             and key not in LIBRARY_NO_WRITE
         ):
             leaks.append(f'{tag}: mutating library route wrote nothing')
     assert not leaks, 'library route leak(s):\n' + '\n'.join(sorted(set(leaks)))
+    assert writes > 0, 'the library has no write route in the sweep'
+    foreign.assert_checked(routes=len(routes), write_routes=writes)
