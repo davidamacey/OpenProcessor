@@ -351,6 +351,33 @@ describe('dragging the marker', () => {
   });
 });
 
+describe('clicking the map', () => {
+  const click = (x: number, y: number, target: EventTarget | null = null) => {
+    map().fire('click', { point: { x, y }, originalEvent: { target } });
+    flushSync();
+  };
+
+  it('takes the dot to the nearest spot of the route and asks for that moment', () => {
+    const { onseek } = mountMap();
+    // Point 3 is at x = -9137, y = -38700; the click is 10 px below it.
+    click(-9137, -38690);
+    expect(onseek).toHaveBeenLastCalledWith(30);
+    expect(el().getAttribute('aria-valuenow')).toBe('30');
+  });
+
+  it('goes to the nearest end of the route for a click far from it', () => {
+    const { onseek } = mountMap();
+    click(-9200, -38700);
+    expect(onseek).toHaveBeenLastCalledWith(0);
+  });
+
+  it('leaves a click on the marker itself to the marker', () => {
+    const { onseek } = mountMap();
+    click(-9137, -38700, el());
+    expect(onseek).not.toHaveBeenCalled();
+  });
+});
+
 describe('a moment outside the route', () => {
   it('greys the marker and says the served gap sentence once', () => {
     const { root } = mountMap({

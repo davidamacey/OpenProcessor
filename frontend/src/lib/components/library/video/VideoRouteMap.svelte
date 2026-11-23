@@ -310,6 +310,25 @@
     }
   }
 
+  /** A click on the map takes the dot to the nearest spot of the route. */
+  function onmapclick(e: {
+    point: { x: number; y: number };
+    originalEvent?: Event;
+  }): void {
+    const target = e.originalEvent?.target;
+    if (
+      !map ||
+      dragging ||
+      (target instanceof Node && marker?.getElement().contains(target))
+    )
+      return;
+    const raw = momentAt(projectedPoints(), e.point.x, e.point.y, track.interpolate);
+    if (raw === null) return;
+    const moment = clampSeek(raw, duration, readyS);
+    place(moment);
+    onseek(moment);
+  }
+
   function followMarker(): void {
     if (!follow || !map || !marker || dragging) return;
     const now = performance.now();
@@ -375,6 +394,7 @@
     map = createMap(container, meta, bbox, () => (noWebgl = true));
     const m = map;
     if (!m) return;
+    m.on('click', onmapclick);
     m.on('moveend', () => (projected = null));
     m.on('resize', () => (projected = null));
     m.on('movestart', (e) => {
