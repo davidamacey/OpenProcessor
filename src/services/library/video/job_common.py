@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from src.clients.storage.roots import RootNotConfiguredError
 from src.db.repos import video_playables as repo
 from src.domain import video_keys
 from src.domain.job_failure import JobFailedError
@@ -140,6 +141,21 @@ async def finish(
             await repo.set_failed(session, playable_key, reason)
     if not stored:
         await asyncio.to_thread(store.delete_prefix, folder)
+
+
+def source_path(store: Store, playable: repo.JobPlayable) -> Path:
+    """The local path of the original a job reads.
+
+    Raises:
+        JobFailedError: ``source_unreadable``: no root holds the key, or the file is gone or moved.
+    """
+    try:
+        src = store.local_path_for(playable.path)
+    except (RootNotConfiguredError, ValueError, OSError):
+        raise failure('source_unreadable') from None
+    if playable.source_state != 'present' or not src.is_file():
+        raise failure('source_unreadable')
+    return src
 
 
 def project_of(ctx: JobContext) -> uuid.UUID:

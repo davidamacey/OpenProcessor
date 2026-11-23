@@ -16,7 +16,6 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Any, Final
 
-from src.clients.storage.roots import RootNotConfiguredError
 from src.domain import video_keys
 from src.domain.video_codec import BROWSER_AUDIO, HEVC_FOURCCS, VideoFacts
 from src.services.library.video import ffmpeg, job_common
@@ -85,12 +84,7 @@ async def _convert(
     store: job_common.Store,
     run_ffmpeg: Callable[..., ffmpeg.RunResult],
 ) -> dict[str, Any]:
-    try:
-        src = store.local_path_for(playable.path)
-    except (RootNotConfiguredError, ValueError, OSError):
-        raise job_common.failure('source_unreadable') from None
-    if playable.source_state != 'present' or not src.is_file():
-        raise job_common.failure('source_unreadable')
+    src = job_common.source_path(store, playable)
     final_key = video_keys.remux_file(folder)
     part = store.reserve_path(video_keys.remux_part_file(folder))
     argv = remux_argv(playable.facts, src, part)
