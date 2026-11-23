@@ -34,6 +34,7 @@ TASK_FAMILIES = (
     'library_metadata',
     'library_organise',
     'library_source_scan',
+    'library_sidecar',
     'clustering',
     'embedding_reindex',
     'near_dup',

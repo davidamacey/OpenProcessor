@@ -490,4 +490,7 @@ LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/operations/{op_id}/undo'): (
         "the world's operation holds no claim: the route only marks it undone"
     ),
+    ('POST', '/library/sidecars/export'): (
+        'queues a job (a row of jobs); the sidecar files are made by the front in the store'
+    ),
 }

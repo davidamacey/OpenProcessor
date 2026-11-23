@@ -571,7 +571,6 @@ const FRONT_ROUTES = new Set<string>(
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
 const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/send_to_project',
-  'POST /library/sidecars/export',
   'GET /library/people',
   'GET /library/people/*',
   'PATCH /library/people/*',

@@ -53,6 +53,7 @@ ErrorCode = Literal[
     'keyword_has_children',
     'location_forbidden',
     'not_found',
+    'sidecars_beside_disabled',
     # GET /search/similar: the source crop exists but has no stored vector.
     'crop_not_embedded',
     'box_not_found',
