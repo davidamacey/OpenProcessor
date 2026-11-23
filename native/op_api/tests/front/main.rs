@@ -39,6 +39,8 @@ mod photo_keep;
 #[cfg(test)]
 mod photo_originals_present;
 #[cfg(test)]
+mod photo_sidecar;
+#[cfg(test)]
 mod photo_tracks;
 #[cfg(test)]
 mod serving;
