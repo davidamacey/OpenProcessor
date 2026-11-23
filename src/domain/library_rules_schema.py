@@ -1,4 +1,4 @@
-"""The rule fields a library family serves: one row per field of ``library_rule/1``.
+"""The rule fields and facets a library family serves: one row per field of ``library_rule/1``.
 
 Each family of ``src/db/queries/library_filter/`` lists its own rows; the schema route
 (``GET {L}/rules/schema``) and the rule validator read them from the registry, so a field is served
@@ -31,4 +31,18 @@ class RuleFieldSpecRow:
     semantic: bool = False
 
 
-__all__ = ['VALUE_KINDS', 'RuleFieldSpecRow', 'ValueKind']
+@dataclass(frozen=True)
+class FacetSpec:
+    """One served facet over ``photo_state s``: the value (what the filter field takes) and label
+    expressions, the joins that reach them, the test that keeps rows with a value, and whether a
+    photo can join to the same value more than once (then photos are counted distinct). The facet
+    of a rule field has the rule field's name."""
+
+    value: str
+    label: str
+    joins: str
+    test: str
+    distinct: bool = False
+
+
+__all__ = ['VALUE_KINDS', 'FacetSpec', 'RuleFieldSpecRow', 'ValueKind']

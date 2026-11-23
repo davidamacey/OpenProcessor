@@ -13945,6 +13945,81 @@
         "title": "FacetCount",
         "type": "object"
       },
+      "FacetValue": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "count": 340,
+            "label": "car",
+            "value": "car"
+          }
+        ],
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "count"
+        ],
+        "title": "FacetValue",
+        "type": "object"
+      },
+      "Facets": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "fields": {
+              "class_name": [
+                {
+                  "count": 340,
+                  "label": "car",
+                  "value": "car"
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/FacetValue"
+              },
+              "type": "array"
+            },
+            "propertyNames": {
+              "enum": [
+                "year",
+                "class_name",
+                "place_country",
+                "camera_model",
+                "lens_model",
+                "keyword",
+                "person"
+              ]
+            },
+            "title": "Fields",
+            "type": "object"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "title": "Facets",
+        "type": "object"
+      },
       "FailedModel": {
         "properties": {
           "error": {
@@ -62839,6 +62914,446 @@
         "summary": "Undo Op",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/facets": {
+      "get": {
+        "description": "For each asked field (repeat `fields`), its values with the photos each would leave, most\nphotos first, at most `limit` per field.",
+        "operationId": "get_facets_curation_projects__project__library_facets_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "fields",
+            "required": true,
+            "schema": {
+              "items": {
+                "enum": [
+                  "year",
+                  "class_name",
+                  "place_country",
+                  "camera_model",
+                  "lens_model",
+                  "keyword",
+                  "person"
+                ],
+                "type": "string"
+              },
+              "minItems": 1,
+              "title": "Fields",
+              "type": "array"
+            }
+          },
+          {
+            "description": "Values per field.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Values per field.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Facets"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Facets",
+        "tags": [
+          "Curation",
+          "Library timeline"
         ]
       }
     },

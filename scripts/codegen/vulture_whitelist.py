@@ -203,14 +203,6 @@ _.TrashEmptyJobResult  # src/schemas/curation/library_organise.py wire model of 
 _.TrashPage  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.ByContentResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A2 (chapter 4); entry removed by that lane
 _.LibrarySummary  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.Facets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.FacetsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RuleInvalidDetail  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RulePreview  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RulePreviewRequest  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RuleSchema  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.SmartAlbumWrite  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.SmartAlbums  # src/schemas/curation/library_rules.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.Albums  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
 _.AlbumCreate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
 _.AlbumPatch  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane

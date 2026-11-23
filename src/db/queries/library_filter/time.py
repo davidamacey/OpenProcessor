@@ -12,7 +12,7 @@ import datetime as dt
 from typing import TYPE_CHECKING, Any
 
 from src.domain.library_filter import parse_local
-from src.domain.library_rules_schema import RuleFieldSpecRow
+from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
@@ -30,6 +30,8 @@ RULE_FIELDS = (
 )
 
 _DATED = 's.taken_local IS NOT NULL'
+_YEAR = "date_part('year', s.taken_local)::integer::text"
+FACETS = {'year': FacetSpec(_YEAR, _YEAR, '', _DATED)}
 
 
 def _bound(value: Any, *, field: str, end: bool, b: Binder) -> str | None:

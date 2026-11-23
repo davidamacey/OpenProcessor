@@ -2807,6 +2807,7 @@ inlines its rule.
 | GET | `{L}/smart_albums/{smart_album_id}/photos` | `TimelinePhotosQuery` | `TimelinePhotos` (the timeline with the album's `smart_album` filter) | `400` (the filter names another smart album) |
 | PUT | `{L}/smart_albums/{smart_album_id}` | `SmartAlbumWrite` | `SmartAlbum` (revision + 1) | `404 not_found`, `422 rule_invalid` |
 | DELETE | `{L}/smart_albums/{smart_album_id}` | | `204` (no undo; the screen asks once) | `404 not_found` |
+| GET | `{L}/facets` | `FacetsQuery` (`fields` repeated, `limit` 1 to 100 values per field, `LibraryFilter`) | `Facets` (per field its values, the photos each leaves, most first, ties by value; a value is what the filter field takes; `year`, `class_name`, `camera_model`, `lens_model`, `keyword`) | `400` (`place_country` and `person` until their families land) |
 
 ## Video on the map (models)
 

@@ -25,6 +25,7 @@ from src.db.queries.library_filter import (
     LibraryScope,
     capped_count_sql,
     exact_count_sql,
+    facet_sql,
     row_sql,
     smart_album_page_sql,
     summary_buckets_sql,
@@ -136,11 +137,21 @@ def _smart_page(p: Any) -> Statement:
     return smart_album_page_sql(branches, ORDERS['taken'].sort, cap_param='cap'), params
 
 
+def _facet(name: str) -> Callable[[Any], Statement]:
+    """A facet over the favourites (the grouped path's list: a facet reads every photo it counts)."""
+
+    def make(p: Any) -> Statement:
+        built = _built(p, visibility='favourites')
+        return facet_sql(name, built.where, limit_param='lim'), {**built.params, 'lim': 20}
+
+    return make
+
+
 def _tiles(keys: list[int]) -> Callable[[Any], Statement]:
     return lambda p: (TILES_SQL, {'keys': keys, 'project': p})
 
 
-# (case, index the plan must use, statement of the bound project)
+# (case, index the plan must use (``a|b``: either), statement of the bound project)
 CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('taken page', 'ix_photo_state_taken', _page()),
     ('taken page after a cursor', 'ix_photo_state_taken', _page(after=[JUNE, 10**12])),
@@ -160,6 +171,13 @@ CASES: tuple[tuple[str, str, Callable[[Any], Statement]], ...] = (
     ('bucket bounds at 600 months', 'ix_photo_state_taken', _bounds),
     ('summary buckets', 'sum_timeline', _summary),
     ('smart album page counts and covers', 'ix_photo_state_taken', _smart_page),
+    ('year facet', 'ix_photo_state_favourite', _facet('year')),
+    # a facet whose rows are few (classes, keywords) may be read from its own side, each photo
+    # then by its key: either way photo_state is never scanned
+    ('class facet', 'ix_photo_state_favourite|pk_photo_state', _facet('class_name')),
+    ('camera facet', 'ix_photo_state_favourite', _facet('camera_model')),
+    ('lens facet', 'ix_photo_state_favourite', _facet('lens_model')),
+    ('keyword facet', 'ix_photo_state_favourite|pk_photo_state', _facet('keyword')),
 )  # fmt: skip
 
 
@@ -197,7 +215,7 @@ def explain(conn: Any, statement: Statement) -> str:
 def test_each_builder_statement_uses_its_index(planner, case: str, index: str, make: Any) -> None:
     conn, project, _keys = planner
     plan = explain(conn, make(project))
-    assert index in plan, f'{case}: {index} is not used:\n{plan}'
+    assert any(name in plan for name in index.split('|')), f'{case}: {index} is not used:\n{plan}'
     assert 'Seq Scan on photo_state' not in plan, plan
 
 

@@ -5,7 +5,8 @@ with no date last; ``GET {L}/timeline/photos`` serves one bucket (a month, a yea
 ``GET {L}/timeline/locate`` says in which bucket a date or a photo sits and at which index;
 ``GET {L}/photos/{image_id}/neighbours`` gives the photo before and after one in the list it was
 opened from; ``GET {L}/rules/schema`` gives the fields a saved rule may test, and the
-``{L}/smart_albums`` routes store, list, evaluate and preview saved rules. Every route needs a
+``{L}/smart_albums`` routes store, list, evaluate and preview saved rules; ``GET {L}/facets`` counts
+the photos each value of a field would leave. Every route needs a
 library project (409 ``project_not_library``) and the list routes take the library
 filter as query parameters (a FastAPI query-parameter model,
 https://fastapi.tiangolo.com/tutorial/query-param-models/).
@@ -24,6 +25,8 @@ from src.routers._read_only import READ_ONLY_POST
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
 from src.schemas.curation.library_organise import (
+    Facets,
+    FacetsQuery,
     NeighboursQuery,
     PageQuery,
     PhotoNeighbours,
@@ -43,7 +46,7 @@ from src.schemas.curation.library_rules import (
     SmartAlbums,
     SmartAlbumWrite,
 )
-from src.services.library import smart_albums, timeline
+from src.services.library import facets, smart_albums, timeline
 from src.services.library.scope import require_library
 
 
@@ -270,3 +273,15 @@ async def delete_smart_album(session: DbSessionDep, smart_album_id: str) -> Resp
     except smart_albums.SmartAlbumNotFoundError as exc:
         raise _no_smart_album(exc) from exc
     return Response(status_code=204)
+
+
+@router.get(
+    '/library/facets', response_model=Facets, tags=['Library timeline'], dependencies=_LIBRARY
+)
+async def get_facets(session: DbSessionDep, q: Annotated[FacetsQuery, Query()]) -> Facets:
+    """For each asked field (repeat `fields`), its values with the photos each would leave, most
+    photos first, at most `limit` per field."""
+    try:
+        return await facets.facets(session, current_project_id(), q)
+    except ValueError as exc:
+        raise _bad_request(exc) from exc

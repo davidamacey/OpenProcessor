@@ -456,6 +456,8 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
         'params': {'bucket': '2019-06'}
     },
     ('POST', '/library/smart_albums'): lambda _p: {'json': _SMART_ALBUM},
+    # lane L-A3: facets
+    ('GET', '/library/facets'): lambda _p: {'params': {'fields': ['year', 'keyword']}},
     ('POST', '/library/smart_albums/preview'): lambda _p: {'json': {'rule': _RULE}},
     ('PUT', '/library/smart_albums/{smart_album_id}'): lambda _p: {'json': _SMART_ALBUM},
 }

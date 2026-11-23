@@ -1,0 +1,55 @@
+"""Facets: how many photos each value of a field would leave in the list the filter keeps.
+
+``GET {L}/facets`` runs one grouped statement per asked field over the photos :func:`query.build`
+keeps, most photos first and ties by value, at most ``limit`` values per field. Each family names
+the facets it serves (``FacetSpec``); a facet whose family has not landed refuses with
+``FilterNotMovedError`` (400). A value is the one the filter field takes, so the screen toggles it
+into the filter as it is; the facet name equals the rule field name.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from sqlalchemy import text
+
+from src.db.queries.library_filter import facet_sql, refuse_pending_facets
+from src.db.session import project_tx
+from src.schemas.curation.library_organise import Facets, FacetValue
+from src.services.library import query, timeline
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.library_organise import FacetField, FacetsQuery
+
+
+async def facets(session: AsyncSession, project_id: uuid.UUID, q: FacetsQuery) -> Facets:
+    """The values of each of ``q.fields`` (each asked once) with their photo counts in the list the
+    filter of ``q`` keeps.
+
+    Raises:
+        FilterNotMovedError: a pending facet or filter field (400).
+        ValueError: a malformed filter value (400).
+    """
+    asked: list[FacetField] = list(dict.fromkeys(q.fields))
+    refuse_pending_facets(asked)
+    f = timeline.filter_of(q)
+    out: dict[FacetField, list[FacetValue]] = {}
+    async with project_tx(session, project_id):
+        scope = await timeline.scope_for(session, project_id, f)
+        built = query.build(scope, query.ListSpec(f))
+        params = {**built.params, 'facet_lim': q.limit}
+        for field in asked:
+            sql = facet_sql(field, built.where, limit_param='facet_lim')
+            rows = (await session.execute(text(sql), params)).all()
+            out[field] = [
+                FacetValue(value=str(v), label=str(lb), count=int(n)) for v, lb, n in rows
+            ]
+    return Facets(fields=out)
+
+
+__all__ = ['facets']

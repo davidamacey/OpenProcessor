@@ -29,7 +29,9 @@ from src.services.library import query
 
 LIBRARY = '/curation/projects/{project}/library/'
 # answers about a photo list that carry no tile: bucket counts, positions, neighbours
-PHOTO_LIST_ANSWERS = frozenset({'TimelineBuckets', 'TimelineLocate', 'PhotoNeighbours'})
+PHOTO_LIST_ANSWERS = frozenset(
+    {'TimelineBuckets', 'TimelineLocate', 'PhotoNeighbours', 'Facets', 'RulePreview'}
+)
 PROJECT = uuid.uuid4()
 
 
@@ -81,6 +83,9 @@ def test_the_library_has_list_routes() -> None:
         'timeline/photos',
         'timeline/locate',
         'photos/{image_id}/neighbours',
+        'smart_albums/preview',
+        'smart_albums/{smart_album_id}/photos',
+        'facets',
     } <= paths
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.domain.library_rules_schema import RuleFieldSpecRow
+from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
@@ -20,6 +20,18 @@ RULE_FIELDS = (
     RuleFieldSpecRow('camera_model', 'Camera', 'string_list', ('in', 'not_in'), facet=True),
     RuleFieldSpecRow('lens_model', 'Lens', 'string_list', ('in', 'not_in'), facet=True),
 )
+
+
+# the capture row of each photo, by its primary key
+FACETS = {
+    name: FacetSpec(
+        f'c.{name}',
+        f'c.{name}',
+        'JOIN photo_capture c ON c.photo_key = s.photo_key',
+        f'c.{name} IS NOT NULL',
+    )
+    for name in ('camera_model', 'lens_model')
+}
 
 
 def _names(field: str, value: Any) -> list[str]:

@@ -13,7 +13,7 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.domain.library_rules_schema import RuleFieldSpecRow
+from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
@@ -31,6 +31,18 @@ RULE_FIELDS = (
         facet=True,
     ),
 )
+
+# a photo's keywords (one membership per keyword and photo), valued by the path the filter takes
+FACETS = {
+    'keyword': FacetSpec(
+        'es.path',
+        'es.path',
+        "JOIN membership_state m ON m.project_id = s.project_id AND m.subject_kind = 'photo' "
+        'AND m.subject_key = s.photo_key JOIN entity_state es ON es.entity_key = m.entity_key '
+        'AND es.project_id = s.project_id',
+        "es.kind = 'keyword' AND es.path IS NOT NULL",
+    )
+}
 
 _MEMBER = (
     'SELECT 1 FROM membership_state m{join} WHERE m.project_id = s.project_id '

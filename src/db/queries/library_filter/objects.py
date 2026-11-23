@@ -13,7 +13,7 @@ import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.item_filter.scope import FilterScope
-from src.domain.library_rules_schema import RuleFieldSpecRow
+from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 if TYPE_CHECKING:
@@ -32,6 +32,23 @@ RULE_FIELDS = (
         facet=True,
     ),
 )
+
+
+# a photo's classes by the name of the class each merged class rolls into (a photo counts once per
+# class however many of its items hold it)
+FACETS = {
+    'class_name': FacetSpec(
+        'r.name',
+        'r.name',
+        'JOIN items i ON i.photo_key = s.photo_key '
+        'JOIN item_state st ON st.item_key = i.item_key '
+        'JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = st.class_id '
+        'JOIN project_classes r ON r.project_id = pc.project_id '
+        'AND r.class_id = COALESCE(pc.merged_into, pc.class_id)',
+        'NOT r.deprecated',
+        distinct=True,
+    )
+}
 
 
 @dataclasses.dataclass(frozen=True)

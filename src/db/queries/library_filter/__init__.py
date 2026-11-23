@@ -15,7 +15,8 @@ the keyset of the page (:mod:`src.db.queries.keyset`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
@@ -27,12 +28,12 @@ from src.domain.library_rules import is_forgotten
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Sequence
 
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.db.queries.keyset import Segment
     from src.domain.library_filter import LibraryFilterSpec
-    from src.domain.library_rules_schema import RuleFieldSpecRow
+    from src.domain.library_rules_schema import FacetSpec, RuleFieldSpecRow
 
 
 class _Clauses(Protocol):
@@ -51,24 +52,29 @@ class LibraryFamily:
     clauses: _Clauses
     condition: _Condition
     rule_fields: tuple[RuleFieldSpecRow, ...]
+    facets: Mapping[str, FacetSpec] = field(default_factory=dict)
 
 
 FAMILIES: dict[str, LibraryFamily] = {
-    'time': LibraryFamily(time.FIELDS, time.clauses, time.condition, time.RULE_FIELDS),
+    'time': LibraryFamily(time.FIELDS, time.clauses, time.condition, time.RULE_FIELDS, time.FACETS),
     'visibility': LibraryFamily(
         visibility.FIELDS, visibility.clauses, visibility.condition, visibility.RULE_FIELDS
     ),
     'collections': LibraryFamily(
-        collections.FIELDS, collections.clauses, collections.condition, collections.RULE_FIELDS
+        collections.FIELDS,
+        collections.clauses,
+        collections.condition,
+        collections.RULE_FIELDS,
+        collections.FACETS,
     ),
     'capture': LibraryFamily(
-        capture.FIELDS, capture.clauses, capture.condition, capture.RULE_FIELDS
+        capture.FIELDS, capture.clauses, capture.condition, capture.RULE_FIELDS, capture.FACETS
     ),
     'location': LibraryFamily(
         location.FIELDS, location.clauses, location.condition, location.RULE_FIELDS
     ),
     'objects': LibraryFamily(
-        objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS
+        objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
     ),
 }
 
@@ -84,6 +90,44 @@ PENDING: dict[str, tuple[str, ...]] = {
     # lane L-P2 (the people slot, INTERFACE section 5)
     'people': ('person', 'person_any'),
 }
+
+
+# facet -> the pending family that will serve it (its filter refuses the same way)
+FACET_PENDING: dict[str, str] = {'place_country': 'place', 'person': 'people'}
+
+
+def facet_fields() -> dict[str, FacetSpec]:
+    """Every served facet by name, in the families' order."""
+    return {name: spec for fam in FAMILIES.values() for name, spec in fam.facets.items()}
+
+
+def refuse_pending_facets(names: Sequence[str]) -> None:
+    """Raise :class:`FilterNotMovedError` when ``names`` holds a facet of a pending family."""
+    for name in names:
+        if name in FACET_PENDING:
+            raise FilterNotMovedError(FACET_PENDING[name], (name,))
+
+
+def facet_sql(name: str, where: Sequence[str], *, limit_param: str) -> str:
+    """The values of the facet ``name`` over the photos ``where`` keeps with their photo counts,
+    most photos first, ties by value, at most ``:limit_param`` rows: ``(value, label, n)``.
+
+    Raises:
+        FilterNotMovedError: a pending facet (400).
+        ValueError: a facet no family serves.
+    """
+    refuse_pending_facets([name])
+    spec = facet_fields().get(name)
+    if spec is None:
+        msg = f'fields: {name!r} is not a facet'
+        raise ValueError(msg)
+    counted = 'count(DISTINCT s.photo_key)' if spec.distinct else 'count(*)'
+    joins = f' {spec.joins}' if spec.joins else ''
+    return (
+        f'SELECT {spec.value} AS value, {spec.label} AS label, {counted} AS n '  # nosec B608  constant fragments; values are bound
+        f'FROM photo_state s{joins} WHERE {" AND ".join([*where, spec.test])} '
+        f'GROUP BY 1, 2 ORDER BY n DESC, value LIMIT :{limit_param}'
+    )
 
 
 @dataclass(frozen=True)
@@ -300,6 +344,7 @@ def summary_buckets_sql(vis_param: str) -> str:
 
 
 __all__ = [
+    'FACET_PENDING',
     'FAMILIES',
     'ORDERS',
     'PENDING',
@@ -311,11 +356,14 @@ __all__ = [
     'capped_count_sql',
     'compile_rule',
     'exact_count_sql',
+    'facet_fields',
+    'facet_sql',
     'family_of_rule_field',
     'filter_conjuncts',
     'known_fields',
     'page_sql',
     'refuse_pending',
+    'refuse_pending_facets',
     'row_sql',
     'rule_fields',
     'segment_order',
