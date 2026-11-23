@@ -62,6 +62,7 @@ import src.routers.curation.ingest_sources
 import src.routers.curation.jobs
 import src.routers.curation.keymap
 import src.routers.curation.label_ops
+import src.routers.curation.library_photos
 import src.routers.curation.library_timeline
 import src.routers.curation.library_tracks
 import src.routers.curation.location_policy

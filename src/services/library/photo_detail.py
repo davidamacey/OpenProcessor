@@ -1,0 +1,275 @@
+"""``GET {L}/photos/{image_id}``: everything the info panel shows about one photo.
+
+The photo is loaded by its key, one statement per concern (:mod:`src.db.repos.library_photo_reads`).
+The time and position are the effective ones (the fold of the photo's claims over the file's reading,
+``photo_state``) laid over the capture row: ``capture.time_source`` and ``capture.offset_source`` say
+whether the value came from the file or from a person. A position is served only as the project's
+``location_policy`` allows. The value read from the file beside a corrected one is served by the
+metadata route of lane L-M2.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import posixpath
+from typing import TYPE_CHECKING, Any, Final
+
+from src.config.project_context import project_api_base
+from src.db.repos import library_photo_reads as reads
+from src.db.repos.near_dup import photo_groups
+from src.db.repos.photo_reads import analyser_names
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.fold_photo import CORRECTED_TIME_SOURCE
+from src.domain.location_policy import apply_location_policy
+from src.domain.wire_ids import WireIdError, to_uuid, to_wire
+from src.schemas.curation.library_organise import (
+    AlbumRef,
+    CaptureLocationWire,
+    CaptureWire,
+    ObjectCount,
+    PhotoAnnotations,
+    PhotoDetail,
+    PhotoFaceWire,
+    PhotoFileWire,
+    PhotoPersonWire,
+    PhotoSignalWire,
+    PhotoText,
+    PlaceRef,
+    PlaceWire,
+)
+from src.services.curation.image_facts import file_url, stored_file_name
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+_SIGNALS: Final = ('sharpness', 'exposure', 'aesthetic', 'utility_class')
+_PERSON_STATES: Final = frozenset({'assigned', 'confirmed'})
+_SERIAL_SUFFIX: Final = 4
+
+
+def stored_folder(source_identifier: str | None, storage_key: str) -> str:
+    """The folder part of the name :func:`stored_file_name` shows (empty when the name has none)."""
+    return posixpath.dirname((source_identifier or storage_key).replace('\\', '/'))
+
+
+def _iso(value: Any) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+def _location(row: Mapping[str, Any], policy: str) -> CaptureLocationWire | None:
+    """The effective position as ``policy`` serves it, with the file's fix details when the
+    position is the file's own."""
+    if row['lat'] is None or row['lon'] is None:
+        return None
+    from_file = row['location_source'] == 'exif'
+    fix = CaptureLocation(
+        latitude=row['lat'],
+        longitude=row['lon'],
+        altitude_m=row['altitude_m'] if from_file else None,
+        accuracy_m=row['location_accuracy_m'] if from_file else None,
+        heading_deg=row['heading_deg'] if from_file else None,
+        speed_mps=row['gps_speed_mps'] if from_file else None,
+        direction_ref=row['gps_direction_ref'] if from_file else None,
+        datum=row['gps_datum'] if from_file else None,
+    )
+    kept = apply_location_policy(CaptureMetadata(exif_status='ok', location=fix), policy).location
+    return None if kept is None else CaptureLocationWire(**dataclasses.asdict(kept))
+
+
+def _offset_source(row: Mapping[str, Any], *, corrected: bool, offset: int | None) -> str:
+    """Whence the offset came: nothing without one, a person for a corrected time, else the file's."""
+    if offset is None:
+        return 'none'
+    return CORRECTED_TIME_SOURCE if corrected else (row['read_offset_source'] or 'none')
+
+
+def effective_capture(row: Mapping[str, Any], policy: str, parser: str | None) -> CaptureWire:
+    """The wire capture: the file's reading overlaid by the photo's folded time and position."""
+    local, utc = row['taken_local'], row['taken_utc']
+    corrected = local is not None and row['time_source'] != row['read_time_source']
+    offset = None if local is None or utc is None else int((local - utc).total_seconds() // 60)
+    serial = row['camera_serial']
+    return CaptureWire(
+        exif_status=row['exif_status'] or 'unknown',
+        parser=parser,
+        taken_local=_iso(local),
+        taken_utc=_iso(utc),
+        offset_minutes=offset,
+        time_source=(row['time_source'] or 'none') if local is not None else 'none',
+        offset_source=_offset_source(row, corrected=corrected, offset=offset),
+        time_precision='second' if corrected else row['time_precision'],
+        camera_make=row['camera_make'],
+        camera_model=row['camera_model'],
+        lens_model=row['lens_model'],
+        focal_length_mm=row['focal_length_mm'],
+        focal_length_35mm=row['focal_length_35mm'],
+        orientation=row['orientation'],
+        location=_location(row, policy),
+        has_location=bool(row['has_location']) or row['lat'] is not None,
+        serial_suffix=None if not serial else serial[-_SERIAL_SUFFIX:],
+        software=row['software'],
+        title=row['read_title'],
+        caption=row['read_caption'],
+        keywords_read=list(row['keywords_read'] or []),
+    )
+
+
+async def place_of(session: AsyncSession, photo_key: int) -> PlaceWire | None:
+    """Where the photo was taken, level by level, from its ``photo_places`` row (``None`` when it has
+    none). The country is named by its code until lane L-A6's place data names it."""
+    row = await reads.place_row(session, photo_key)
+    if row is None:
+        return None
+    code, admin1, locality = row['country_code'], row['admin1'], row['locality']
+    country = None if code is None else PlaceRef(key=f'country:{code}', name=code)
+    first = (
+        None
+        if code is None or admin1 is None
+        else PlaceRef(key=f'admin1:{code}.{admin1}', name=row['admin1_name'] or admin1)
+    )
+    town = (
+        None
+        if row['geonames_id'] is None or locality is None
+        else PlaceRef(key=f'locality:{row["geonames_id"]}', name=locality)
+    )
+    label = ', '.join(p.name for p in (town or first, country) if p is not None)
+    return PlaceWire(country=country, admin1=first, locality=town, label=label)
+
+
+def _files(image_id: str, files: Sequence[tuple[str, str]]) -> list[PhotoFileWire]:
+    base = f'{project_api_base()}/library/photos/{image_id}/files'
+    per_role: dict[str, int] = {}
+    for role, _key in files:
+        per_role[role] = per_role.get(role, 0) + 1
+    seen: dict[str, int] = {}
+    out: list[PhotoFileWire] = []
+    for role, key in files:
+        n = seen.get(role, 0)
+        seen[role] = n + 1
+        suffix = f'?n={n}' if per_role[role] > 1 else ''
+        out.append(
+            PhotoFileWire(
+                role=role,
+                display_name=posixpath.basename(key),
+                path=f'{base}/{role}{suffix}',
+            )
+        )
+    return out
+
+
+async def _signals(session: AsyncSession, photo_key: int) -> dict[str, PhotoSignalWire]:
+    row = await reads.photo_signal_row(session, photo_key)
+    if row is None:
+        return {}
+    names = await analyser_names(session, [row['analyser_id']])
+    model, version = names.get(row['analyser_id'], ('unknown', ''))
+    return {
+        name: PhotoSignalWire(value=row[name], model=model, version=version)
+        for name in _SIGNALS
+        if row[name] is not None
+    }
+
+
+async def _people_and_faces(
+    session: AsyncSession, project: uuid.UUID, photo_key: int
+) -> tuple[list[PhotoPersonWire], list[PhotoFaceWire]]:
+    faces = await reads.photo_faces(session, project, photo_key)
+    keys = [
+        f['person_entity_key']
+        for f in faces
+        if f['person_state'] in _PERSON_STATES and f['person_entity_key'] is not None
+    ]
+    ends = await reads.merged_person_ends(session, project, keys)
+    people: dict[str, PhotoPersonWire] = {}
+    wire: list[PhotoFaceWire] = []
+    for f in faces:
+        person = ends.get(f['person_entity_key']) if f['person_state'] in _PERSON_STATES else None
+        pid = None if person is None else str(person[0])
+        name = None if person is None else person[1]
+        if pid is not None:
+            people.setdefault(pid, PhotoPersonWire(person_id=pid, name=name))
+        wire.append(
+            PhotoFaceWire(
+                face_id=to_wire(f['face_id']), box=list(f['bbox']), person_id=pid, name=name
+            )
+        )
+    return list(people.values()), wire
+
+
+async def read_photo_detail(
+    session: AsyncSession, project: uuid.UUID, policy: str, photo_key: int
+) -> PhotoDetail | None:
+    """The detail of one photo of ``project`` (the session is inside its ``project_tx``); ``None``
+    for a key with no photo."""
+    base = await reads.photo_base(session, project, photo_key)
+    if base is None:
+        return None
+    image_id = to_wire(base['image_id'])
+    parser = None
+    if base['capture_analyser'] is not None:
+        name, version = (await analyser_names(session, [base['capture_analyser']])).get(
+            base['capture_analyser'], ('', '')
+        )
+        parser = f'{name}@{version}' if name else None
+    collections = await reads.photo_collections(session, project, photo_key)
+    taken_utc = base['taken_utc']
+    track = None if taken_utc is None else await reads.covering_track(session, project, taken_utc)
+    groups = (await photo_groups(session, project, [photo_key])).get(photo_key, {})
+    group = groups.get('dedup') or groups.get('leak')
+    people, faces = await _people_and_faces(session, project, photo_key)
+    prefix = project_api_base()
+    return PhotoDetail(
+        image_id=image_id,
+        file_name=stored_file_name(base['source_identifier'], base['storage_key']),
+        folder=stored_folder(base['source_identifier'], base['storage_key']),
+        source_state=base['source_state'],
+        width=base['width'],
+        height=base['height'],
+        capture=effective_capture(base, policy, parser),
+        place=await place_of(session, photo_key),
+        objects=[
+            ObjectCount(class_name=n, count=c)
+            for n, c in await reads.object_counts(session, project, photo_key)
+        ],
+        text=PhotoText(
+            ocr=await reads.photo_text(session, project, photo_key),
+            available=await reads.text_read(session, photo_key),
+        ),
+        title=base['title'],
+        caption=base['caption'],
+        keywords=[(c['path'] or c['name']) for c in collections if c['kind'] == 'keyword'],
+        albums=[
+            AlbumRef(album_id=str(c['entity_id']), title=c['name'] or '')
+            for c in collections
+            if c['kind'] == 'album'
+        ],
+        annotations=PhotoAnnotations(
+            favourite=bool(base['favourite']),
+            pick=base['pick'] or 'none',
+            archived=bool(base['archived']),
+            hidden=bool(base['hidden']),
+            trashed_at=_iso(base['trashed_at']),
+        ),
+        signals=await _signals(session, photo_key),
+        track_id=None if track is None else str(track),
+        near_dup_group_id=None if group is None else str(group.lineage_id),
+        preview_url=f'{prefix}/library/photos/{image_id}/preview',
+        file_url=file_url(prefix, image_id),
+        people=people,
+        files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
+        faces=faces,
+    )
+
+
+async def library_holds(session: AsyncSession, project: uuid.UUID, image_id: str) -> bool:
+    """Whether the library holds the photo with this content-derived id (the session is inside its
+    ``project_tx``); an id that is not a wire id names no photo."""
+    try:
+        wanted = to_uuid(image_id)
+    except WireIdError:
+        return False
+    return await reads.image_present(session, project, wanted)

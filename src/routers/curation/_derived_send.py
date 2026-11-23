@@ -1,0 +1,53 @@
+"""The one sender of a derived file: the image routes and the library preview both answer through it."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from fastapi import HTTPException
+from fastapi.responses import FileResponse
+
+from src.core.logging import get_logger
+from src.routers._errors import server_error
+from src.services.curation.derived_files import DerivedBusyError, DerivedRenderError, served_file
+from src.services.curation.image_serving import resolve_crop_root, source_missing_detail
+
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
+
+    from fastapi.responses import Response
+
+
+logger = get_logger(__name__)
+
+_BUSY_DETAIL = 'the image engine is busy; retry shortly'
+
+
+def source_missing(image_path: str) -> HTTPException:
+    """The typed ``source_missing`` 404 for a file whose original is gone."""
+    return HTTPException(
+        status_code=404, detail=source_missing_detail(resolve_crop_root(image_path), image_path)
+    )
+
+
+async def send_derived(
+    key_of: Awaitable[str], image_path: str, headers: dict[str, str], failure: str
+) -> Response:
+    """Send the derived file ``key_of`` names. A miss makes the engine write it first: the typed
+    ``source_missing`` 404 when the original is gone, 400 for a box or size the key rule refuses,
+    503 with ``Retry-After`` when the engine is busy, 500 when it could not write the file."""
+    try:
+        key = await key_of
+    except FileNotFoundError as exc:
+        raise source_missing(image_path) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except DerivedBusyError as exc:
+        logger.warning('derived_file_busy', image_path=image_path, error=str(exc))
+        raise HTTPException(
+            status_code=503, detail=_BUSY_DETAIL, headers={'Retry-After': str(exc.retry_after)}
+        ) from exc
+    except DerivedRenderError as exc:
+        raise server_error(500, failure, exc) from exc
+    return FileResponse(served_file(key), media_type='image/jpeg', headers=headers)
