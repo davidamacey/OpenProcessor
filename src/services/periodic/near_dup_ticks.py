@@ -19,7 +19,9 @@ import datetime as dt
 import time
 
 from src.config.advisory_locks import NEAR_DUP_CORE, NEAR_DUP_RESCORE
+from src.config.projects import CORE_SLUG
 from src.db.repos import near_dup as repo
+from src.db.repos.photos import photo_added_since
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain import near_dup as rules
 from src.services.near_duplicates import profiles
@@ -33,6 +35,8 @@ from src.services.periodic.runner import (
 
 
 RESCORE_SLOT_S = 30
+CORE_BUILD_GAP_S = 600
+"""The built-in library's image level is rebuilt at most this often while photos keep arriving."""
 
 
 async def _has_profile(project: TickProject) -> bool:
@@ -55,10 +59,30 @@ async def _built_levels(project: TickProject, levels: tuple[str, ...]) -> list[t
         return [(level, await repo.pending_count(session, project.id, level)) for level in built]
 
 
+async def _core_image_due(project: TickProject, now: float) -> bool:
+    """Whether the built-in library needs an image-level run: it has none, or photos were stored
+    since the current run began and that run is older than :data:`CORE_BUILD_GAP_S`. Nobody starts
+    this library's run by hand, so the tick does (``/query/duplicates`` reads it)."""
+    async with async_session_factory()() as session, project_tx(session, project.id):
+        run = await repo.current_run(session, project.id, 'image')
+        if run is None:
+            return True
+        age = now - run.started_at.timestamp()
+        return age >= CORE_BUILD_GAP_S and await photo_added_since(session, project.id, int(age))
+
+
 async def rescore_tick(*, now: float | None = None) -> TickReport:
-    slot = int((now if now is not None else time.time()) // RESCORE_SLOT_S)
+    clock = now if now is not None else time.time()
+    slot = int(clock // RESCORE_SLOT_S)
 
     async def one(project: TickProject) -> None:
+        if project.slug == CORE_SLUG:
+            if await _has_profile(project) and await _core_image_due(project, clock):
+                key = f'near_dup_core_build:{project.id}:{slot}'
+                await start_job_or_busy(
+                    project.id, 'near_dup_score', key, params={'level': 'image'}
+                )
+            return
         due = [
             level
             for level, pending in await _built_levels(project, rules.PROJECT_LEVELS)

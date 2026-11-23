@@ -149,3 +149,4 @@ _.get_cluster_members  # src/clients/opensearch/clusters.py: same; entry removed
 _.get_cluster_stats  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
 _.get_unclustered_embeddings  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
 _.update_cluster_assignments  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
+_.search_faces  # src/clients/opensearch/search.py: its last caller, the old /faces/search, now reads PostgreSQL (lane K2); the OpenSearch client goes with lane K3a

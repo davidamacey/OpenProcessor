@@ -8,22 +8,23 @@ Endpoints:
 - POST /faces/detect - Face detection only (SCRFD)
 - POST /faces/recognize - Detection + ArcFace 512-dim embeddings
 - POST /faces/verify - 1:1 face comparison (two images, return similarity)
-- POST /faces/search - Find similar faces in index (requires OpenSearch)
+- POST /faces/search - Find similar faces among the faces of the core library
 - POST /faces/identify - 1:N face identification
 """
 
 import logging
+from dataclasses import asdict
 
 import numpy as np
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 
 from src.config.faces import require_faces
-from src.core.dependencies import VisualSearchDep
+from src.core.db_session import DbSessionDep
 from src.core.exceptions import EngineUnavailableError, RequestRejectedError
+from src.routers.core_binding import bind_core
 from src.schemas.detection import ImageMetadata
-from src.services import engine_inference
-from src.services.face_identity.image_search import identify_by_image, search_by_image
+from src.services import core_face_search, engine_inference
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -346,9 +347,9 @@ async def verify_faces(
         raise HTTPException(500, f'Face verification failed: {e!s}') from e
 
 
-@router.post('/search', response_model=FaceImageSearchResponse)
+@router.post('/search', response_model=FaceImageSearchResponse, dependencies=[Depends(bind_core)])
 async def search_faces(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     image: UploadFile = File(..., description='Image file with face to search'),
     face_index: int = Query(
         0,
@@ -380,7 +381,7 @@ async def search_faces(
     Pipeline:
     1. Detect faces in query image using SCRFD
     2. Extract ArcFace embedding for selected face
-    3. Search visual_search_faces index via OpenSearch k-NN
+    3. Nearest-neighbour search over the face vectors of the core library
 
     Args:
         image: Image file with face to search
@@ -389,25 +390,24 @@ async def search_faces(
         min_score: Minimum similarity score threshold
         confidence: Minimum face detection confidence
 
-    Requires:
-        OpenSearch with visual_search_faces index populated via /ingest.
+    A face in a photo in the trash or hidden is never a match.
 
     Returns:
         Query face info and list of similar faces from database.
     """
     try:
-        query_face, matches = await search_by_image(
-            search_service,
+        found = await core_face_search.search_by_face(
+            session,
             image.file.read(),
             face_index=face_index,
             top_k=top_k,
             min_score=min_score,
             confidence=confidence,
         )
-        results = [FaceImageSearchResult(**m) for m in matches]
+        results = [FaceImageSearchResult(**asdict(m)) for m in found.matches]
 
         return FaceImageSearchResponse(
-            query_face=FaceBox(**query_face),
+            query_face=FaceBox(**found.face),
             results=results,
             total_results=len(results),
         )
@@ -421,9 +421,9 @@ async def search_faces(
         raise HTTPException(500, f'Face search failed: {e!s}') from e
 
 
-@router.post('/identify', response_model=FaceIdentifyResponse)
+@router.post('/identify', response_model=FaceIdentifyResponse, dependencies=[Depends(bind_core)])
 async def identify_faces(
-    search_service: VisualSearchDep,
+    session: DbSessionDep,
     image: UploadFile = File(..., description='Image file with faces to identify'),
     top_k: int = Query(
         5,
@@ -449,7 +449,7 @@ async def identify_faces(
 
     For each detected face:
     1. Extract ArcFace embedding
-    2. Search visual_search_faces index
+    2. Search the face vectors of the core library
     3. Return best match if above threshold
 
     Args:
@@ -467,19 +467,24 @@ async def identify_faces(
         Identification results for each detected face.
     """
     try:
-        identified_faces = await identify_by_image(
-            search_service,
+        identified_faces = await core_face_search.identify_faces(
+            session,
             image.file.read(),
             top_k=top_k,
             threshold=threshold,
             confidence=confidence,
         )
         identification_results = []
-        for query_face, matches in identified_faces:
-            all_matches = [FaceIdentifyMatch(**m) for m in matches]
+        for query in identified_faces:
+            all_matches = [
+                FaceIdentifyMatch(
+                    **{k: v for k, v in asdict(m).items() if k not in ('box', 'confidence')}
+                )
+                for m in query.matches
+            ]
             identification_results.append(
                 FaceIdentifyResult(
-                    query_face=FaceBox(**query_face),
+                    query_face=FaceBox(**query.face),
                     identified=bool(all_matches),
                     best_match=all_matches[0] if all_matches else None,
                     all_matches=all_matches,

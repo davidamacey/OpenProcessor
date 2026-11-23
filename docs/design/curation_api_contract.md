@@ -2932,3 +2932,15 @@ edits and geotags, with the library filter (the families and the visibility list
 under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
 `409 project_not_library`.
 
+
+## The `core` people, cluster and duplicate routes (lane K2, chapter 4)
+
+`/persons`, `/clusters`, `/query/duplicates`, `/faces/search` and `/faces/identify` (also under `/v1`) keep their paths and models and
+read the reserved library `core` (`bind_core`). `/persons` is the library's people service: `person_id` is the person's uuid,
+`reference_thumbnail` and `thumbnail_b64` are the stored face crop (read, never made; null while none is stored), `DELETE` queues an
+erasure and answers `202` with a `job_id`, and `POST /persons/cluster` queues the library's grouping run and takes no parameters.
+`/clusters/{stats,balance}/{index}` and `/clusters/{index}/{cluster_id}` read the serving clustering run of the item space for
+`vehicles` and `people` (the items of those detector categories); a run made in the other encoder's space is never served. The three
+train, assign and rebalance routes, `/clusters/albums` and the `global` and `faces` indexes are deleted. `/query/duplicates` reads the
+dedup groups of the current image-level near-duplicate run, `group_id` being the lineage uuid. Both lists page by a keyset walk with
+`page * size` at most 10,000 (`400` above). `/faces/search` and `/faces/identify` search the face space of `core`.

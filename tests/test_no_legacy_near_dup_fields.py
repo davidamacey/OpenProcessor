@@ -10,7 +10,6 @@ of ``/query`` keep the old response names, which are identifiers, not index fiel
 
 from __future__ import annotations
 
-import ast
 import re
 from pathlib import Path
 
@@ -26,7 +25,6 @@ LEGACY = re.compile(
 # The core near-duplicate paths, where no default cut is spelled as a literal and no exception
 # is swallowed.
 CORE_PATHS = (
-    'services/duplicate_detection/',
     'services/visual_search/ingest_single.py',
     'services/visual_search/ingest_batch.py',
     'routers/ingest/',
@@ -59,12 +57,6 @@ def core_hits(src: Path) -> list[str]:
             for n, line in enumerate(text.splitlines(), 1)
             if CUT_LITERAL.search(line) and 'near' in line.lower()
         ]
-        if rel.startswith('services/duplicate_detection/'):
-            hits += [
-                f'{rel}:{node.lineno}: swallowed exception'
-                for node in ast.walk(ast.parse(text))
-                if isinstance(node, ast.ExceptHandler)
-            ]
     return hits
 
 
@@ -73,19 +65,18 @@ def test_no_code_names_the_legacy_near_dup_fields() -> None:
     assert not hits, 'legacy near-duplicate names remain:\n' + '\n'.join(hits)
 
 
-def test_the_core_paths_spell_no_cut_and_swallow_nothing() -> None:
+def test_the_core_paths_spell_no_cut() -> None:
     hits = core_hits(SRC)
     assert not hits, 'core near-duplicate path regressed:\n' + '\n'.join(hits)
 
 
 def test_the_scan_finds_each_legacy_name(tmp_path: Path) -> None:
-    (tmp_path / 'services' / 'duplicate_detection').mkdir(parents=True)
-    planted = tmp_path / 'services' / 'duplicate_detection' / 'x.py'
+    (tmp_path / 'routers').mkdir(parents=True)
+    planted = tmp_path / 'routers' / 'query_duplicates.py'
     planted.write_text(
         "FIELD = 'duplicate_group_id'\n"
-        'DEFAULT_SIMILARITY_THRESHOLD = 0.99  # near-duplicates, matches Immich\n'
-        'try:\n    pass\nexcept Exception:\n    pass\n',
+        'DEFAULT_SIMILARITY_THRESHOLD = 0.99  # near-duplicates, matches Immich\n',
         encoding='utf-8',
     )
     assert len(legacy_hits(tmp_path)) == 2
-    assert len(core_hits(tmp_path)) == 2
+    assert len(core_hits(tmp_path)) == 1

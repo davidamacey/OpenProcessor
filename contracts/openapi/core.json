@@ -7562,7 +7562,7 @@
     },
     "/faces/identify": {
       "post": {
-        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search visual_search_faces index\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
+        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
         "operationId": "identify_faces_faces_identify_post",
         "parameters": [
           {
@@ -7706,7 +7706,7 @@
     },
     "/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Search visual_search_faces index via OpenSearch k-NN\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nRequires:\n    OpenSearch with visual_search_faces index populated via /ingest.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_faces_search_post",
         "parameters": [
           {
@@ -9341,7 +9341,7 @@
     },
     "/query/duplicates": {
       "get": {
-        "description": "List duplicate groups.\n\nReturns the groups of the current core run, written by the ``near_dup_core_group`` job\nafter ingestion. Each group has a primary image (the most central member) and duplicates.\n\nArgs:\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n    min_size: Minimum group size to include (default: 2)\n\nReturns:\n    Paginated list of duplicate groups.",
+        "description": "List duplicate groups, largest first.\n\nThe groups of the library's current near-duplicate run; each has a primary image (the most\ncentral member). `group_id` is the group's id in that run's lineage. A page is found by a\nkeyset walk, so `page * size` is at most 10,000; a deeper page is a 400. While no run exists\n(or the run was made in another encoder's space) the list is empty.",
         "operationId": "list_duplicate_groups_query_duplicates_get",
         "parameters": [
           {
@@ -9415,7 +9415,7 @@
     },
     "/query/duplicates/stats": {
       "get": {
-        "description": "Get duplicate detection statistics.\n\nReturns overall statistics about duplicate groups:\n- Total images and how many are grouped\n- Number of duplicate groups\n- Average group size\n\nReturns:\n    Duplicate detection statistics.",
+        "description": "Duplicate detection statistics of the library's current near-duplicate run: the photos, how\nmany sit in a duplicate group, the number of groups and their average size.",
         "operationId": "get_duplicate_stats_query_duplicates_stats_get",
         "responses": {
           "200": {
@@ -9437,7 +9437,7 @@
     },
     "/query/duplicates/{group_id}": {
       "get": {
-        "description": "Get members of a duplicate group.\n\nReturns all images in a duplicate group, sorted by:\n1. Primary first\n2. Then by similarity score (highest first)\n\nArgs:\n    group_id: Duplicate group ID\n\nReturns:\n    Group members with metadata.",
+        "description": "Members of a duplicate group: the primary first, then by similarity to it. A group the current\nrun does not hold answers `status` `not_found`.",
         "operationId": "get_duplicate_group_query_duplicates__group_id__get",
         "parameters": [
           {
@@ -10895,7 +10895,7 @@
     },
     "/v1/faces/identify": {
       "post": {
-        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search visual_search_faces index\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
+        "description": "1:N face identification - identify all faces in image against database.\n\nFor each detected face:\n1. Extract ArcFace embedding\n2. Search the face vectors of the core library\n3. Return best match if above threshold\n\nArgs:\n    image: Image file with faces to identify\n    top_k: Number of matches to return per face\n    threshold: Similarity threshold for positive identification\n    confidence: Minimum face detection confidence\n\nUse cases:\n- Access control: verify person identity\n- Photo organization: auto-tag known people\n- Security: identify persons of interest\n\nReturns:\n    Identification results for each detected face.",
         "operationId": "identify_faces_v1_faces_identify_post",
         "parameters": [
           {
@@ -11041,7 +11041,7 @@
     },
     "/v1/faces/search": {
       "post": {
-        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Search visual_search_faces index via OpenSearch k-NN\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nRequires:\n    OpenSearch with visual_search_faces index populated via /ingest.\n\nReturns:\n    Query face info and list of similar faces from database.",
+        "description": "Find similar faces in the indexed database.\n\nPipeline:\n1. Detect faces in query image using SCRFD\n2. Extract ArcFace embedding for selected face\n3. Nearest-neighbour search over the face vectors of the core library\n\nArgs:\n    image: Image file with face to search\n    face_index: Which detected face to use as query (0-indexed)\n    top_k: Number of results to return\n    min_score: Minimum similarity score threshold\n    confidence: Minimum face detection confidence\n\nA face in a photo in the trash or hidden is never a match.\n\nReturns:\n    Query face info and list of similar faces from database.",
         "operationId": "search_faces_v1_faces_search_post",
         "parameters": [
           {
@@ -12510,7 +12510,7 @@
     },
     "/v1/query/duplicates": {
       "get": {
-        "description": "List duplicate groups.\n\nReturns the groups of the current core run, written by the ``near_dup_core_group`` job\nafter ingestion. Each group has a primary image (the most central member) and duplicates.\n\nArgs:\n    page: Page number (0-indexed)\n    size: Page size (max 100)\n    min_size: Minimum group size to include (default: 2)\n\nReturns:\n    Paginated list of duplicate groups.",
+        "description": "List duplicate groups, largest first.\n\nThe groups of the library's current near-duplicate run; each has a primary image (the most\ncentral member). `group_id` is the group's id in that run's lineage. A page is found by a\nkeyset walk, so `page * size` is at most 10,000; a deeper page is a 400. While no run exists\n(or the run was made in another encoder's space) the list is empty.",
         "operationId": "list_duplicate_groups_v1_query_duplicates_get",
         "parameters": [
           {
@@ -12585,7 +12585,7 @@
     },
     "/v1/query/duplicates/stats": {
       "get": {
-        "description": "Get duplicate detection statistics.\n\nReturns overall statistics about duplicate groups:\n- Total images and how many are grouped\n- Number of duplicate groups\n- Average group size\n\nReturns:\n    Duplicate detection statistics.",
+        "description": "Duplicate detection statistics of the library's current near-duplicate run: the photos, how\nmany sit in a duplicate group, the number of groups and their average size.",
         "operationId": "get_duplicate_stats_v1_query_duplicates_stats_get",
         "responses": {
           "200": {
@@ -12608,7 +12608,7 @@
     },
     "/v1/query/duplicates/{group_id}": {
       "get": {
-        "description": "Get members of a duplicate group.\n\nReturns all images in a duplicate group, sorted by:\n1. Primary first\n2. Then by similarity score (highest first)\n\nArgs:\n    group_id: Duplicate group ID\n\nReturns:\n    Group members with metadata.",
+        "description": "Members of a duplicate group: the primary first, then by similarity to it. A group the current\nrun does not hold answers `status` `not_found`.",
         "operationId": "get_duplicate_group_v1_query_duplicates__group_id__get",
         "parameters": [
           {
