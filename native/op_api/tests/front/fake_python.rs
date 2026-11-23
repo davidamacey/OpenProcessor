@@ -36,6 +36,8 @@ pub struct Control {
     /// `uploaded` answers when it gets a permit here; start with `Semaphore::new(1 << 20)` to never
     /// wait.
     pub gate: Arc<Semaphore>,
+    /// When set, `Mode::Ok` answers this instead of one success per photo.
+    pub answer: Arc<Mutex<Option<Value>>>,
 }
 
 #[derive(Clone)]
@@ -43,6 +45,11 @@ struct Fake {
     mode: Mode,
     control: Arc<Control>,
 }
+
+/// The built-in library the core routes use, and its project key in the fake.
+pub const CORE_SLUG: &str = "core";
+/// The key the fake gives [`CORE_SLUG`].
+pub const CORE_KEY: i64 = 4242;
 
 /// The body of the 404 for an unknown project.
 pub fn not_found_body() -> Value {
@@ -71,6 +78,9 @@ async fn project(Path(slug): Path<String>) -> Response {
     if let Some((_, status)) = REFUSED_SLUGS.iter().find(|(name, _)| *name == slug) {
         return (*status, axum::Json(refusal_body(&slug))).into_response();
     }
+    if slug == CORE_SLUG {
+        return axum::Json(json!({"project_key": CORE_KEY})).into_response();
+    }
     match slug.strip_prefix('p').and_then(|n| n.parse::<i64>().ok()) {
         Some(key) => axum::Json(json!({"project_key": key})).into_response(),
         None => (StatusCode::NOT_FOUND, axum::Json(not_found_body())).into_response(),
@@ -82,7 +92,10 @@ async fn uploaded(State(fake): State<Fake>, axum::Json(body): axum::Json<Value>)
     fake.control.arrived.add_permits(1);
     fake.control.gate.acquire().await.unwrap().forget();
     match fake.mode {
-        Mode::Ok => axum::Json(ok_answer(&body)).into_response(),
+        Mode::Ok => {
+            let scripted = fake.control.answer.lock().unwrap().clone();
+            axum::Json(scripted.unwrap_or_else(|| ok_answer(&body))).into_response()
+        }
         Mode::Unavailable => (
             StatusCode::SERVICE_UNAVAILABLE,
             axum::Json(json!({"detail": "the engine is down", "code": "engine_unavailable"})),
@@ -119,6 +132,7 @@ pub async fn start(mode: Mode) -> (SocketAddr, Arc<Control>) {
         uploaded: Arc::default(),
         arrived: Arc::new(Semaphore::new(0)),
         gate: Arc::new(Semaphore::new(1 << 20)),
+        answer: Arc::default(),
     });
     let fake = Fake {
         mode,
@@ -141,6 +155,8 @@ pub enum Part<'a> {
     Text(&'a str, &'a str),
     /// A file field named `images`.
     File(&'a str, &'a [u8]),
+    /// A file in the field named first (the core `image`), with the file name second.
+    FileIn(&'a str, &'a str, &'a [u8]),
 }
 
 /// The boundary of every body this module builds.
@@ -152,6 +168,10 @@ pub fn part_head(part: &Part<'_>) -> String {
         Part::Text(name, _) => {
             format!("--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n")
         }
+        Part::FileIn(field, filename, _) => format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{field}\"; \
+             filename=\"{filename}\"\r\nContent-Type: image/jpeg\r\n\r\n"
+        ),
         Part::File(filename, _) => format!(
             "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"images\"; \
              filename=\"{filename}\"\r\nContent-Type: image/jpeg\r\n\r\n"
@@ -166,7 +186,7 @@ pub fn multipart(parts: &[Part<'_>]) -> Vec<u8> {
         body.extend_from_slice(part_head(part).as_bytes());
         match part {
             Part::Text(_, value) => body.extend_from_slice(value.as_bytes()),
-            Part::File(_, data) => body.extend_from_slice(data),
+            Part::File(_, data) | Part::FileIn(_, _, data) => body.extend_from_slice(data),
         }
         body.extend_from_slice(b"\r\n");
     }

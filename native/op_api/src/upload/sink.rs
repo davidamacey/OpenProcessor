@@ -138,6 +138,7 @@ impl PartSink for UploadSink {
             project_key: end.project.0,
             source: end.source,
             run_id: end.run_id,
+            options: end.options,
             photos: staged.iter().map(|s| s.photo.clone()).collect(),
         };
         let started = Instant::now();

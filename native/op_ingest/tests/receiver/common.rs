@@ -152,7 +152,11 @@ impl PartSink for FakeSink {
             n_embedded: results.len() as u64,
             ..BatchSummary::default()
         };
-        Ok(SinkBatch { results, summary })
+        Ok(SinkBatch {
+            results,
+            summary,
+            core: None,
+        })
     }
 
     async fn abort(&self, upload_id: Uuid) {

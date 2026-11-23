@@ -17,7 +17,7 @@ use axum::response::Response;
 use futures_util::future::BoxFuture;
 use op_config::Env;
 use op_ingest::settings::UploadSettings;
-use op_ingest::upload::{Refusal, UploadState, router};
+use op_ingest::upload::{Refusal, UploadState, core_router, router};
 use op_storage::landing::Landing;
 use reqwest::Url;
 
@@ -26,6 +26,9 @@ use crate::settings::{PY_API_URL, SettingsError, UPSTREAM_CONNECT_TIMEOUT_S, sec
 use crate::state::AppState;
 use python::ProjectLookup;
 use sink::UploadSink;
+
+/// The slug of the built-in library the core routes' photos go to.
+const CORE_SLUG: &str = "core";
 
 /// Seconds the call that tells Python about an upload may take, answer included.
 pub const COMMIT_TIMEOUT_S: &str = "OP_UPLOAD_COMMIT_TIMEOUT_S";
@@ -127,15 +130,38 @@ pub fn mount(state: &AppState, upload: &UploadSettings) -> UploadMount {
     ));
     let upload = UploadState::new(upload.clone(), Landing::new(&state.roots), sink);
     let stopping = Arc::clone(&upload);
+    let core =
+        core_router(Arc::clone(&upload))
+            .with_state(())
+            .layer(middleware::from_fn_with_state(
+                state.py_call.clone(),
+                resolve_core_project,
+            ));
     let router = router(upload)
         .with_state(())
         .layer(middleware::from_fn_with_state(
             state.py_call.clone(),
             resolve_project,
-        ));
+        ))
+        .merge(core);
     UploadMount {
         router,
         on_stop: Box::pin(async move { stopping.wait_for_cleanup().await }),
+    }
+}
+
+/// Resolve the project of a core route: always the built-in library [`CORE_SLUG`].
+async fn resolve_core_project(
+    State(py): State<PyCall>,
+    mut request: Request,
+    next: Next,
+) -> Response {
+    match py.project_key(CORE_SLUG).await {
+        Ok(project) => {
+            request.extensions_mut().insert(project);
+            next.run(request).await
+        }
+        Err(lookup) => lookup_refusal(lookup, request_id::of(&request).unwrap_or("-")),
     }
 }
 

@@ -7,6 +7,8 @@
 #[cfg(test)]
 mod abort;
 #[cfg(test)]
+mod core_ingest;
+#[cfg(test)]
 mod cors;
 #[cfg(test)]
 mod cors_cases;
