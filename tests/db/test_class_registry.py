@@ -253,7 +253,7 @@ async def test_load_registry_preserves_ids_timestamps_and_the_counter(project) -
             loads,
             revision=12,
             next_class_id=20,
-            migrated_from='opensearch_registry_doc',
+            migrated_from='class_registry_file',
             migrated_at=t1,
         )
 

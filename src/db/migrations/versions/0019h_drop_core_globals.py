@@ -17,10 +17,18 @@ rows of the old global index). This revision removes what is left:
 * ``project_id`` is NOT NULL on the seven clustering tables and the five near-duplicate tables that
   allowed NULL for the global index, and the ``core`` level goes from the near-duplicate level checks
   (its two ``core_has_no_*`` checks become ``has_profile``);
+* the ``core`` row-level-security scope leaves with the rows it read (ruling M20): nothing sets it since
+  ``core_tx`` is gone, so ``OR (project_id IS NULL AND op_scope_is_core())`` is dropped from the
+  policy of every table that carried it (``ALTER POLICY``), the NULL branch from ``op_scope_allows``,
+  the ``core`` case from ``op_scope_project`` (a stray ``op.scope = 'core'`` now fails closed like any
+  unknown scope), the dead default-calibration read policy, and the function ``op_scope_is_core``;
 * the erasure subjects ``faces_all`` and ``text_all`` (ruling M9: the CLI purges of all faces and all
   text run on the erasure runner) join the closed list of ``erasure_jobs.subject_kind``.
 
-Official documentation read: PostgreSQL 18 ALTER TABLE (``DISABLE TRIGGER USER`` leaves the triggers
+Official documentation read: PostgreSQL 18 ALTER POLICY
+https://www.postgresql.org/docs/18/sql-alterpolicy.html, DROP FUNCTION
+https://www.postgresql.org/docs/18/sql-dropfunction.html (refuses while a policy depends on the function),
+ALTER TABLE (``DISABLE TRIGGER USER`` leaves the triggers
 that implement foreign keys on, ``SET NOT NULL`` scans the table once, ``DROP CONSTRAINT``)
 https://www.postgresql.org/docs/18/sql-altertable.html and CREATE POLICY
 https://www.postgresql.org/docs/18/sql-createpolicy.html.
@@ -74,10 +82,67 @@ _NOT_NULL = (
 )
 _LEVEL_CHECKED = ('near_dup_runs', 'near_dup_edges', 'near_dup_pending')
 _SUBJECTS_BEFORE = ('photo', 'person', 'project', 'identity_text')
-_POLICY = (
-    '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project()) '
-    'OR (project_id IS NULL AND (SELECT op_scope_is_core()))'
+_DIRECT = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'
+_WITH_CORE = f'{_DIRECT} OR (project_id IS NULL AND (SELECT op_scope_is_core()))'
+# Every table whose ``p_<table>_project`` policy carried the core branch (``image_contents`` is dropped above).
+_CORE_POLICY_TABLES = (
+    'jobs',
+    'events',
+    'config_documents',
+    'models',
+    *_NOT_NULL,
 )
+_DEFAULT_READ = 'project_id IS NULL OR op_scope_allows(project_id)'
+_IS_CORE_SQL = """
+CREATE FUNCTION op_scope_is_core() RETURNS boolean
+  LANGUAGE sql STABLE AS $$
+  SELECT coalesce(current_setting('op.scope', true) = 'core', false) $$
+"""
+_ALLOWS_SQL = """
+CREATE OR REPLACE FUNCTION op_scope_allows(pid uuid) RETURNS boolean
+  LANGUAGE sql STABLE AS $$
+  SELECT op_scope_is_deployment() OR pid = op_scope_project()@CORE@ $$
+"""
+_SCOPE_PROJECT_SQL = """
+CREATE OR REPLACE FUNCTION op_scope_project() RETURNS uuid
+  LANGUAGE plpgsql STABLE AS $$
+  BEGIN
+    CASE current_setting('op.scope', true)
+      WHEN 'project' THEN
+        IF coalesce(current_setting('op.project_id', true), '') = '' THEN
+          RAISE EXCEPTION 'project_not_bound' USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        RETURN current_setting('op.project_id', true)::uuid;
+      WHEN 'deployment' THEN RETURN NULL;@CORE@
+      ELSE RAISE EXCEPTION 'scope_not_set' USING ERRCODE = 'insufficient_privilege';
+    END CASE;
+  END $$
+"""
+
+
+def _set_policies(expression: str) -> None:
+    for table in _CORE_POLICY_TABLES:
+        op.execute(
+            f'ALTER POLICY p_{table}_project ON {table} USING ({expression}) WITH CHECK ({expression})'
+        )
+
+
+def _drop_core_scope() -> None:
+    _set_policies(_DIRECT)
+    op.execute('DROP POLICY p_cluster_calibrations_default_read ON cluster_calibrations')
+    op.execute(_ALLOWS_SQL.replace('@CORE@', ''))
+    op.execute(_SCOPE_PROJECT_SQL.replace('@CORE@', ''))
+    op.execute('DROP FUNCTION op_scope_is_core()')
+
+
+def _restore_core_scope() -> None:
+    op.execute(_IS_CORE_SQL)
+    op.execute(_ALLOWS_SQL.replace('@CORE@', '\n         OR (pid IS NULL AND op_scope_is_core())'))
+    op.execute(_SCOPE_PROJECT_SQL.replace('@CORE@', "\n      WHEN 'core'       THEN RETURN NULL;"))
+    op.execute(
+        'CREATE POLICY p_cluster_calibrations_default_read ON cluster_calibrations FOR SELECT '
+        f'USING ({_DEFAULT_READ})'
+    )
 
 
 def _set_level_check(table: str, levels: str) -> None:
@@ -111,11 +176,14 @@ def upgrade() -> None:
         'ALTER TABLE near_dup_runs ADD CONSTRAINT ck_near_dup_runs_has_profile '
         'CHECK (profile_config_id IS NOT NULL)'
     )
+    _drop_core_scope()
     _set_subjects(ERASURE_SUBJECT_KINDS)
 
 
 def downgrade() -> None:
     _set_subjects(_SUBJECTS_BEFORE)
+    _restore_core_scope()
+    _set_policies(_WITH_CORE)
     op.execute('ALTER TABLE near_dup_runs DROP CONSTRAINT ck_near_dup_runs_has_profile')
     op.execute(
         'ALTER TABLE near_dup_runs ADD CONSTRAINT ck_near_dup_runs_core_has_no_project '
@@ -134,7 +202,7 @@ def downgrade() -> None:
     op.execute('ALTER TABLE image_contents FORCE ROW LEVEL SECURITY')
     op.execute(
         f'CREATE POLICY p_image_contents_project ON image_contents FOR ALL '
-        f'USING ({_POLICY}) WITH CHECK ({_POLICY})'
+        f'USING ({_WITH_CORE}) WITH CHECK ({_WITH_CORE})'
     )
     op.execute(
         'ALTER TABLE image_contents ADD CONSTRAINT ck_image_contents_core_only '

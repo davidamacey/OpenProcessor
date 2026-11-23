@@ -405,11 +405,13 @@ def sized(pg: PgDatabase, search_world: World) -> Sized:
             conn, _run(conn, project, 'item', 'current'), 'item_state', 'item_key', project
         )
         # the history a library keeps: superseded runs far outnumber the current ones
+        profile = make_profile(conn, project, 'near_dup_profile')
         conn.execute(
             'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-            "algorithm_version, finished_at) SELECT NULL, 'core', 'full', 'superseded', '{}'::jsonb, "
-            "'frame', 'v1', now() FROM generate_series(1, %s)",
-            (RUN_HISTORY,),
+            'algorithm_version, profile_config_id, profile_revision, finished_at) '
+            "SELECT %s, 'image', 'full', 'superseded', '{}'::jsonb, 'frame', 'v1', %s, %s, now() "
+            'FROM generate_series(1, %s)',
+            (project, *profile, RUN_HISTORY),
         )
         for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members'):
             conn.execute(f'ANALYZE {table}')

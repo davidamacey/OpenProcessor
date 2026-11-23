@@ -27,9 +27,7 @@ def world(pg: PgDatabase):
             'b': b,
             'part_a': make_partition(conn, a),
             'part_b': make_partition(conn, b),
-            'core': make_partition(conn, None, target='face'),
             'uid_a': make_identity(conn, a),
-            'uid_core': make_identity(conn, None, 'face'),
         }
 
 
@@ -77,36 +75,13 @@ def test_a_project_scope_cannot_write_into_another_projects_partition(pg, world)
             )
 
 
-def test_a_core_partition_keeps_its_null_project_and_stays_in_core_scope(pg, world) -> None:
-    with psycopg.connect(pg.conninfo('app')) as conn:
-        bind_scope(conn, 'core')
-        conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, subject_key, state) '
-            "VALUES (%s, 9, 'unassigned')",
-            (world['core'],),
-        )
-        assert conn.execute(
-            'SELECT project_id FROM cluster_memberships WHERE subject_key = 9'
-        ).fetchone() == (None,)
-        conn.commit()
-        bind_scope(conn, 'project', world['a'])
-        assert conn.execute(
-            'SELECT count(*) FROM cluster_memberships WHERE subject_key = 9'
-        ).fetchone() == (0,)
-        conn.rollback()
-        bind_scope(conn, 'core')
-        assert (conn.execute('SELECT count(*) FROM cluster_partitions').fetchone() or (None,))[
-            0
-        ] == 1
-
-
 def test_a_membership_of_a_missing_partition_is_refused(pg, world) -> None:
-    """The single-column key catches what the composite key skips for a NULL project (X-1)."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        for project in (None, world['a']):
-            with pytest.raises(errors.ForeignKeyViolation):
-                conn.execute(
-                    'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
-                    "VALUES (%s, %s, 1, 'unassigned')",
-                    (uuid.uuid4(), project),
-                )
+    with (
+        psycopg.connect(pg.conninfo('super'), autocommit=True) as conn,
+        pytest.raises(errors.ForeignKeyViolation),
+    ):
+        conn.execute(
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+            "VALUES (%s, %s, 1, 'unassigned')",
+            (uuid.uuid4(), world['a']),
+        )

@@ -201,7 +201,7 @@ def _diff(
 async def run_partition(
     session: AsyncSession,
     *,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     target: str,
     level: str,
     space: PartitionSpace,

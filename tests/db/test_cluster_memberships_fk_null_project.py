@@ -1,7 +1,7 @@
-"""A membership of a NULL-project partition that does not exist is refused (02d section 6, X-1).
+"""A membership of a partition that does not exist is refused, whatever project it names (02d section 6, X-1).
 
-The composite key ``(partition_id, project_id)`` is MATCH SIMPLE and skips a NULL project, so the
-single-column key on ``partition_id`` is what holds for core rows.
+The composite key ``(partition_id, project_id)`` is MATCH SIMPLE: the single-column key on
+``partition_id`` is what holds when the insert leaves the project to the parent-copy trigger.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
-from _research_seed import add_membership, make_partition
+from _research_seed import add_membership, make_partition, make_project
 from psycopg import errors
 
 
@@ -27,13 +27,13 @@ def conn(pg: PgDatabase):
         yield c
 
 
-def test_a_core_membership_of_a_missing_partition_is_refused(conn) -> None:
+def test_a_membership_of_a_missing_partition_is_refused(conn) -> None:
     with pytest.raises(errors.ForeignKeyViolation, match='cluster_memberships_partition_id'):
         add_membership(conn, uuid.uuid4(), 1)
 
 
-def test_a_core_membership_of_a_real_core_partition_is_accepted(conn) -> None:
-    partition = make_partition(conn, None, target='face')
+def test_a_membership_of_a_real_partition_is_accepted(conn) -> None:
+    partition = make_partition(conn, make_project(conn, f'p{uuid.uuid4().hex[:12]}'), target='face')
     add_membership(conn, partition, 1)
     assert conn.execute(
         'SELECT count(*) FROM cluster_memberships WHERE partition_id = %s', (partition,)

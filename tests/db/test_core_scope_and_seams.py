@@ -1,4 +1,4 @@
-"""The research seams of revision 0001: the core scope, guarded project deletes and the new checks."""
+"""The research seams of revision 0001: deployment rows, guarded project deletes and the new checks."""
 
 from __future__ import annotations
 
@@ -33,8 +33,8 @@ def _scope(conn, kind: str, project: uuid.UUID | None = None) -> None:
 def world(pg: PgDatabase):
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         a = seed_project(conn, 'seam-a')
-        core_job = uuid.uuid4()
-        conn.execute(_JOB, (core_job, None))
+        deployment_job = uuid.uuid4()
+        conn.execute(_JOB, (deployment_job, None))
         conn.execute(
             "INSERT INTO events (project_id, type, payload) VALUES (NULL, 'job.state', '{}')"
         )
@@ -43,7 +43,13 @@ def world(pg: PgDatabase):
             "VALUES (%s, NULL, 'vlm_endpoint', 'endpoint', 1, 'test')",
             (uuid.uuid4(),),
         )
-    return {'a': a, 'core_job': core_job}
+    return {'a': a, 'deployment_job': deployment_job}
+
+
+def _count(conn, sql: str) -> int:
+    row = conn.execute(sql).fetchone()
+    assert row is not None
+    return row[0]
 
 
 def _app(pg):
@@ -51,20 +57,11 @@ def _app(pg):
 
 
 @pytest.mark.parametrize('table', ['jobs', 'events', 'config_documents'])
-def test_a_project_scope_cannot_see_core_rows(pg, world, table: str) -> None:
+def test_a_project_scope_cannot_see_deployment_rows(pg, world, table: str) -> None:
     with _app(pg) as conn:
         _scope(conn, 'project', world['a'])
         nulls = conn.execute(f'SELECT count(*) FROM {table} WHERE project_id IS NULL').fetchone()[0]
     assert nulls == 0
-
-
-@pytest.mark.parametrize('table', ['jobs', 'events', 'config_documents'])
-def test_the_core_scope_sees_core_rows_and_no_project_rows(pg, world, table: str) -> None:
-    with _app(pg) as conn:
-        _scope(conn, 'core')
-        rows = conn.execute(f'SELECT project_id FROM {table}').fetchall()
-    assert rows
-    assert {r[0] for r in rows} == {None}
 
 
 @pytest.mark.parametrize('table', ['jobs', 'events', 'config_documents'])
@@ -75,42 +72,55 @@ def test_the_deployment_scope_sees_both(pg, world, table: str) -> None:
     assert {None, world['a']} <= projects
 
 
-def test_a_core_job_writes_its_attempt_and_item_rows_under_the_core_scope(pg, world) -> None:
+def test_the_retired_core_scope_is_refused_like_any_unknown_scope(pg, world) -> None:
     with _app(pg) as conn:
         _scope(conn, 'core')
+        with pytest.raises(errors.InsufficientPrivilege, match='scope_not_set'):
+            conn.execute('SELECT count(*) FROM jobs')
+
+
+def test_the_core_scope_function_and_policy_branch_are_gone(pg, world) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        functions = _count(conn, "SELECT count(*) FROM pg_proc WHERE proname = 'op_scope_is_core'")
+        policies = _count(
+            conn,
+            "SELECT count(*) FROM pg_policies WHERE coalesce(qual, '') || coalesce(with_check, '') "
+            "LIKE '%%op_scope_is_core%%'",
+        )
+    assert (functions, policies) == (0, 0)
+
+
+def test_a_deployment_job_writes_its_attempt_and_item_rows_under_the_deployment_scope(
+    pg, world
+) -> None:
+    with _app(pg) as conn:
+        _scope(conn, 'deployment')
         conn.execute(
             "INSERT INTO job_attempts (job_id, attempt, fencing_token, owner) VALUES (%s, 1, 1, 'w')",
-            (world['core_job'],),
+            (world['deployment_job'],),
         )
         conn.execute(
             "INSERT INTO job_items (job_id, position, item_id) VALUES (%s, 0, 'i')",
-            (world['core_job'],),
+            (world['deployment_job'],),
         )
         assert conn.execute('SELECT count(*) FROM job_attempts').fetchone()[0] == 1
         conn.rollback()
 
 
-def test_a_project_scope_cannot_write_a_core_jobs_children(pg, world) -> None:
+def test_a_project_scope_cannot_write_a_deployment_jobs_children(pg, world) -> None:
     with _app(pg) as conn:
         _scope(conn, 'project', world['a'])
         with pytest.raises(errors.InsufficientPrivilege, match='row-level security'):
             conn.execute(
                 'INSERT INTO job_attempts (job_id, attempt, fencing_token, owner) '
                 "VALUES (%s, 1, 1, 'w')",
-                (world['core_job'],),
+                (world['deployment_job'],),
             )
 
 
-def test_the_core_scope_cannot_write_a_project_row(pg, world) -> None:
+def test_a_deployment_job_can_be_created_under_the_deployment_scope_only(pg, world) -> None:
     with _app(pg) as conn:
-        _scope(conn, 'core')
-        with pytest.raises(errors.InsufficientPrivilege, match='row-level security'):
-            conn.execute(_JOB, (uuid.uuid4(), world['a']))
-
-
-def test_a_core_job_can_be_created_under_the_core_scope_only(pg, world) -> None:
-    with _app(pg) as conn:
-        _scope(conn, 'core')
+        _scope(conn, 'deployment')
         conn.execute(_JOB, (uuid.uuid4(), None))
         conn.rollback()
         _scope(conn, 'project', world['a'])
@@ -186,7 +196,7 @@ def test_a_job_attempt_may_end_yielded(pg, world) -> None:
         conn.execute(
             'INSERT INTO job_attempts (job_id, attempt, fencing_token, owner, outcome) '
             "VALUES (%s, 7, 1, 'w', 'yielded')",
-            (world['core_job'],),
+            (world['deployment_job'],),
         )
         conn.rollback()
 

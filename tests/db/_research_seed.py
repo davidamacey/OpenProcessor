@@ -45,7 +45,7 @@ def make_profile(conn: Any, project: uuid.UUID, kind: str = 'prompt_pack') -> tu
     return doc, 1
 
 
-def make_calibration(conn: Any, project: uuid.UUID | None, target: str = 'item') -> uuid.UUID:
+def make_calibration(conn: Any, project: uuid.UUID, target: str = 'item') -> uuid.UUID:
     return conn.execute(
         'INSERT INTO cluster_calibrations (project_id, target, level, embedding_field, '
         'embedding_model, preprocess_id, kind, fitted_on, body, dev_metrics, created_by) '
@@ -57,7 +57,7 @@ def make_calibration(conn: Any, project: uuid.UUID | None, target: str = 'item')
 
 def make_partition(
     conn: Any,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     *,
     status: str = 'building',
     job: uuid.UUID | None = None,
@@ -78,7 +78,7 @@ def make_partition(
     ).fetchone()[0]
 
 
-def make_identity(conn: Any, project: uuid.UUID | None, target: str = 'item') -> uuid.UUID:
+def make_identity(conn: Any, project: uuid.UUID, target: str = 'item') -> uuid.UUID:
     return conn.execute(
         "INSERT INTO cluster_identities (project_id, target, level) VALUES (%s, %s, 'class') "
         'RETURNING cluster_uid',
@@ -103,7 +103,7 @@ def add_membership(conn: Any, partition: uuid.UUID, key: int, uid: uuid.UUID | N
     )
 
 
-def ready_partition(conn: Any, project: uuid.UUID | None, **kwargs: Any) -> uuid.UUID:
+def ready_partition(conn: Any, project: uuid.UUID, **kwargs: Any) -> uuid.UUID:
     """A partition with one cluster and two memberships, then marked ready."""
     partition = make_partition(conn, project, **kwargs)
     uid = make_identity(conn, project)

@@ -147,7 +147,7 @@ def test_deleting_a_project_with_ready_partitions_cascades(conn, project) -> Non
     ).fetchone() == (0,)
 
 
-def test_a_core_ready_partition_is_never_deleted_directly(conn) -> None:
-    partition = ready_partition(conn, None, target='face')
+def test_a_ready_partition_is_never_deleted_directly(conn, project) -> None:
+    partition = ready_partition(conn, project, target='face')
     with pytest.raises(IMMUTABLE, match='discard it first'):
         conn.execute('DELETE FROM cluster_partitions WHERE id = %s', (partition,))

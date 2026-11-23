@@ -234,3 +234,19 @@ tests/test_search_ocr_route.py::test_the_defaults_are_the_first_fuzzy_page	gone:
 tests/test_similarity_clamp.py::test_clamps	gone: the OpenSearch client, its serializer and the routes that used it are deleted (lane K3a)
 tests/test_similarity_clamp.py::test_exact_edges_clamped	gone: the OpenSearch client, its serializer and the routes that used it are deleted (lane K3a)
 tests/test_similarity_clamp.py::test_search_result_accepts_identical_vector_score	gone: the OpenSearch client, its serializer and the routes that used it are deleted (lane K3a)
+# Ruling M20: the core row-security scope leaves; the scope tests are rewritten on the deployment scope.
+tests/db/test_children_project_from_parent.py::test_a_core_partition_keeps_its_null_project_and_stays_in_core_scope	gone: a partition always has a project since 0019h; the core scope is gone
+tests/db/test_cluster_calibration_scope.py::test_a_project_scope_cannot_write_a_default_calibration	python: tests/db/test_cluster_calibration_scope.py::test_a_calibration_without_a_project_is_refused_in_every_scope
+tests/db/test_cluster_calibration_scope.py::test_a_project_scope_reads_the_default_and_its_own_calibration_only	python: tests/db/test_cluster_calibration_scope.py::test_a_project_scope_reads_its_own_calibration_only
+tests/db/test_cluster_calibration_scope.py::test_a_project_scoped_partition_run_can_pin_the_default_calibration	gone: there is no deployment default calibration (project_id is NOT NULL since 0019h)
+tests/db/test_cluster_calibration_scope.py::test_the_core_scope_reads_the_default_but_no_project_row	gone: the core scope and the default calibration are gone (ruling M20)
+tests/db/test_cluster_calibration_scope.py::test_the_deployment_and_core_scopes_write_a_default	python: tests/db/test_cluster_calibration_scope.py::test_the_deployment_scope_writes_a_project_calibration
+tests/db/test_cluster_memberships_fk_null_project.py::test_a_core_membership_of_a_missing_partition_is_refused	python: tests/db/test_cluster_memberships_fk_null_project.py::test_a_membership_of_a_missing_partition_is_refused
+tests/db/test_cluster_memberships_fk_null_project.py::test_a_core_membership_of_a_real_core_partition_is_accepted	python: tests/db/test_cluster_memberships_fk_null_project.py::test_a_membership_of_a_real_partition_is_accepted
+tests/db/test_cluster_partition_immutable.py::test_a_core_ready_partition_is_never_deleted_directly	python: tests/db/test_cluster_partition_immutable.py::test_a_ready_partition_is_never_deleted_directly
+tests/db/test_core_scope_and_seams.py::test_a_core_job_can_be_created_under_the_core_scope_only	python: tests/db/test_core_scope_and_seams.py::test_a_deployment_job_can_be_created_under_the_deployment_scope_only
+tests/db/test_core_scope_and_seams.py::test_a_core_job_writes_its_attempt_and_item_rows_under_the_core_scope	python: tests/db/test_core_scope_and_seams.py::test_a_deployment_job_writes_its_attempt_and_item_rows_under_the_deployment_scope
+tests/db/test_core_scope_and_seams.py::test_a_project_scope_cannot_see_core_rows	python: tests/db/test_core_scope_and_seams.py::test_a_project_scope_cannot_see_deployment_rows
+tests/db/test_core_scope_and_seams.py::test_a_project_scope_cannot_write_a_core_jobs_children	python: tests/db/test_core_scope_and_seams.py::test_a_project_scope_cannot_write_a_deployment_jobs_children
+tests/db/test_core_scope_and_seams.py::test_the_core_scope_cannot_write_a_project_row	python: tests/db/test_core_scope_and_seams.py::test_the_retired_core_scope_is_refused_like_any_unknown_scope
+tests/db/test_core_scope_and_seams.py::test_the_core_scope_sees_core_rows_and_no_project_rows	gone: the core scope is gone (ruling M20); the deployment scope sees both is held by test_the_deployment_scope_sees_both

@@ -42,7 +42,7 @@ class PartitionNotReadyError(ValueError):
 
 @dataclass(frozen=True)
 class Activation:
-    project_id: uuid.UUID | None
+    project_id: uuid.UUID
     target: str
     level: str
     embedding_field: str
@@ -62,13 +62,13 @@ def auto_activation_allowed(diff: Mapping[str, Any] | None, *, activation: str) 
 
 
 async def _ready_partition(
-    session: AsyncSession, project: uuid.UUID | None, partition_id: uuid.UUID
+    session: AsyncSession, project: uuid.UUID, partition_id: uuid.UUID
 ) -> tuple[str, str, str]:
     row = (
         await session.execute(
             text(
-                'SELECT target, level, embedding_field, status, project_id IS NOT DISTINCT FROM '
-                ':p FROM cluster_partitions WHERE id = :id'
+                'SELECT target, level, embedding_field, status, project_id = :p '
+                'FROM cluster_partitions WHERE id = :id'
             ),
             {'id': partition_id, 'p': project},
         )
@@ -81,7 +81,7 @@ async def _ready_partition(
 async def get_activation(
     session: AsyncSession,
     *,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     target: str,
     level: str,
     embedding_field: str,
@@ -90,7 +90,7 @@ async def get_activation(
         await session.execute(
             text(
                 'SELECT serving_partition_id, pending_partition_id, revision FROM '
-                'cluster_activations WHERE project_id IS NOT DISTINCT FROM :p AND target = :t '
+                'cluster_activations WHERE project_id = :p AND target = :t '
                 'AND level = :l AND embedding_field = :f'
             ),
             {'p': project, 't': target, 'l': level, 'f': embedding_field},
@@ -104,7 +104,7 @@ async def get_activation(
 async def activate(
     session: AsyncSession,
     *,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     partition_id: uuid.UUID,
     expected_serving: uuid.UUID | None,
     expected_revision: int | None,
@@ -139,7 +139,7 @@ async def activate(
             text(
                 'UPDATE cluster_activations SET pending_partition_id = :new, '
                 'revision = revision + 1, updated_at = now(), updated_by = :by '
-                'WHERE project_id IS NOT DISTINCT FROM :p AND target = :t AND level = :l '
+                'WHERE project_id = :p AND target = :t AND level = :l '
                 'AND embedding_field = :f AND serving_partition_id = :serving '
                 'AND revision = :rev RETURNING revision'
             ),
@@ -169,19 +169,18 @@ async def activate(
             'by': by,
         },
     )
-    if project is not None:
-        await apublish(
-            EVENT_ACTIVATION,
-            {
-                'partition_id': str(partition_id),
-                'target': target,
-                'level': level,
-                'reason': reason,
-                'revision': revision,
-            },
-            project=project,
-            session=session,
-        )
+    await apublish(
+        EVENT_ACTIVATION,
+        {
+            'partition_id': str(partition_id),
+            'target': target,
+            'level': level,
+            'reason': reason,
+            'revision': revision,
+        },
+        project=project,
+        session=session,
+    )
     return Activation(
         project,
         target,
@@ -196,7 +195,7 @@ async def activate(
 async def flip_serving(
     session: AsyncSession,
     *,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     partition_id: uuid.UUID,
 ) -> bool:
     """Flip serving to ``partition_id`` if it is still the pending one; ``False`` means a newer
@@ -206,7 +205,7 @@ async def flip_serving(
         text(
             'UPDATE cluster_activations SET serving_partition_id = pending_partition_id, '
             'pending_partition_id = NULL, updated_at = now() '
-            'WHERE project_id IS NOT DISTINCT FROM :p AND target = :t AND level = :l '
+            'WHERE project_id = :p AND target = :t AND level = :l '
             'AND embedding_field = :f AND pending_partition_id = :id RETURNING 1'
         ),
         {'p': project, 't': target, 'l': level, 'f': field, 'id': partition_id},

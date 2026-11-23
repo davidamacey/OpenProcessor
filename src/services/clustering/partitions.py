@@ -147,7 +147,7 @@ def _clusters(members: Sequence[PartitionMember]) -> list[_Cluster]:
 async def _insert_partition(
     session: AsyncSession,
     *,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     target: str,
     level: str,
     space: PartitionSpace,
@@ -210,7 +210,7 @@ async def _insert_clusters(
     session: AsyncSession,
     *,
     partition_id: uuid.UUID,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     target: str,
     level: str,
     clusters: Sequence[_Cluster],
@@ -266,7 +266,7 @@ async def _insert_clusters(
 async def _copy_memberships(
     session: AsyncSession,
     partition_id: uuid.UUID,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     members: Iterable[PartitionMember],
 ) -> None:
     await session.execute(text(CREATE_STAGING))
@@ -290,7 +290,7 @@ async def mint_uids(session: AsyncSession, count: int) -> list[uuid.UUID]:
 async def record_partition(
     session: AsyncSession,
     *,
-    project: uuid.UUID | None,
+    project: uuid.UUID,
     target: str,
     level: str,
     space: PartitionSpace | ResolvedSpace,
@@ -301,8 +301,7 @@ async def record_partition(
 ) -> uuid.UUID:
     """Write a partition, its clusters and memberships; return its id, status ``ready``.
 
-    ``project`` is ``None`` only for a core partition (faces) written under ``core_tx``. The
-    caller's scope decides what the row-level policy lets through; a mismatch raises.
+    The caller's scope decides what the row-level policy lets through; a mismatch raises.
     """
     if not isinstance(space, PartitionSpace):
         space = PartitionSpace.of(space)
