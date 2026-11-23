@@ -19,12 +19,16 @@ from db._library_people_seed import PeopleWorld, look, new_people_world, put_fac
 from src.db.repos import person_faces as repo
 from src.domain import person_identity as rules
 from src.services.face_identity.grouping import (
+    Analysers,
     Plan,
     World,
+    chunks,
+    people_analysers,
     place_decisions,
     plan_people,
     read_decisions,
     read_world,
+    write_chunk,
 )
 
 
@@ -393,3 +397,64 @@ def test_a_machine_person_a_face_was_rejected_from_anchors_its_other_faces(
     w.claim(split, other, 'face_confirmed')
     _decisions, world = w.run(lambda s: _decisions_and_world(w, s))
     assert world.anchors == {rest: machine, split: other}
+
+
+# --- the writes of a run, against a real PostgreSQL (pending the wave run) ---------------------------
+
+
+async def _plan(w: PeopleWorld, session) -> tuple[Plan, Analysers]:
+    decisions, world = await _decisions_and_world(w, session)
+    return plan_people(world, decisions.closed), await people_analysers(session)
+
+
+def _write(w: PeopleWorld, plan: Plan, analysers: Analysers) -> None:
+    assert w.record.lock_key is not None
+    lock_key = w.record.lock_key
+    for chunk in chunks(plan.faces):
+        w.run(lambda s, c=chunk: write_chunk(s, w.project, lock_key, plan, c, analysers))
+
+
+def _edge_persons(w: PeopleWorld, face: int) -> set[int]:
+    rows = w.sql(
+        "SELECT entity_key FROM entity_edges WHERE subject_kind = 'face' AND subject_key = %s", face
+    )
+    return {r[0] for r in rows}
+
+
+def _a_person_and_a_new_face(w: PeopleWorld) -> tuple[int, list[int], int, Plan, Analysers]:
+    """A machine person of three faces and a new face of the same look, planned into it."""
+    person = w.person()
+    members = put_faces(w, [(look(0), n) for n in (1, 2, 3)])
+    for face in members:
+        w.assign(face, person)
+    (new,) = put_faces(w, [(look(0), 4)])
+    plan, analysers = w.run(lambda s: _plan(w, s))
+    assert any(e.face_key == new and plan.keys[e.slot] == person for e in plan.edges)
+    return person, members, new, plan, analysers
+
+
+@pytest.mark.db
+@pytest.mark.parametrize('gone', ['forget', 'deleted'])
+def test_a_forget_or_delete_after_the_read_gets_no_face_from_the_write(
+    people_world: PeopleWorld, gone: str
+) -> None:
+    w = people_world
+    person, members, new, plan, analysers = _a_person_and_a_new_face(w)
+    if gone == 'forget':
+        w.forget(person)
+    else:
+        w.delete_person(person)
+    _write(w, plan, analysers)
+    assert person not in _edge_persons(w, new)
+    assert w.state(new) == (None, 'unassigned')
+    if gone == 'forget':  # the forgetting person's faces are left as they were
+        assert [w.state(f) for f in members] == [(person, 'assigned')] * 3
+
+
+@pytest.mark.db
+def test_a_face_erased_after_the_read_gets_no_edge(people_world: PeopleWorld) -> None:
+    w = people_world
+    _person, _members, new, plan, analysers = _a_person_and_a_new_face(w)
+    w.sql('DELETE FROM faces WHERE face_key = %s', new)
+    _write(w, plan, analysers)
+    assert _edge_persons(w, new) == set()

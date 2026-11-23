@@ -119,11 +119,13 @@ async def assign_new_faces(
     chosen = rules.choose_persons(cands, {f.face_key: f.photo_key for f in faces}, held, refused)
     analysers = await people_analysers(session)
     names = {'accept': 'face_grouping', 'review': 'face_review'}
+    locked = await lock_faces(session, [f.face_key for f in new])
+    still = set(locked)  # a face erased since the read gets no edge (edges carry no face key)
     writes = [
         repo.EdgeWrite(face, c.person, analysers.by_name[names[c.band]], c.score)
         for face, c in chosen.items()
+        if face in still
     ]
-    locked = await lock_faces(session, [f.face_key for f in new])
     await repo.replace_face_edges(session, project, locked, repo.PLACING, writes)
     await store_face_states(session, project, locked)
     grouping = analysers.by_name['face_grouping']

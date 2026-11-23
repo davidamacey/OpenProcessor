@@ -398,6 +398,39 @@ def _key(plan: Plan, slot: int) -> int:
     return key
 
 
+@dataclass(frozen=True)
+class _Now:
+    """What may have changed since the run's read, re-read under the people lock: the persons that
+    still exist, their merge chains, and the persons whose forget is running (at chain ends)."""
+
+    alive: set[int]
+    merged: dict[int, int]
+    closed: set[int]
+
+    def takes(self, person: int | None) -> bool:
+        """Whether a planned person may still get a face (``None``: a person this run makes)."""
+        if person is None:
+            return True
+        return person in self.alive and rules.chain_end(person, self.merged) not in self.closed
+
+    def frozen(self, person: int | None, state: str) -> bool:
+        """Whether a face is its forgetting person's: left exactly as it is."""
+        return (
+            person is not None
+            and state in repo.OWNING
+            and rules.chain_end(person, self.merged) in self.closed
+        )
+
+
+async def _now(session: AsyncSession, project: uuid.UUID) -> _Now:
+    persons = await repo.persons(session, project)
+    merged = {p.entity_key: p.merged_into for p in persons if p.merged_into is not None}
+    forgetting = await repo.persons_under_forget(session, project)
+    return _Now(
+        {p.entity_key for p in persons}, merged, {rules.chain_end(k, merged) for k in forgetting}
+    )
+
+
 async def write_chunk(
     session: AsyncSession,
     project: uuid.UUID,
@@ -408,11 +441,19 @@ async def write_chunk(
 ) -> int:
     """Write one chunk under the people lock: new persons, the faces' edges, their folded state and
     the ledger rows of their photos that were open. The edges a face's chunk does not hold are its
-    own; persons made here are kept in ``plan.keys`` for the next chunks. The rows changed."""
+    own; persons made here are kept in ``plan.keys`` for the next chunks. The rows changed.
+
+    The plan is minutes old by the last chunk, so the chunk re-reads, under the lock lane ER-a's
+    erasure also takes, the persons that still exist and those whose forget is running: a face of
+    a forgetting person is not touched, and no edge goes to a forgetting or deleted person (its
+    face stays unassigned until the next run)."""
     await repo.lock_person_assign(session, lock_key, wait=True)
-    face_keys = [f.face_key for f in chunk]
-    wanted = set(face_keys)
-    planned = [e for e in plan.edges if e.face_key in wanted]
+    now = await _now(session, project)
+    locked = await lock_faces(session, [f.face_key for f in chunk])
+    states = await repo.people_of_faces(session, project, locked)
+    faces = [f for f in locked if not now.frozen(*states.get(f, (None, '')))]
+    wanted = set(faces)
+    planned = [e for e in plan.edges if e.face_key in wanted and now.takes(plan.keys[e.slot])]
     for slot in sorted({e.slot for e in planned if plan.keys.get(e.slot) is None}):
         made = await create_machine_entity(
             session, project, PERSON, None, {'analyser_id': analysers.by_name['face_grouping']}
@@ -422,9 +463,8 @@ async def write_chunk(
         repo.EdgeWrite(e.face_key, _key(plan, e.slot), analysers.by_name[e.analyser], e.weight)
         for e in planned
     ]
-    locked = await lock_faces(session, face_keys)
-    changed = await repo.replace_face_edges(session, project, locked, repo.OWNED, writes)
-    changed += await store_face_states(session, project, locked)
+    changed = await repo.replace_face_edges(session, project, faces, repo.OWNED, writes)
+    changed += await store_face_states(session, project, faces)
     grouping = analysers.by_name['face_grouping']
     photos = await repo.open_grouping_photos(session, project, sorted({f.photo_key for f in chunk}))
     await record_ledger(
