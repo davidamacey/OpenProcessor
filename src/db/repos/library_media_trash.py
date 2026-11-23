@@ -290,7 +290,7 @@ async def lock_tracks_for_erase(
 
 
 _VIDEO_TRACKS = text(
-    'SELECT count(*) AS n, COALESCE(sum(n_points), 0) AS points FROM media_tracks WHERE video_key = ANY(:keys)'
+    'SELECT COALESCE(sum(n_points), 0) FROM media_tracks WHERE video_key = ANY(:keys)'
 ).bindparams(bindparam('keys', type_=_KEYS))
 _DELETE = {
     kind: text(
@@ -303,11 +303,12 @@ _TRACK_POINTS = text(
 ).bindparams(bindparam('keys', type_=_KEYS))
 
 
-async def embedded_counts(session: AsyncSession, video_keys: Sequence[int]) -> tuple[int, int]:
-    """The embedded tracks and track points a delete of these videos takes with it
-    (``ix_media_tracks_video``); read before the delete."""
-    row = (await session.execute(_VIDEO_TRACKS, {'keys': sorted(set(video_keys))})).one()
-    return int(row.n), int(row.points)
+async def embedded_points(session: AsyncSession, video_keys: Sequence[int]) -> int:
+    """The points of these videos' embedded tracks (``ix_media_tracks_video``), read before the delete.
+    The tracks themselves are not counted: they go with their video and are not what the dialog names."""
+    return int(
+        (await session.execute(_VIDEO_TRACKS, {'keys': sorted(set(video_keys))})).scalar_one()
+    )
 
 
 async def track_points_of(session: AsyncSession, track_keys: Sequence[int]) -> int:

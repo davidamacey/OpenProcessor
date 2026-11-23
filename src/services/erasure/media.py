@@ -4,8 +4,7 @@ They run inside the ``trash`` subject of job ``library_erasure``, on the job's r
 photo loop. A chunk of at most :data:`CHUNK` rows is one deployment-wide transaction in the lock order of
 15a section 7 extended by two ranks: videos ``FOR UPDATE`` (rank 8), then GPX tracks (rank 9); a media
 chunk takes no photo lock. After the lock the chunk re-checks ``trashed_at`` against the watermark (a
-row restored after the person looked is kept), counts what the cascade takes (embedded tracks and their
-points, the prepared-playback rows), deletes the rows and records the original of a source-folder file
+row restored after the person looked is kept), counts the points of the embedded tracks the cascade takes, deletes the rows and records the original of a source-folder file
 as a tombstone (owner ruling M13). The row's pending list gains the entries of an original the project
 owns (``original:`` / ``upload:``); a video read in place from a source root has none.
 
@@ -85,7 +84,7 @@ async def _video_chunk(
         entries: list[str] = []
         if locked:
             keys = [m.key for m in locked]
-            n_tracks, n_points = await media.embedded_counts(session, keys)
+            n_points = await media.embedded_points(session, keys)
             await erased_originals.record(
                 session, project.id, [tombstones[m.path] for m in locked if m.path in tombstones]
             )
@@ -93,7 +92,7 @@ async def _video_chunk(
             entries = files.owned_entries(
                 [m.path for m in locked if m.path], project.lock_key, project.slug
             )
-            counts = _added(counts, videos=len(keys), tracks=n_tracks, track_points=n_points)
+            counts = _added(counts, videos=len(keys), track_points=n_points)
         await repo.finish_chunk(session, project.id, row.id, counts, entries)
     pending = (*row.pending_files, *entries)
     return repo.JobRow(row.id, row.project_id, row.state, dict(counts), pending), True
