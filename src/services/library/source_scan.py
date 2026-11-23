@@ -39,7 +39,13 @@ from src.clients.photo_path import (
 )
 from src.db.repos.library_files import photos_after
 from src.db.repos.photo_locks import lock_photos
-from src.db.repos.photos import load_photos, photos_by_sha256, repoint_photo, set_source_state
+from src.db.repos.photos import (
+    Repoint,
+    load_photos,
+    photos_by_sha256,
+    repoint_photos,
+    set_source_state,
+)
 from src.services.curation.bulk_ingest.sources import list_sources
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 from src.services.jobs.bound import bound_job_project
@@ -251,25 +257,24 @@ async def _locked_current(
 async def apply_repoints(
     session: AsyncSession, project_id: uuid.UUID, moves: Sequence[Move], prefixes: Sequence[str]
 ) -> int:
-    """Repoint the photos of ``moves`` under their locks; the number of photos repointed."""
+    """Repoint the photos of ``moves`` under their locks, in one statement; the number of photos
+    repointed."""
     target = {pk: move for move in moves for pk in move.photo_keys}
     rows = await _locked_current(
         session, project_id, {pk: move.old_key for pk, move in target.items()}, prefixes
     )
-    done = 0
-    for row in rows:
-        move = target[row.photo_key]
-        if _under(move.new_key, prefixes) and await repoint_photo(
-            session,
-            project_id,
+    repoints = [
+        Repoint(
             row.photo_key,
-            old_key=move.old_key,
-            new_key=move.new_key,
-            old_path=str(key_path(move.old_key)),
-            new_path=str(key_path(move.new_key)),
-        ):
-            done += 1
-    return done
+            target[row.photo_key].old_key,
+            target[row.photo_key].new_key,
+            str(key_path(target[row.photo_key].old_key)),
+            str(key_path(target[row.photo_key].new_key)),
+        )
+        for row in rows
+        if _under(target[row.photo_key].new_key, prefixes)
+    ]
+    return len(await repoint_photos(session, project_id, repoints))
 
 
 async def apply_state(

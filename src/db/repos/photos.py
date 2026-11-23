@@ -20,7 +20,6 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Select,
-    case,
     column,
     exists,
     func,
@@ -54,10 +53,12 @@ __all__ = [
     'NewPhoto',
     'PhotoIdentity',
     'PhotoRow',
+    'Repoint',
     'ingest_summary',
     'ingest_summary_days_statement',
     'ingest_summary_sources_statement',
     'insert_photos',
+    'keys_still_held',
     'known_source_identifiers',
     'known_source_identifiers_statement',
     'load_photos',
@@ -72,7 +73,7 @@ __all__ = [
     'photo_page',
     'photos_by_sha256',
     'photos_by_sha256_statement',
-    'repoint_photo',
+    'repoint_photos',
     'set_content_sha256',
     'set_source_state',
 ]
@@ -457,45 +458,79 @@ async def known_source_identifiers(
     return found
 
 
-async def repoint_photo(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    photo_key: int,
-    *,
-    old_key: str,
-    new_key: str,
-    old_path: str,
-    new_path: str,
-) -> bool:
-    """Point a photo at the file it moved to: ``storage_key`` and ``source_state`` ``present``, and
-    ``source_identifier`` too when it names the old file (by its path or its key), so the folder walk
-    does not take the new path for an unseen file. An identifier that names something else (a client
-    id, an object reference) is left. One statement on the primary key; it matches only while the
-    photo still holds ``old_key``, so a caller that locked the photo and re-read it cannot overwrite
-    a newer key.
+@dataclass(frozen=True)
+class Repoint:
+    """One photo that follows its file: the key it held, the key it moves to, and the same two files
+    as the absolute paths a ``source_identifier`` may name."""
+
+    photo_key: int
+    old_key: str
+    new_key: str
+    old_path: str
+    new_path: str
+
+
+# One statement however many photos move (``unnest`` of five arrays, the documented set form:
+# https://www.postgresql.org/docs/18/functions-array.html). The photo matches only while it still holds
+# its old key, so a caller that locked the photos and re-read them cannot overwrite a newer key; the
+# primary key finds each row (ix_photos_storage_key is not needed).
+_REPOINT = text(
+    """UPDATE photos p SET
+  storage_key = m.new_key,
+  source_identifier = CASE WHEN p.source_identifier = m.old_path THEN m.new_path
+                           WHEN p.source_identifier = m.old_key THEN m.new_key
+                           ELSE p.source_identifier END,
+  source_state = 'present'
+FROM unnest(CAST(:photo_keys AS bigint[]), CAST(:old_keys AS text[]), CAST(:new_keys AS text[]),
+            CAST(:old_paths AS text[]), CAST(:new_paths AS text[]))
+  AS m(photo_key, old_key, new_key, old_path, new_path)
+WHERE p.project_id = :project AND p.photo_key = m.photo_key AND p.storage_key = m.old_key
+RETURNING p.photo_key"""
+)
+
+
+async def repoint_photos(
+    session: AsyncSession, project_id: uuid.UUID, moves: Sequence[Repoint]
+) -> set[int]:
+    """Point each photo at the file it moved to: ``storage_key`` and ``source_state`` ``present``,
+    and ``source_identifier`` too when it names the old file (by its path or its key), so the folder
+    walk does not take the new path for an unseen file. An identifier that names something else (a
+    client id, an object reference) is left. One statement for the whole list; the photo keys that
+    were repointed (the others no longer held their old key).
 
     Raises:
-        ValueError: ``new_key`` is not a key :func:`~src.domain.storage_keys.make_key` builds.
+        ValueError: a ``new_key`` is not a key :func:`~src.domain.storage_keys.make_key` builds.
     """
-    identifier = case(
-        (Photo.source_identifier == old_path, new_path),
-        (Photo.source_identifier == old_key, new_key),
-        else_=Photo.source_identifier,
-    )
+    if not moves:
+        return set()
+    new_keys = [make_key(*m.new_key.split('/')) for m in moves]
     result = await session.execute(
-        update(Photo)
-        .where(
-            Photo.project_id == project_id,
-            Photo.photo_key == photo_key,
-            Photo.storage_key == old_key,
-        )
-        .values(
-            storage_key=make_key(*new_key.split('/')),
-            source_identifier=identifier,
-            source_state='present',
-        )
+        _REPOINT,
+        {
+            'project': project_id,
+            'photo_keys': [m.photo_key for m in moves],
+            'old_keys': [m.old_key for m in moves],
+            'new_keys': new_keys,
+            'old_paths': [m.old_path for m in moves],
+            'new_paths': [m.new_path for m in moves],
+        },
     )
-    return bool(result.rowcount)  # type: ignore[attr-defined]
+    return {row.photo_key for row in result}
+
+
+async def keys_still_held(
+    session: AsyncSession, project_id: uuid.UUID, storage_keys: Sequence[str]
+) -> set[str]:
+    """The storage keys among ``storage_keys`` some photo of the project still holds (a file with
+    several frames is held by several photos; one statement on ``ix_photos_storage_key``)."""
+    if not storage_keys:
+        return set()
+    rows = await session.execute(
+        select(Photo.storage_key)
+        .where(Photo.project_id == project_id, any_of(Photo.storage_key, sorted(set(storage_keys))))
+        .distinct()
+    )
+    return set(rows.scalars())
 
 
 async def set_source_state(

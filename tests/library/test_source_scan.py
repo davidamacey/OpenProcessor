@@ -24,7 +24,7 @@ import psycopg
 import pytest
 
 from src.clients.photo_path import PhotoPathError
-from src.db.repos.photos import repoint_photo
+from src.db.repos.photos import Repoint, repoint_photos
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library import source_scan
@@ -591,18 +591,44 @@ def test_a_repoint_of_a_photo_that_holds_another_key_changes_nothing(pg: PgDatab
 def test_repoint_refuses_a_key_make_key_would_not_build(bad: str) -> None:
     from unittest.mock import AsyncMock
 
+    move = Repoint(1, 'source/a/x.jpg', bad, '/a/x.jpg', '/a/y.jpg')
     with pytest.raises(ValueError, match='storage'):
-        asyncio.run(
-            repoint_photo(
-                AsyncMock(),
-                uuid.uuid4(),
-                1,
-                old_key='source/a/x.jpg',
-                new_key=bad,
-                old_path='/a/x.jpg',
-                new_path='/a/y.jpg',
-            )
-        )
+        asyncio.run(repoint_photos(AsyncMock(), uuid.uuid4(), [move]))
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine', 'folder')
+def test_a_folder_of_moved_photos_is_repointed_by_one_statement(pg: PgDatabase) -> None:
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    names = [f'old/{i}.jpg' for i in range(6)]
+    world = asyncio.run(_world(pg, [(PREFIX + n, n.encode() * 3, None) for n in names]))
+    moves = [
+        Move(PREFIX + n, PREFIX + n.replace('old/', 'new/'), (world.keys[PREFIX + n],))
+        for n in names
+    ]
+    updates: list[str] = []
+
+    def capture(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if statement.lstrip().upper().startswith('UPDATE PHOTOS'):
+            updates.append(statement)
+
+    async def go() -> int:
+        async with asyncio.timeout(TIMEOUT_S), _Ctx(world.project).session() as session:
+            return await source_scan.apply_repoints(session, world.project, moves, [PREFIX])
+
+    event.listen(Engine, 'before_cursor_execute', capture)
+    try:
+        done = asyncio.run(go())
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+
+    assert done == 6
+    assert len(updates) == 1, 'one UPDATE for the whole list, not one per photo'
+    assert [world.row(PREFIX + n)[0] for n in names] == [
+        PREFIX + n.replace('old/', 'new/') for n in names
+    ]
 
 
 @pytest.mark.db
