@@ -68,6 +68,13 @@ class BatchIngestSummaryResponse(BaseModel):
     n_not_embedded: int = 0
     n_embed_failed: int = 0
     n_filtered: int = 0
+    # Core library only (zero elsewhere): see IngestSummary.
+    indexed_global: int = 0
+    indexed_vehicles: int = 0
+    indexed_people: int = 0
+    indexed_faces: int = 0
+    indexed_ocr: int = 0
+    near_duplicates: int = 0
 
 
 class CurationBatchIngestResponse(BaseModel):
@@ -97,11 +104,14 @@ def image_response(result: IngestResult) -> IngestImageResponse:
 
 
 def batch_response(
-    batch_result: BatchIngestResult | None, failed_early: Sequence[IngestImageResponse]
+    batch_result: BatchIngestResult | None,
+    failed_early: Sequence[IngestImageResponse],
+    already_erased: Sequence[IngestImageResponse] = (),
 ) -> CurationBatchIngestResponse:
-    """Merge per-item pre-flight failures with a service ``BatchIngestResult``."""
-    results = list(failed_early)
-    summary = BatchIngestSummaryResponse(failed=len(failed_early))
+    """Merge per-item pre-flight failures, and the files whose content was erased earlier (answered
+    ``duplicate`` with no ``image_id``), with a service ``BatchIngestResult``."""
+    results = [*failed_early, *already_erased]
+    summary = BatchIngestSummaryResponse(failed=len(failed_early), duplicates=len(already_erased))
     if batch_result is not None:
         results.extend(image_response(r) for r in batch_result.results)
         summary.successful += batch_result.summary.successful
@@ -113,6 +123,12 @@ def batch_response(
         summary.n_not_embedded += batch_result.summary.n_not_embedded
         summary.n_embed_failed += batch_result.summary.n_embed_failed
         summary.n_filtered += batch_result.summary.n_filtered
+        summary.indexed_global += batch_result.summary.indexed_global
+        summary.indexed_vehicles += batch_result.summary.indexed_vehicles
+        summary.indexed_people += batch_result.summary.indexed_people
+        summary.indexed_faces += batch_result.summary.indexed_faces
+        summary.indexed_ocr += batch_result.summary.indexed_ocr
+        summary.near_duplicates += batch_result.summary.near_duplicates
 
     status: Literal['success', 'partial', 'error']
     if summary.failed == 0:

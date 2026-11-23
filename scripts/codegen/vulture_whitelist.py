@@ -150,3 +150,15 @@ _.get_cluster_stats  # src/clients/opensearch/clusters.py: same; entry removed b
 _.get_unclustered_embeddings  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
 _.update_cluster_assignments  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
 _.search_faces  # src/clients/opensearch/search.py: its last caller, the old /faces/search, now reads PostgreSQL (lane K2); the OpenSearch client goes with lane K3a
+_.bulk_index_faces  # src/clients/opensearch/bulk.py: the global ingest's last caller left with the Python /ingest routes (lane K1b); the OpenSearch client is deleted by lane K3a (chapter 4); entry removed there
+_.bulk_ingest  # src/clients/opensearch/bulk.py: same as bulk_index_faces
+_.index_face  # src/clients/opensearch/bulk.py: same as bulk_index_faces
+_.ingest_image  # src/clients/opensearch/ingest.py: same as bulk_index_faces
+_.index_ocr_results  # src/clients/opensearch/ocr.py: same as bulk_index_faces
+_.claim_many_core  # src/services/near_duplicates/content_key.py: the global ingest's exact-content claim; its callers left with the Python /ingest routes (lane K1b); deleted by lane K3a with the core near-duplicate modules; entry removed there
+_.content_ref_of  # src/services/near_duplicates/content_key.py: same as claim_many_core
+_.find_candidates  # src/services/near_duplicates/core_candidates.py: same as claim_many_core
+_.resolve_holders  # src/services/near_duplicates/core_content.py: same as claim_many_core
+_.skip_unless_seeded  # scripts/dev/gate_pytest.py: loaded by path by the live conftests (tests/live/_gate.py, frontend/e2e/live/conftest.py); a gate helper, not imported
+_.skip_or_fail  # scripts/dev/gate_pytest.py: same, the tier-wide precondition of frontend/e2e/live/conftest.py
+_.get_visual_search_service  # src/core/dependencies.py: its last route caller left with the Python clusters and persons routes (lane K2); tests still override it; deleted by lane K3a with the search service; entry removed there

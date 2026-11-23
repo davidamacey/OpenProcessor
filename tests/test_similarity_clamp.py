@@ -7,7 +7,6 @@ import numpy as np
 
 from src.clients.opensearch.search import SearchMixin
 from src.domain.similarity import clamp_cosine, clamp_unit_score
-from src.schemas.ingest import NearDuplicateCandidate
 from src.schemas.search import SearchResult
 from src.services.near_duplicates import candidates
 
@@ -66,7 +65,6 @@ def test_near_duplicate_candidate_accepts_identical_vector():
     assert edges
     cosine = edges[0][2]
     assert cosine <= 1.0
-    assert NearDuplicateCandidate(image_id='b', cosine=cosine).cosine <= 1.0
 
 
 def test_exact_edges_clamped(monkeypatch):

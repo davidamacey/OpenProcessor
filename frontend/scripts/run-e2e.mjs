@@ -85,6 +85,7 @@ const pytestArgs = ['-c', 'e2e/pytest.ini', target, '-v'];
 if (isLive) {
   pytestArgs.push(
     '--screenshot=only-on-failure',
+    '--tracing=retain-on-failure',
     '--output=artifacts_local/cw-live/live-tier',
   );
 }

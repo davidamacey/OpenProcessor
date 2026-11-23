@@ -25,6 +25,7 @@ from src.services.curation.ingest_gpu_decode import EngineFailure, EngineStaged
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
 from src.services.curation.ingest_library import LibraryAnswer, face_id_of, library_answer
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.item_doc import DetectedItem
 from src.services.models import model_wait
 from src.services.near_duplicates.content_key import content_image_id
@@ -382,6 +383,7 @@ def _service() -> Any:
         ),
         later_profiles=(),
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
+        recipe=curation_recipe(),
         location_policy=location_policy,
     )
 
@@ -392,6 +394,7 @@ def _library_answer(**kw: Any) -> LibraryAnswer:
             profile=_service().profile,
             later_profiles=(),
             policy=IngestPolicy(),
+            recipe=curation_recipe(),
         ),  # type: ignore[arg-type]
         library=True,
     )
@@ -544,7 +547,12 @@ async def test_faces_off_stores_text_and_says_skipped_with_a_pending_grouping_ro
 ) -> None:
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     plan = ingest_gpu_decode.ingest_engine_plan(
-        SimpleNamespace(profile=_service().profile, later_profiles=(), policy=IngestPolicy()),  # type: ignore[arg-type]
+        SimpleNamespace(
+            profile=_service().profile,
+            later_profiles=(),
+            policy=IngestPolicy(),
+            recipe=curation_recipe(),
+        ),  # type: ignore[arg-type]
         library=True,
     )
     answer = library_answer(_answer(plan), W, H, faces_on=False)

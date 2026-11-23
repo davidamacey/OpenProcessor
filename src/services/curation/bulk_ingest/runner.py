@@ -57,14 +57,20 @@ STAGE_INGEST = 'ingest'
 # waits for files whose transient failure told them to retry later.
 STAGE_RETRY_WAIT = 'retry_wait'
 WAIT_SLEEP = asyncio.sleep
-COUNTER_KEYS = (
-    'ingested',
-    'duplicates',
+# Totals taken from the batch answer's summary (``ingested`` and ``duplicates`` come from its results).
+SUMMARY_KEYS = (
     'crops_indexed',
     'n_embedded',
     'n_not_embedded',
     'n_embed_failed',
+    'indexed_global',
+    'indexed_vehicles',
+    'indexed_people',
+    'indexed_faces',
+    'indexed_ocr',
+    'near_duplicates',
 )
+COUNTER_KEYS = ('ingested', 'duplicates', *SUMMARY_KEYS)
 
 
 @dataclass(frozen=True)
@@ -374,7 +380,7 @@ class BulkIngestRun:
         self.totals['ingested'] += ingested
         self.totals['duplicates'] += duplicates
         self._attempt_done += len(done)
-        for key in ('crops_indexed', 'n_embedded', 'n_not_embedded', 'n_embed_failed'):
+        for key in SUMMARY_KEYS:
             self.totals[key] += summary.get(key, 0)
         for route, n in (summary.get('decode_routes') or {}).items():
             self.decode_routes[route] = self.decode_routes.get(route, 0) + int(n)

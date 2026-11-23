@@ -279,3 +279,25 @@ class SumClusterCard(Base):
     top_class_n: Mapped[list[int]] = mapped_column(ARRAY(Integer))
     top_det: Mapped[str]
     dup_groups: Mapped[int] = mapped_column(Integer)
+
+
+class ProjectDataSize(Base):
+    """The summed logical row size (``src/db/size_counters.py``) and the row count of a project's rows in one counted table
+    (``kind`` is the table's name), spread over ``SLOTS`` rows so concurrent writers do not queue on one
+    row. Written by the statement triggers of ``src/db/size_counters.py`` (which skip a project that is
+    being deleted), read by summing the slots (``/query/stats``), corrected by the reconcile job."""
+
+    __tablename__ = 'project_data_sizes'
+    __table_args__ = {
+        'postgresql_with': {
+            'fillfactor': 50,
+            'autovacuum_vacuum_scale_factor': 0,
+            'autovacuum_vacuum_threshold': 2000,
+        }
+    }
+
+    project_id: Mapped[uuid.UUID] = _project_key()
+    kind: Mapped[str] = mapped_column(primary_key=True)
+    slot: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    bytes: Mapped[int] = mapped_column(BigInteger, server_default='0')
+    rows: Mapped[int] = mapped_column(BigInteger, server_default='0')

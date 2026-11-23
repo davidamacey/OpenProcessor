@@ -8,7 +8,7 @@ import pytest
 
 from src.clients.pe_encoder import served_encoder_for
 from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_RECOGNISER
-from src.db.repos import embedding_spaces as repo, reindex_reads, vector_search
+from src.db.repos import embedding_spaces as repo, reindex_reads
 from src.db.vector_ddl import TARGET_CODES, qualified, table_name
 from src.db.vector_names import checked_table, lock_key_of
 from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, space_key
@@ -86,9 +86,9 @@ def test_the_face_table_name_uses_the_letter_x() -> None:
     assert all(len(c) == 1 and 'a' <= c <= 'z' for c in codes), codes
 
 
-def test_search_and_reindex_refuse_a_face_target() -> None:
-    with pytest.raises(ValueError, match='face'):
-        vector_search._from(Target.FACE)
+def test_reindex_refuses_a_face_target() -> None:
+    # Search reads the face space since lane K1a (the face form of vector_search); a reindex of faces
+    # still refuses: face vectors come from the people pipeline, not the frame reindex.
     with pytest.raises(ValueError, match='face'):
         reindex_reads._shape(Target.FACE)
     with pytest.raises(ValueError, match='face'):

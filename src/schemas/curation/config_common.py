@@ -201,6 +201,7 @@ ErrorCode = Literal[
     'not_a_queue',
     # The record store: a project made before it.
     'project_predates_record',
+    'embedded_track',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

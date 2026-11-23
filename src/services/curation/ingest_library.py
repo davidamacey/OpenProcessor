@@ -77,12 +77,18 @@ def is_library() -> bool:
 
 
 def library_answer(
-    answer: frame_engine.EngineAnswer, width: int, height: int, *, faces_on: bool
+    answer: frame_engine.EngineAnswer,
+    width: int,
+    height: int,
+    *,
+    faces_on: bool,
+    text_on: bool = True,
 ) -> LibraryAnswer:
     """Read the faces and text of an engine answer whose frame is ``width`` x ``height`` pixels.
 
     A failed branch is a status, not an exception: the photo keeps its objects and the ledger
-    records the failure. With ``faces_on`` false no face branch was asked for.
+    records the failure. With ``faces_on`` false no face branch was asked for, and with ``text_on``
+    false no text branch was (the photo gets no text rows).
     """
     eng = Engine(answer, width, height)
     faces: dict[str, Any] | None = None
@@ -95,7 +101,7 @@ def library_answer(
             faces = face_result(eng, embedded=True)
     text = (
         None
-        if eng.branch_error('ocr')
+        if not text_on or eng.branch_error('ocr')
         else ocr_result(eng, filter_by_score=False, min_det_score=0.0, min_rec_score=0.0)
     )
     return LibraryAnswer(faces, text, status, reason)

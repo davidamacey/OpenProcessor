@@ -86,8 +86,7 @@ PROJECT_PREFIX = f'{API_PREFIX}/projects/{PROJECT_SLUG}'
 # The only curation routes outside a project.
 _GLOBAL_PATHS = ('/projects', '/health', '/events')
 # Items, boxes, classes, configs and settings live in PostgreSQL; the tests read them through the
-# API (``_record.py`` and ``_ingest_support.py`` read the record where no route serves a fact). Only
-# the deployment-wide ``visual_search_*`` indexes are left in OpenSearch (``core_opensearch``).
+# API (``_record.py`` and ``_ingest_support.py`` read the record where no route serves a fact).
 
 # Ports a real deployment on this host is known to use. Hitting any of
 # them means the harness is mis-wired and must not be written to.
@@ -481,13 +480,6 @@ def api(harness_safety_guard: None) -> Any:
             client.get('/live').raise_for_status()
         except Exception as exc:
             pytest.exit(f'harness API not reachable at {API_URL}: {exc}', returncode=3)
-        yield client
-
-
-@pytest.fixture(scope='session')
-def core_opensearch(harness_safety_guard: None) -> Any:
-    """The harness OpenSearch, for the deployment-wide ``visual_search_*`` indexes only."""
-    with httpx.Client(base_url=OPENSEARCH_URL, timeout=60.0) as client:
         yield client
 
 

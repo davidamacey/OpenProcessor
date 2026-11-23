@@ -9,11 +9,16 @@ sideways at 430 px, a view with no entry exists, or a request or the console fai
 
 Run from `frontend/` with the e2e environment:
 
-    e2e/.venv/bin/python e2e/audit/collect_controls.py OUT_DIR [--route TEXT] [--app-url URL]
+    e2e/.venv/bin/python e2e/audit/collect_controls.py OUT_DIR [--route TEXT] [--app-url URL] [--live]
 
 `E2E_APP_URL` (or `--app-url`) points at a built app served by `vite preview`; without it the app
 is built and served here. `OUT_DIR` gets `controls.json` and `<view>/<state>-<width>.png`.
 Destructive controls are never pressed here; this script only looks.
+
+`--live` audits a running deployment instead of the stub: `--app-url` (or `E2E_APP_URL`) is then
+required and is the deployment's Cropwright, the login is `OP_CROPWRIGHT_LIVE_USER` plus
+`OP_CROPWRIGHT_LIVE_PASSWORD_FILE`, and the views are every route of the app with ids read from the
+deployment (see `live_views.py`). A route that needs an id the deployment cannot give is a failure.
 """
 
 from __future__ import annotations
@@ -40,6 +45,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 states = importlib.import_module(
     'states'
 )  # a script, not a package: its folder is put on the path above
+live_views = importlib.import_module('live_views')
 
 
 WIDTHS = (1440, 430)
@@ -468,6 +474,7 @@ class PageLog:
         self.console_errors: list[str] = []
         self.failed_requests: list[str] = []
         self.stub_gaps: list[str] = []
+        self.blocked_writes: list[str] = []  # writes the live write guard refused (live mode)
         self.stub: Any = None
         page.on('console', self._console)
         page.on('pageerror', lambda e: self.console_errors.append(f'pageerror: {e}'))
@@ -475,6 +482,8 @@ class PageLog:
         page.on('response', self._response)
 
     def _request_failed(self, request: Any) -> None:
+        if live_views.is_blocked_failure(request.failure):  # refused on purpose by the live guard
+            return
         if request.failure != 'net::ERR_ABORTED':  # the page cancelled it itself
             self.failed_requests.append(f'{request.method} {request.url} failed')
 
@@ -548,6 +557,11 @@ def parse_args(description: str, argv: list[str] | None) -> argparse.Namespace:
     )
     parser.add_argument('--app-url', help='a running `vite preview` (default: build and serve)')
     parser.add_argument(
+        '--live',
+        action='store_true',
+        help='audit a running deployment (needs --app-url or E2E_APP_URL), not the stub',
+    )
+    parser.add_argument(
         '--jobs', type=int, default=1, help='browsers working at once, each on its share of views'
     )
     return parser.parse_args(argv)
@@ -577,6 +591,11 @@ class Plan:
     analyse_module: str
     analyse_name: str
     route: tuple[str, ...] | None
+    live_routes: tuple[Any, ...] | None = None  # the resolved routes of a live run; None: stub
+
+    @property
+    def live(self) -> bool:
+        return self.live_routes is not None
 
 
 def _analyse_of(plan: Plan) -> Analyse:
@@ -608,6 +627,7 @@ def audit_views(views: list[Any], plan: Plan, analyse: Analyse) -> list[list[dic
                             plan.out,
                             analyse,
                             plan.fail_on_log,
+                            live=plan.live,
                         )
                     )
         browser.close()
@@ -617,7 +637,8 @@ def audit_views(views: list[Any], plan: Plan, analyse: Analyse) -> list[list[dic
 def _audit_share(plan: Plan, indices: list[int]) -> list[list[dict[str, Any]]]:
     """One worker process: the views at `indices` of the selected registry."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    chosen = states.select(states.all_views(), list(plan.route) if plan.route else None)
+    registry = live_views.views_of(list(plan.live_routes)) if plan.live else states.all_views()
+    chosen = states.select(registry, list(plan.route) if plan.route else None)
     return audit_views([chosen[i] for i in indices], plan, _analyse_of(plan))
 
 
@@ -640,9 +661,15 @@ def run_audit(
     read the registry itself) N browsers each take their share of the views.
     """
     args = parse_args(__doc__ or name, argv)
-    all_selected = views if views is not None else states.all_views()
+    live_routes = _resolve_live(args) if args.live else None
+    if live_routes is not None:
+        views = None  # a live run audits the deployment's routes, never a registry given to it
+        all_selected = live_views.views_of(list(live_routes))
+        uncovered = [] if args.route else live_views.failures_of(list(live_routes))
+    else:
+        all_selected = views if views is not None else states.all_views()
+        uncovered = [] if args.route else states.uncovered_routes(all_selected)
     selected = states.select(all_selected, args.route)
-    uncovered = [] if args.route else states.uncovered_routes(all_selected)
     with serve_app(args.app_url) as app_url:
         plan = Plan(
             app_url,
@@ -653,23 +680,42 @@ def run_audit(
             Path(sys.modules[analyse.__module__].__file__ or '').stem,
             analyse.__name__,
             tuple(args.route) if args.route else None,
+            live_routes,
         )
         shares = split_work(selected, args.jobs) if views is None else [list(range(len(selected)))]
         per_view = (
             audit_views(selected, plan, analyse)
-            if len(shares) == 1
+            if len(shares) <= 1
             else _audit_in_workers(plan, shares)
         )
     results = [r for view_results in per_view for r in view_results]
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
     gaps = len({g for r in results for g in r.get('stub_gaps', [])})
     args.out.mkdir(parents=True, exist_ok=True)
-    report = {'results': results, 'uncovered_routes': uncovered}
+    report: dict[str, Any] = {'results': results, 'uncovered_routes': uncovered}
+    if live_routes is not None:
+        report['unresolved_routes'] = [
+            {'route': r.pattern, 'required': r.required, 'reason': r.reason}
+            for r in live_routes
+            if not r.resolved
+        ]
     (args.out / f'{name}.json').write_text(json.dumps(report, indent=2))
     sys.stdout.write(
         f'{name}: {len(results)} view states, {failures} failures, {gaps} stub gaps -> {args.out}\n'
     )
     return 1 if failures else 0
+
+
+def _resolve_live(args: argparse.Namespace) -> tuple[Any, ...]:
+    """The routes of a live run with real ids, or an exit that says what the deployment lacks."""
+    app_url = args.app_url or os.environ.get('E2E_APP_URL')
+    if not app_url:
+        raise SystemExit('--live audits a running deployment: give --app-url or set E2E_APP_URL')
+    args.app_url = app_url
+    try:
+        return tuple(live_views.resolve(app_url.rstrip('/')))
+    except (OSError, ValueError, KeyError, *live_views.RESOLVE_ERRORS) as exc:
+        raise SystemExit(f'--live: cannot read the deployment at {app_url}: {exc}') from exc
 
 
 def _audit_in_workers(plan: Plan, shares: list[list[int]]) -> list[list[dict[str, Any]]]:
@@ -686,15 +732,20 @@ def _audit_in_workers(plan: Plan, shares: list[list[int]]) -> list[list[dict[str
     return [by_index[index] for index in sorted(by_index)]
 
 
-def audit_context(browser: Any, width: int) -> Any:
+def audit_context(browser: Any, width: int, credentials: tuple[str, str] | None = None) -> Any:
     """A browser context at `width`; the clipboard is allowed so that "Copy" buttons work. At phone
     width it emulates touch (`hover: none`, `pointer: coarse`), so a control shown only on hover is
-    shown as it is on a phone. The app is dark only, so the colour scheme is never varied."""
+    shown as it is on a phone. The app is dark only, so the colour scheme is never varied.
+    `credentials` is the deployment's basic-auth login in live mode."""
+    login: dict[str, Any] = {}
+    if credentials is not None:
+        login['http_credentials'] = {'username': credentials[0], 'password': credentials[1]}
     return browser.new_context(
         viewport={'width': width, 'height': VIEWPORT_HEIGHT},
         permissions=['clipboard-read', 'clipboard-write'],
         color_scheme='dark',
         has_touch=width <= NARROW,
+        **login,
     )
 
 
@@ -709,7 +760,9 @@ class Shot:
 class Session:
     """One view state open on a page of its own; `reopen` starts it again on a fresh page."""
 
-    def __init__(self, browser: Any, app_url: str, view: Any, state: Any, width: int) -> None:
+    def __init__(
+        self, browser: Any, app_url: str, view: Any, state: Any, width: int, *, live: bool = False
+    ) -> None:
         self.browser, self.app_url, self.view, self.state, self.width = (
             browser,
             app_url,
@@ -717,6 +770,7 @@ class Session:
             state,
             width,
         )
+        self.live = live
         self.context: Any = None
         self.page: Any = None
         self.stub: Any = None
@@ -738,10 +792,14 @@ class Session:
 
     def _open(self) -> None:
         self.close()
-        self.context = audit_context(self.browser, self.width)
+        login = live_views.credentials() if self.live else None
+        self.context = audit_context(self.browser, self.width, login)
         self.page = self.context.new_page()
         self.page.set_default_timeout(NAV_TIMEOUT_MS)
         self.log = PageLog(self.page)
+        if self.live:
+            live_views.open_live(self.page, self.app_url, self.view, self.log)
+            return
         self.stub = states.open_state(self.page, self.app_url, self.view, self.state)
         self.log.stub = self.stub
 
@@ -763,6 +821,8 @@ def _audit_one(
     out: Path,
     analyse: Analyse | None,
     fail_on_log: bool,
+    *,
+    live: bool = False,
 ) -> dict[str, Any]:
     width = shot.width
     entry: dict[str, Any] = {
@@ -771,7 +831,7 @@ def _audit_one(
         'width': width,
         'failures': [],
     }
-    session = Session(browser, app_url, view, state, width)
+    session = Session(browser, app_url, view, state, width, live=live)
     try:
         session.reopen()
         folder = out / view.id

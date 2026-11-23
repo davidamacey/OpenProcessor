@@ -1,0 +1,1 @@
+tests/embedding_spaces/test_face_space.py::test_search_and_reindex_refuse_a_face_target	gone: replaced by tests/embedding_spaces/test_face_space.py::test_reindex_refuses_a_face_target (lane K1a serves face search through vector_search; only the reindex still refuses a face target)

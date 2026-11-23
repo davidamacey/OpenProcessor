@@ -1,6 +1,7 @@
 //! The bodies of the two calls to the Python API (`INTERFACE.md` sections 4.1 and 4.2). The
 //! answer of `uploaded` is [`op_ingest::upload::SinkBatch`], the receiver's own type.
 
+use op_ingest::upload::CoreOptions;
 use serde::{Deserialize, Serialize};
 
 /// The answer of `GET /internal/ingest/v1/projects/{slug}`.
@@ -40,6 +41,9 @@ pub struct UploadedRequest {
     pub run_id: Option<String>,
     /// The photos, in index order.
     pub photos: Vec<UploadedPhoto>,
+    /// The core routes' form fields; left out of a curation upload.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<CoreOptions>,
 }
 
 /// What Python's 503 carries, as far as the route relays it.

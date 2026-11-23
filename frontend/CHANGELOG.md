@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Library, Trash: the trash has a tab each for photos, videos and GPS tracks, with the served counts; a video or a track is selected and restored like a photo, and Empty trash names all three counts. A video page and a GPS track page have a Move to trash action with a confirm step and an Undo in the toast.
+- Gate tooling (tests only): the audit scripts take `--live` against a running deployment, the live route sweep visits every route with real ids and runs axe at 1440 and 430 px, `--screenshots-dir` collects the video-on-map pictures, and the live tier turns every skip into a red under `OP_E2E_GATE=1`, checks the stack is steady first and keeps a trace of each failing test.
 - Library, Metadata: Export sidecars is served by the backend now (`POST {L}/sidecars/export` answers the job to follow; sidecars go under the library's derived folder, never beside an original, and the destination `beside_original` answers `409 sidecars_beside_disabled`); the route is no longer pending in the endpoint catalog.
 - Library, People: the endpoint catalogue no longer lists renaming, hiding, merging, splitting, confirming, rejecting and forgetting people as routes still to come; the server serves them now.
 - Library, People: the endpoint catalogue no longer lists the people list, a person's page, its faces and its suggestions as routes still to come; the server serves them now.

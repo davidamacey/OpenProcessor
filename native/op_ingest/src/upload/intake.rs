@@ -11,6 +11,7 @@
 //! admitted.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use axum::extract::Multipart;
 use axum::extract::multipart::Field;
@@ -21,6 +22,7 @@ use uuid::Uuid;
 
 use super::UploadState;
 use super::cleanup::Scope;
+use super::core::{self, CoreForm, Dialect};
 use super::errors::body_refusal;
 use super::form::{
     default_identifier, is_accepted, is_blank, parse_image_paths, unsupported_message,
@@ -30,15 +32,18 @@ use super::handoff::{self, Handoff};
 use super::refusal::{self, Refusal};
 use super::sink::{PartSink, ReceivedPart, UploadEnd};
 use super::wire::{BatchResponse, IngestImageResponse, merge};
+
+/// What a finished request answers: the curation batch, or a core body with its own status.
+pub(super) enum Answer {
+    Curation(BatchResponse),
+    Core(core::CoreAnswer),
+}
 use crate::admission::WorkPermit;
 
 /// Starlette's limits on a form (`max_files`, `max_fields`, `max_part_size`).
 const MAX_FILES: usize = 1000;
 const MAX_FIELDS: usize = 1000;
 pub(super) const MAX_TEXT_BYTES: usize = 1024 * 1024;
-
-/// The text fields of the form, in the order FastAPI validates them.
-const TEXT_FIELDS: [&str; 3] = ["image_paths", "source", "run_id"];
 
 /// What became of one `images` file part.
 pub(super) enum Slot {
@@ -71,6 +76,9 @@ pub(super) struct Intake<S: PartSink> {
     pub(super) state: Arc<UploadState<S>>,
     pub(super) project: ProjectId,
     pub(super) upload_id: Uuid,
+    pub(super) dialect: Dialect,
+    core: CoreForm,
+    started: Instant,
     pub(super) content_length: Option<u64>,
     pub(super) scope: Scope<S>,
     pub(super) images: Vec<Image>,
@@ -79,7 +87,7 @@ pub(super) struct Intake<S: PartSink> {
     fields: Fields,
     pub(super) ordinal: usize,
     wrong_images: Vec<Value>,
-    wrong_fields: [bool; 3],
+    wrong_fields: Vec<bool>,
     pub(super) holding: bool,
     files_seen: usize,
     fields_seen: usize,
@@ -93,6 +101,7 @@ impl<S: PartSink> Intake<S> {
         project: ProjectId,
         upload_id: Uuid,
         content_length: Option<u64>,
+        dialect: Dialect,
     ) -> Self {
         let scope = Scope::new(
             state.landing.clone(),
@@ -104,6 +113,9 @@ impl<S: PartSink> Intake<S> {
             state,
             project,
             upload_id,
+            dialect,
+            core: CoreForm::default(),
+            started: Instant::now(),
             content_length,
             scope,
             images: Vec::new(),
@@ -112,7 +124,7 @@ impl<S: PartSink> Intake<S> {
             fields: Fields::default(),
             ordinal: 0,
             wrong_images: Vec::new(),
-            wrong_fields: [false; 3],
+            wrong_fields: vec![false; dialect.text_fields().len()],
             holding: false,
             files_seen: 0,
             fields_seen: 0,
@@ -123,7 +135,7 @@ impl<S: PartSink> Intake<S> {
 
     /// Read the form and, when it passes, return the answer. On any refusal the request's files
     /// are removed and the sink is told before this returns.
-    pub(super) async fn run(mut self, mut multipart: Multipart) -> Result<BatchResponse, Refusal> {
+    pub(super) async fn run(mut self, mut multipart: Multipart) -> Result<Answer, Refusal> {
         match self.process(&mut multipart).await {
             Ok(answer) => {
                 self.scope.complete().await;
@@ -139,7 +151,7 @@ impl<S: PartSink> Intake<S> {
         }
     }
 
-    async fn process(&mut self, multipart: &mut Multipart) -> Result<BatchResponse, Refusal> {
+    async fn process(&mut self, multipart: &mut Multipart) -> Result<Answer, Refusal> {
         loop {
             let next = multipart
                 .next_field()
@@ -155,23 +167,25 @@ impl<S: PartSink> Intake<S> {
         let is_file = field.file_name().is_some();
         self.count_part(is_file)?;
         let name = field.name().map(str::to_string);
+        let file_field = self.dialect.file_field();
+        let text_fields = self.dialect.text_fields();
         match (name.as_deref(), is_file) {
-            (Some("images"), true) => self.image(field).await,
-            (Some("images"), false) => {
+            (Some(f), true) if f == file_field => self.image(field).await,
+            (Some(f), false) if f == file_field => {
                 let text = self.read_text(field).await?;
                 self.wrong_images
                     .push(refusal::images_not_a_file(self.ordinal, &text));
                 self.ordinal += 1;
                 Ok(())
             }
-            (Some(known), true) if TEXT_FIELDS.contains(&known) => {
+            (Some(known), true) if text_fields.contains(&known) => {
                 self.drain(field).await?;
-                if let Some(at) = TEXT_FIELDS.iter().position(|f| *f == known) {
+                if let Some(at) = text_fields.iter().position(|f| *f == known) {
                     self.wrong_fields[at] = true;
                 }
                 Ok(())
             }
-            (Some(known), false) if TEXT_FIELDS.contains(&known) => {
+            (Some(known), false) if text_fields.contains(&known) => {
                 let text = self.read_text(field).await?;
                 self.text_field(known, text);
                 Ok(())
@@ -197,6 +211,10 @@ impl<S: PartSink> Intake<S> {
     }
 
     fn text_field(&mut self, name: &str, text: String) {
+        if self.dialect.is_core() {
+            self.core.set(name, text);
+            return;
+        }
         match name {
             "image_paths" => {
                 self.fields.paths = (!is_blank(&text)).then(|| parse_image_paths(&text));
@@ -219,6 +237,9 @@ impl<S: PartSink> Intake<S> {
 
     /// The identifier of photo `index` when `image_paths` is known and covers it.
     pub(super) fn known_identifier(&self, index: usize) -> Option<String> {
+        if self.dialect.is_core() {
+            return None;
+        }
         match &self.fields.paths {
             Some(Ok(paths)) => paths.get(index).cloned(),
             _ => None,
@@ -226,8 +247,12 @@ impl<S: PartSink> Intake<S> {
     }
 
     fn identifier(&self, index: usize) -> String {
-        self.known_identifier(index)
-            .unwrap_or_else(|| default_identifier(self.images[index].filename.as_deref(), index))
+        let named = if self.dialect.is_core() {
+            self.core.client_id(self.dialect, index)
+        } else {
+            self.known_identifier(index)
+        };
+        named.unwrap_or_else(|| default_identifier(self.images[index].filename.as_deref(), index))
     }
 
     /// Judge a landed photo by its extension: refuse it, or hand it over.
@@ -321,8 +346,13 @@ impl<S: PartSink> Intake<S> {
 
     /// The end of the body: the checks that need the whole form, in Python's order, then the
     /// photos that were waiting for their identifiers, then the sink's commit.
-    async fn finish(&mut self) -> Result<BatchResponse, Refusal> {
+    async fn finish(&mut self) -> Result<Answer, Refusal> {
         self.check_form()?;
+        let options = if self.dialect.is_core() {
+            Some(self.core.options(self.dialect, self.images.len())?)
+        } else {
+            None
+        };
         self.resolve_held().await?;
         let early = self.early_failures();
         if let Some(handoff) = self.handoff.take() {
@@ -334,31 +364,45 @@ impl<S: PartSink> Intake<S> {
                 project: self.project,
                 source: self.fields.source.take().unwrap_or_else(|| "upload".into()),
                 run_id: self.fields.run_id.take(),
+                options: options.clone(),
             };
             Some(handoff::finish(&self.state.sink, end).await?)
         } else {
             None
         };
-        Ok(merge(early, batch))
+        let Some(options) = options else {
+            return Ok(Answer::Curation(merge(early, batch)));
+        };
+        let ms = self.started.elapsed().as_secs_f64() * 1000.0;
+        let core = batch.as_ref().and_then(|b| b.core.as_ref());
+        let answer = if self.dialect == Dialect::CoreSingle {
+            let id = options.image_ids.first().cloned().flatten();
+            core::single_answer(&early, core, id.as_deref(), ms)?
+        } else {
+            core::batch_answer(&early, core, options.defer_heavy_ops, ms)?
+        };
+        Ok(Answer::Core(answer))
     }
 
     /// FastAPI's validation, then the route's checks: photo count, `image_paths`, bytes.
     fn check_form(&mut self) -> Result<(), Refusal> {
         let mut invalid = Vec::new();
         if self.ordinal == 0 {
-            invalid.push(refusal::missing_entry("images"));
+            invalid.push(refusal::missing_entry(self.dialect.file_field()));
         }
         invalid.append(&mut self.wrong_images);
         invalid.extend(
-            TEXT_FIELDS
+            self.dialect
+                .text_fields()
                 .iter()
-                .zip(self.wrong_fields)
-                .filter(|(_, wrong)| *wrong)
+                .zip(&self.wrong_fields)
+                .filter(|(_, wrong)| **wrong)
                 .map(|(name, _)| refusal::text_sent_as_file(name)),
         );
         if !invalid.is_empty() {
             return Err(Refusal::Validation(invalid));
         }
+        self.check_core_count()?;
         let max = self.state.settings.max_images;
         if self.images.len() > max {
             return Err(Refusal::TooManyImages {
@@ -380,6 +424,22 @@ impl<S: PartSink> Intake<S> {
             return Err(self.total_refusal());
         }
         Ok(())
+    }
+
+    /// The photo counts of the core routes: one for `/ingest`, at most 64 for `/ingest/batch`.
+    fn check_core_count(&self) -> Result<(), Refusal> {
+        match self.dialect {
+            Dialect::CoreSingle if self.images.len() > 1 => {
+                Err(Refusal::Malformed("Exactly one image is expected".into()))
+            }
+            Dialect::CoreBatch if self.images.len() > core::MAX_BATCH_IMAGES => {
+                Err(Refusal::Malformed(format!(
+                    "Maximum {} images per batch",
+                    core::MAX_BATCH_IMAGES
+                )))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn total_refusal(&self) -> Refusal {

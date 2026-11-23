@@ -144,6 +144,7 @@ class LibraryVideo(Base):
     transfer: Mapped[str | None]
     frame_rate: Mapped[float | None] = mapped_column(REAL)
     rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
+    trashed_at: Mapped[dt.datetime | None]
 
 
 Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())
@@ -154,6 +155,15 @@ Index(
     LibraryVideo.start_utc,
     LibraryVideo.video_key,
     postgresql_where=text('start_utc IS NOT NULL'),
+)
+
+# L-V4 (0019f): the trash list, counts and expiry probe of videos
+Index(
+    'ix_library_videos_trashed',
+    LibraryVideo.project_id,
+    LibraryVideo.trashed_at.desc(),
+    LibraryVideo.video_key.desc(),
+    postgresql_where=text('trashed_at IS NOT NULL'),
 )
 
 
@@ -184,6 +194,8 @@ class MediaTrack(Base):
     simplified: Mapped[Any] = mapped_column(JSONB)
     policy_applied: Mapped[str]
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    trashed_at: Mapped[dt.datetime | None]
+    source_sha256: Mapped[bytes | None]
 
 
 # L-V1, L-M1b: a video's embedded tracks; also the foreign-key index of the cascade from library_videos
@@ -199,6 +211,14 @@ Index(
     'ix_media_tracks_span',
     func.tstzrange(MediaTrack.start_utc, MediaTrack.end_utc, '[]'),
     postgresql_using='gist',
+)
+# L-V4 (0019f): the trash list, counts and expiry probe of tracks
+Index(
+    'ix_media_tracks_trashed',
+    MediaTrack.project_id,
+    MediaTrack.trashed_at.desc(),
+    MediaTrack.track_key.desc(),
+    postgresql_where=text('trashed_at IS NOT NULL'),
 )
 
 
@@ -302,3 +322,17 @@ Index(
     func.point(GeoPlace.lon, GeoPlace.lat),
     postgresql_using='gist',
 )
+
+
+class ErasedOriginal(Base):
+    """The tombstone of an original erased from a read-only source folder (ruling M13): its SHA-256 and
+    size, per project, and nothing else. Ingest and the source scan skip it; an explicit re-add clears it."""
+
+    __tablename__ = 'erased_originals'
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('projects.id', ondelete='CASCADE'), primary_key=True
+    )
+    content_sha256: Mapped[bytes] = mapped_column(primary_key=True)
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    erased_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)

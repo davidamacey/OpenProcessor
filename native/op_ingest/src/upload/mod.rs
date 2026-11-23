@@ -31,6 +31,7 @@
 //! form, a full disk, a client that went away.
 
 mod cleanup;
+mod core;
 mod errors;
 mod form;
 mod handoff;
@@ -61,9 +62,10 @@ use uuid::Uuid;
 use crate::admission::Admission;
 use crate::disk_space::DiskGuard;
 use crate::settings::UploadSettings;
-use intake::Intake;
+use intake::{Answer, Intake};
 use pace::OneChunkPerPoll;
 
+pub use core::{CoreBatch, CoreCandidate, CoreOptions, CorePhoto, Dialect};
 pub use errors::BODY_PARSE_DETAIL;
 pub use form::{
     ERROR_KIND_EMPTY, ERROR_KIND_UNSUPPORTED_TYPE, default_identifier, is_accepted,
@@ -80,6 +82,16 @@ pub use wire::{
 /// resolved [`ProjectId`] as a request extension; a request without it is refused (500), never
 /// guessed.
 pub const UPLOAD_ROUTE: &str = "/curation/projects/{project}/ingest/upload";
+
+/// The core routes of the inference API (the receiver in its core dialect, project `core`) and
+/// their `/v1` twins.
+pub const CORE_INGEST_ROUTE: &str = "/ingest";
+/// `POST /ingest/batch`.
+pub const CORE_BATCH_ROUTE: &str = "/ingest/batch";
+/// `POST /v1/ingest`.
+pub const CORE_V1_INGEST_ROUTE: &str = "/v1/ingest";
+/// `POST /v1/ingest/batch`.
+pub const CORE_V1_BATCH_ROUTE: &str = "/v1/ingest/batch";
 
 /// The name of the landing volume in the disk guard's 507 answer (Python calls it `data`).
 pub const LANDING_VOLUME: &str = "data";
@@ -126,11 +138,35 @@ impl<S: PartSink> UploadState<S> {
     }
 }
 
-/// The route with its layers, ready to be merged into the served router.
+/// The curation upload route with its layers, ready to be merged into the served router.
 pub fn router<S: PartSink>(state: Arc<UploadState<S>>) -> Router {
+    layered(
+        Router::new().route(
+            UPLOAD_ROUTE,
+            post(upload::<S>).layer(Extension(Dialect::Curation)),
+        ),
+        state,
+    )
+}
+
+/// The four core routes with the same layers. The project layer that resolves `core` is the
+/// caller's, as it is for [`router`].
+pub fn core_router<S: PartSink>(state: Arc<UploadState<S>>) -> Router {
+    let single = Extension(Dialect::CoreSingle);
+    let batch = Extension(Dialect::CoreBatch);
+    layered(
+        Router::new()
+            .route(CORE_INGEST_ROUTE, post(upload::<S>).layer(single))
+            .route(CORE_V1_INGEST_ROUTE, post(upload::<S>).layer(single))
+            .route(CORE_BATCH_ROUTE, post(upload::<S>).layer(batch))
+            .route(CORE_V1_BATCH_ROUTE, post(upload::<S>).layer(batch)),
+        state,
+    )
+}
+
+fn layered<S: PartSink>(routes: Router<Arc<UploadState<S>>>, state: Arc<UploadState<S>>) -> Router {
     let ceiling = usize::try_from(state.settings.body_ceiling()).unwrap_or(usize::MAX);
-    Router::new()
-        .route(UPLOAD_ROUTE, post(upload::<S>))
+    routes
         .layer(DefaultBodyLimit::disable())
         .layer(RequestBodyTimeoutLayer::new(
             state.settings.body_idle_timeout,
@@ -192,14 +228,16 @@ async fn declared_length_guard<S: PartSink>(
 async fn upload<S: PartSink>(
     State(state): State<Arc<UploadState<S>>>,
     Extension(project): Extension<ProjectId>,
+    Extension(dialect): Extension<Dialect>,
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
     let headers = parts.headers.clone();
     let request = Request::from_parts(parts, OneChunkPerPoll::wrap(body));
     let multipart = Multipart::from_request(request, &()).await;
-    match receive(state, project, &headers, multipart).await {
-        Ok(answer) => Json(answer).into_response(),
+    match receive(state, project, dialect, &headers, multipart).await {
+        Ok(Answer::Curation(answer)) => Json(answer).into_response(),
+        Ok(Answer::Core(answer)) => (answer.status, Json(answer.body)).into_response(),
         Err(refusal) => refusal.into_response(&request_id(&headers)),
     }
 }
@@ -207,18 +245,25 @@ async fn upload<S: PartSink>(
 async fn receive<S: PartSink>(
     state: Arc<UploadState<S>>,
     project: ProjectId,
+    dialect: Dialect,
     headers: &HeaderMap,
     multipart: Result<Multipart, MultipartRejection>,
-) -> Result<BatchResponse, Refusal> {
+) -> Result<Answer, Refusal> {
     state.disk.check().await?;
     let multipart = multipart.map_err(|_| {
         if is_multipart(headers) {
             Refusal::Malformed("Missing boundary in multipart.".to_string())
         } else {
-            Refusal::missing_images()
+            Refusal::Validation(vec![refusal::missing_entry(dialect.file_field())])
         }
     })?;
-    Intake::new(state, project, Uuid::new_v4(), declared_length(headers))
-        .run(multipart)
-        .await
+    Intake::new(
+        state,
+        project,
+        Uuid::new_v4(),
+        declared_length(headers),
+        dialect,
+    )
+    .run(multipart)
+    .await
 }

@@ -19,6 +19,7 @@ import re
 from typing import Protocol
 
 from src.config.database import VECTOR_USER
+from src.db.size_counters import VECTOR_CODE, trigger_statements
 from src.domain.embedding_spaces import Target
 
 
@@ -39,6 +40,8 @@ TARGET_CODES = {
     Target.ITEM_TEXT: 't',
     Target.FACE: 'x',
 }
+# The spaces whose rows the stats count (``/query/stats``): their tables carry the size triggers.
+SIZED_TARGETS = frozenset({Target.FRAME, Target.ITEM, Target.FACE})
 _SPACE_KEY = re.compile(r'^[a-z][a-z0-9_]{2,47}$')  # the check on embedding_spaces.space_key
 _IDENTIFIER = re.compile(r'^[a-z_][a-z0-9_]{0,62}$')
 _POLICY = '(SELECT op_scope_is_deployment()) OR project_id = (SELECT op_scope_project())'
@@ -106,7 +109,16 @@ def create_statements(
         # the policy name is per table; the 02a form ``p_<table>_project`` would pass 63 characters
         f'CREATE POLICY p_vec_project ON {table} FOR ALL USING ({_POLICY}) WITH CHECK ({_POLICY})',
         f'GRANT SELECT, INSERT, DELETE ON {table} TO {app_role}',
+        *size_statements(lock_key, target, space_key),
     )
+
+
+def size_statements(lock_key: int, target: str, space_key: str) -> tuple[str, ...]:
+    """The data-size triggers of a space's table (``src/db/size_counters.py``); none for a target
+    the stats do not count. Idempotent, so a table made before they existed gets them from the same call."""
+    if Target(target) not in SIZED_TARGETS:
+        return ()
+    return trigger_statements(qualified(lock_key, target, space_key), VECTOR_CODE)
 
 
 def drop_statement(lock_key: int, target: str, space_key: str) -> str:

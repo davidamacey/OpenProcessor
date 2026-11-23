@@ -229,7 +229,7 @@ async fn a_client_that_disconnects_after_the_first_photo_aborts_and_nothing_is_t
             sent.extend_from_slice(fake_python::part_head(part).as_bytes());
             match part {
                 Part::Text(_, v) => sent.extend_from_slice(v.as_bytes()),
-                Part::File(_, d) => sent.extend_from_slice(d),
+                Part::File(_, d) | Part::FileIn(_, _, d) => sent.extend_from_slice(d),
             }
             sent.extend_from_slice(b"\r\n");
         }

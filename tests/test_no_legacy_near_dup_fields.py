@@ -25,8 +25,6 @@ LEGACY = re.compile(
 # The core near-duplicate paths, where no default cut is spelled as a literal and no exception
 # is swallowed.
 CORE_PATHS = (
-    'services/visual_search/ingest_single.py',
-    'services/visual_search/ingest_batch.py',
     'routers/ingest/',
     'routers/query_duplicates.py',
 )

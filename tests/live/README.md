@@ -33,9 +33,7 @@ A test reads an item as `GET /crops/{id}` serves it (`_record.item_doc`), its de
 names each object by cohort and member number). The few facts no route serves are read with `psql`:
 the serving partition's placement of an item (`_record.placement`, `box_placements`, `placements`), a
 claim's payload (`newest_claim_payload`), the photo rows of a project (`photo_rows`) and row counts
-with a condition (`count_rows(slug, table, where)`). No project owns a search index; the only OpenSearch
-use left is `test_live_core_ingest`, which reads the deployment-wide `visual_search_*` indexes through the
-`core_opensearch` fixture.
+with a condition (`count_rows(slug, table, where)`). No project owns a search index.
 
 ## Stack guard (return code 4)
 
@@ -63,7 +61,6 @@ starts a container of its own; stays serial until each test is shown to touch on
 | Module | Class | Line that decides it |
 |---|---|---|
 | test_live_combine | a | `ingest_project` x2 plus a combine target; the project list is filtered to the target |
-| test_live_core_ingest | a | `/ingest` with a unique `image_id`; hits filtered by it (shared core indexes, only writer) |
 | test_live_crop_space | a | `ingest_project('cropspace')` |
 | test_live_derived_files | a | `ingest_project('derived')`; reads its own project's folder of the store; `compose('exec', ...)` only removes that folder's files |
 | test_live_detector_class | a | module `ingest_project('detcls')` |

@@ -26,8 +26,6 @@ if TYPE_CHECKING:
 Usage = namedtuple('Usage', 'total used free')  # mirrors shutil's result type
 
 GUARDED = [
-    ('src.routers.ingest.single', '', 'POST'),
-    ('src.routers.ingest.batch', '/batch', 'POST'),
     ('src.routers.ingest.directory', '/directory', 'POST'),
     ('src.routers.curation.ingest', '/ingest/image', 'POST'),
     ('src.routers.curation.ingest', '/ingest/batch', 'POST'),

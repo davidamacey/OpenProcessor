@@ -65,13 +65,15 @@ ph_docs_selfhosted() {
     [[ -z "$ext" ]] || fail "openapi.json references external scripts: ${ext}"
 }
 
-# create_project_and_wait SLUG [STATE_KEY]: POST /projects answers 202 `building` and finishes the
+# create_project_and_wait SLUG [STATE_KEY] [KIND]: POST /projects answers 202 `building` and finishes the
 # create in a job; waits for `active`, stops at `failed` or the phase timeout. STATE_KEY, when
 # given, is set to 1 as soon as the create is accepted (cleanup deletes what exists by then).
+# KIND is `workspace` (default) or `library`.
 create_project_and_wait() {
-    local slug="$1" key="${2:-}"
+    local slug="$1" key="${2:-}" kind="${3:-workspace}"
     api_json POST "${API_PREFIX}/projects" \
-        "$(jq -nc --arg s "$slug" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
+        "$(jq -nc --arg s "$slug" --arg k "$kind" \
+            '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run", kind:$k}')"
     expect 202
     [[ -z "$key" ]] || st_set "$key" 1
     ev "create accepted (202, status $(jqb '.project.status')) for project ${slug}"
@@ -109,30 +111,38 @@ collect_images() {
 # first image path; reads all of collect_images so it never dies of SIGPIPE
 first_image() { collect_images | sed -n 1p; }
 
-ph_ingest() {
+# ingest_images_into PROJECT_API: upload the walk's images (10 per request) and wait until the project's
+# ingest status shows them all; sets the `ingested` state to the number sent.
+ingest_images_into() {
+    local api_base="$1"
     local -a imgs=() args=()
     local f sent=0 base_total
     while IFS= read -r f; do imgs+=("$f"); done < <(collect_images)
-    api GET "${PROJECT_API}/ingest/status"; expect 200
+    api GET "${api_base}/ingest/status"; expect 200
     base_total="$(jqb '.total // 0')"
     local i=0 n=${#imgs[@]}
     while ((i < n)); do
         args=()
         local -a chunk=("${imgs[@]:i:10}")
         for f in "${chunk[@]}"; do args+=(-F "images=@${f}"); done
-        api POST "${PROJECT_API}/ingest/upload" -F source=acceptance "${args[@]}"
+        api POST "${api_base}/ingest/upload" -F source=acceptance "${args[@]}"
         expect 200
         sent=$((sent + ${#chunk[@]}))
         i=$((i + 10))
     done
     st_set ingested "$sent"
-    ev "uploaded ${sent} images"
+    ev "uploaded ${sent} images to ${api_base}"
     _ingest_drained() {
-        api GET "${PROJECT_API}/ingest/status"
+        api GET "${api_base}/ingest/status"
         [[ "$HTTP_CODE" == 200 ]] && (( $(jqb '.total // 0') - base_total >= sent ))
     }
-    poll "$PHASE_TIMEOUT" _ingest_drained || fail "ingest status never reached ${sent} new images"
+    poll "$PHASE_TIMEOUT" _ingest_drained || fail "ingest status of ${api_base} never reached ${sent} new images"
     ev "ingest status total reached +${sent}"
+}
+
+ph_ingest() {
+    ((WITH_LIBRARY)) && skip "photos entered through the library"
+    ingest_images_into "$PROJECT_API"
 }
 
 # ingest_folder: one bulk run over --source-dir, checked against the ingest status total.

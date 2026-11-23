@@ -172,6 +172,16 @@ INDEXES_0019C = {'ix_media_tracks_span'}
 INDEXES_0019D = {'ix_membership_state_position'}
 # revision 0019e (lane FX-G5): the Activity count by library kind
 INDEXES_0019E = {'ix_label_operations_project_kind'}
+# revision 0019f (lane L-V4): the trash lists of videos and tracks (partial: only trashed rows)
+INDEXES_0019F = {'ix_library_videos_trashed', 'ix_media_tracks_trashed'}
+# revision 0019f: columns appended to existing tables, and the tombstone table it creates
+COLUMNS_0019F = {
+    'library_videos': ('trashed_at',),
+    'media_tracks': ('trashed_at', 'source_sha256'),
+}
+TABLES_0019F = {'erased_originals'}
+POLICIES_0019F = {('erased_originals', 'p_erased_originals_project')}
+FOREIGN_KEYS_0019F = {('erased_originals', 'project_id', 'projects', 'c')}
 # the first four are built CONCURRENTLY in their own autocommit blocks, before the revision's transaction
 CONCURRENT_INDEXES = (
     'ix_claims_entity_fields',

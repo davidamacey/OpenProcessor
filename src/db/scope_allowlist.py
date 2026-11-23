@@ -38,8 +38,8 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
 )
 
 CORE_TX_MODULES: tuple[str, ...] = (
-    'src.services.core_ingest*',  # the core ingest services and routers
-    'src.routers.ingest',
+    'src.routers.persons',  # core face identities
+    'src.routers.query_duplicates',
     'src.tasks.near_dup_core',  # the core near-duplicate and person-grouping handlers
     'src.services.near_duplicates.core*',  # core pending rows, written by core ingest
     'src.services.near_duplicates.content_key',  # the core exact-content rows (no project)

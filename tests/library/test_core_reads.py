@@ -11,10 +11,10 @@ import uuid
 from typing import Any
 
 import pytest
-from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
+from db._library_people_seed import FACE_DIM, PeopleWorld, look, new_people_world, put_faces
 
 from src.db.queries.item_filter.registry import FilterSql
-from src.db.repos import core_reads as reads
+from src.db.repos import core_reads as reads, project_sizes
 from src.domain.embedding_spaces import Target
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.vector_index.search import search_space
@@ -130,23 +130,27 @@ def test_the_counts_of_a_photo_and_of_the_library(world: PeopleWorld) -> None:
 
     per_photo, totals, by_class, items, classes, no_faces = world.run(counts)
     assert (per_photo.faces, per_photo.text_lines, per_photo.item_classes) == (2, 1, [])
-    assert (totals.faces, totals.ocr_images, totals.text_lines) == (2, 1, 1)
+    assert (totals.faces, totals.ocr_images) == (2, 1)
     assert (by_class, items, classes, no_faces) == ({}, {}, [], {})
 
 
-def test_the_sizes_come_from_the_catalogue(world: PeopleWorld) -> None:
-    async def sizes(session: Any) -> tuple[dict[str, int], int]:
+def test_the_sizes_come_from_the_kept_counters(world: PeopleWorld) -> None:
+    put_faces(world, [(look(0), 1), (look(1), 1)])
+    _line(world, world.photo(1), 0, 'first line')
+
+    async def sizes(session: Any) -> tuple[dict[str, project_sizes.Size], dict[str, int], str]:
         face = (await embedding_space(Target.FACE)).vector_table
-        return (
-            await reads.relation_sizes(session, [face, 'no_such_relation']),
-            await reads.text_lines_size_share(session, 0),
-        )
+        kind = face.removeprefix('vec.')
+        kept = await project_sizes.sizes_of(session, world.project, [kind, 'text_lines', 'items'])
+        return kept, await project_sizes.index_bytes(session, [face, 'no_such_relation']), kind
 
     with world.bound():
-        found, share = world.run(sizes)
-    assert found['no_such_relation'] == 0
-    assert next(v for k, v in found.items() if k != 'no_such_relation') > 0
-    assert share == 0
+        kept, index, kind = world.run(sizes)
+    assert kept[kind] == project_sizes.Size(2 * (8 + 16 + 4 + 2 * FACE_DIM), 2)
+    assert kept['text_lines'].rows == 1
+    assert kept['items'] == project_sizes.Size(0, 0)
+    assert index['no_such_relation'] == 0
+    assert index[next(k for k in index if k != 'no_such_relation')] > 0
 
 
 def test_the_word_search_ranks_photos_and_reads_each_best_line(world: PeopleWorld) -> None:

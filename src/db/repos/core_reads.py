@@ -68,21 +68,12 @@ STATS_SQL = text(
     '(SELECT coalesce(sum(n), 0)::bigint FROM sum_photos_now WHERE project_id = :project) AS photos, '
     '(SELECT count(*) FROM face_state WHERE project_id = :project) AS faces, '
     '(SELECT count(DISTINCT photo_key) FROM text_lines '
-    ' WHERE project_id = :project AND item_key IS NULL) AS ocr_images, '
-    '(SELECT count(*) FROM text_lines WHERE project_id = :project) AS text_lines'
+    ' WHERE project_id = :project AND item_key IS NULL) AS ocr_images'
 )
 STATS_CLASSES_SQL = text(
     'SELECT pc.name, sum(si.n)::bigint AS n FROM sum_items_now si '
     'LEFT JOIN project_classes pc ON pc.project_id = si.project_id AND pc.class_id = si.class_id '
     'WHERE si.project_id = :project GROUP BY pc.name'
-)
-RELATION_SIZES_SQL = text(
-    'SELECT t.name, coalesce(pg_total_relation_size(to_regclass(t.name)), 0)::bigint AS bytes '
-    'FROM unnest(CAST(:names AS text[])) AS t(name)'
-)
-TEXT_LINES_SHARE_SQL = text(
-    "SELECT pg_total_relation_size('text_lines')::bigint AS bytes, "
-    "greatest(c.reltuples, 1)::float8 AS rows FROM pg_class c WHERE c.oid = 'text_lines'::regclass"
 )
 _FUZZY = "to_tsquery('simple', CAST(:ocr_query AS text))"
 _EXACT = "phraseto_tsquery('simple', CAST(:ocr_query AS text))"
@@ -180,7 +171,6 @@ class StatsCounts:
     photos: int
     faces: int
     ocr_images: int
-    text_lines: int
 
 
 def _content_id(wire: str) -> uuid.UUID | None:
@@ -249,9 +239,9 @@ async def image_counts(session: AsyncSession, photo_key: int) -> ImageCounts:
 
 
 async def stats_counts(session: AsyncSession, project_id: uuid.UUID) -> StatsCounts:
-    """The project's photo, face and text totals (summary view and index-only counts)."""
+    """The project's photo, face and text-photo totals (summary view and index-only counts)."""
     row = (await session.execute(STATS_SQL, {'project': project_id})).one()
-    return StatsCounts(int(row.photos), int(row.faces), int(row.ocr_images), int(row.text_lines))
+    return StatsCounts(int(row.photos), int(row.faces), int(row.ocr_images))
 
 
 async def item_counts_by_class(
@@ -260,20 +250,6 @@ async def item_counts_by_class(
     """Items per class name (``None``: no class) from ``sum_items_now``."""
     rows = await session.execute(STATS_CLASSES_SQL, {'project': project_id})
     return {r.name: int(r.n) for r in rows}
-
-
-async def relation_sizes(session: AsyncSession, names: Sequence[str]) -> dict[str, int]:
-    """``pg_total_relation_size`` (table, indexes and TOAST) of each named relation; 0 for one that
-    does not exist. One catalogue read, never a scan."""
-    rows = await session.execute(RELATION_SIZES_SQL, {'names': list(names)})
-    return {r.name: int(r.bytes) for r in rows}
-
-
-async def text_lines_size_share(session: AsyncSession, project_lines: int) -> int:
-    """The bytes of ``text_lines`` (rows, indexes, TOAST) that belong to ``project_lines`` of its
-    rows: the table is shared by every project, so the share follows the row count."""
-    row = (await session.execute(TEXT_LINES_SHARE_SQL)).one()
-    return int(row.bytes * min(1.0, project_lines / row.rows))
 
 
 async def ocr_hits(

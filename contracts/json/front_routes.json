@@ -16,6 +16,22 @@
     {
       "method": "POST",
       "path": "/curation/projects/{project}/ingest/upload"
+    },
+    {
+      "method": "POST",
+      "path": "/ingest"
+    },
+    {
+      "method": "POST",
+      "path": "/ingest/batch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ingest"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/ingest/batch"
     }
   ]
 }

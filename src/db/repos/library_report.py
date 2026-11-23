@@ -35,10 +35,13 @@ GROUP BY camera_make, camera_model, camera_serial, time_source, offset_minutes""
 _VIDEO_GROUPS = text(
     """SELECT capture->>'camera_make' AS camera_make, capture->>'camera_model' AS camera_model,
        capture->>'camera_serial' AS camera_serial, count(*) AS n
-FROM library_videos WHERE project_id = :p
+FROM library_videos WHERE project_id = :p AND trashed_at IS NULL
 GROUP BY 1, 2, 3"""
 )
-_TRACKS = text('SELECT count(*) FROM media_tracks WHERE project_id = :p')
+_TRACKS = text(
+    'SELECT count(*) FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
+    'WHERE t.project_id = :p AND t.trashed_at IS NULL AND v.trashed_at IS NULL'
+)
 # ix_jobs_project_recent (project_id, kind, created_at DESC): the newest finished job of a kind
 _NEWEST_DONE = text(
     """SELECT result FROM jobs

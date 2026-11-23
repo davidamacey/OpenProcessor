@@ -79,6 +79,10 @@ Notes that apply across phases:
   `--upgrade-version`. The `bakeoff` phase starts and stops the on-demand `curation-evaluator`
   (needs `--install-dir` and `--project-name`), and the `loop` phase passes
   `--loop-min-root-size` (default 10) so a 100-image set has clusters big enough to plan.
+- With `--with-library` the scripted run fills the training project through a library: `library_ingest`
+  uploads the images into a throwaway library project (its month counts must add up) and
+  `send_to_project` copies them all into the training project (the job's counts must equal the dry
+  run's and the project's photo total); `ingest` is skipped and both phases become required.
 - The segmenter tier needs a HuggingFace token for the gated SAM 3 model. Export
   `HF_TOKEN_FILE=<path>` before an unattended install; without it the installer drops the
   segmenter tier, so a run that must cover it fails unattended.

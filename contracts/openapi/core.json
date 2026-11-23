@@ -37,7 +37,7 @@
           },
           "total_size_bytes": {
             "default": 0,
-            "description": "Total size in bytes",
+            "description": "Sum of the size_bytes of the indexes",
             "title": "Total Size Bytes",
             "type": "integer"
           },
@@ -829,134 +829,6 @@
         "title": "BatchInferenceResult",
         "type": "object"
       },
-      "BatchIngestResponse": {
-        "description": "Response for batch image ingestion.\n\nIncludes summary statistics and detailed lists of duplicates, errors,\nand near-duplicate candidates.",
-        "properties": {
-          "deferred_ops": {
-            "default": 0,
-            "description": "Images with skipped near-duplicate candidate lookup",
-            "minimum": 0.0,
-            "title": "Deferred Ops",
-            "type": "integer"
-          },
-          "duplicate_details": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/DuplicateDetail"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Details of detected duplicates",
-            "title": "Duplicate Details"
-          },
-          "duplicates": {
-            "default": 0,
-            "description": "Exact duplicates skipped",
-            "minimum": 0.0,
-            "title": "Duplicates",
-            "type": "integer"
-          },
-          "error_details": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ErrorDetail"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Details of failed images",
-            "title": "Error Details"
-          },
-          "errors_count": {
-            "default": 0,
-            "description": "Failed images count",
-            "minimum": 0.0,
-            "title": "Errors Count",
-            "type": "integer"
-          },
-          "faces_enabled": {
-            "description": "False when the deployment has face models off (OP_FACES_ENABLED=false): no face was detected or indexed",
-            "title": "Faces Enabled",
-            "type": "boolean"
-          },
-          "indexed": {
-            "$ref": "#/components/schemas/BatchIndexedCounts",
-            "description": "Aggregate indexed counts"
-          },
-          "near_duplicate_candidates": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ImageNearDuplicateCandidates"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Stored images above the core cut for each new image. The groups appear once the near_dup_core_group job has run (GET /query/duplicates).",
-            "title": "Near Duplicate Candidates"
-          },
-          "near_duplicates": {
-            "default": 0,
-            "description": "Images with near-duplicate candidates",
-            "minimum": 0.0,
-            "title": "Near Duplicates",
-            "type": "integer"
-          },
-          "processed": {
-            "default": 0,
-            "description": "Successfully processed images",
-            "minimum": 0.0,
-            "title": "Processed",
-            "type": "integer"
-          },
-          "status": {
-            "description": "Overall batch status",
-            "enum": [
-              "success",
-              "partial",
-              "error"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "total": {
-            "description": "Total images submitted",
-            "minimum": 0.0,
-            "title": "Total",
-            "type": "integer"
-          },
-          "total_time_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Total batch processing time",
-            "title": "Total Time Ms"
-          }
-        },
-        "required": [
-          "status",
-          "total"
-        ],
-        "title": "BatchIngestResponse",
-        "type": "object"
-      },
       "BatchOcrResponse": {
         "description": "Response for batch OCR processing.",
         "properties": {
@@ -1434,348 +1306,6 @@
           "image"
         ],
         "title": "Body_identify_faces_v1_faces_identify_post",
-        "type": "object"
-      },
-      "Body_ingest_batch_ingest_batch_post": {
-        "properties": {
-          "defer_heavy_ops": {
-            "default": false,
-            "description": "Skip the near-duplicate candidate lookup for faster ingestion. Use during high-throughput bulk ingestion.",
-            "title": "Defer Heavy Ops",
-            "type": "boolean"
-          },
-          "detect_near_duplicates": {
-            "default": true,
-            "description": "Mark images for near-duplicate grouping and list their candidates.",
-            "title": "Detect Near Duplicates",
-            "type": "boolean"
-          },
-          "enable_clip": {
-            "default": true,
-            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
-            "title": "Enable Clip",
-            "type": "boolean"
-          },
-          "enable_detection": {
-            "default": true,
-            "description": "Run object detection and index vehicle/person detections.",
-            "title": "Enable Detection",
-            "type": "boolean"
-          },
-          "enable_faces": {
-            "default": true,
-            "description": "Run face detection (SCRFD) and embedding (ArcFace) extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
-            "title": "Enable Faces",
-            "type": "boolean"
-          },
-          "enable_ocr": {
-            "default": true,
-            "description": "Run OCR on images (may reduce throughput).",
-            "title": "Enable Ocr",
-            "type": "boolean"
-          },
-          "image_ids": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "JSON array of image IDs corresponding to images. Auto-generated if not provided.",
-            "title": "Image Ids"
-          },
-          "image_paths": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "JSON array of image paths corresponding to images.",
-            "title": "Image Paths"
-          },
-          "images": {
-            "description": "Image files (JPEG/PNG), max 64",
-            "items": {
-              "contentMediaType": "application/octet-stream",
-              "type": "string"
-            },
-            "title": "Images",
-            "type": "array"
-          },
-          "skip_duplicates": {
-            "default": true,
-            "description": "Skip processing if image hash already exists.",
-            "title": "Skip Duplicates",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "images"
-        ],
-        "title": "Body_ingest_batch_ingest_batch_post",
-        "type": "object"
-      },
-      "Body_ingest_batch_v1_ingest_batch_post": {
-        "properties": {
-          "defer_heavy_ops": {
-            "default": false,
-            "description": "Skip the near-duplicate candidate lookup for faster ingestion. Use during high-throughput bulk ingestion.",
-            "title": "Defer Heavy Ops",
-            "type": "boolean"
-          },
-          "detect_near_duplicates": {
-            "default": true,
-            "description": "Mark images for near-duplicate grouping and list their candidates.",
-            "title": "Detect Near Duplicates",
-            "type": "boolean"
-          },
-          "enable_clip": {
-            "default": true,
-            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
-            "title": "Enable Clip",
-            "type": "boolean"
-          },
-          "enable_detection": {
-            "default": true,
-            "description": "Run object detection and index vehicle/person detections.",
-            "title": "Enable Detection",
-            "type": "boolean"
-          },
-          "enable_faces": {
-            "default": true,
-            "description": "Run face detection (SCRFD) and embedding (ArcFace) extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
-            "title": "Enable Faces",
-            "type": "boolean"
-          },
-          "enable_ocr": {
-            "default": true,
-            "description": "Run OCR on images (may reduce throughput).",
-            "title": "Enable Ocr",
-            "type": "boolean"
-          },
-          "image_ids": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "JSON array of image IDs corresponding to images. Auto-generated if not provided.",
-            "title": "Image Ids"
-          },
-          "image_paths": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "JSON array of image paths corresponding to images.",
-            "title": "Image Paths"
-          },
-          "images": {
-            "description": "Image files (JPEG/PNG), max 64",
-            "items": {
-              "contentMediaType": "application/octet-stream",
-              "type": "string"
-            },
-            "title": "Images",
-            "type": "array"
-          },
-          "skip_duplicates": {
-            "default": true,
-            "description": "Skip processing if image hash already exists.",
-            "title": "Skip Duplicates",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "images"
-        ],
-        "title": "Body_ingest_batch_v1_ingest_batch_post",
-        "type": "object"
-      },
-      "Body_ingest_image_ingest_post": {
-        "properties": {
-          "detect_near_duplicates": {
-            "default": true,
-            "description": "Mark the image for near-duplicate grouping and list its candidates.",
-            "title": "Detect Near Duplicates",
-            "type": "boolean"
-          },
-          "enable_clip": {
-            "default": true,
-            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
-            "title": "Enable Clip",
-            "type": "boolean"
-          },
-          "enable_detection": {
-            "default": true,
-            "description": "Run object detection and index vehicle/person detections.",
-            "title": "Enable Detection",
-            "type": "boolean"
-          },
-          "enable_faces": {
-            "default": true,
-            "description": "Run face detection (SCRFD) and embedding (ArcFace) extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
-            "title": "Enable Faces",
-            "type": "boolean"
-          },
-          "enable_ocr": {
-            "default": true,
-            "description": "Run OCR to extract and index text content from the image.",
-            "title": "Enable Ocr",
-            "type": "boolean"
-          },
-          "image": {
-            "contentMediaType": "application/octet-stream",
-            "description": "Image file (JPEG/PNG)",
-            "title": "Image",
-            "type": "string"
-          },
-          "image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Unique image identifier. Auto-generated UUID if not provided.",
-            "title": "Image Id"
-          },
-          "image_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Original file path for retrieval. Defaults to image_id.",
-            "title": "Image Path"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "JSON string of additional metadata to store with the image.",
-            "title": "Metadata"
-          },
-          "skip_duplicates": {
-            "default": true,
-            "description": "Skip processing if image hash already exists in index.",
-            "title": "Skip Duplicates",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "image"
-        ],
-        "title": "Body_ingest_image_ingest_post",
-        "type": "object"
-      },
-      "Body_ingest_image_v1_ingest_post": {
-        "properties": {
-          "detect_near_duplicates": {
-            "default": true,
-            "description": "Mark the image for near-duplicate grouping and list its candidates.",
-            "title": "Detect Near Duplicates",
-            "type": "boolean"
-          },
-          "enable_clip": {
-            "default": true,
-            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
-            "title": "Enable Clip",
-            "type": "boolean"
-          },
-          "enable_detection": {
-            "default": true,
-            "description": "Run object detection and index vehicle/person detections.",
-            "title": "Enable Detection",
-            "type": "boolean"
-          },
-          "enable_faces": {
-            "default": true,
-            "description": "Run face detection (SCRFD) and embedding (ArcFace) extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
-            "title": "Enable Faces",
-            "type": "boolean"
-          },
-          "enable_ocr": {
-            "default": true,
-            "description": "Run OCR to extract and index text content from the image.",
-            "title": "Enable Ocr",
-            "type": "boolean"
-          },
-          "image": {
-            "contentMediaType": "application/octet-stream",
-            "description": "Image file (JPEG/PNG)",
-            "title": "Image",
-            "type": "string"
-          },
-          "image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Unique image identifier. Auto-generated UUID if not provided.",
-            "title": "Image Id"
-          },
-          "image_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Original file path for retrieval. Defaults to image_id.",
-            "title": "Image Path"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "JSON string of additional metadata to store with the image.",
-            "title": "Metadata"
-          },
-          "skip_duplicates": {
-            "default": true,
-            "description": "Skip processing if image hash already exists in index.",
-            "title": "Skip Duplicates",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "image"
-        ],
-        "title": "Body_ingest_image_v1_ingest_post",
         "type": "object"
       },
       "Body_ocr_batch_ocr_batch_post": {
@@ -2926,39 +2456,6 @@
         "title": "DirectoryIngestStatus",
         "type": "object"
       },
-      "DuplicateDetail": {
-        "description": "Details about a detected duplicate.",
-        "properties": {
-          "existing_image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "ID of existing image in index",
-            "title": "Existing Image Id"
-          },
-          "image_id": {
-            "description": "ID of the duplicate image",
-            "title": "Image Id",
-            "type": "string"
-          },
-          "imohash": {
-            "description": "Content hash",
-            "title": "Imohash",
-            "type": "string"
-          }
-        },
-        "required": [
-          "image_id",
-          "imohash"
-        ],
-        "title": "DuplicateDetail",
-        "type": "object"
-      },
       "DuplicateGroupDetailResponse": {
         "description": "Response for duplicate group detail.",
         "properties": {
@@ -3240,27 +2737,6 @@
           "status"
         ],
         "title": "DuplicateStatsResponse",
-        "type": "object"
-      },
-      "ErrorDetail": {
-        "description": "Details about an ingestion error.",
-        "properties": {
-          "error": {
-            "description": "Error message",
-            "title": "Error",
-            "type": "string"
-          },
-          "image_id": {
-            "description": "ID of the failed image",
-            "title": "Image Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "image_id",
-          "error"
-        ],
-        "title": "ErrorDetail",
         "type": "object"
       },
       "ExportFormat": {
@@ -4338,30 +3814,6 @@
         "title": "ImageMetadata",
         "type": "object"
       },
-      "ImageNearDuplicateCandidates": {
-        "description": "The near-duplicate candidates of one image of a batch.",
-        "properties": {
-          "candidates": {
-            "description": "Stored images above the core cut, closest first",
-            "items": {
-              "$ref": "#/components/schemas/NearDuplicateCandidate"
-            },
-            "title": "Candidates",
-            "type": "array"
-          },
-          "image_id": {
-            "description": "ID of the new image",
-            "title": "Image Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "image_id",
-          "candidates"
-        ],
-        "title": "ImageNearDuplicateCandidates",
-        "type": "object"
-      },
       "ImageQueryResponse": {
         "description": "Response for single image query.",
         "properties": {
@@ -4481,7 +3933,7 @@
           },
           "size_bytes": {
             "default": 0,
-            "description": "Index size in bytes",
+            "description": "Logical data size in bytes of the project's rows behind this index, exact and kept as the rows change; index bytes are added only for tables the project owns alone (its vector tables)",
             "title": "Size Bytes",
             "type": "integer"
           },
@@ -4496,39 +3948,6 @@
           "name"
         ],
         "title": "IndexStats",
-        "type": "object"
-      },
-      "IndexedCounts": {
-        "description": "Counts of documents indexed per category.",
-        "properties": {
-          "faces": {
-            "default": 0,
-            "description": "Number of faces indexed",
-            "title": "Faces",
-            "type": "integer"
-          },
-          "global": {
-            "description": "Whether global embedding was indexed",
-            "title": "Global",
-            "type": "boolean"
-          },
-          "people": {
-            "default": 0,
-            "description": "Number of person detections indexed",
-            "title": "People",
-            "type": "integer"
-          },
-          "vehicles": {
-            "default": 0,
-            "description": "Number of vehicle detections indexed",
-            "title": "Vehicles",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "global"
-        ],
-        "title": "IndexedCounts",
         "type": "object"
       },
       "InferenceResult": {
@@ -4624,181 +4043,6 @@
           }
         },
         "title": "InferenceResult",
-        "type": "object"
-      },
-      "IngestResponse": {
-        "description": "Response for single image ingestion.\n\nIncludes status, indexing results, and optional duplicate/OCR information.",
-        "properties": {
-          "embedding_norm": {
-            "default": 0.0,
-            "description": "L2 norm of global embedding",
-            "title": "Embedding Norm",
-            "type": "number"
-          },
-          "error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Error message (if status is error)",
-            "title": "Error"
-          },
-          "errors": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "List of non-fatal errors",
-            "title": "Errors"
-          },
-          "existing_image_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "ID of existing image (if duplicate)",
-            "title": "Existing Image Id"
-          },
-          "existing_image_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Path of existing image (if duplicate)",
-            "title": "Existing Image Path"
-          },
-          "faces_enabled": {
-            "description": "False when the deployment has face models off (OP_FACES_ENABLED=false): no face was detected or indexed",
-            "title": "Faces Enabled",
-            "type": "boolean"
-          },
-          "image_id": {
-            "description": "Image identifier",
-            "title": "Image Id",
-            "type": "string"
-          },
-          "imohash": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Image content hash for duplicate detection",
-            "title": "Imohash"
-          },
-          "indexed": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IndexedCounts"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Counts of documents indexed per category"
-          },
-          "message": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Additional status message",
-            "title": "Message"
-          },
-          "near_duplicate_candidates": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/NearDuplicateCandidate"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Stored images above the core cut, closest first. The group itself appears once the near_dup_core_group job has run (GET /query/duplicates).",
-            "title": "Near Duplicate Candidates"
-          },
-          "num_detections": {
-            "default": 0,
-            "description": "Number of YOLO detections",
-            "minimum": 0.0,
-            "title": "Num Detections",
-            "type": "integer"
-          },
-          "num_faces": {
-            "default": 0,
-            "description": "Number of faces detected",
-            "minimum": 0.0,
-            "title": "Num Faces",
-            "type": "integer"
-          },
-          "ocr": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/OCRInfo"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "OCR processing result (if enabled)"
-          },
-          "status": {
-            "description": "Ingestion status",
-            "enum": [
-              "success",
-              "duplicate",
-              "error"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "total_time_ms": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Processing time in milliseconds",
-            "title": "Total Time Ms"
-          }
-        },
-        "required": [
-          "status",
-          "image_id"
-        ],
-        "title": "IngestResponse",
         "type": "object"
       },
       "JobPage": {
@@ -5501,57 +4745,6 @@
           }
         },
         "title": "ModelUsageInstructions",
-        "type": "object"
-      },
-      "NearDuplicateCandidate": {
-        "description": "A stored image above the core near-duplicate cut.",
-        "properties": {
-          "cosine": {
-            "description": "Cosine similarity to the new image",
-            "maximum": 1.0,
-            "minimum": -1.0,
-            "title": "Cosine",
-            "type": "number"
-          },
-          "image_id": {
-            "description": "ID of the stored image",
-            "title": "Image Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "image_id",
-          "cosine"
-        ],
-        "title": "NearDuplicateCandidate",
-        "type": "object"
-      },
-      "OCRInfo": {
-        "description": "OCR processing result information.",
-        "properties": {
-          "full_text": {
-            "description": "Concatenated extracted text (truncated to 200 chars)",
-            "title": "Full Text",
-            "type": "string"
-          },
-          "indexed": {
-            "description": "Whether OCR results were indexed",
-            "title": "Indexed",
-            "type": "boolean"
-          },
-          "num_texts": {
-            "description": "Number of text regions detected",
-            "minimum": 0.0,
-            "title": "Num Texts",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "num_texts",
-          "full_text",
-          "indexed"
-        ],
-        "title": "OCRInfo",
         "type": "object"
       },
       "OCRSearchResponse": {
@@ -6360,30 +5553,6 @@
       "StoredImageMetadata": {
         "description": "Stored image metadata.",
         "properties": {
-          "cluster_distance": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Distance to cluster centroid",
-            "title": "Cluster Distance"
-          },
-          "cluster_id": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Assigned cluster ID",
-            "title": "Cluster Id"
-          },
           "duplicate_group_id": {
             "anyOf": [
               {
@@ -7915,135 +7084,36 @@
         ]
       }
     },
-    "/ingest": {
-      "post": {
-        "description": "Ingest a single image with automatic indexing to appropriate OpenSearch indexes.\n\n**Pipeline:**\n1. Compute imohash for exact duplicate detection\n2. Check if image already exists (if skip_duplicates=True)\n3. One engine call: object detection with crop embeddings, the global embedding,\n   face detection with ArcFace embeddings, and text (OCR)\n5. Index to appropriate indexes:\n   - Global embedding -> visual_search_global\n   - Person detections -> visual_search_people\n   - Vehicle detections -> visual_search_vehicles\n   - Face embeddings -> visual_search_faces\n6. Mark the image for near-duplicate grouping and list the candidates above the core cut (if enabled)\n7. Run OCR and index text content (if enabled)\n\n**Duplicate Detection:**\n- Uses imohash (fast perceptual hash) for exact duplicates\n- Near-duplicate grouping uses CLIP embedding similarity (cosine 0.98). It does not run in the\n  request: the response lists `near_duplicate_candidates`, and the group appears once the\n  `near_dup_core_group` job has run (`GET /query/duplicates`)\n\n**High Concurrency:**\n- The photo is decoded once, in the frame engine; every stage reads that decode",
-        "operationId": "ingest_image_ingest_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_ingest_image_ingest_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Image already exists (duplicate)"
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IngestResponse"
-                }
-              }
-            },
-            "description": "Image successfully ingested"
-          },
-          "400": {
-            "description": "Invalid input"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "summary": "Ingest single image",
-        "tags": [
-          "Data Ingestion"
-        ]
-      }
-    },
-    "/ingest/batch": {
-      "post": {
-        "description": "Batch ingest up to 64 images with optimized parallel processing.\n\n**Performance:** 3-5x faster than individual /ingest calls.\n- Parallel hash computation\n- Batch duplicate checking (msearch - 10x faster than sequential)\n- One frame-engine call per image, several at a time\n- Bulk OpenSearch indexing for images and faces\n- Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)\n- Reduced HTTP overhead\n\n**Target throughput:** 300+ images/second with batch sizes of 32-64.\n\n**High-Throughput Mode:** Set `defer_heavy_ops=true` to skip the near-duplicate candidate lookup\nduring rapid ingestion; the groups are built by the job either way.\n\n**Partial Failures:** The endpoint returns partial results if some images fail.\nCheck the `error_details` field for per-image error information.",
-        "operationId": "ingest_batch_ingest_batch_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_ingest_batch_ingest_batch_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchIngestResponse"
-                }
-              }
-            },
-            "description": "Batch successfully processed"
-          },
-          "400": {
-            "description": "Invalid input"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "summary": "Batch ingest images",
-        "tags": [
-          "Data Ingestion"
-        ]
-      }
-    },
     "/ingest/directory": {
       "post": {
-        "description": "Bulk ingest all images from a server-side directory path, as a background job.\n\n**Supported formats:** JPEG, PNG, WebP, BMP, TIFF\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- Files are processed in batches of up to 64\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice",
+        "description": "Bulk ingest all images from a server-side directory path into the core library, as a background job.\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots. The originals are never moved or changed.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the\n  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate\n- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,\n  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or\n  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use\n  `POST /ingest` for one photo with its own switches",
         "operationId": "ingest_directory_ingest_directory_post",
         "parameters": [
           {
-            "description": "Absolute path to directory containing images",
+            "description": "Absolute path to a directory containing images, under a source root",
             "in": "query",
             "name": "directory",
             "required": true,
             "schema": {
-              "description": "Absolute path to directory containing images",
+              "description": "Absolute path to a directory containing images, under a source root",
               "title": "Directory",
               "type": "string"
             }
           },
           {
-            "description": "Recursively process subdirectories",
+            "description": "Must be true: every sub-folder is walked",
             "in": "query",
             "name": "recursive",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Recursively process subdirectories",
+              "description": "Must be true: every sub-folder is walked",
               "title": "Recursive",
               "type": "boolean"
             }
           },
           {
-            "description": "Maximum number of images to process (None = all)",
+            "description": "Not supported: leave it out",
             "in": "query",
             "name": "max_images",
             "required": false,
@@ -8058,18 +7128,18 @@
                   "type": "null"
                 }
               ],
-              "description": "Maximum number of images to process (None = all)",
+              "description": "Not supported: leave it out",
               "title": "Max Images"
             }
           },
           {
-            "description": "Batch size for processing (max 64)",
+            "description": "Photos per batch of the run",
             "in": "query",
             "name": "batch_size",
             "required": false,
             "schema": {
-              "default": 64,
-              "description": "Batch size for processing (max 64)",
+              "default": 16,
+              "description": "Photos per batch of the run",
               "maximum": 64,
               "minimum": 1,
               "title": "Batch Size",
@@ -8077,85 +7147,85 @@
             }
           },
           {
-            "description": "Skip processing if image hash already exists",
+            "description": "Must be true",
             "in": "query",
             "name": "skip_duplicates",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Skip processing if image hash already exists",
+              "description": "Must be true",
               "title": "Skip Duplicates",
               "type": "boolean"
             }
           },
           {
-            "description": "Mark images for near-duplicate grouping and list their candidates",
+            "description": "Must be true",
             "in": "query",
             "name": "detect_near_duplicates",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Mark images for near-duplicate grouping and list their candidates",
+              "description": "Must be true",
               "title": "Detect Near Duplicates",
               "type": "boolean"
             }
           },
           {
-            "description": "Run OCR on images",
+            "description": "Must be true",
             "in": "query",
             "name": "enable_ocr",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run OCR on images",
+              "description": "Must be true",
               "title": "Enable Ocr",
               "type": "boolean"
             }
           },
           {
-            "description": "Run YOLO object detection",
+            "description": "Must be true",
             "in": "query",
             "name": "enable_detection",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run YOLO object detection",
+              "description": "Must be true",
               "title": "Enable Detection",
               "type": "boolean"
             }
           },
           {
-            "description": "Run face detection and embedding extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
+            "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
             "in": "query",
             "name": "enable_faces",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run face detection and embedding extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
+              "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
               "title": "Enable Faces",
               "type": "boolean"
             }
           },
           {
-            "description": "Compute the global image embedding",
+            "description": "Must be true",
             "in": "query",
             "name": "enable_clip",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Compute the global image embedding",
+              "description": "Must be true",
               "title": "Enable Clip",
               "type": "boolean"
             }
           },
           {
-            "description": "Defer heavy operations for faster bulk ingestion",
+            "description": "Must be false",
             "in": "query",
             "name": "defer_heavy_ops",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Defer heavy operations for faster bulk ingestion",
+              "description": "Must be false",
               "title": "Defer Heavy Ops",
               "type": "boolean"
             }
@@ -8175,15 +7245,11 @@
           "400": {
             "description": "Invalid input or directory not found"
           },
+          "409": {
+            "description": "A bulk ingest of the core library is already running"
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A parameter asks for something a directory run does not do"
           },
           "503": {
             "description": "The job queue is unavailable"
@@ -8197,7 +7263,7 @@
     },
     "/ingest/directory/{job_id}": {
       "get": {
-        "description": "The job of one directory ingest: status, progress and, once it finished, the result.",
+        "description": "The run of one directory ingest: status, progress and, once it finished, the result.",
         "operationId": "directory_ingest_status_ingest_directory__job_id__get",
         "parameters": [
           {
@@ -8205,7 +7271,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Job Id",
               "type": "string"
             }
@@ -8241,7 +7306,7 @@
     },
     "/ingest/directory/{job_id}/cancel": {
       "post": {
-        "description": "Stop after the batch in flight; images already indexed stay indexed.",
+        "description": "Stop after the batches in flight; images already stored stay stored.",
         "operationId": "cancel_directory_ingest_ingest_directory__job_id__cancel_post",
         "parameters": [
           {
@@ -8249,7 +7314,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Job Id",
               "type": "string"
             }
@@ -9582,7 +8646,7 @@
     },
     "/query/stats": {
       "get": {
-        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes (measured from the database catalogue) for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all five.",
+        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes for:\n\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nA size is the logical data size of the project's rows (the summed stored size of each row, kept\nexact as rows change, never scanned); index bytes are added only for tables the project owns\nalone (its vector tables).\n\nReturns:\n    Statistics for all five.",
         "operationId": "get_all_stats_query_stats_get",
         "responses": {
           "200": {
@@ -11212,137 +10276,36 @@
         ]
       }
     },
-    "/v1/ingest": {
-      "post": {
-        "description": "Ingest a single image with automatic indexing to appropriate OpenSearch indexes.\n\n**Pipeline:**\n1. Compute imohash for exact duplicate detection\n2. Check if image already exists (if skip_duplicates=True)\n3. One engine call: object detection with crop embeddings, the global embedding,\n   face detection with ArcFace embeddings, and text (OCR)\n5. Index to appropriate indexes:\n   - Global embedding -> visual_search_global\n   - Person detections -> visual_search_people\n   - Vehicle detections -> visual_search_vehicles\n   - Face embeddings -> visual_search_faces\n6. Mark the image for near-duplicate grouping and list the candidates above the core cut (if enabled)\n7. Run OCR and index text content (if enabled)\n\n**Duplicate Detection:**\n- Uses imohash (fast perceptual hash) for exact duplicates\n- Near-duplicate grouping uses CLIP embedding similarity (cosine 0.98). It does not run in the\n  request: the response lists `near_duplicate_candidates`, and the group appears once the\n  `near_dup_core_group` job has run (`GET /query/duplicates`)\n\n**High Concurrency:**\n- The photo is decoded once, in the frame engine; every stage reads that decode",
-        "operationId": "ingest_image_v1_ingest_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_ingest_image_v1_ingest_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Image already exists (duplicate)"
-          },
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/IngestResponse"
-                }
-              }
-            },
-            "description": "Image successfully ingested"
-          },
-          "400": {
-            "description": "Invalid input"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "summary": "Ingest single image",
-        "tags": [
-          "API v1",
-          "Data Ingestion"
-        ]
-      }
-    },
-    "/v1/ingest/batch": {
-      "post": {
-        "description": "Batch ingest up to 64 images with optimized parallel processing.\n\n**Performance:** 3-5x faster than individual /ingest calls.\n- Parallel hash computation\n- Batch duplicate checking (msearch - 10x faster than sequential)\n- One frame-engine call per image, several at a time\n- Bulk OpenSearch indexing for images and faces\n- Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)\n- Reduced HTTP overhead\n\n**Target throughput:** 300+ images/second with batch sizes of 32-64.\n\n**High-Throughput Mode:** Set `defer_heavy_ops=true` to skip the near-duplicate candidate lookup\nduring rapid ingestion; the groups are built by the job either way.\n\n**Partial Failures:** The endpoint returns partial results if some images fail.\nCheck the `error_details` field for per-image error information.",
-        "operationId": "ingest_batch_v1_ingest_batch_post",
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_ingest_batch_v1_ingest_batch_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchIngestResponse"
-                }
-              }
-            },
-            "description": "Batch successfully processed"
-          },
-          "400": {
-            "description": "Invalid input"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          },
-          "500": {
-            "description": "Internal server error"
-          }
-        },
-        "summary": "Batch ingest images",
-        "tags": [
-          "API v1",
-          "Data Ingestion"
-        ]
-      }
-    },
     "/v1/ingest/directory": {
       "post": {
-        "description": "Bulk ingest all images from a server-side directory path, as a background job.\n\n**Supported formats:** JPEG, PNG, WebP, BMP, TIFF\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- Files are processed in batches of up to 64\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice",
+        "description": "Bulk ingest all images from a server-side directory path into the core library, as a background job.\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots. The originals are never moved or changed.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- It is the bulk-ingest run of the core library: one run at a time (409 while another is live), the\n  photos of a folder in batches of `batch_size`, formats as the bulk ingest accepts them\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice: a photo already stored is a duplicate\n- Every sub-folder is walked and every analysis runs. `recursive=false`, `max_images`,\n  `skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or\n  `detect_near_duplicates` answer 422 (they are not honoured, so they are not accepted); use\n  `POST /ingest` for one photo with its own switches",
         "operationId": "ingest_directory_v1_ingest_directory_post",
         "parameters": [
           {
-            "description": "Absolute path to directory containing images",
+            "description": "Absolute path to a directory containing images, under a source root",
             "in": "query",
             "name": "directory",
             "required": true,
             "schema": {
-              "description": "Absolute path to directory containing images",
+              "description": "Absolute path to a directory containing images, under a source root",
               "title": "Directory",
               "type": "string"
             }
           },
           {
-            "description": "Recursively process subdirectories",
+            "description": "Must be true: every sub-folder is walked",
             "in": "query",
             "name": "recursive",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Recursively process subdirectories",
+              "description": "Must be true: every sub-folder is walked",
               "title": "Recursive",
               "type": "boolean"
             }
           },
           {
-            "description": "Maximum number of images to process (None = all)",
+            "description": "Not supported: leave it out",
             "in": "query",
             "name": "max_images",
             "required": false,
@@ -11357,18 +10320,18 @@
                   "type": "null"
                 }
               ],
-              "description": "Maximum number of images to process (None = all)",
+              "description": "Not supported: leave it out",
               "title": "Max Images"
             }
           },
           {
-            "description": "Batch size for processing (max 64)",
+            "description": "Photos per batch of the run",
             "in": "query",
             "name": "batch_size",
             "required": false,
             "schema": {
-              "default": 64,
-              "description": "Batch size for processing (max 64)",
+              "default": 16,
+              "description": "Photos per batch of the run",
               "maximum": 64,
               "minimum": 1,
               "title": "Batch Size",
@@ -11376,85 +10339,85 @@
             }
           },
           {
-            "description": "Skip processing if image hash already exists",
+            "description": "Must be true",
             "in": "query",
             "name": "skip_duplicates",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Skip processing if image hash already exists",
+              "description": "Must be true",
               "title": "Skip Duplicates",
               "type": "boolean"
             }
           },
           {
-            "description": "Mark images for near-duplicate grouping and list their candidates",
+            "description": "Must be true",
             "in": "query",
             "name": "detect_near_duplicates",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Mark images for near-duplicate grouping and list their candidates",
+              "description": "Must be true",
               "title": "Detect Near Duplicates",
               "type": "boolean"
             }
           },
           {
-            "description": "Run OCR on images",
+            "description": "Must be true",
             "in": "query",
             "name": "enable_ocr",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run OCR on images",
+              "description": "Must be true",
               "title": "Enable Ocr",
               "type": "boolean"
             }
           },
           {
-            "description": "Run YOLO object detection",
+            "description": "Must be true",
             "in": "query",
             "name": "enable_detection",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run YOLO object detection",
+              "description": "Must be true",
               "title": "Enable Detection",
               "type": "boolean"
             }
           },
           {
-            "description": "Run face detection and embedding extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
+            "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
             "in": "query",
             "name": "enable_faces",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run face detection and embedding extraction. Ignored (always off) when OP_FACES_ENABLED=false.",
+              "description": "Must be true (faces stay off when OP_FACES_ENABLED=false)",
               "title": "Enable Faces",
               "type": "boolean"
             }
           },
           {
-            "description": "Compute the global image embedding",
+            "description": "Must be true",
             "in": "query",
             "name": "enable_clip",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Compute the global image embedding",
+              "description": "Must be true",
               "title": "Enable Clip",
               "type": "boolean"
             }
           },
           {
-            "description": "Defer heavy operations for faster bulk ingestion",
+            "description": "Must be false",
             "in": "query",
             "name": "defer_heavy_ops",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Defer heavy operations for faster bulk ingestion",
+              "description": "Must be false",
               "title": "Defer Heavy Ops",
               "type": "boolean"
             }
@@ -11474,15 +10437,11 @@
           "400": {
             "description": "Invalid input or directory not found"
           },
+          "409": {
+            "description": "A bulk ingest of the core library is already running"
+          },
           "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
+            "description": "A parameter asks for something a directory run does not do"
           },
           "503": {
             "description": "The job queue is unavailable"
@@ -11497,7 +10456,7 @@
     },
     "/v1/ingest/directory/{job_id}": {
       "get": {
-        "description": "The job of one directory ingest: status, progress and, once it finished, the result.",
+        "description": "The run of one directory ingest: status, progress and, once it finished, the result.",
         "operationId": "directory_ingest_status_v1_ingest_directory__job_id__get",
         "parameters": [
           {
@@ -11505,7 +10464,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Job Id",
               "type": "string"
             }
@@ -11542,7 +10500,7 @@
     },
     "/v1/ingest/directory/{job_id}/cancel": {
       "post": {
-        "description": "Stop after the batch in flight; images already indexed stay indexed.",
+        "description": "Stop after the batches in flight; images already stored stay stored.",
         "operationId": "cancel_directory_ingest_v1_ingest_directory__job_id__cancel_post",
         "parameters": [
           {
@@ -11550,7 +10508,6 @@
             "name": "job_id",
             "required": true,
             "schema": {
-              "format": "uuid",
               "title": "Job Id",
               "type": "string"
             }
@@ -12756,7 +11713,7 @@
     },
     "/v1/query/stats": {
       "get": {
-        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes (measured from the database catalogue) for:\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nReturns:\n    Statistics for all five.",
+        "description": "Get statistics for the five groups of stored data.\n\nReturns document counts and sizes for:\n\n- visual_search_global (whole image embeddings)\n- visual_search_vehicles (vehicle detections)\n- visual_search_people (person detections)\n- visual_search_faces (face embeddings)\n- visual_search_ocr (text content)\n\nA size is the logical data size of the project's rows (the summed stored size of each row, kept\nexact as rows change, never scanned); index bytes are added only for tables the project owns\nalone (its vector tables).\n\nReturns:\n    Statistics for all five.",
         "operationId": "get_all_stats_v1_query_stats_get",
         "responses": {
           "200": {

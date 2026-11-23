@@ -136,6 +136,7 @@ def _ingest(
 ) -> list[dict[str, Any]]:
     from src.config import DetectionProfile
     from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
+    from src.services.curation.ingest_recipe import curation_recipe
 
     policies: list[tuple[str, IngestPolicy]] = [
         ('default', IngestPolicy()),
@@ -171,7 +172,12 @@ def _ingest(
                     labels_path=str(labels),
                 )
                 for name, policy in policies:
-                    service = SimpleNamespace(profile=profile, later_profiles=(), policy=policy)
+                    service = SimpleNamespace(
+                        profile=profile,
+                        later_profiles=(),
+                        policy=policy,
+                        recipe=curation_recipe(),
+                    )
                     plan = ingest_gpu_decode.ingest_engine_plan(service, library=library)
                     crops = 'deferred'
                     classes: list[int] | None = None

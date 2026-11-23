@@ -67,6 +67,7 @@ from src.services.curation.ingest_models import (
     IngestSummary,
 )
 from src.services.curation.ingest_policy import IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
 from src.services.near_duplicates.content_key import content_image_id
 
@@ -82,6 +83,7 @@ if TYPE_CHECKING:
     from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_items import ClassEnsurer
+    from src.services.curation.ingest_recipe import IngestRecipe
     from src.services.curation.item_doc import DetectedItem
 
 
@@ -123,8 +125,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         location_policy: Callable[[], Awaitable[str]] | None = None,
         class_ensurer: ClassEnsurer | None = None,
         frame_engine: AsyncTritonPool | Any | None = None,
+        recipe: IngestRecipe | None = None,
     ) -> None:
         self.triton_pool = triton_pool
+        # Which branches and encoders the engine call uses (src/services/curation/ingest_recipe.py).
+        self.recipe = recipe or curation_recipe()
         # A pool on the frame engine's address (src/clients/frame_engine.py); None: no GPU decode.
         self.frame_engine = frame_engine
         self.registry = registry
@@ -209,6 +214,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         capture: CaptureMetadata | None = None,
         source_identifier: str | None = None,
         ingest_run_id: str | None = None,
+        client_metadata: dict[str, Any] | None = None,
     ) -> ImageContext:
         """The :class:`ImageContext` of an identified image whose pixels the engine decoded
         (``gpu_frame``). ``capture`` is the file's capture
@@ -227,6 +233,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             source_identifier=source_identifier,
             ingest_run_id=ingest_run_id,
             capture=capture,
+            client_metadata=client_metadata,
         )
 
     async def location_policy(self) -> str:
@@ -296,6 +303,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         source: str = 'batch',
         source_identifiers: list[str | None] | None = None,
         ingest_run_id: str | None = None,
+        client_metadata: list[dict[str, Any] | None] | None = None,
     ) -> BatchIngestResult:
         """Batch ingest: one dedup lookup, then every new photo through the per-photo flow.
 
@@ -321,6 +329,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             source=source,
             source_identifiers=source_identifiers,
             ingest_run_id=ingest_run_id,
+            client_metadata=client_metadata,
         )
         await schedule_open_vocab_after_ingest(
             sorted({r.image_id for r in batch.results if r.status == 'success'})

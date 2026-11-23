@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""Load a library (or any project) from a folder of photos, through the API, and print the outcome.
+
+Chapter 4 gate tool (phase 4.0 and rows 4, 12, 13): the public sets are loaded the way a person loads
+them, with the product's own routes, and the answer is JSON the gate keeps as evidence. Nothing here
+reads the database; it calls the routes `contracts/openapi/curation.json` lists.
+
+    ch4_load_library.py [--api URL] create --kind library|workspace SLUG [--display-name TEXT]
+    ch4_load_library.py [--api URL] run --project SLUG --folder PATH [--create KIND] [--name NAME]
+                        [--extensions jpg,heic,...] [--timeout SECONDS]
+    ch4_load_library.py [--api URL] send --project SLUG --target SLUG --count N [--dry-run]
+
+`create` makes a project of the kind (POST /curation/projects, with an idempotency key, so a repeat is
+safe) and prints its row. `run` adds a folder source to the project (`--create KIND` makes the project
+first if it is missing), starts it, waits for its run, then prints counts and every failure as
+JSON: `{"status", "progress", "failures", "failures_total", "elapsed_s", "timed_out"}`. `send` picks
+the first N photos of the library's timeline and sends them to an existing project
+(`POST .../library/send_to_project`, gate row 13), or only counts them with `--dry-run`.
+
+`--folder` is a path the API process can read: under the source root it mounts (`OP_SOURCE_ROOT_HOST`
+in the compose project), written as the container sees it. `--api` defaults to `$OP_API`, else
+`http://127.0.0.1:4603`; behind a Cropwright login set `OP_CROPWRIGHT_LIVE_USER` and
+`OP_CROPWRIGHT_LIVE_PASSWORD_FILE`.
+
+Waiting: the project's event stream wakes the loop (a frame arrives when something changes); the run
+itself is the truth and is read again each time. The whole wait is bounded by `--timeout` (default
+3600 s); a run that has not ended by then is reported with `timed_out: true` and exit code 3.
+
+Exit codes: 0 loaded with no failure, 1 the run ended with failures or not `completed`, 2 a usage or
+API error, 3 timed out.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Final
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ch4_live_api import ApiError, LiveApi  # a sibling script, not a package
+
+
+API_PREFIX: Final = '/curation'
+DEFAULT_API: Final = 'http://127.0.0.1:4603'
+DEFAULT_TIMEOUT_S: Final = 3600
+EVENT_WAIT_S: Final = 10.0
+TERMINAL: Final = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled'})
+FAILURE_PAGE: Final = 500
+MAX_FAILURES: Final = 2000
+PHOTO_PAGE: Final = 500
+MAX_SEND: Final = 5000  # `LibrarySelection.image_ids` takes at most this many
+PROJECT_LIMIT: Final = 200
+
+
+def project_row(api: LiveApi, slug: str) -> dict[str, Any] | None:
+    """The served row of project `slug`, or None."""
+    payload = api.get(f'{API_PREFIX}/projects?limit={PROJECT_LIMIT}&include_archived=true')
+    return next((p for p in payload['projects'] if p['slug'] == slug), None)
+
+
+def create_project(api: LiveApi, slug: str, kind: str, display_name: str | None) -> dict[str, Any]:
+    """Create `slug`; a repeat with the same slug answers the first job (the idempotency key is the
+    slug and kind), so running this twice is safe."""
+    key = str(uuid.uuid5(uuid.NAMESPACE_URL, f'ch4_load_library:{kind}:{slug}'))
+    body = {'slug': slug, 'display_name': display_name or slug, 'kind': kind}
+    answer = api.post(f'{API_PREFIX}/projects', body, {'Idempotency-Key': key})
+    row: dict[str, Any] = answer['project']
+    return row
+
+
+def ensure_source(
+    api: LiveApi, prefix: str, name: str, folder: str, extensions: list[str] | None
+) -> dict[str, Any]:
+    """The folder source called `name` of the project: the existing one when it names the same
+    folder, else a new one. A name taken by another folder is an error, never a silent reuse."""
+    listed = api.get(f'{prefix}/ingest/sources')['items']
+    same = next((s for s in listed if s['name'] == name), None)
+    if same is not None:
+        if same.get('folder') != folder:
+            raise ApiError(
+                409, 'POST', f'{prefix}/ingest/sources', f'source {name!r} is another folder'
+            )
+        return dict(same)
+    body: dict[str, Any] = {'name': name, 'backend': 'folder', 'folder': folder}
+    if extensions:
+        body['extensions'] = extensions
+    created: dict[str, Any] = api.post(f'{prefix}/ingest/sources', body)
+    return created
+
+
+def wait_for_run(
+    api: LiveApi, prefix: str, run_id: str, timeout_s: float, clock: Any = time.monotonic
+) -> tuple[dict[str, Any], bool]:
+    """The run once it has ended, or as it stands when `timeout_s` has passed (second value True)."""
+    deadline = clock() + timeout_s
+    while True:
+        run: dict[str, Any] = api.get(f'{prefix}/ingest/bulk/{run_id}')
+        if run['status'] in TERMINAL:
+            return run, False
+        remaining = deadline - clock()
+        if remaining <= 0:
+            return run, True
+        api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
+
+
+def read_failures(api: LiveApi, prefix: str, run_id: str) -> tuple[list[dict[str, Any]], int]:
+    """Up to `MAX_FAILURES` failures, each with its path and the served reason, and the total."""
+    found: list[dict[str, Any]] = []
+    total = 0
+    while len(found) < MAX_FAILURES:
+        page = api.get(
+            f'{prefix}/ingest/bulk/{run_id}/failures?offset={len(found)}&limit={FAILURE_PAGE}'
+        )
+        total = page['total']
+        found += page['items']
+        if not page['items'] or len(found) >= total:
+            break
+    return found[:MAX_FAILURES], total
+
+
+def run_folder(api: LiveApi, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    row = project_row(api, args.project)
+    if row is None and args.create:
+        row = create_project(api, args.project, args.create, None)
+    if row is None:
+        raise ApiError(404, 'GET', f'{API_PREFIX}/projects', f'no project {args.project!r}')
+    prefix = row['prefix']
+    name = args.name or Path(args.folder).name or 'folder'
+    source = ensure_source(api, prefix, name, args.folder, args.extensions)
+    started = time.monotonic()
+    run = api.post(f'{prefix}/ingest/sources/{source["source_id"]}/run')
+    final, timed_out = wait_for_run(api, prefix, run['run_id'], args.timeout)
+    progress = final['progress']
+    failures: list[dict[str, Any]] = []
+    failures_total = 0
+    if progress['failed'] or final['status'] != 'completed':
+        failures, failures_total = read_failures(api, prefix, run['run_id'])
+    report = {
+        'project': args.project,
+        'source_id': source['source_id'],
+        'run_id': run['run_id'],
+        'status': final['status'],
+        'progress': progress,
+        'failures': failures,
+        'failures_total': failures_total,
+        'elapsed_s': round(time.monotonic() - started, 1),
+        'timed_out': timed_out,
+    }
+    if timed_out:
+        return report, 3
+    ok = final['status'] == 'completed' and not progress['failed']
+    return report, 0 if ok else 1
+
+
+def first_photo_ids(api: LiveApi, prefix: str, count: int) -> list[str]:
+    """The first `count` photos of the timeline, newest month first, read page by page."""
+    ids: list[str] = []
+    months = api.get(f'{prefix}/library/timeline/buckets?granularity=month')['buckets']
+    for month in months:
+        cursor: str | None = None
+        while len(ids) < count and month.get('count', 0) > 0:
+            query = f'bucket={month["key"]}&limit={min(PHOTO_PAGE, count - len(ids))}'
+            page = api.get(
+                f'{prefix}/library/timeline/photos?{query}'
+                + (f'&cursor={cursor}' if cursor else '')
+            )
+            ids += [p['image_id'] for p in page['photos']]
+            cursor = page.get('next_cursor')
+            if cursor is None:
+                break
+        if len(ids) >= count:
+            break
+    return ids[:count]
+
+
+def send_photos(api: LiveApi, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    if not 0 < args.count <= MAX_SEND:
+        raise ApiError(0, 'send', '--count', f'--count must be 1..{MAX_SEND}')
+    source = project_row(api, args.project)
+    if source is None:
+        raise ApiError(404, 'GET', f'{API_PREFIX}/projects', f'no project {args.project!r}')
+    ids = first_photo_ids(api, source['prefix'], args.count)
+    body = {
+        'selection': {'image_ids': ids},
+        'target': {'slug': args.target},
+        'dry_run': args.dry_run,
+    }
+    answer = api.post(f'{source["prefix"]}/library/send_to_project', body)
+    return {
+        'project': args.project,
+        'target': args.target,
+        'selected': len(ids),
+        'answer': answer,
+    }, 0
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument('--api', default=os.environ.get('OP_API', DEFAULT_API))
+    sub = parser.add_subparsers(dest='command', required=True)
+    create = sub.add_parser('create', help='create a library or workspace project')
+    create.add_argument('slug')
+    create.add_argument('--kind', choices=('library', 'workspace'), required=True)
+    create.add_argument('--display-name')
+    run = sub.add_parser('run', help='add a folder source to a project, run it, wait, report')
+    run.add_argument('--project', required=True)
+    run.add_argument(
+        '--folder', required=True, help='a path the API can read, under its source root'
+    )
+    run.add_argument(
+        '--create', choices=('library', 'workspace'), help='make the project if missing'
+    )
+    run.add_argument('--name', help='the source name (default: the folder name)')
+    run.add_argument('--extensions', type=lambda t: [e for e in t.split(',') if e])
+    run.add_argument('--timeout', type=float, default=DEFAULT_TIMEOUT_S)
+    send = sub.add_parser('send', help='send the first N photos of a library to a project')
+    send.add_argument('--project', required=True)
+    send.add_argument('--target', required=True)
+    send.add_argument('--count', type=int, required=True)
+    send.add_argument('--dry-run', action='store_true')
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        api = LiveApi(args.api)
+        if args.command == 'create':
+            report, code = create_project(api, args.slug, args.kind, args.display_name), 0
+        elif args.command == 'run':
+            report, code = run_folder(api, args)
+        else:
+            report, code = send_photos(api, args)
+    except ApiError as exc:
+        sys.stderr.write(f'ch4_load_library: {exc}\n')
+        return 2
+    sys.stdout.write(json.dumps(report, indent=2) + '\n')
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())

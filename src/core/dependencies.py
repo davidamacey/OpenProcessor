@@ -6,7 +6,7 @@ Resources are created once and reused across requests.
 """
 
 import logging
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import tritonclient.grpc as grpcclient
 import tritonclient.grpc.aio as grpcclient_aio
@@ -17,6 +17,9 @@ from src.clients.opensearch.client import OpenSearchClient
 from src.clients.triton_client_manager import TritonClientManager
 from src.config.settings import get_settings
 
+
+if TYPE_CHECKING:
+    from src.services.visual_search import VisualSearchService
 
 logger = logging.getLogger(__name__)
 
@@ -179,9 +182,3 @@ def get_pytorch_models() -> dict[str, Any]:
 AsyncTritonDep = Annotated[Any, Depends(get_async_triton)]
 OpenSearchDep = Annotated[Any, Depends(get_opensearch)]
 PyTorchModelsDep = Annotated[dict[str, Any], Depends(get_pytorch_models)]
-
-# Import VisualSearchService for type annotation
-from src.services.visual_search import VisualSearchService  # noqa: E402  # bottom-of-module import breaks a circular import
-
-
-VisualSearchDep = Annotated[VisualSearchService, Depends(get_visual_search_service)]

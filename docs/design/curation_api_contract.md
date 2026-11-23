@@ -2829,8 +2829,8 @@ operations).
 | POST | `{L}/photos/annotations` | `AnnotationsRequest` (`selection`, `set` with `favourite`, `pick`, `archived`, `hidden`; a field sent as null is not asked; `dry_run`) | `LibraryOpResponse` (`n_photos` changed, `changes` per field, `op_id`, `job_id`) | `400`, `422` (an empty `set`) |
 | POST | `{L}/photos/trash` | `TrashRequest` (`selection`, `dry_run`) | `LibraryOpResponse` | `400` |
 | POST | `{L}/photos/restore` | `TrashRequest` | `LibraryOpResponse` | `400` |
-| GET | `{L}/trash` | `PageQuery` | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30) | `400` (a cursor this list did not serve) |
-| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces` of the trash up to a watermark on the database clock, `kept_for_models`, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: N photos are in it now.`: re-count and ask again) |
+| GET | `{L}/trash` | `TrashQuery` (`PageQuery` and `kind`: `photo` (default), `video` or `track`) | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30; only the asked kind's list is filled; `n_videos` and `n_tracks` count the other tabs) | `400` (a cursor this list did not serve) |
+| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run; it is the photos plus the videos plus the GPS tracks) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces`, `n_videos`, `n_tracks`, `n_track_points` of the trash up to a watermark on the database clock, `kept_for_models` for photos only, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: 2 photos, 1 video and 1 GPS track are in it now.`: re-count and ask again) |
 | GET | `{L}/operations` | `PageQuery` | `LibraryOperations` (newest first; each row's `label` is a served sentence) | `400` |
 | POST | `{L}/operations/{op_id}/undo` | | `MetadataOpResponse` (`n_media` photos changed back; `0` for an operation already undone; `job_id` above 200 photos) | `404` (another kind or project), `409` (the operation is still being written) |
 
@@ -2932,7 +2932,65 @@ edits and geotags, with the library filter (the families and the visibility list
 under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
 `409 project_not_library`.
 
+## The `core` library routes (lane K1a, chapter 4)
 
+`/search/{image,text,face,object,ocr}` and `/query/{image/{image_id},stats}` (also under `/v1`) keep their paths and wire models
+(`src/schemas/search.py`, `src/schemas/query.py`) and read the reserved library `core` (`bind_core`, `src/routers/core_binding.py`):
+the frame space for `/search/image` and `/search/text` (the text tower of `OP_CORE_ENCODER`), the face space for `/search/face`, the
+item space among the items of the query object's category for `/search/object` (`class_id` and `category` are derived from the stored
+class name by `src/domain/object_classes.py`; a class outside vehicles and people is 422 `object_class_not_indexed`), and the word
+search over each photo's search copy for `/search/ocr` (`score` is `ts_rank`; `page * top_k` stops at 10,000, then 400).
+A hit is a pure cosine cut by `min_score`; there is no search floor. `image_id` is `photos.source_identifier` when the client sent one,
+else the 32-hex content id (`ix_photos_source_identifier`, `uq_photos_image_id`). `GET /query/stats` keeps one entry per former index:
+counts from the summary views and key indexes, `size_bytes` from `pg_total_relation_size` of the vector tables (the item table is shared by
+`visual_search_vehicles` and `visual_search_people` in proportion to their items; `visual_search_ocr` is `core`'s share of `text_lines`).
+`DELETE /query/image/{image_id}` makes and claims the `library_erasure` job row in the request, runs the erasure runner's one chunk for
+that photo inline under a 20 s budget and finishes the row: `409 job_busy` while another erase of `core` runs, `504 erasure_in_progress`
+when the budget ended (the interrupted row is resumed by a worker); an id `core` does not hold answers `success` with nothing deleted.
+
+
+### Core library ingest (lane K1b)
+
+`POST /ingest`, `POST /ingest/batch` and their `/v1` twins are answered by the Rust front (they are in
+`contracts/json/front_routes.json`, not in `contracts/openapi/core.json`) and ingest into the built-in `core` library.
+The wire is the one the Python routes had; this section is its record for clients.
+
+**Request.** `POST /ingest` is `multipart/form-data` with one file in `image` and the fields `image_id` (the client's id),
+`image_path`, `metadata` (a JSON object as text), `skip_duplicates`, `detect_near_duplicates`, `enable_ocr`,
+`enable_detection`, `enable_faces`, `enable_clip`. `POST /ingest/batch` takes up to 64 files in `images` and the same
+switches, `image_ids` and `image_paths` as JSON arrays (one entry per image), and `defer_heavy_ops`.
+Every `enable_*` switch removes its branch from the engine call: nothing is computed and nothing is stored for it, and
+with all of them off the photo is stored with no analysis (a library stores any photo). `enable_faces` is off whatever it
+says when `OP_FACES_ENABLED=false`. `defer_heavy_ops` (and `detect_near_duplicates=false`) skip the candidate lookup.
+
+**What is stored where.** The photo is the content: one copy per content hash, so `skip_duplicates=false` is refused
+`422 core_duplicates_not_reingested` (erase the photo with `DELETE /query/image/{image_id}` to send it again). A client's
+`image_id` is stored as the photo's source identifier and answered back; without one the photo is named by its 32-hex
+content id; an id that already names other bytes fails that photo (`image_id_taken`). `metadata` and `image_path` are
+stored in the photo's `client_metadata` (`metadata` keys as sent, `image_path` under the key `image_path`) and read back by
+`/query/image/{image_id}` and the searches. A `metadata` that is not a JSON object is `400`. Only the extensions the
+upload receiver accepts are ingested (the same list as `POST /curation/projects/{project}/ingest/upload`); any other file
+fails that photo, fail closed.
+
+**Answer.** `IngestResponse` (`201`; `200` for a duplicate; an error body keeps `201` as before) with `status`
+(`success`, `duplicate`, `error`), `image_id`, `imohash`, `num_detections`, `num_faces`, `embedding_norm`, `indexed`
+(`global`, `vehicles`, `people`, `faces`), `ocr`, `near_duplicate_candidates`, `existing_image_id`, `existing_image_path`,
+`message`, `error`, `errors`, `total_time_ms`, `faces_enabled`. `embedding_norm` is `1.0` when the photo's frame vector was
+stored (stored vectors are unit length) and `0.0` otherwise. For a duplicate `existing_image_id` is the stored photo's id and
+`existing_image_path` its `image_path`, else its client id, else its content id. `near_duplicate_candidates` lists up to ten
+stored photos at or above the project's image dedup cut, nearest first (one statement for all new photos of a request); the
+duplicate groups appear when the project's near-duplicate run has grouped them. `/ingest/batch` answers
+`BatchIngestResponse`: `status`, `total`, `processed`, `duplicates`, `errors_count`, `indexed`, `near_duplicates`,
+`deferred_ops`, `duplicate_details`, `error_details`, `near_duplicate_candidates`, `total_time_ms`, `faces_enabled`.
+
+**Directory.** `POST /ingest/directory?directory=...` starts the bulk-ingest run of the `core` library over a folder under a
+source root (`202 {job_id, status, status_url}`; `409 bulk_ingest_busy` while a run is live; `400` for a folder outside the
+roots); `GET /ingest/directory/{job_id}` reads the run (`job` and, once finished, `result`); `POST /ingest/directory/{job_id}/cancel`
+stops it after the batches in flight. `batch_size` maps to the run's batch size. `recursive=false`, `max_images`,
+`skip_duplicates=false`, `defer_heavy_ops=true` and a switched-off `enable_*` or `detect_near_duplicates` answer
+`422 core_directory_parameter_unsupported`: a directory run walks every sub-folder and runs every analysis, and a field that is not
+honoured is not accepted. The job id is the run id of `/curation/projects/core/ingest/bulk/{run_id}`; `result.indexed` is zero
+(the run does not count per kind).
 ## The `core` people, cluster and duplicate routes (lane K2, chapter 4)
 
 `/persons`, `/clusters`, `/query/duplicates`, `/faces/search` and `/faces/identify` (also under `/v1`) keep their paths and models and
@@ -2944,3 +3002,17 @@ erasure and answers `202` with a `job_id`, and `POST /persons/cluster` queues th
 train, assign and rebalance routes, `/clusters/albums` and the `global` and `faces` indexes are deleted. `/query/duplicates` reads the
 dedup groups of the current image-level near-duplicate run, `group_id` being the lineage uuid. Both lists page by a keyset walk with
 `page * size` at most 10,000 (`400` above). `/faces/search` and `/faces/identify` search the face space of `core`.
+
+### Trash of videos and GPS tracks (lane L-V4)
+
+A video and a GPX track have the photo's safety net: one trash, 30 days, restore, erase when the trash is emptied or the days run out.
+`POST {L}/videos/trash`, `POST {L}/videos/restore`, `POST {L}/tracks/trash` and `POST {L}/tracks/restore` take `MediaTrashRequest`
+(`ids`: wire ids, 1 to 5,000; `dry_run`) and answer `MediaTrashResponse` (`n_changed`, `dry_run`, `op_id`). An id of another project, an unknown
+id and a row already in the asked state are skipped and not counted. A real call records an operation (`media_trash` or `media_restore`) that
+`POST {L}/operations/{op_id}/undo` takes back by the opposite move. A track read from a video follows its video: asking for it alone answers
+`422 embedded_track`. A trashed video answers `404` on every video route; a trashed track is absent from the lists, the detail, the
+covering-track read and the geotag. `POST {L}/trash/empty` erases the three kinds in one job; erasing a video also removes its embedded tracks
+and points and its prepared playback files (the video cache job removes the folders at its next run), and a source folder is never touched.
+The original of a source-folder photo, video or GPX file leaves a tombstone (its SHA-256 and size, nothing else): the folder walk and the source
+scan skip it, so an erased item does not return by itself, and an upload of the same file clears it. A photo keeps the position a geotag from an
+erased track gave it.

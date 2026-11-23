@@ -1,0 +1,10 @@
+# The written skip list of the gate (read by scripts/dev/gate_verdict.py and by the live tiers under
+# OP_E2E_GATE=1). One line per skip a gate run may show:
+#
+#   <regex><TAB><reason>
+#
+# The regex is searched in "<file>::<test> <skip reason>". A skip that matches no line is NOT MEASURED
+# (exit 4) in the verdict and a RED in a live tier under OP_E2E_GATE=1; an entry that no skipped test
+# matches is stale and fails `gate_verdict.py --stale`. The list only shrinks: a test is made to run
+# (seed its data) rather than added here. Every line needs its reason.
+test_every_app_route_mounts_with_real_ids\[/projects/combine/\[job_id\]\]	no list route: a combine job id exists only after a combine has run, so the sweep cannot name one

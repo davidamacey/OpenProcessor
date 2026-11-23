@@ -300,6 +300,11 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'GET {L}/videos and the track reader (lane L-M1b)',
         'chapter 4',
     ),
+    'erased_originals': (
+        'the erasure runner, for an original it erased from a source folder (lane L-V4)',
+        'the ingest route and the source scans, which skip a tombstoned hash (lane L-V4)',
+        'chapter 4',
+    ),
     'media_track_points': (
         'the track importer (lane L-M1b)',
         'the geotag (lane L-M2) and the track routes (lane L-M1b)',

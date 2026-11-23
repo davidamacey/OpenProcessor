@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from src.config.project_context import current_project
+from src.config.projects import CORE_SLUG
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.detector_class_map import ensure_detector_classes
 from src.services.curation.ingest import CurationIngestService
@@ -12,11 +14,20 @@ from src.services.curation.ingest_detector import (
     refreshed_ingest_profiles,
 )
 from src.services.curation.ingest_policy_store import get_ingest_policy
+from src.services.curation.ingest_recipe import CoreFlags, core_recipe
 from src.services.curation.location_policy_store import get_location_policy
 
 
-async def get_ingest_service(registry: Any) -> CurationIngestService:
-    """Refuses with 503 until the app has started and a detector is configured."""
+if TYPE_CHECKING:
+    from src.services.curation.ingest_recipe import IngestRecipe
+
+
+async def get_ingest_service(
+    registry: Any, recipe: IngestRecipe | None = None
+) -> CurationIngestService:
+    """The ingest service for ``recipe``; with none, the bound project's own: the core library's
+    default (every analysis on, the deployment's encoder), else the workspace recipe. Refuses with 503
+    until the app has started and a detector is configured."""
     from src.app.resources import get_async_triton_pool, get_frame_engine_pool
     from src.main import app
 
@@ -42,6 +53,8 @@ async def get_ingest_service(registry: Any) -> CurationIngestService:
                 'proposals for this deployment'
             ),
         )
+    if recipe is None and current_project().record.slug == CORE_SLUG:
+        recipe = core_recipe(CoreFlags())
     return CurationIngestService(
         triton_pool=get_async_triton_pool(),
         registry=await registry.snapshot(),
@@ -52,4 +65,5 @@ async def get_ingest_service(registry: Any) -> CurationIngestService:
         location_policy=get_location_policy,
         class_ensurer=ensure_detector_classes,
         frame_engine=get_frame_engine_pool(),
+        recipe=recipe,
     )

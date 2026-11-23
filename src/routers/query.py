@@ -37,12 +37,17 @@ async def get_all_stats(session: DbSessionDep) -> AllIndexStatsResponse:
     """
     Get statistics for the five groups of stored data.
 
-    Returns document counts and sizes (measured from the database catalogue) for:
+    Returns document counts and sizes for:
+
     - visual_search_global (whole image embeddings)
     - visual_search_vehicles (vehicle detections)
     - visual_search_people (person detections)
     - visual_search_faces (face embeddings)
     - visual_search_ocr (text content)
+
+    A size is the logical data size of the project's rows (the summed stored size of each row, kept
+    exact as rows change, never scanned); index bytes are added only for tables the project owns
+    alone (its vector tables).
 
     Returns:
         Statistics for all five.

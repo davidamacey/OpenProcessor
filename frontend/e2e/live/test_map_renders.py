@@ -8,8 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-from conftest import api_get, page_path
+from conftest import api_get, page_path, skip_unless_seeded
 
 
 def test_map_renders_a_canvas_when_photos_have_gps(
@@ -17,7 +16,9 @@ def test_map_renders_a_canvas_when_photos_have_gps(
 ) -> None:
     meta = api_get(live_url, live_project, '/map')
     if not meta.get('available'):
-        pytest.skip('the project has no served map (no GPS photos, or a drop location policy)')
+        skip_unless_seeded(
+            'the project has no served map (no GPS photos, or a drop location policy)'
+        )
     page = guarded_page.page
     page.goto(
         f'{live_url}{page_path(live_project, "/workspace?view=map")}', wait_until='domcontentloaded'

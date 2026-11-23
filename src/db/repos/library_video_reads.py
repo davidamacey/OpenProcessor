@@ -1,7 +1,8 @@
 """The reads behind a library video's detail, file and track routes, and the videos along a track.
 Every function takes a session inside ``project_tx``; the list is paged by a served keyset cursor.
 
-- a video by its wire id: ``uq_library_videos_video_id`` (``project_id``, ``video_id``);
+- a video by its wire id: ``uq_library_videos_video_id`` (``project_id``, ``video_id``); a trashed video is
+  not found (the trash's own reads are :mod:`src.db.repos.library_media_trash`);
 - a video's embedded tracks: ``ix_media_tracks_video``;
 - the GPX tracks covering a video's time, read only when it has no embedded track: ``ix_media_tracks_start``;
 - the points of those tracks: ``ix_media_track_points_time`` (``track_key``, ``t_utc``);
@@ -55,7 +56,7 @@ async def video_by_id(
         await session.execute(
             text(
                 f'SELECT {_VIDEO} FROM library_videos v '  # nosec B608  fixed column list
-                'WHERE v.project_id = :project AND v.video_id = :video_id'
+                'WHERE v.project_id = :project AND v.video_id = :video_id AND v.trashed_at IS NULL'
             ),
             {'project': project_id, 'video_id': video_id},
         )
@@ -70,7 +71,7 @@ async def embedded_tracks(
     rows = await session.execute(
         text(
             f'SELECT {_TRACK} FROM media_tracks t '  # nosec B608  fixed column list
-            'WHERE t.project_id = :project AND t.video_key = :video_key '
+            'WHERE t.project_id = :project AND t.video_key = :video_key AND t.trashed_at IS NULL '
             'ORDER BY t.start_utc, t.track_key'
         ),
         {'project': project_id, 'video_key': video_key},
@@ -87,7 +88,7 @@ async def covering_tracks(
     rows = await session.execute(
         text(
             f'SELECT {_TRACK} FROM media_tracks t '  # nosec B608  fixed column list
-            "WHERE t.project_id = :project AND t.source_kind <> 'video_embedded' "
+            "WHERE t.project_id = :project AND t.source_kind <> 'video_embedded' AND t.trashed_at IS NULL "
             'AND t.start_utc <= :end AND t.start_utc >= :earliest AND t.end_utc >= :start '
             'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT :limit'
         ),
@@ -137,7 +138,8 @@ async def track_points(
 
 def _along_where(keyset_sql: str) -> str:
     return (
-        'v.project_id = :project AND v.start_utc >= :earliest AND v.start_utc <= :track_end '
+        'v.project_id = :project AND v.trashed_at IS NULL AND v.start_utc >= :earliest '
+        'AND v.start_utc <= :track_end '
         'AND v.end_utc >= :track_start' + (f' AND {keyset_sql}' if keyset_sql else '')
     )
 

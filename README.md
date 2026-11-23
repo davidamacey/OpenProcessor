@@ -293,9 +293,9 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/search/face` | POST | Face similarity |
 | | `/search/ocr` | POST | Images by recognized text |
 | | `/search/object` | POST | Object-level search (vehicles and people; any other class is `422 object_class_not_indexed`) |
-| Ingest | `/ingest` | POST | Ingest one image (indexes faces, OCR, objects) |
-| | `/ingest/batch` | POST | Batch ingest (up to 64 images) |
-| | `/ingest/directory` | POST | Bulk ingest from a server directory |
+| Ingest | `/ingest` | POST | Ingest one image into the core library (faces, OCR, objects; answered by the Rust front) |
+| | `/ingest/batch` | POST | Batch ingest (up to 64 images; answered by the Rust front) |
+| | `/ingest/directory` | POST | Bulk ingest from a server directory (a bulk-ingest run of the core library) |
 | OCR | `/ocr/predict` | POST | Extract text (PP-OCRv6) |
 | | `/ocr/batch` | POST | Batch OCR |
 | Analysis | `/analyze` | POST | Detection + faces + CLIP + OCR in one call |

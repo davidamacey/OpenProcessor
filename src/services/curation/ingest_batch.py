@@ -35,7 +35,7 @@ and the caller resends.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
@@ -193,6 +193,7 @@ async def run_ingest_batch(
     source: str = 'batch',
     source_identifiers: list[str | None] | None = None,
     ingest_run_id: str | None = None,
+    client_metadata: list[dict[str, Any] | None] | None = None,
 ) -> BatchIngestResult:
     """Implementation behind :meth:`CurationIngestService.ingest_batch`.
 
@@ -202,6 +203,8 @@ async def run_ingest_batch(
         raise ValueError('files and image_paths must be the same length')
     if source_identifiers is not None and len(source_identifiers) != len(files):
         raise ValueError('source_identifiers must match the files')
+    if client_metadata is not None and len(client_metadata) != len(files):
+        raise ValueError('client_metadata must match the files')
 
     hashes = [f.content.imohash for f in files]
     resolved = await service.resolve_contents([f.content for f in files])
@@ -224,6 +227,7 @@ async def run_ingest_batch(
             source,
             source_identifier=source_identifiers[i] if source_identifiers else None,
             ingest_run_id=ingest_run_id,
+            client_metadata=client_metadata[i] if client_metadata else None,
             resolved=looked_up,
         )
 

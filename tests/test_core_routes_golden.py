@@ -261,6 +261,18 @@ def test_query_image(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> Non
         'global_embedding',
         'error',
     }
+    assert set(_body(response)['metadata']) == {
+        'image_id',
+        'image_path',
+        'width',
+        'height',
+        'indexed_at',
+        'imohash',
+        'file_size_bytes',
+        'duplicate_group_id',
+        'is_duplicate_primary',
+        'duplicate_score',
+    }, 'no cluster_id / cluster_distance: nothing fills them (M15)'
     assert calls[0][0][1:] == ('client-7',)
     assert calls[0][1] == {'include_embedding': True}
 

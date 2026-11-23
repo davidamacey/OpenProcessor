@@ -186,13 +186,18 @@ export function deleteKeyword(keywordId: string): Promise<void> {
   });
 }
 
-/** `GET {L}/trash`: one page of trashed photos with the days left of each. */
+/** The kinds of the one trash; each has its own list and cursor. */
+export type TrashKind = 'photo' | 'video' | 'track';
+
+/** `GET {L}/trash`: one page of trashed photos, videos or GPS tracks with the days left of each
+ *  (only the asked kind's list is filled; the page also counts the videos and tracks for the tabs). */
 export function listTrash(
   cursor: string | null,
   signal?: AbortSignal,
+  kind: TrashKind = 'photo',
 ): Promise<TrashPage> {
   return apiFetch<TrashPage>(
-    `${scoped()}/library/trash${qs({ cursor, limit: 200 })}`,
+    `${scoped()}/library/trash${qs({ cursor, limit: 200, kind })}`,
     {},
     signal,
   );

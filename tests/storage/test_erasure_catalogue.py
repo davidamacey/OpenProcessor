@@ -20,7 +20,7 @@ from src.services.erasure import catalogue
 
 
 SUBJECT_KEY = re.compile(
-    r'^(photo_key|item_key|box_key|face_key|entity_key|subject_key|subject_\w+_id|image_id|crop_id|face_id|member_id)$'
+    r'^(photo_key|item_key|box_key|face_key|entity_key|subject_key|subject_\w+_id|image_id|video_key|track_key|subject_video_key|crop_id|face_id|member_id)$'
 )
 
 

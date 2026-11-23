@@ -33,6 +33,7 @@ use op_storage::keys::ProjectId;
 use op_storage::landing::LandedPhoto;
 use uuid::Uuid;
 
+use super::core::CoreOptions;
 use super::wire::SinkBatch;
 use crate::admission::WorkPermit;
 
@@ -68,6 +69,8 @@ pub struct UploadEnd {
     pub source: String,
     /// The tag of the call, recorded as the ingest run id.
     pub run_id: Option<String>,
+    /// The core routes' form fields; `None` for a curation upload.
+    pub options: Option<CoreOptions>,
 }
 
 /// Why the sink could not take or finish the photos.

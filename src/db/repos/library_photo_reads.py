@@ -36,8 +36,10 @@ STORED_SQL = text(
     'SELECT COALESCE(sum(n), 0)::bigint FROM sum_photos_now WHERE project_id = :project'
 )
 VIDEO_TRACK_SQL = text(
-    'SELECT (SELECT count(*) FROM library_videos WHERE project_id = :project)::bigint, '
-    '(SELECT count(*) FROM media_tracks WHERE project_id = :project)::bigint'
+    'SELECT (SELECT count(*) FROM library_videos WHERE project_id = :project '
+    'AND trashed_at IS NULL)::bigint, '
+    '(SELECT count(*) FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL AND v.trashed_at IS NULL)::bigint'
 )
 FAVOURITES_SQL = text(
     'SELECT count(*) FROM photo_state s WHERE s.project_id = :project '  # nosec B608  constant fragment; value is bound
@@ -99,9 +101,10 @@ SIGNALS_SQL = text(
     'FROM photo_signals WHERE photo_key = :key'
 )
 TRACK_SQL = text(
-    'SELECT track_id FROM media_tracks WHERE project_id = :project '
-    "AND tstzrange(start_utc, end_utc, '[]') @> CAST(:t AS timestamptz) "
-    'ORDER BY start_utc DESC, track_key DESC LIMIT 1'
+    'SELECT t.track_id FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
+    "WHERE t.project_id = :project AND tstzrange(t.start_utc, t.end_utc, '[]') @> CAST(:t AS timestamptz) "
+    'AND t.trashed_at IS NULL AND v.trashed_at IS NULL '
+    'ORDER BY t.start_utc DESC, t.track_key DESC LIMIT 1'
 )
 PLACE_SQL = text(
     'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name '

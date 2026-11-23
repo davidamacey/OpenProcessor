@@ -224,6 +224,8 @@ async def test_not_of_each_condition_keeps_every_other_photo(world: dict[str, An
         'pick': ('in', ['none']),
         'place': ('contains_any', ['country:DE']),
         'text': ('matches', 'harbour'),
+        # an id no person holds matches no photo, so its NOT keeps every photo
+        'person': ('contains_any', [str(uuid.uuid4())]),
     }
     assert set(samples) == set(rule_fields())
     for field, (op, value) in samples.items():

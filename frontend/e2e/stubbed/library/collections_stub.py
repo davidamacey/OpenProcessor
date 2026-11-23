@@ -92,6 +92,28 @@ def trash_tile(i: int, days_left: int) -> dict[str, Any]:
     }
 
 
+def trash_video(i: int, days_left: int) -> dict[str, Any]:
+    return {
+        'video_id': f'vid-{i + 1}',
+        'file_name': f'clip-{i + 1}.mp4',
+        'start_utc': '2019-06-14T08:00:00Z',
+        'duration_s': 42.0 + i * 61,
+        'trashed_at': '2026-11-01T10:00:00',
+        'days_left': days_left,
+    }
+
+
+def trash_track(i: int, days_left: int) -> dict[str, Any]:
+    return {
+        'track_id': f'trk-{i + 1}',
+        'file_name': f'walk-{i + 1}.gpx',
+        'start_utc': '2019-06-14T08:00:00Z',
+        'n_points': 120 + i * 40,
+        'trashed_at': '2026-11-01T10:00:00',
+        'days_left': days_left,
+    }
+
+
 FAVOURITES_ID = 'a-favourites'
 PORTUGAL_ID = 'a-portugal'
 RULE_FIELDS = [
@@ -145,6 +167,8 @@ class Collections:
     smart_albums: list[dict[str, Any]] = field(default_factory=list)
     keywords: list[dict[str, Any]] = field(default_factory=list)
     trash: list[dict[str, Any]] = field(default_factory=list)
+    trash_videos: list[dict[str, Any]] = field(default_factory=list)
+    trash_tracks: list[dict[str, Any]] = field(default_factory=list)
     kept: dict[str, Any] = field(default_factory=lambda: {**KEPT})
     max_conditions: int = 50
     previews: list[dict[str, Any]] = field(default_factory=list)
@@ -172,6 +196,8 @@ def default_collections(lib: Library) -> Collections:
             keyword('k-birthday', 'Birthday', None, 'Birthday', 15),
         ],
         trash=[trash_tile(i, 30 - i * 3) for i in range(8)],
+        trash_videos=[trash_video(i, 28 - i * 5) for i in range(3)],
+        trash_tracks=[trash_track(i, 20 - i * 6) for i in range(2)],
     )
 
 
@@ -184,6 +210,25 @@ def _id(match: Any) -> str:
 
 
 CAP = 10_000  # the most a count is served exactly; past it the answer says `total_capped`
+
+
+def serve_media_trash(stub: Any, c: Collections | None = None) -> None:
+    """`POST {L}/videos|tracks/trash|restore`: move the ids as one operation. With a `Collections`
+    the trash lists follow the write; a track that came from a video answers 422 `embedded_track`."""
+    ops = iter(range(1, 10_000))
+
+    def move(request: Any, match: Any) -> Any:
+        resource, action = match.group(1), match.group(2)
+        ids_ = request.post_data_json['ids']
+        if c is not None:
+            held = c.trash_videos if resource == 'videos' else c.trash_tracks
+            key = 'video_id' if resource == 'videos' else 'track_id'
+            if action == 'restore':
+                held[:] = [r for r in held if r[key] not in ids_]
+            c.writes.append((action.upper(), resource, ids_))
+        return {'n_changed': len(ids_), 'dry_run': False, 'op_id': f'op-media-{next(ops)}'}
+
+    stub.on('POST', r'/library/(videos|tracks)/(trash|restore)$', move)
 
 
 def serve_collections(
@@ -399,16 +444,23 @@ def serve_collections(
     stub.on('PATCH', r'/library/keywords/([^/]+)$', patch_keyword)
     stub.on('DELETE', r'/library/keywords/([^/]+)$', delete_keyword)
 
-    # Trash
-    stub.on(
-        'GET',
-        r'/library/trash$',
-        lambda _r, _m: {
-            **page_of(photos=c.trash),
-            **({'total': CAP, 'total_capped': True} if capped else {}),
+    # Trash: the asked kind's list is filled, the other two are empty; the page counts every kind.
+    def trash_page(request: Any, _m: Any) -> dict[str, Any]:
+        kind = parse_qs(urlparse(request.url).query).get('kind', ['photo'])[0]
+        rows = {'photo': c.trash, 'video': c.trash_videos, 'track': c.trash_tracks}[kind]
+        return {
+            **page_of(photos=c.trash if kind == 'photo' else []),
+            'total': len(rows),
+            'videos': c.trash_videos if kind == 'video' else [],
+            'tracks': c.trash_tracks if kind == 'track' else [],
+            'n_videos': len(c.trash_videos),
+            'n_tracks': len(c.trash_tracks),
+            **({'total': CAP, 'total_capped': True} if capped and kind == 'photo' else {}),
             'retention_days': 30,
-        },
-    )
+        }
+
+    stub.on('GET', r'/library/trash$', trash_page)
+    serve_media_trash(stub, c)
 
     def restore(request: Any, _m: Any) -> Any:
         ids_ = request.post_data_json['selection']['image_ids']
@@ -427,6 +479,8 @@ def serve_collections(
         counts = {
             'dry_run': body['dry_run'],
             'n_photos': len(c.trash),
+            'n_videos': len(c.trash_videos),
+            'n_tracks': len(c.trash_tracks),
             'n_items': len(c.trash) * 2,
             'n_faces': len(c.trash),
             'kept_for_models': c.kept,
@@ -435,6 +489,8 @@ def serve_collections(
         if not body['dry_run']:
             write('EMPTY', 'trash', body)
             c.trash.clear()
+            c.trash_videos.clear()
+            c.trash_tracks.clear()
         return counts
 
     stub.on('POST', r'/library/photos/restore$', restore)

@@ -131,6 +131,9 @@ def test_the_job_result_is_the_trash_dialog_answer() -> None:
         'n_photos': 3,
         'n_items': 5,
         'n_faces': 2,
+        'n_videos': 0,
+        'n_tracks': 0,
+        'n_track_points': 0,
         'kept_for_models': {'n_photos': 0, 'projects': [], 'sentence': ''},
     }
 
@@ -271,7 +274,15 @@ def test_a_killed_trash_erase_resumes_and_ends_with_the_same_counts(
     assert sidecars == [['sidecars/project_state/x/uploads/a.jpg.xmp']]
     purges = _rows(pg, "SELECT counts FROM privacy_purges WHERE kind = 'photos' ORDER BY at", ())
     assert len(purges) == purges_before[0][0] + 1
-    assert purges[-1][0] == {'photos': 5, 'items': 5, 'faces': 5, 'files': 6}
+    assert purges[-1][0] == {
+        'photos': 5,
+        'items': 5,
+        'faces': 5,
+        'files': 6,
+        'videos': 0,
+        'tracks': 0,
+        'track_points': 0,
+    }
     import psycopg
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:

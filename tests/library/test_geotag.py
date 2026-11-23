@@ -12,6 +12,7 @@ import pytest
 from _metadata_world import Shot, state, world
 from sqlalchemy import event
 
+from src.db.repos import library_metadata
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_metadata import GeotagRequest
 from src.services.library.metadata import geotag
@@ -60,15 +61,20 @@ def test_a_time_on_a_fix_is_that_fix() -> None:
     assert geotag.position_at(on.t, on, on) == (11.0, 21.0, None)
 
 
-def _track(pg: Any, project: uuid.UUID, points: list[tuple[dt.datetime, float, float]]) -> str:
+def _track(
+    pg: Any,
+    project: uuid.UUID,
+    points: list[tuple[dt.datetime, float, float]],
+    source_kind: str = 'gpx_file',
+) -> str:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         track_id = uuid.uuid4()
         key = conn.execute(
             """INSERT INTO media_tracks (project_id, track_id, source_kind, file_name, start_utc,
                end_utc, n_points, min_lat, min_lon, max_lat, max_lon, simplified, policy_applied)
-               VALUES (%s, %s, 'gpx_file', 't.gpx', %s, %s, %s, 0, 0, 0, 0, '[]'::jsonb, 'store')
+               VALUES (%s, %s, %s, 't.gpx', %s, %s, %s, 0, 0, 0, 0, '[]'::jsonb, 'store')
                RETURNING track_key""",
-            (project, track_id, points[0][0], points[-1][0], len(points)),
+            (project, track_id, source_kind, points[0][0], points[-1][0], len(points)),
         ).fetchone()
         assert key is not None
         for seq, (t, lat, lon) in enumerate(points):
@@ -83,6 +89,27 @@ def _track(pg: Any, project: uuid.UUID, points: list[tuple[dt.datetime, float, f
 def _points() -> list[tuple[dt.datetime, float, float]]:
     base = dt.datetime(2019, 6, 14, 17, 20, 0, tzinfo=dt.UTC).replace(tzinfo=None)
     return [(base, 10.0, 20.0), (base + dt.timedelta(seconds=250), 12.0, 22.0)]
+
+
+@pytest.mark.db
+@pytest.mark.usefixtures('bound_async_engine')
+@pytest.mark.parametrize('source_kind', ['gpx_file', 'gpx_upload'])
+def test_a_gpx_track_of_either_source_covers_a_photo_taken_inside_it(pg, source_kind: str) -> None:
+    async def scenario() -> str | None:
+        w = await world(pg, f'cov-{source_kind[4:]}', [Shot()])
+        track = _track(pg, w.project, _points(), source_kind)
+        with w.bound():
+            async with async_session_factory()() as session, project_tx(session, w.project):
+                moment = T0 + dt.timedelta(minutes=22)
+                inside = await library_metadata.covering_track_id(session, w.project, moment)
+                outside = await library_metadata.covering_track_id(
+                    session, w.project, T0 + dt.timedelta(hours=3)
+                )
+        assert outside is None
+        assert inside == track
+        return inside
+
+    asyncio.run(scenario())
 
 
 @pytest.mark.db

@@ -9,6 +9,11 @@
 # Not `set -e`: a failed step is recorded and its track goes on; the exit code
 # is non-zero when any step failed.
 #
+# A green gate must have measured something: the pytest step writes junit and the skip reasons (-rs),
+# the ids it selects are recorded (<out>/ids_offline.txt), and scripts/dev/gate_verdict.py judges them
+# last. Exit codes: 0 passed, 1 failed, 4 NOT MEASURED (zero tests ran, a skip that is not on
+# scripts/dev/gate_skips.txt, a collected test that never ran).
+#
 # Environment:
 #   GATE_OUT        output dir (default artifacts_local/gate/<utc>/, gitignored)
 #   GATE_XDIST      pytest-xdist workers (default 8)
@@ -18,6 +23,8 @@
 #   GATE_HOLD_SECS  seconds between load polls while holding (default 60)
 #   GATE_MAX_HOLD_SECS  longest a step is held for load (default 1800); after
 #                   that the step runs anyway and the summary says so
+#   GATE_EXPECT_HEAD  a commit: the verdict then also fails when the run's head differs or the tree
+#                   is not clean (<out>/head.txt records both)
 #   GATE_ROOT, GATE_VENV, GATE_LOADAVG  override the repo root, the venv and
 #                   the load source (/proc/loadavg); for tests
 set -u
@@ -41,6 +48,10 @@ XDIST=${GATE_XDIST:-8}
 
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+{
+  git -C "$ROOT" log -1 --format='%H %s' 2>/dev/null || echo "no-git"
+  echo "dirty: $(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l)"
+} >"$OUT/head.txt"
 
 load1() { cut -d' ' -f1 "$LOADAVG"; }
 
@@ -103,8 +114,10 @@ install_track() {
 
 py_track() {
   step py precommit "$ROOT" "$VENV/bin/pre-commit" run --all-files
-  step py pytest "$ROOT" "$VENV/bin/python" -m pytest tests/ -q --no-cov \
-    -m "$(marker_expr)" -n "$XDIST"
+  step py collect_ids "$ROOT" bash scripts/dev/gate_collect_ids.sh offline "$OUT" tests/ \
+    -m "$(marker_expr)" --no-cov
+  step py pytest "$ROOT" "$VENV/bin/python" -m pytest tests/ -q --no-cov -rs \
+    --junitxml="$OUT/pytest.xml" -p no:cacheprovider -m "$(marker_expr)" -n "$XDIST"
   step py contracts "$ROOT" make contracts-check
   step py docs_check "$ROOT" "$VENV/bin/python" scripts/docs/check_docs_vs_code.py
 }
@@ -132,8 +145,25 @@ case "$TRACK" in
 esac
 
 cat "$OUT"/summary_*.txt
+VERDICT=0
+if [[ "$TRACK" != fe ]]; then
+  EXPECT=()
+  [[ -n "${GATE_EXPECT_HEAD:-}" ]] && EXPECT=(--expect-head "$GATE_EXPECT_HEAD" --require-clean)
+  "$VENV/bin/python" "$ROOT/scripts/dev/gate_verdict.py" --junit "$OUT/pytest.xml" \
+    --ids "offline=$OUT/ids_offline.txt" --head-file "$OUT/head.txt" ${EXPECT[@]+"${EXPECT[@]}"} >"$OUT/verdict.txt" 2>&1
+  VERDICT=$?
+  cat "$OUT/verdict.txt"
+fi
 if cat "$OUT"/summary_*.txt | grep -E '^== ' | grep -qvE ' rc=0 '; then
   echo "GATE FAILED (logs in $OUT)"
+  exit 1
+fi
+if [[ "$VERDICT" -eq 4 ]]; then
+  echo "GATE NOT MEASURED (logs in $OUT)"
+  exit 4
+fi
+if [[ "$VERDICT" -ne 0 ]]; then
+  echo "GATE FAILED: the verdict said so (logs in $OUT)"
   exit 1
 fi
 echo "GATE PASSED (logs in $OUT)"

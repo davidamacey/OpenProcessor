@@ -4,9 +4,10 @@ The answers keep the shapes of the five former indexes (``visual_search_global``
 ``visual_search_ocr``): a photo is a global document, its items of the vehicle or person
 category are vehicle and person documents, its faces and its whole-photo text lines are face and
 OCR documents. Counts come from summary views and key indexes, sizes from the catalogue
-(``pg_total_relation_size`` of the vector tables the project owns; the item table is shared by
-vehicles and people in proportion to their items, and ``text_lines`` by the project's share of
-its rows), never from a scan.
+(the kept counters of ``project_data_sizes``: the logical size of the project's rows, exact as the
+rows change; index bytes are added only for the vector tables, which the project owns alone; the
+item rows and item vectors are shared by vehicles and people in proportion to their items), never
+from a scan.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import TYPE_CHECKING
 
 from src.config.faces import faces_enabled
 from src.config.project_context import current_project_id
-from src.db.repos import core_reads as reads, vector_search
+from src.db.repos import core_reads as reads, project_sizes, vector_search
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.object_classes import DetectionCategory, category_of_name
@@ -34,6 +35,8 @@ from src.services.embedding_spaces.resolve import embedding_space
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 #: The five names the stats answer keeps from the OpenSearch indexes.
@@ -122,29 +125,37 @@ async def image_data(
     )
 
 
-async def _sizes(session: AsyncSession, text_lines: int) -> tuple[int, int, int, int]:
-    """Bytes of the frame, item and face vector tables of ``core`` and of its share of ``text_lines``."""
+async def _sizes(session: AsyncSession, project: uuid.UUID) -> tuple[int, int, int, int]:
+    """Bytes of the frame vectors, of the item rows with their vectors, of the face vectors and of the
+    text lines: the kept row sizes, plus the index bytes of the vector tables the project owns."""
     tables = {
         target: (await embedding_space(target)).vector_table
         for target in (Target.FRAME, Target.ITEM, Target.FACE)
     }
-    found = await reads.relation_sizes(session, list(tables.values()))
-    share = await reads.text_lines_size_share(session, text_lines)
+    kinds = {target: table.removeprefix('vec.') for target, table in tables.items()}
+    kept = await project_sizes.sizes_of(
+        session, project, [*kinds.values(), *project_sizes.SHARED_KEYS]
+    )
+    index = await project_sizes.index_bytes(session, list(tables.values()))
+
+    def vectors(target: Target) -> int:
+        return kept[kinds[target]].bytes + index[tables[target]]
+
     return (
-        found[tables[Target.FRAME]],
-        found[tables[Target.ITEM]],
-        found[tables[Target.FACE]],
-        share,
+        vectors(Target.FRAME),
+        vectors(Target.ITEM) + kept['items'].bytes,
+        vectors(Target.FACE),
+        kept['text_lines'].bytes,
     )
 
 
 async def index_stats(session: AsyncSession) -> AllIndexStatsResponse:
-    """One entry per former index: its document count and its measured size."""
+    """One entry per former index: its document count and its size from the kept counters."""
     project = current_project_id()
     async with project_tx(session, project):
         totals = await reads.stats_counts(session, project)
         by_class = await reads.item_counts_by_class(session, project)
-        frame_b, item_b, face_b, ocr_b = await _sizes(session, totals.text_lines)
+        frame_b, item_b, face_b, ocr_b = await _sizes(session, project)
     vehicles = sum(
         n for c, n in by_class.items() if category_of_name(c) is DetectionCategory.VEHICLE
     )
