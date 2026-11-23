@@ -5,6 +5,7 @@ chapter 1 interface sections 4.1 and 4.2). The routes are left out of the OpenAP
 from __future__ import annotations
 
 import re
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -36,6 +37,25 @@ class UploadedPhoto(BaseModel):
     sha256: str = Field(pattern=_SHA256.pattern)
 
 
+class CoreOptions(BaseModel):
+    """What the core ``/ingest`` routes send besides the photos: the client's ids and the request's
+    switches, exactly as the form carried them (``image_ids`` has one entry per image of the form).
+    The front fills it only for the core dialect; a call without it is a workspace upload."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    image_ids: list[str | None] = Field(default_factory=list)
+    image_paths: list[str | None] = Field(default_factory=list)
+    metadata: str | None = None
+    skip_duplicates: bool = True
+    detect_near_duplicates: bool = True
+    enable_ocr: bool = True
+    enable_detection: bool = True
+    enable_faces: bool = True
+    enable_clip: bool = True
+    defer_heavy_ops: bool = False
+
+
 class UploadedRequest(BaseModel):
     """The body of ``POST /internal/ingest/v1/uploaded`` (interface section 4.2)."""
 
@@ -45,6 +65,7 @@ class UploadedRequest(BaseModel):
     source: str = 'upload'
     run_id: str | None = None
     photos: list[UploadedPhoto] = Field(min_length=1, max_length=MAX_UPLOADED_PHOTOS)
+    options: CoreOptions | None = None
 
     @model_validator(mode='after')
     def _photos_are_this_project_in_order(self) -> UploadedRequest:
@@ -58,4 +79,43 @@ class UploadedRequest(BaseModel):
             if not photo.key.startswith(prefix):
                 msg = f'photos[{position}].key {photo.key!r} is not a landing key of project {self.project_key}'
                 raise ValueError(msg)
+        if self.options is not None and any(
+            photo.index >= len(self.options.image_ids) for photo in self.photos
+        ):
+            msg = 'options.image_ids has no entry for a photo'
+            raise ValueError(msg)
         return self
+
+
+class CoreCandidate(BaseModel):
+    """A stored photo above the near-duplicate cut."""
+
+    image_id: str
+    cosine: float
+
+
+class CorePhoto(BaseModel):
+    """What the core answer needs of one photo handed over, aligned with ``results``."""
+
+    status: Literal['success', 'duplicate', 'failed']
+    image_id: str
+    imohash: str | None = None
+    error: str | None = None
+    existing_image_id: str | None = None
+    num_detections: int = 0
+    num_faces: int = 0
+    vehicles: int = 0
+    people: int = 0
+    frame_vector: bool = False
+    ocr_texts: int | None = None
+    """Whole-photo text lines; ``None`` when the text branch did not run."""
+    ocr_text: str = ''
+    candidates: list[CoreCandidate] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+
+
+class CoreBatch(BaseModel):
+    """The core part of the answer of ``uploaded`` (only when the call carried ``options``)."""
+
+    faces_enabled: bool
+    photos: list[CorePhoto]

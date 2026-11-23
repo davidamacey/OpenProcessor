@@ -10,13 +10,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Request
 
-from src.config.project_context import current_project_key
+from src.config.project_context import current_project, current_project_key
+from src.config.projects import CORE_SLUG
 from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import RequestRejectedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep
 from src.routers.curation._common_models import CurationBatchIngestResponse, batch_response
 from src.routers.curation._project_deps import bind_path_project
-from src.schemas.curation.internal_ingest import ProjectKeyAnswer, UploadedRequest
+from src.schemas.curation.internal_ingest import CoreBatch, ProjectKeyAnswer, UploadedRequest
+from src.services import core_ingest_adapter as core
 from src.services.curation.uploaded_ingest import ingest_uploaded
 from src.services.projects.store import slug_for_key
 
@@ -48,13 +51,38 @@ async def bind_uploaded_project(request: Request, body: UploadedRequest) -> None
     await bind_path_project(request, slug)
 
 
+class UploadedAnswer(CurationBatchIngestResponse):
+    """The curation answer, plus the core part when the call carried ``options`` (core upload)."""
+
+    core: CoreBatch | None = None
+
+
 @router.post(
     '/uploaded',
     dependencies=[DISK_GUARD, Depends(bind_uploaded_project)],
-    response_model=CurationBatchIngestResponse,
+    response_model=UploadedAnswer,
 )
-async def uploaded(body: UploadedRequest, registry: RegistryDep) -> CurationBatchIngestResponse:
+async def uploaded(body: UploadedRequest, registry: RegistryDep) -> UploadedAnswer:
     """Keep the photos the front landed for one upload, ingest them and answer one result per
-    photo in index order. 503 with ``Retry-After`` when the engine or the database cannot take it."""
-    result = await ingest_uploaded(body, registry=registry)
-    return batch_response(result, [])
+    photo in index order. 503 with ``Retry-After`` when the engine or the database cannot take it.
+
+    A call with ``options`` is a core upload (the front's ``/ingest`` routes): the project must be
+    ``core``; the recipe follows the options and the answer also carries what the core wire needs."""
+    if body.options is None:
+        result = await ingest_uploaded(body, registry=registry)
+        return UploadedAnswer(**batch_response(result, []).model_dump())
+    if current_project().record.slug != CORE_SLUG:
+        raise RequestRejectedError(
+            status_code=422, detail='options belong to the core library; this project is not it'
+        )
+    recipe = core.recipe_of(body.options)
+    result = await ingest_uploaded(
+        body,
+        registry=registry,
+        recipe=recipe,
+        identifiers_of=core.client_ids(body),
+        refused=await core.refuse_taken_ids(body),
+    )
+    return UploadedAnswer(
+        **batch_response(result, []).model_dump(), core=await core.core_batch(body, result, recipe)
+    )

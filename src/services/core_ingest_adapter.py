@@ -1,0 +1,247 @@
+"""The core ``/ingest`` routes on the library: from the request's options to an ingest recipe, and
+from the ingest results back to what the core answer carries.
+
+The photos' bytes never pass through Python: the Rust front lands them and calls ``uploaded``
+(:mod:`src.routers.internal.ingest`). Here the options of that call are turned into the recipe the
+``core`` project ingests with (:func:`recipe_of`), and the stored photos are read once after the
+commit to give each its core counts, its client id and its near-duplicate candidates
+(:func:`core_batch`). The front builds the wire answer from them.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.config.faces import faces_enabled
+from src.core.exceptions import RequestRejectedError
+from src.db.queries.item_filter import FilterSql
+from src.db.repos import core_ingest_reads as reads, photos as photos_repo, vector_search
+from src.db.session import async_session_factory, project_tx
+from src.domain.core_image_id import core_image_id
+from src.domain.detection_categories import category_of
+from src.domain.processing_plan import PlanError
+from src.domain.wire_ids import to_uuid
+from src.schemas.curation.internal_ingest import CoreBatch, CoreCandidate, CorePhoto
+from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.ingest_models import IngestResult
+from src.services.curation.ingest_recipe import CoreFlags, IngestRecipe, core_recipe
+from src.services.library.search import frame_space
+from src.services.near_duplicates import profiles
+from src.services.vector_index.search import search_space
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.embedding_spaces import ResolvedSpace
+    from src.schemas.curation.internal_ingest import CoreOptions, UploadedRequest
+    from src.services.curation.ingest_models import BatchIngestResult
+
+#: Neighbours read per photo; a request lists at most this many candidates.
+CANDIDATE_K = 10
+_NOT_STORED = (
+    '{what} is not stored by the core library; send the photo without it '
+    '(the client id goes in image_id)'
+)
+
+
+def _refusal(code: str, detail: str) -> RequestRejectedError:
+    return RequestRejectedError(status_code=422, detail={'code': code, 'detail': detail})
+
+
+def recipe_of(options: CoreOptions) -> IngestRecipe:
+    """The recipe a core request ingests with.
+
+    Raises:
+        RequestRejectedError: 422 for a field the library has no place for (``metadata``,
+            ``image_path``), for ``skip_duplicates=false`` (a photo is stored once per content: erase
+            it first to send it again), and for a request with every switch off.
+    """
+    if options.metadata:
+        raise _refusal('core_field_not_stored', _NOT_STORED.format(what='metadata'))
+    if any(options.image_paths):
+        raise _refusal('core_field_not_stored', _NOT_STORED.format(what='image_path'))
+    if not options.skip_duplicates:
+        raise _refusal(
+            'core_duplicates_not_reingested',
+            'skip_duplicates=false is not supported: a photo is stored once per content; '
+            'erase it first (DELETE /query/image/{image_id}) to send it again',
+        )
+    flags = CoreFlags(
+        detection=options.enable_detection,
+        clip=options.enable_clip,
+        faces=options.enable_faces,
+        ocr=options.enable_ocr,
+        near_duplicates=options.detect_near_duplicates and not options.defer_heavy_ops,
+    )
+    try:
+        return core_recipe(flags)
+    except PlanError as exc:
+        raise _refusal('plan_empty', f'every enable_* switch is off: {exc}') from exc
+
+
+def client_ids(request: UploadedRequest) -> list[str | None]:
+    """The client's id of each photo (``None``: the photo is named by its content)."""
+    assert request.options is not None
+    return [(request.options.image_ids[p.index] or None) for p in request.photos]
+
+
+ERROR_KIND_ID_TAKEN = 'image_id_taken'
+
+
+async def refuse_taken_ids(request: UploadedRequest) -> dict[int, IngestResult]:
+    """The photos whose client id already names other bytes in the library, by position: a client
+    id names one photo, so a different photo may not take it."""
+    ids = client_ids(request)
+    wanted = sorted({cid for cid in ids if cid})
+    if not wanted:
+        return {}
+    project = await bound_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        held = await photos_repo.known_source_identifiers(session, project, wanted)
+        by_content = await photos_repo.photos_by_sha256(
+            session, project, [bytes.fromhex(p.sha256) for p in request.photos]
+        )
+    refused: dict[int, IngestResult] = {}
+    for position, (photo, cid) in enumerate(zip(request.photos, ids, strict=True)):
+        owner = held.get(cid) if cid else None
+        same = by_content.get(bytes.fromhex(photo.sha256))
+        if owner is not None and (same is None or same[1] != owner):
+            refused[position] = IngestResult(
+                status='failed',
+                image_path=photo.identifier,
+                imohash=photo.imohash,
+                error=f'image_id {cid!r} already holds other bytes',
+                error_kind=ERROR_KIND_ID_TAKEN,
+                source_identifier=cid,
+            )
+    return refused
+
+
+def _counts(classes: dict[str | None, int]) -> tuple[int, int, int]:
+    total = sum(classes.values())
+    vehicles = sum(n for name, n in classes.items() if category_of(name) == 'vehicle')
+    people = sum(n for name, n in classes.items() if category_of(name) == 'person')
+    return total, vehicles, people
+
+
+async def _candidates(
+    session: AsyncSession,
+    project: uuid.UUID,
+    space: ResolvedSpace,
+    keys: list[int],
+) -> dict[int, list[tuple[int, float]]]:
+    """Per new photo, the photos at or above the project's image dedup cut (closest first)."""
+    cut = (await profiles.active_profile(session, project)).body.image.dedup_cosine
+    found: dict[int, list[tuple[int, float]]] = {}
+    where = FilterSql('s.trashed_at IS NULL', {})
+    for key in keys:
+        vector = await vector_search.stored_vector(session, space.vector_table, key)
+        if vector is None:
+            continue
+        hits = await search_space(
+            session, project, space, vector, where, depth=CANDIDATE_K, excluded_key=key,
+            count_missing=False,
+        )  # fmt: skip
+        near = [(h.item_key, h.score) for h in hits.hits if h.score >= cut]
+        if near:
+            found[key] = near
+    return found
+
+
+def _photo(
+    result: IngestResult,
+    client_id: str | None,
+    fallback: str,
+    names: dict[str, reads.PhotoName],
+    stats: _Stats,
+) -> CorePhoto:
+    stored = names.get(result.image_id)
+    if result.status == 'failed':
+        return CorePhoto(
+            status='failed',
+            image_id=client_id or fallback,
+            error=result.error or 'Unknown error',
+        )
+    if result.status == 'duplicate':
+        return CorePhoto(
+            status='duplicate',
+            image_id=client_id or result.image_id,
+            imohash=result.imohash,
+            existing_image_id=core_image_id(
+                stored.source_identifier if stored else None, result.image_id
+            ),
+        )
+    key = stored.photo_key if stored else -1
+    total, vehicles, people = _counts(stats.classes.get(key, {}))
+    texts = stats.texts.get(key)
+    return CorePhoto(
+        status='success',
+        image_id=client_id or result.image_id,
+        imohash=result.imohash,
+        num_detections=total,
+        num_faces=stats.faces.get(key, 0),
+        vehicles=vehicles,
+        people=people,
+        frame_vector=stats.frame_vectors,
+        ocr_texts=(texts[0] if texts else 0) if stats.ocr_ran else None,
+        ocr_text=texts[1] if texts else '',
+        candidates=[
+            CoreCandidate(image_id=core_image_id(n.source_identifier, n.image_id), cosine=score)
+            for n, score in stats.near.get(key, [])
+        ],
+        errors=[f'{e.model}: {e.error}' for e in result.detector_errors],
+    )
+
+
+class _Stats:
+    """What the stored photos of one request hold, read once."""
+
+    def __init__(self, recipe: IngestRecipe) -> None:
+        self.classes: dict[int, dict[str | None, int]] = {}
+        self.faces: dict[int, int] = {}
+        self.texts: dict[int, tuple[int, str]] = {}
+        self.near: dict[int, list[tuple[reads.PhotoName, float]]] = {}
+        self.frame_vectors = recipe.runs('embed_frame', default=True)
+        self.ocr_ran = recipe.runs('ocr', default=True)
+
+
+async def core_batch(
+    request: UploadedRequest, batch: BatchIngestResult, recipe: IngestRecipe
+) -> CoreBatch:
+    """The core part of the answer for ``batch`` (one entry per photo of ``request``, in order)."""
+    ids = client_ids(request)
+    project = await bound_project_id()
+    wants_near = recipe.runs('near_duplicates', default=False)
+    space = await frame_space() if wants_near else None  # before the session opens
+    stats = _Stats(recipe)
+    stored_ids = [to_uuid(r.image_id) for r in batch.results if r.status != 'failed' and r.image_id]
+    names: dict[str, reads.PhotoName] = {}
+    async with async_session_factory()() as session, project_tx(session, project):
+        if stored_ids:
+            names = await reads.photo_names_by_image_id(session, project, stored_ids)
+        new_keys = [
+            names[r.image_id].photo_key
+            for r in batch.results
+            if r.status == 'success' and r.image_id in names
+        ]
+        if new_keys:
+            stats.classes = await reads.item_class_counts(session, project, new_keys)
+            stats.faces = await reads.face_counts(session, project, new_keys)
+            stats.texts = await reads.whole_photo_text(session, project, new_keys)
+        if space is not None and new_keys:
+            near = await _candidates(session, project, space, new_keys)
+            neighbours = await reads.photo_names_by_key(
+                session, project, sorted({k for hits in near.values() for k, _ in hits})
+            )
+            stats.near = {
+                key: [(neighbours[k], score) for k, score in hits if k in neighbours]
+                for key, hits in near.items()
+            }
+    photos = [
+        _photo(result, ids[i], request.photos[i].identifier, names, stats)
+        for i, result in enumerate(batch.results)
+    ]
+    return CoreBatch(faces_enabled=faces_enabled(), photos=photos)
