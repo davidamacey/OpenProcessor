@@ -6,8 +6,8 @@ groups of three faces or more are persons, up to ten reference faces each, and e
 by its best cosine to a person's reference faces (0.45 assigns, 0.30 asks).
 
 A person's decisions are read first and win: a confirmed face anchors its person; a face of a
-person a person named, or that persons were merged into, anchors it too; a live ``face_rejected``
-refuses a person for good; merge chains are followed to their live end; a person whose forget is
+person a person named, merged into or rejected a face from anchors it too; a live
+``face_rejected`` refuses a person for good; merge chains are followed to their live end; a person whose forget is
 running is left alone (its faces are not touched and it gets no new face). ``face_state`` is
 written only by GF's :func:`~src.db.repos.gallery_state.store_face_states`, which folds the
 claims over the edges, so a person's confirm or reject beats every edge written here.
@@ -48,7 +48,7 @@ from src.services.jobs.bound import bound_job_project
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -180,6 +180,32 @@ async def refusals(
     return out
 
 
+def place_decisions(
+    people: Sequence[repo.FacePerson],
+    merged: Mapping[int, int],
+    anchored_persons: Collection[int],
+    refused: Mapping[int, Collection[int]],
+    skip: Collection[int],
+) -> tuple[dict[int, int], dict[int, int]]:
+    """Each face's previous person and anchor (``face key -> person``, at chain ends), faces in
+    ``skip`` left out. A face anchors its person when it is confirmed, or assigned to a person a
+    person acted on: named, merged into, or refused a face of (a reject, a split's reject: ruling
+    22 Nov). So a run never undoes a split: the rest of the old person holds it and the merge
+    keeps it apart from the faces split off."""
+    acted = set(anchored_persons) | {p for persons in refused.values() for p in persons}
+    previous: dict[int, int] = {}
+    anchors: dict[int, int] = {}
+    for fp in people:
+        if fp.face_key in skip:
+            continue
+        person = rules.chain_end(fp.person_key, merged)
+        if fp.state in repo.OWNING:
+            previous[fp.face_key] = person
+        if fp.state == 'confirmed' or (fp.state == 'assigned' and person in acted):
+            anchors[fp.face_key] = person
+    return previous, anchors
+
+
 async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decisions) -> World:
     """The faces, vectors and decisions of one run, in the caller's (short) transaction. Faces of a
     person under a running forget are left out: nothing about them changes."""
@@ -190,22 +216,17 @@ async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decis
     faces = [f for f in await repo.project_faces(session, project) if f.face_key not in frozen]
     vectors = await face_vectors(session, project, [f.face_key for f in faces])
     faces = [f for f in faces if f.face_key in vectors]
-    world = World(
+    refused = await refusals(session, faces, decisions.merged)
+    previous, anchors = place_decisions(
+        people, decisions.merged, decisions.anchored_persons, refused, frozen
+    )
+    return World(
         faces,
         np.stack([vectors[f.face_key] for f in faces]) if faces else np.zeros((0, 1), np.float32),
+        anchors,
+        previous,
+        refused,
     )
-    for fp in people:
-        if fp.face_key not in end or fp.face_key in frozen:
-            continue
-        person = end[fp.face_key]
-        if fp.state in repo.OWNING:
-            world.previous[fp.face_key] = person
-        if fp.state == 'confirmed' or (
-            fp.state == 'assigned' and person in decisions.anchored_persons
-        ):
-            world.anchors[fp.face_key] = person
-    world.refused = await refusals(session, faces, decisions.merged)
-    return world
 
 
 def _person_groups(

@@ -18,7 +18,14 @@ from db._library_people_seed import PeopleWorld, look, new_people_world, put_fac
 
 from src.db.repos import person_faces as repo
 from src.domain import person_identity as rules
-from src.services.face_identity.grouping import Plan, World, plan_people, read_decisions, read_world
+from src.services.face_identity.grouping import (
+    Plan,
+    World,
+    place_decisions,
+    plan_people,
+    read_decisions,
+    read_world,
+)
 
 
 DIM = 32
@@ -215,20 +222,21 @@ def test_a_split_of_a_named_person_holds_on_the_next_run() -> None:
 
 
 def test_a_split_off_an_unnamed_person_holds_its_reject_and_its_confirm() -> None:
+    # the person split faces s off machine person 900 into 502: a person that holds a live reject
+    # counts as anchored (ruling 22 Nov), so the rest stays 900 and never joins 502
     faces = Faces()
     rest = faces.look(0, [10, 11, 12])
     split = faces.look(0, [20, 21, 22])
-    plan = plan_people(
-        faces.world(
-            anchors=dict.fromkeys(split, 502),
-            previous=dict.fromkeys(rest, 900) | dict.fromkeys(split, 502),
-            refused={key: {900} for key in split},
-        ),
-        set(),
-    )
+    refused = {key: {900} for key in split}
+    people = [repo.FacePerson(k, 900, 'assigned') for k in rest]
+    people += [repo.FacePerson(k, 502, 'confirmed') for k in split]
+    previous, anchors = place_decisions(people, {}, set(), refused, set())
+    plan = plan_people(faces.world(previous=previous, anchors=anchors, refused=refused), set())
+    for face in rest:
+        assert _person_of(plan, face) == 900
     for face in split:
-        assert _person_of(plan, face) == 502
         assert 900 not in _edges_of(plan, face)
+        assert _person_of(plan, face) in {502, None}  # its own claim places a confirmed face
 
 
 @pytest.mark.parametrize('named', [True, False])
@@ -345,3 +353,18 @@ def test_a_refusal_is_read_at_the_end_of_the_persons_merge_chain(
     w.merge(old, end)
     _decisions, world = w.run(lambda s: _decisions_and_world(w, s))
     assert world.refused == {face: {end}}
+
+
+@pytest.mark.db
+def test_a_machine_person_a_face_was_rejected_from_anchors_its_other_faces(
+    people_world: PeopleWorld,
+) -> None:
+    w = people_world
+    machine, other = w.person(), w.person()
+    rest, split = put_faces(w, [(look(0), 1), (look(0), 2)])
+    w.assign(rest, machine)
+    w.assign(split, machine)
+    w.reject(split, machine)
+    w.claim(split, other, 'face_confirmed')
+    _decisions, world = w.run(lambda s: _decisions_and_world(w, s))
+    assert world.anchors == {rest: machine, split: other}
