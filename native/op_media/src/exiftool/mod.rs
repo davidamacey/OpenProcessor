@@ -19,15 +19,21 @@ mod settings;
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 use tokio::sync::{Semaphore, TryAcquireError};
 use tokio::time::timeout;
 
-use child::{Child, ChildError};
+use child::{Child, ChildError, MAX_OUTPUT};
 pub use settings::{
     BIN_KEY, ExifToolSettings, MAX_WAITING_KEY, POOL_SIZE_KEY, QUEUE_WAIT_KEY, READ_TIMEOUT_KEY,
+    TRACKS_POOL_SIZE_KEY, TRACKS_TIMEOUT_BASE_KEY, TRACKS_TIMEOUT_PER_GB_KEY, TracksSettings,
 };
+
+/// The most one embedded-document read (`-ee3`) may print: a long action-camera clip has tens of
+/// thousands of timed fixes, each a few hundred bytes of JSON.
+pub const EMBEDDED_MAX_OUTPUT: usize = 256 * 1024 * 1024;
 
 /// The tags of one file as ExifTool printed them (`-j -G1 -n`), the first row of its answer.
 pub type Tags = Map<String, Value>;
@@ -156,6 +162,56 @@ impl ExifToolPool {
     /// See [`ExifToolError`].
     pub async fn read(&self, path: &Path, tags: &[&str]) -> Result<Tags, ExifToolError> {
         let request = request_lines(path, tags)?;
+        self.run(&request, self.settings.read_timeout, MAX_OUTPUT)
+            .await
+    }
+
+    /// Read `tags` of the file at `path` like [`ExifToolPool::read`], but within `bound` instead
+    /// of `OP_EXIFTOOL_READ_TIMEOUT_S`, and with `-u` and `-b`: a tag ExifTool does not decode (for
+    /// example the `hvcC` and `esds` boxes of a video track) is answered as `base64:<bytes>`, so
+    /// the caller can read its bytes.
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolError`].
+    pub async fn read_binary(
+        &self,
+        path: &Path,
+        tags: &[&str],
+        bound: Duration,
+    ) -> Result<Tags, ExifToolError> {
+        let request = request_lines_binary(path, tags)?;
+        self.run(&request, bound, MAX_OUTPUT).await
+    }
+
+    /// Read the timed metadata of the video at `path` (`-ee3`, the documented way to extract
+    /// embedded documents, <https://exiftool.org/exiftool_pod.html#ee-NUM>): `tags` of every
+    /// embedded document, within `bound`, with no `-fast`.
+    ///
+    /// The keys are `Doc<n>:<tag>` for the n-th embedded document (a metadata sample), and
+    /// `Doc<n>:Copy<m>:<tag>` where one sample holds several values of a tag (`-a` allows the
+    /// duplicates and group family 4 numbers them: a GoPro sample holds about 18 fixes). The
+    /// answer may be up to [`EMBEDDED_MAX_OUTPUT`] bytes.
+    ///
+    /// # Errors
+    ///
+    /// See [`ExifToolError`].
+    pub async fn read_embedded(
+        &self,
+        path: &Path,
+        tags: &[&str],
+        bound: Duration,
+    ) -> Result<Tags, ExifToolError> {
+        let request = request_lines_embedded(path, tags)?;
+        self.run(&request, bound, EMBEDDED_MAX_OUTPUT).await
+    }
+
+    async fn run(
+        &self,
+        request: &[Vec<u8>],
+        bound: Duration,
+        max_output: usize,
+    ) -> Result<Tags, ExifToolError> {
         let lines: Vec<&[u8]> = request.iter().map(Vec::as_slice).collect();
         let _admitted = self.admission.try_acquire().map_err(|e| match e {
             TryAcquireError::NoPermits => ExifToolError::Busy(Busy::QueueFull),
@@ -169,7 +225,7 @@ impl ExifToolPool {
         let mut last = ExifToolError::Failed;
         for _ in 0..2 {
             let mut child = self.checkout().await?;
-            match child.execute(&lines, self.settings.read_timeout).await {
+            match child.execute(&lines, bound, max_output).await {
                 Ok(answer) => match parse_answer(&answer) {
                     Ok(tags) => {
                         self.give_back(child).await;
@@ -250,20 +306,44 @@ fn is_quicktime(path: &Path) -> bool {
     })
 }
 
-/// The lines of one read.
-fn request_lines(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+/// The path as a request argument, or [`ExifToolError::InvalidPath`].
+fn path_argument(path: &Path) -> Result<&[u8], ExifToolError> {
     let bytes = path.as_os_str().as_bytes();
     let unsafe_start = matches!(bytes.first(), Some(b'-' | b'#'));
     if bytes.is_empty() || unsafe_start || bytes.iter().any(|b| matches!(b, b'\n' | b'\r' | 0)) {
         return Err(ExifToolError::InvalidPath);
     }
-    let mut lines: Vec<Vec<u8>> = vec![b"-j".to_vec(), b"-G1".to_vec()];
-    if !is_quicktime(path) {
-        lines.push(b"-fast".to_vec());
-    }
+    Ok(bytes)
+}
+
+/// A request: `options`, one `-<tag>` per tag and the path.
+fn request(path: &Path, options: &[&str], tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    let bytes = path_argument(path)?;
+    let mut lines: Vec<Vec<u8>> = options.iter().map(|o| o.as_bytes().to_vec()).collect();
     lines.extend(tags.iter().map(|tag| format!("-{tag}").into_bytes()));
     lines.push(bytes.to_vec());
     Ok(lines)
+}
+
+/// The lines of one read.
+fn request_lines(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    let options: &[&str] = if is_quicktime(path) {
+        &["-j", "-G1"]
+    } else {
+        &["-j", "-G1", "-fast"]
+    };
+    request(path, options, tags)
+}
+
+/// The lines of [`ExifToolPool::read_binary`]: a QuickTime container, so no `-fast`.
+fn request_lines_binary(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    request(path, &["-j", "-G1", "-u", "-b"], tags)
+}
+
+/// The lines of [`ExifToolPool::read_embedded`]: `-ee3` extracts the timed documents, `-a` keeps
+/// every value of a tag, `-G3:4` names each key by document and by copy.
+fn request_lines_embedded(path: &Path, tags: &[&str]) -> Result<Vec<Vec<u8>>, ExifToolError> {
+    request(path, &["-j", "-G3:4", "-a", "-ee3"], tags)
 }
 
 /// The first object of ExifTool's JSON list.

@@ -22,13 +22,17 @@ if TYPE_CHECKING:
 # OpenSearch accesses and files, so it cannot see them. Their isolation is row-level security,
 # proven in the database tier (tests/db/test_row_level_security.py, tests/config_store/). The
 # embedding space routes (spaces, build, promote, retire, re-index runs) are proven per route in
-# tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404).
+# tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404). The library's
+# track and video routes are proven in tests/library/test_tracks_routes.py: another project's track is
+# a 404 and another project's rows are in no list.
 POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/cluster_profiles',
     '/assist_loop_presets',
     '/near_dup_profiles',
     '/embedding',
     '/location_policy',
+    '/library/tracks',
+    '/library/videos',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

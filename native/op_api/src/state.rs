@@ -4,7 +4,7 @@ use std::error::Error;
 use std::fmt;
 use std::sync::Arc;
 
-use op_media::exiftool::{ExifToolError, ExifToolPool};
+use op_media::exiftool::{ExifToolError, ExifToolPool, TracksSettings};
 use op_storage::derived::Derived;
 use op_storage::durable::{Backend, Durable, STORAGE_URL_KEY};
 use op_storage::error::StorageError;
@@ -79,6 +79,11 @@ pub struct AppState {
     pub roots: Arc<LocalRoots>,
     /// The ExifTool processes of this front process.
     pub exiftool: Arc<ExifToolPool>,
+    /// The ExifTool processes of the `tracks` call: their own, so a long embedded-track read never
+    /// takes a capture process.
+    pub tracks_pool: Arc<ExifToolPool>,
+    /// The bound of a `tracks` read.
+    pub tracks: TracksSettings,
     /// One permit per item of an internal call that may be in work at once.
     pub blocking: Arc<Semaphore>,
     /// The number of permits of [`AppState::blocking`].
@@ -119,6 +124,9 @@ impl AppState {
         let exiftool = ExifToolPool::start(settings.exiftool.clone())
             .await
             .map_err(BuildError::ExifTool)?;
+        let tracks_pool = ExifToolPool::start(settings.tracks.pool.clone())
+            .await
+            .map_err(BuildError::ExifTool)?;
         let metrics = Arc::new(Metrics::new());
         let forwarder = Forwarder::new(
             settings.upstream.clone(),
@@ -130,6 +138,8 @@ impl AppState {
             forwarder,
             roots: Arc::new(settings.roots.clone()),
             exiftool: Arc::new(exiftool),
+            tracks_pool: Arc::new(tracks_pool),
+            tracks: settings.tracks.clone(),
             blocking: Arc::new(Semaphore::new(settings.photo_path_blocking)),
             blocking_limit: settings.photo_path_blocking,
             durable,

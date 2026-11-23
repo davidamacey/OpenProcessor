@@ -18,7 +18,7 @@ use http::Uri;
 use http::uri::{Authority, Scheme};
 use op_config::{Env, EnvError};
 use op_ingest::settings::{SettingsError as UploadSettingsError, UploadSettings};
-use op_media::exiftool::ExifToolSettings;
+use op_media::exiftool::{ExifToolSettings, TracksSettings};
 use op_storage::durable::{S3_ALLOW_HTTP_KEY, S3_ENDPOINT_KEY, STORAGE_URL_KEY, local_store_dir};
 use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
@@ -155,6 +155,8 @@ pub struct ApiSettings {
     pub storage_env: Env,
     /// The ExifTool pool.
     pub exiftool: ExifToolSettings,
+    /// The second ExifTool pool, of the `tracks` call, and its bound.
+    pub tracks: TracksSettings,
     /// The upload limits.
     pub upload: UploadSettings,
     /// Internal photo-path items worked on at once.
@@ -209,6 +211,7 @@ impl ApiSettings {
             roots: LocalRoots::from_env(env)?,
             storage_env,
             exiftool: ExifToolSettings::from_env(env)?,
+            tracks: TracksSettings::from_env(env)?,
             upload: UploadSettings::from_env(env)?,
             photo_path_blocking: count(env, PHOTO_PATH_BLOCKING, default_blocking())?,
             py_call: PyCallSettings::from_env(env)?,

@@ -3730,6 +3730,24 @@
         "title": "Body_upload_dataset_curation_projects__project__datasets_uploads_post",
         "type": "object"
       },
+      "Body_upload_gpx_route_curation_projects__project__library_tracks_gpx_post": {
+        "properties": {
+          "files": {
+            "description": "GPX files, each at most 20971520 bytes; at most 20 files.",
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_upload_gpx_route_curation_projects__project__library_tracks_gpx_post",
+        "type": "object"
+      },
       "BoxPatchRequest": {
         "additionalProperties": false,
         "description": "Body for ``PATCH /crops/{crop_id}/regions/{box_id}``.",
@@ -26242,6 +26260,43 @@
         "title": "PerClassRow",
         "type": "object"
       },
+      "PhotoAlong": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lat": 38.72,
+            "lon": -9.14,
+            "taken_utc": "2019-06-14T09:12:00Z"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "taken_utc": {
+            "title": "Taken Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "taken_utc",
+          "lat",
+          "lon"
+        ],
+        "title": "PhotoAlong",
+        "type": "object"
+      },
       "PipelinePauseState": {
         "properties": {
           "paused": {
@@ -40589,6 +40644,428 @@
         "title": "TextReaderModeEntry",
         "type": "object"
       },
+      "Track": {
+        "additionalProperties": false,
+        "description": "``GET {L}/tracks/{track_id}``: the card, its line, one page of points and the photos along it.",
+        "examples": [
+          {
+            "bbox": [
+              -9.2,
+              38.7,
+              -9.1,
+              38.8
+            ],
+            "device": "Garmin",
+            "end_utc": "2019-06-14T17:30:00Z",
+            "file_name": "lisbon.gpx",
+            "line": {
+              "coordinates": [
+                [
+                  -9.14,
+                  38.72
+                ],
+                [
+                  -9.13,
+                  38.73
+                ]
+              ],
+              "type": "LineString"
+            },
+            "n_points": 2400,
+            "photos_along": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "lat": 38.72,
+                "lon": -9.14,
+                "taken_utc": "2019-06-14T09:12:00Z"
+              }
+            ],
+            "points": [
+              {
+                "alt_m": 20.0,
+                "lat": 38.72,
+                "lon": -9.14,
+                "speed_mps": 1.4,
+                "t_utc": "2019-06-14T08:00:05Z"
+              }
+            ],
+            "source_kind": "gpx",
+            "start_utc": "2019-06-14T08:00:00Z",
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+          }
+        ],
+        "properties": {
+          "bbox": {
+            "description": "West, south, east, north.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "type": "array"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "end_utc": {
+            "title": "End Utc",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/TrackLine"
+          },
+          "n_points": {
+            "title": "N Points",
+            "type": "integer"
+          },
+          "next_points_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Points Cursor"
+          },
+          "photos_along": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoAlong"
+            },
+            "title": "Photos Along",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrackPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "source_kind": {
+            "description": "Where the track came from: a GPX file, a video, ...",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "start_utc": {
+            "title": "Start Utc",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Video Id"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_kind",
+          "device",
+          "file_name",
+          "start_utc",
+          "end_utc",
+          "n_points",
+          "bbox",
+          "video_id",
+          "line",
+          "points",
+          "next_points_cursor",
+          "photos_along"
+        ],
+        "title": "Track",
+        "type": "object"
+      },
+      "TrackCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "bbox": [
+              -9.2,
+              38.7,
+              -9.1,
+              38.8
+            ],
+            "device": "Garmin",
+            "end_utc": "2019-06-14T17:30:00Z",
+            "file_name": "lisbon.gpx",
+            "n_points": 2400,
+            "source_kind": "gpx",
+            "start_utc": "2019-06-14T08:00:00Z",
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+          }
+        ],
+        "properties": {
+          "bbox": {
+            "description": "West, south, east, north.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "type": "array"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "end_utc": {
+            "title": "End Utc",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "n_points": {
+            "title": "N Points",
+            "type": "integer"
+          },
+          "source_kind": {
+            "description": "Where the track came from: a GPX file, a video, ...",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "start_utc": {
+            "title": "Start Utc",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          },
+          "video_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The video this track was read from; null for a GPX track.",
+            "title": "Video Id"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_kind",
+          "device",
+          "file_name",
+          "start_utc",
+          "end_utc",
+          "n_points",
+          "bbox",
+          "video_id"
+        ],
+        "title": "TrackCard",
+        "type": "object"
+      },
+      "TrackLine": {
+        "additionalProperties": false,
+        "description": "GeoJSON LineString of the simplified track; positions are ``[lon, lat]``.",
+        "examples": [
+          {
+            "coordinates": [
+              [
+                -9.14,
+                38.72
+              ],
+              [
+                -9.13,
+                38.73
+              ]
+            ],
+            "type": "LineString"
+          }
+        ],
+        "properties": {
+          "coordinates": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "const": "LineString",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "TrackLine",
+        "type": "object"
+      },
+      "TrackPoint": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt_m": 20.0,
+            "lat": 38.72,
+            "lon": -9.14,
+            "speed_mps": 1.4,
+            "t_utc": "2019-06-14T08:00:05Z"
+          }
+        ],
+        "properties": {
+          "alt_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt M"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "speed_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Mps"
+          },
+          "t_utc": {
+            "title": "T Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t_utc",
+          "lat",
+          "lon",
+          "alt_m",
+          "speed_mps"
+        ],
+        "title": "TrackPoint",
+        "type": "object"
+      },
+      "Tracks": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "tracks": [
+              {
+                "bbox": [
+                  -9.2,
+                  38.7,
+                  -9.1,
+                  38.8
+                ],
+                "device": "Garmin",
+                "end_utc": "2019-06-14T17:30:00Z",
+                "file_name": "lisbon.gpx",
+                "n_points": 2400,
+                "source_kind": "gpx",
+                "start_utc": "2019-06-14T08:00:00Z",
+                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackCard"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "tracks"
+        ],
+        "title": "Tracks",
+        "type": "object"
+      },
       "TrainCampaignSpec": {
         "additionalProperties": false,
         "description": "Payload for ``POST /curation/train/start_campaign``.",
@@ -42138,6 +42615,143 @@
           }
         },
         "title": "VerifyResult",
+        "type": "object"
+      },
+      "VideoRow": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "codec": "hevc",
+            "duration_s": 12.4,
+            "file_name": "IMG_0100.MOV",
+            "has_track": false,
+            "taken_local": "2019-06-14T18:30:00",
+            "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "has_track": {
+            "title": "Has Track",
+            "type": "boolean"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "file_name",
+          "taken_local",
+          "duration_s",
+          "codec",
+          "has_track"
+        ],
+        "title": "VideoRow",
+        "type": "object"
+      },
+      "Videos": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "videos": [
+              {
+                "codec": "hevc",
+                "duration_s": 12.4,
+                "file_name": "IMG_0100.MOV",
+                "has_track": false,
+                "taken_local": "2019-06-14T18:30:00",
+                "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/VideoRow"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "videos"
+        ],
+        "title": "Videos",
         "type": "object"
       },
       "VizProjectionCancelResponse": {
@@ -61743,6 +62357,327 @@
         "summary": "Undo Op",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/tracks": {
+      "get": {
+        "description": "The tracks of the library in a time range, newest first, as cards.",
+        "operationId": "list_tracks_route_curation_projects__project__library_tracks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "UTC date or date-time.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC date or date-time.",
+              "title": "From"
+            }
+          },
+          {
+            "description": "UTC date or date-time.",
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "UTC date or date-time.",
+              "title": "To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tracks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Tracks Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/tracks/gpx": {
+      "post": {
+        "description": "Store the segments of uploaded GPX files as tracks, under the project's location policy. The\nfiles themselves are not kept.",
+        "operationId": "upload_gpx_route_curation_projects__project__library_tracks_gpx_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_gpx_route_curation_projects__project__library_tracks_gpx_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Tracks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Gpx Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/tracks/{track_id}": {
+      "get": {
+        "description": "One track: its card, its line, a page of points and the photos taken along it.",
+        "operationId": "get_track_route_curation_projects__project__library_tracks__track_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "title": "Track Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_points_cursor` of the page before.",
+            "in": "query",
+            "name": "points_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_points_cursor` of the page before.",
+              "title": "Points Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 500,
+              "maximum": 2000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Track"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Track Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/videos": {
+      "get": {
+        "description": "The videos the source scan found, newest scan first.",
+        "operationId": "list_videos_route_curation_projects__project__library_videos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Videos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Videos Route",
+        "tags": [
+          "Curation",
+          "Library tracks"
         ]
       }
     },

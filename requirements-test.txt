@@ -114,6 +114,7 @@ umap-learn==0.5.12
 hdbscan==0.8.44
 joblib==1.6.0
 imohash==1.1.0
+gpxpy==1.6.2
 pyexiftool==0.5.6
 onnxruntime==1.30.0
 pycocotools==2.0.11

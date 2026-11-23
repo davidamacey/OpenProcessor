@@ -1,0 +1,384 @@
+"""Storing GPS tracks under the project's location policy, and how a track is named on the wire.
+
+A track is one segment of a file (a video's embedded track, a GPX ``trkseg``). ``drop`` stores no
+point, so no row (the table has no ``drop`` value): only the file's ``has_track`` says there was one. ``store_coarse`` stores one point
+per 30 seconds, rounded (:func:`~src.domain.gps_track.apply_track_policy`). Points are numbered from 0
+in time order once the policy has chosen them, so a row's ``n_points - 1`` is its last ``seq``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+from dataclasses import replace
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any, Final
+
+from src.core.upload_limits import GPX_MAX_BYTES
+from src.db.repos.library_track_reads import (
+    TRACK_SORT,
+    VIDEO_SORT,
+    cards_by_keys,
+    photos_along,
+    points_page,
+    track_by_id,
+    track_total,
+    tracks_page,
+    video_total,
+    videos_page,
+)
+from src.db.repos.library_tracks import (
+    NewPoint,
+    NewTrack,
+    delete_all_tracks,
+    delete_file_segments,
+    delete_tracks,
+    insert_track,
+    points_of,
+    replace_points,
+    tracks_to_coarsen,
+)
+from src.db.repos.library_videos import delete_embedded_tracks
+from src.db.session import project_tx
+from src.domain.gps_track import TrackFix, apply_track_policy, parse_gpx, summarise
+from src.domain.list_totals import Total
+from src.schemas.curation.library_metadata import (
+    PhotoAlong,
+    Track,
+    TrackCard,
+    TrackLine,
+    TrackPoint,
+    Tracks,
+    VideoRow,
+    Videos,
+)
+from src.services.curation.list_cursor import (
+    cursor_carry,
+    decode_cursor,
+    decode_cursor_state,
+    encode_cursor,
+    split_rows,
+)
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.schemas.curation.library_metadata import TrackQuery, TracksQuery
+    from src.schemas.curation.library_organise import PageQuery
+
+
+COARSEN_PAGE: Final = 20
+
+
+def _point(fix: TrackFix) -> NewPoint:
+    return NewPoint(
+        fix.t_utc, fix.lat, fix.lon, fix.alt_m, fix.speed_mps, fix.heading_deg, fix.t_media_s
+    )
+
+
+def _track_row(segment: Sequence[TrackFix], policy: str) -> NewTrack:
+    """The row of a segment: span, count, box and line from :func:`summarise`; the file's own columns
+    are set by the caller that knows them."""
+    summary = summarise(segment)
+    return NewTrack(
+        source_kind='',
+        video_key=None,
+        file_name='',
+        device=None,
+        start_utc=summary.start_utc,
+        end_utc=summary.end_utc,
+        n_points=summary.n_points,
+        bbox=summary.bbox,
+        simplified=summary.simplified,
+        policy_applied=policy,
+    )
+
+
+def kept_segments(segments: Sequence[Sequence[TrackFix]], policy: str) -> list[list[TrackFix]]:
+    """The segments the policy lets the project keep, an emptied one left out."""
+    kept = [apply_track_policy(segment, policy) for segment in segments]
+    return [segment for segment in kept if segment]
+
+
+async def store_segments(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    source_kind: str,
+    video_key: int | None,
+    file_name: str,
+    device: str | None,
+    segments: Sequence[Sequence[TrackFix]],
+    policy: str,
+) -> list[int]:
+    """Replace what an earlier read of this file stored by ``segments`` under ``policy``; the keys of
+    the rows written. A video's earlier tracks are those of its ``video_key``; a GPX file's are the segments
+    of the same file name and start."""
+    kept = kept_segments(segments, policy)
+    if source_kind == 'video_embedded':
+        if video_key is None:
+            msg = 'an embedded track belongs to a video'
+            raise ValueError(msg)
+        await delete_embedded_tracks(session, video_key)
+    else:
+        await delete_file_segments(
+            session,
+            project_id,
+            source_kind=source_kind,
+            file_name=file_name,
+            start_utcs=[segment[0].t_utc for segment in kept],
+        )
+    keys: list[int] = []
+    for segment in kept:
+        row = _track_row(segment, policy)
+        row = replace(
+            row, source_kind=source_kind, video_key=video_key, file_name=file_name, device=device
+        )
+        keys.append(await insert_track(session, project_id, row, [_point(f) for f in segment]))
+    return keys
+
+
+async def coarsen_stored_tracks(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Bring every track stored in full within ``store_coarse``: one point per 30 seconds, rounded, no
+    altitude, speed or heading; the points are numbered again from 0 and the row's count, span, box and
+    line follow, in this transaction. A track the policy leaves with no point is removed. A track
+    already coarse is not touched, so a second run changes nothing. Returns the tracks changed."""
+    changed = 0
+    after: tuple[dt.datetime, int] | None = None
+    while page := await tracks_to_coarsen(session, project_id, after, COARSEN_PAGE):
+        for track_key, _start in page:
+            fixes = [
+                TrackFix(p.t_utc, p.lat, p.lon, p.t_media_s, p.alt_m, p.speed_mps, p.heading_deg)
+                for p in await points_of(session, track_key)
+            ]
+            kept = apply_track_policy(fixes, 'store_coarse')
+            if not kept:
+                await delete_tracks(session, [track_key])
+            else:
+                await replace_points(
+                    session,
+                    project_id,
+                    track_key,
+                    _track_row(kept, 'store_coarse'),
+                    [_point(f) for f in kept],
+                )
+            changed += 1
+        after = (page[-1][1], page[-1][0])
+    return changed
+
+
+async def purge_tracks(session: AsyncSession, project_id: uuid.UUID, policy: str) -> int:
+    """The tracks of the project within ``policy``: ``drop`` deletes every track, ``store_coarse``
+    thins and rounds the ones stored in full, ``store`` changes nothing. Returns the tracks changed."""
+    if policy == 'drop':
+        return await delete_all_tracks(session, project_id)
+    if policy == 'store_coarse':
+        return await coarsen_stored_tracks(session, project_id)
+    return 0
+
+
+# --- what the routes serve -------------------------------------------------------------------------
+
+WIRE_SOURCE_KIND: Final[dict[str, str]] = {
+    'video_embedded': 'video',
+    'gpx_file': 'gpx',
+    'gpx_upload': 'gpx',
+}
+"""``TrackCard.source_kind`` for each ``media_tracks.source_kind``; an unknown table value fails closed."""
+POINTS_CURSOR_SORT: Final = 'library_track_points'
+GPX_UPLOAD_MAX_FILES: Final = 20
+
+
+def _iso_z(moment: dt.datetime) -> str:
+    return moment.astimezone(dt.UTC).isoformat().replace('+00:00', 'Z')
+
+
+def parse_bound(text: str | None, *, end: bool) -> dt.datetime | None:
+    """A UTC date or date-time of the ``from`` and ``to`` query as an instant. A date alone is the whole
+    day: its first instant for ``from``, its last for ``to``. Raises :class:`ValueError`."""
+    if text is None:
+        return None
+    if len(text) == 10:
+        day = dt.datetime.combine(dt.date.fromisoformat(text), dt.time(), tzinfo=dt.UTC)
+        return day + dt.timedelta(days=1, microseconds=-1) if end else day
+    moment = dt.datetime.fromisoformat(text)
+    return moment.replace(tzinfo=dt.UTC) if moment.tzinfo is None else moment.astimezone(dt.UTC)
+
+
+def _card(row: Mapping[str, Any]) -> TrackCard:
+    return TrackCard(
+        track_id=str(row['track_id']),
+        source_kind=WIRE_SOURCE_KIND[row['source_kind']],
+        device=row['device'],
+        file_name=row['file_name'],
+        start_utc=_iso_z(row['start_utc']),
+        end_utc=_iso_z(row['end_utc']),
+        n_points=row['n_points'],
+        bbox=[row['min_lon'], row['min_lat'], row['max_lon'], row['max_lat']],
+        video_id=None if row['video_id'] is None else str(row['video_id']),
+    )
+
+
+async def list_tracks(session: AsyncSession, project_id: uuid.UUID, query: TracksQuery) -> Tracks:
+    """One page of the track cards in range, newest first; the first page counts, later pages carry the
+    total in their cursor. Raises :class:`ValueError` for a bad ``from``/``to`` and
+    :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor."""
+    time_from = parse_bound(query.time_from, end=False)
+    time_to = parse_bound(query.to, end=True)
+    state = None if query.cursor is None else decode_cursor_state(query.cursor, TRACK_SORT)
+    carried = (
+        None if query.cursor is None else cursor_carry(query.cursor, sort_id=TRACK_SORT.sort_id)
+    )
+    async with project_tx(session, project_id):
+        total = (
+            Total(carried['total'], carried['total_capped'], carried['total_unknown'])
+            if carried
+            else await track_total(session, project_id, time_from, time_to)
+        )
+        rows = await tracks_page(
+            session,
+            project_id,
+            time_from=time_from,
+            time_to=time_to,
+            after=None if state is None else state.after,
+            limit=query.limit + 1,
+        )
+    kept, next_cursor = split_rows(rows, TRACK_SORT, query.limit, total.as_wire())
+    return Tracks(
+        tracks=[_card(r) for r in kept],
+        next_cursor=next_cursor,
+        total=total.n,
+        total_capped=total.capped,
+        total_unknown=total.unknown,
+    )
+
+
+async def track_detail(
+    session: AsyncSession, project_id: uuid.UUID, track_id: uuid.UUID, query: TrackQuery
+) -> Track | None:
+    """The card, line, one page of points and the photos along a track, or ``None`` for a track that is
+    not this project's. Two statements for the points and the photos; the card, the line and the
+    video's id come with the first."""
+    after_seq = (
+        -1
+        if query.points_cursor is None
+        else int(decode_cursor(query.points_cursor, sort_id=POINTS_CURSOR_SORT)[0])
+    )
+    async with project_tx(session, project_id):
+        row = await track_by_id(session, project_id, track_id)
+        if row is None:
+            return None
+        points = await points_page(
+            session, row['track_key'], after_seq=after_seq, limit=query.limit + 1
+        )
+        along = await photos_along(
+            session,
+            project_id,
+            box=(row['min_lon'], row['min_lat'], row['max_lon'], row['max_lat']),
+            start_utc=row['start_utc'],
+            end_utc=row['end_utc'],
+        )
+    page = points[: query.limit]
+    more = len(points) > query.limit
+    return Track(
+        **_card(row).model_dump(),
+        line=TrackLine(**row['simplified']),
+        points=[
+            TrackPoint(
+                t_utc=_iso_z(p['t_utc']),
+                lat=p['lat'],
+                lon=p['lon'],
+                alt_m=p['alt_m'],
+                speed_mps=p['speed_mps'],
+            )
+            for p in page
+        ],
+        next_points_cursor=(
+            encode_cursor(POINTS_CURSOR_SORT, [page[-1]['seq']]) if more and page else None
+        ),
+        photos_along=[
+            PhotoAlong(
+                image_id=str(r['image_id']),
+                taken_utc=_iso_z(r['taken_utc'].replace(tzinfo=dt.UTC)),
+                lat=r['lat'],
+                lon=r['lon'],
+            )
+            for r in along
+        ],
+    )
+
+
+async def list_videos(session: AsyncSession, project_id: uuid.UUID, query: PageQuery) -> Videos:
+    """One page of the videos, newest scan first; the first page counts, later pages carry the total."""
+    state = None if query.cursor is None else decode_cursor_state(query.cursor, VIDEO_SORT)
+    carried = (
+        None if query.cursor is None else cursor_carry(query.cursor, sort_id=VIDEO_SORT.sort_id)
+    )
+    async with project_tx(session, project_id):
+        total = (
+            Total(carried['total'], carried['total_capped'], carried['total_unknown'])
+            if carried
+            else await video_total(session, project_id)
+        )
+        rows = await videos_page(
+            session, project_id, after=None if state is None else state.after, limit=query.limit + 1
+        )
+    kept, next_cursor = split_rows(rows, VIDEO_SORT, query.limit, total.as_wire())
+    return Videos(
+        videos=[
+            VideoRow(
+                video_id=str(r['video_id']),
+                file_name=PurePosixPath(r['path']).name,
+                taken_local=r['taken_local'],
+                duration_s=r['duration_s'],
+                codec=r['codec'],
+                has_track=r['has_track'],
+            )
+            for r in kept
+        ],
+        next_cursor=next_cursor,
+        total=total.n,
+        total_capped=total.capped,
+        total_unknown=total.unknown,
+    )
+
+
+async def upload_gpx(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    files: Sequence[tuple[str, bytes]],
+    policy: str,
+) -> Tracks:
+    """Parse the uploaded GPX files off the event loop and store their segments (``gpx_upload``, under
+    ``policy``); the cards of the tracks stored. The files themselves are not kept. A file that is not
+    a GPX file, is over :data:`~src.core.upload_limits.GPX_MAX_BYTES` or has a DTD or entity refuses the
+    whole request before anything is stored (:class:`~src.domain.gps_track.GpxRefusedError`)."""
+    parsed = [
+        (name, *await asyncio.to_thread(parse_gpx, data, max_bytes=GPX_MAX_BYTES))
+        for name, data in files
+    ]
+    keys: list[int] = []
+    async with project_tx(session, project_id):
+        for name, creator, segments in parsed:
+            keys += await store_segments(
+                session,
+                project_id,
+                source_kind='gpx_upload',
+                video_key=None,
+                file_name=name,
+                device=creator,
+                segments=segments,
+                policy=policy,
+            )
+        cards = await cards_by_keys(session, project_id, keys)
+    return Tracks(
+        tracks=[_card(r) for r in cards],
+        next_cursor=None,
+        total=len(cards),
+        total_capped=False,
+        total_unknown=False,
+    )

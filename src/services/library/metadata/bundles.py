@@ -1,0 +1,272 @@
+"""File bundles: the files of one photo (a Live Photo's video, an edited render, a RAW, an edit
+recipe, a sidecar) are members of it and never show up as photos of their own.
+
+Matching is by directory and stem, so the same files always give the same bundles and a renamed
+member re-links on the next scan. This module holds the naming rules; the scan reads them
+(``scan.py``) and the rows are written through ``src/db/repos/library_files.py``.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field, replace
+from datetime import datetime
+from pathlib import PurePosixPath
+from typing import TYPE_CHECKING, Any, Final
+
+from src.db.repos.library_files import (
+    NewOrphan,
+    NewPhotoFile,
+    delete_orphans,
+    delete_videos,
+    insert_orphans,
+    photos_by_storage_key,
+    taken_local_of,
+    upsert_photo_files,
+    videos_by_content_key,
+)
+from src.db.repos.photos import lock_original_hashes
+from src.services.curation.bulk_ingest.limits import (
+    DEFAULT_EXTENSIONS,
+    RAW_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+)
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Iterator, Sequence
+    from pathlib import Path
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+# ``IMG_E1234`` is the edited render of ``IMG_1234`` (the iPhone's transfer naming).
+_EDITED_STEM: Final = re.compile(r'^(IMG_)E(\d+)$', re.IGNORECASE)
+# The files a render, a recipe or a sidecar can sit beside, in the order they are tried.
+STILL_SUFFIXES: Final = DEFAULT_EXTENSIONS
+MOTION_SUFFIXES: Final = VIDEO_EXTENSIONS
+LIVE_PAIR_WINDOW_S: Final = 2.0
+"""A Live Photo's clip and a RAW start within this many seconds of the still they belong to."""
+_CONFIRMED_BY_TIME: Final = frozenset({'motion', 'raw'})
+_ORIGINAL_KEY: Final = re.compile(
+    r'^store/projects/[^/]+/originals/[0-9a-f]{2}/(?P<sha>[0-9a-f]{64})$'
+)
+ROLE_BY_SUFFIX: Final[dict[str, str]] = {
+    **dict.fromkeys(VIDEO_EXTENSIONS, 'motion'),
+    **dict.fromkeys(RAW_EXTENSIONS, 'raw'),
+    '.aae': 'recipe',
+    '.xmp': 'sidecar',
+}
+
+
+def original_stem(stem: str) -> str | None:
+    """``IMG_1234`` for ``IMG_E1234`` (the case of the prefix kept), ``None`` for any other stem."""
+    found = _EDITED_STEM.match(stem)
+    return None if found is None else f'{found.group(1)}{found.group(2)}'
+
+
+def suffix_variants(suffixes: tuple[str, ...]) -> Iterator[str]:
+    """Each suffix as written lower case and as a camera writes it, upper case."""
+    for suffix in suffixes:
+        yield suffix
+        yield suffix.upper()
+
+
+def sibling_names(stem: str, suffixes: tuple[str, ...]) -> list[str]:
+    """The file names ``stem`` + a suffix (each in both cases) a sibling can have."""
+    return [f'{stem}{suffix}' for suffix in suffix_variants(suffixes)]
+
+
+def is_member_still(path: Path) -> bool:
+    """Whether ``path`` is an edited render (``IMG_E1234.*``) whose original (``IMG_1234.*``, a still
+    or a video) is in the same directory. A stat of the sibling candidates: no directory is listed
+    and nothing is kept. An ``IMG_E`` file with no original beside it is a photo of its own."""
+    original = original_stem(path.stem)
+    if original is None:
+        return False
+    return any(
+        (path.parent / name).exists()
+        for name in sibling_names(original, (*STILL_SUFFIXES, *MOTION_SUFFIXES))
+    )
+
+
+def edited_stem(stem: str) -> str:
+    """``IMG_E1234`` for ``IMG_1234``: the stem a render of it has."""
+    return re.sub(r'^(IMG_)(\d+)$', r'\1E\2', stem, flags=re.IGNORECASE)
+
+
+def _sibling_keys(storage_key: str, stem: str, suffixes: tuple[str, ...]) -> list[str]:
+    parent = PurePosixPath(storage_key).parent
+    return [str(parent / name) for name in sibling_names(stem, suffixes)]
+
+
+def photo_candidates(storage_key: str, role: str) -> list[str]:
+    """The storage keys of the photo a member can belong to, best first: the still of the same
+    stem in the same directory; an edited render's original has the stem without its ``E``; a
+    sidecar named ``photo.jpg.xmp`` belongs to ``photo.jpg``."""
+    path = PurePosixPath(storage_key)
+    stem = path.stem
+    if role == 'edited':
+        stem = original_stem(stem) or stem
+    elif role == 'sidecar' and PurePosixPath(stem).suffix.lower() in STILL_SUFFIXES:
+        return [str(path.with_name(stem))]
+    return _sibling_keys(storage_key, stem, STILL_SUFFIXES)
+
+
+def motion_candidates(photo_key_text: str) -> list[str]:
+    """The storage keys of the clip of a still (Live Photo): the same stem with a video suffix."""
+    return _sibling_keys(photo_key_text, PurePosixPath(photo_key_text).stem, MOTION_SUFFIXES)
+
+
+def edited_candidates(photo_key_text: str) -> list[str]:
+    """The storage keys an edited render of a still can have."""
+    stem = edited_stem(PurePosixPath(photo_key_text).stem)
+    return _sibling_keys(photo_key_text, stem, STILL_SUFFIXES)
+
+
+def within_pair_window(member: str | None, photo: datetime | None) -> bool:
+    """Whether two capture times (the member's ISO text and the photo's) are at most
+    :data:`LIVE_PAIR_WINDOW_S` apart; a missing time confirms nothing."""
+    if member is None or photo is None:
+        return False
+    return (
+        abs((datetime.fromisoformat(member) - photo.replace(tzinfo=None)).total_seconds())
+        <= LIVE_PAIR_WINDOW_S
+    )
+
+
+@dataclass(frozen=True)
+class MemberFile:
+    """A file that may belong to a photo. ``taken_local`` is the capture time a motion or RAW member is
+    confirmed by; ``recipe`` is the parsed edit recipe of a ``recipe`` member."""
+
+    role: str
+    storage_key: str
+    size_bytes: int
+    taken_local: str | None = None
+    recipe: dict[str, Any] | None = None
+
+
+@dataclass
+class Linked:
+    """What one batch of members became: ``linked`` maps a member to its photo, ``orphaned`` have no
+    photo, ``plain`` are clips that are no Live Photo (they stay videos)."""
+
+    linked: dict[str, int] = field(default_factory=dict)
+    orphaned: list[str] = field(default_factory=list)
+    plain: list[str] = field(default_factory=list)
+
+
+async def record_photo_files(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    project_lock_key: int,
+    rows: Sequence[NewPhotoFile],
+) -> None:
+    """The one writer of ``photo_files``. A row naming a kept original (``store/projects/<key>/originals/
+    <xx>/<sha256>``) takes that original's lock (``lock_original_hashes``) in this transaction before the
+    row is written, so an erasure of the original cannot run between them."""
+    held: list[NewPhotoFile] = []
+    shas: list[str] = []
+    for row in rows:
+        found = _ORIGINAL_KEY.match(row.storage_key)
+        if found is None:
+            held.append(row)
+            continue
+        shas.append(found['sha'])
+        held.append(replace(row, content_sha256=bytes.fromhex(found['sha'])))
+    await lock_original_hashes(session, project_lock_key, shas)
+    await upsert_photo_files(session, project_id, held)
+
+
+async def link_members(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    project_lock_key: int,
+    members: Sequence[MemberFile],
+) -> Linked:
+    """Find the photo of each member (one lookup by storage key for the batch), record the members that
+    have one in ``photo_files`` and the rest in ``orphan_files``. A clip or a RAW is a member only when
+    its capture time is within two seconds of the still's; a clip that is not stays a video, a RAW
+    that is not is an orphan. Re-running with the same files gives the same rows."""
+    result = Linked()
+    candidates = {m.storage_key: photo_candidates(m.storage_key, m.role) for m in members}
+    found = await photos_by_storage_key(
+        session, project_id, sorted({key for keys in candidates.values() for key in keys})
+    )
+    chosen = {
+        m.storage_key: found[key]
+        for m in members
+        for key in candidates[m.storage_key]
+        if key in found
+    }
+    chosen = {m.storage_key: chosen[m.storage_key] for m in members if m.storage_key in chosen}
+    times = await taken_local_of(
+        session,
+        sorted(
+            {
+                chosen[m.storage_key]
+                for m in members
+                if m.role in _CONFIRMED_BY_TIME and m.storage_key in chosen
+            }
+        ),
+    )
+    files: list[NewPhotoFile] = []
+    orphans: list[NewOrphan] = []
+    for member in members:
+        photo = chosen.get(member.storage_key)
+        if (
+            photo is not None
+            and member.role in _CONFIRMED_BY_TIME
+            and not within_pair_window(member.taken_local, times.get(photo))
+        ):
+            photo = None
+        if photo is not None:
+            files.append(
+                NewPhotoFile(
+                    photo, member.role, member.storage_key, member.size_bytes, None, member.recipe
+                )
+            )
+            result.linked[member.storage_key] = photo
+        elif member.role == 'motion':
+            result.plain.append(member.storage_key)
+        else:
+            orphans.append(NewOrphan(member.role, member.storage_key, member.size_bytes))
+            result.orphaned.append(member.storage_key)
+    await record_photo_files(session, project_id, project_lock_key, files)
+    await insert_orphans(session, project_id, orphans)
+    await delete_orphans(session, project_id, list(result.linked))
+    return result
+
+
+async def adopt_clips(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    project_lock_key: int,
+    photos: Sequence[tuple[int, str]],
+) -> int:
+    """For photos that arrived after their clip: the videos stored under the stem of each photo that are
+    its Live Photo clip (capture times within two seconds) become its ``motion`` member, and the video
+    rows go (a clip of a Live Photo is never a video of its own). The photos are ``(photo_key,
+    storage_key)``; returns the clips adopted."""
+    by_clip: dict[str, int] = {}
+    for photo_key, storage_key in photos:
+        for clip in motion_candidates(storage_key):
+            by_clip.setdefault(clip, photo_key)
+    videos = await videos_by_content_key(session, project_id, sorted(by_clip))
+    times = await taken_local_of(session, sorted({by_clip[v.content_key] for v in videos}))
+    adopted = [
+        v
+        for v in videos
+        if within_pair_window(
+            (v.capture or {}).get('taken_local'), times.get(by_clip[v.content_key])
+        )
+    ]
+    await record_photo_files(
+        session,
+        project_id,
+        project_lock_key,
+        [NewPhotoFile(by_clip[v.content_key], 'motion', v.content_key, 0) for v in adopted],
+    )
+    await delete_videos(session, [v.video_key for v in adopted])
+    return len(adopted)
