@@ -52,11 +52,22 @@ SERIAL_TAGS: Final[tuple[str, ...]] = (
     'FujiFilm:InternalSerialNumber',
     'Minolta:InternalSerialNumber',
 )
-_TITLE_TAGS: Final = ('XMP-dc:Title', 'IPTC:ObjectName', 'Keys:Title')
-_CAPTION_TAGS: Final = ('XMP-dc:Description', 'IPTC:Caption-Abstract', 'IFD0:ImageDescription')
+#: The XMP tag names the front reads and the sidecar writer (``sidecar_tags``) writes: one table, so
+#: a sidecar the app writes is read back under the names it was written under.
+XMP_DATE_TAG: Final = 'XMP-exif:DateTimeOriginal'
+XMP_DATE_CREATED_TAG: Final = 'XMP-photoshop:DateCreated'
+XMP_LATITUDE_TAG: Final = 'XMP-exif:GPSLatitude'
+XMP_LONGITUDE_TAG: Final = 'XMP-exif:GPSLongitude'
+XMP_ALTITUDE_TAG: Final = 'XMP-exif:GPSAltitude'
+XMP_ALTITUDE_REF_TAG: Final = 'XMP-exif:GPSAltitudeRef'
+XMP_TITLE_TAG: Final = 'XMP-dc:Title'
+XMP_DESCRIPTION_TAG: Final = 'XMP-dc:Description'
+XMP_SUBJECT_TAG: Final = 'XMP-dc:Subject'
+XMP_HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
+_TITLE_TAGS: Final = (XMP_TITLE_TAG, 'IPTC:ObjectName', 'Keys:Title')
+_CAPTION_TAGS: Final = (XMP_DESCRIPTION_TAG, 'IPTC:Caption-Abstract', 'IFD0:ImageDescription')
 _SOFTWARE_TAGS: Final = ('IFD0:Software', 'Keys:Software')
-_FLAT_KEYWORD_TAGS: Final = ('XMP-dc:Subject', 'IPTC:Keywords')
-_HIERARCHY_TAG: Final = 'XMP-lr:HierarchicalSubject'
+_FLAT_KEYWORD_TAGS: Final = (XMP_SUBJECT_TAG, 'IPTC:Keywords')
 #: Video containers: dates (``Keys:CreationDate`` and ``UserData:DateTimeOriginal`` can carry an
 #: offset, the integer ``QuickTime:CreateDate`` never does) and the make and model atoms.
 _CONTAINER_OFFSET_DATES: Final = ('Keys:CreationDate', 'UserData:DateTimeOriginal')
@@ -66,9 +77,9 @@ _MAKE_TAGS: Final = ('IFD0:Make', 'Keys:Make')
 _MODEL_TAGS: Final = ('IFD0:Model', 'Keys:Model')
 #: The XMP date tags of a sidecar, in the order a date is taken from.
 _SIDECAR_DATES: Final = (
-    'XMP-exif:DateTimeOriginal',
+    XMP_DATE_TAG,
     'XMP-xmp:CreateDate',
-    'XMP-photoshop:DateCreated',
+    XMP_DATE_CREATED_TAG,
 )
 #: The tags the reader asks ExifTool for when it reads an XMP sidecar file on its own (the file and
 #: the sidecar both print under ``XMP-*`` groups, so they are two reads). ``Composite:GPSAltitude``
@@ -81,12 +92,12 @@ SIDECAR_TAGS: Final[tuple[str, ...]] = (
     'XMP-aux:Lens',
     'XMP-tiff:Orientation',
     'XMP-xmp:CreatorTool',
-    'XMP-dc:Title',
-    'XMP-dc:Description',
-    'XMP-dc:Subject',
-    'XMP-lr:HierarchicalSubject',
-    'XMP-exif:GPSLatitude',
-    'XMP-exif:GPSLongitude',
+    XMP_TITLE_TAG,
+    XMP_DESCRIPTION_TAG,
+    XMP_SUBJECT_TAG,
+    XMP_HIERARCHY_TAG,
+    XMP_LATITUDE_TAG,
+    XMP_LONGITUDE_TAG,
     'Composite:GPSAltitude',
 )
 
@@ -122,7 +133,7 @@ EXIFTOOL_TAGS: Final[tuple[str, ...]] = (
     *_TITLE_TAGS,
     *_CAPTION_TAGS,
     *_FLAT_KEYWORD_TAGS,
-    _HIERARCHY_TAG,
+    XMP_HIERARCHY_TAG,
     *_CONTAINER_TAGS,
 )
 
@@ -281,7 +292,7 @@ def _keywords(tags: dict[str, Any]) -> tuple[str, ...]:
     items = [i for key in _FLAT_KEYWORD_TAGS for i in _keyword_items(tags.get(key))]
     items.extend(
         path.rsplit('|', 1)[-1]
-        for path in _keyword_items(tags.get(_HIERARCHY_TAG))
+        for path in _keyword_items(tags.get(XMP_HIERARCHY_TAG))
         if isinstance(path, str)
     )
     seen: set[str] = set()
@@ -548,8 +559,8 @@ def _sidecar_time(tags: dict[str, Any]) -> _Time | None:
 
 
 def _sidecar_location(tags: dict[str, Any]) -> CaptureLocation | None:
-    lat = _number(tags.get('XMP-exif:GPSLatitude'))
-    lon = _number(tags.get('XMP-exif:GPSLongitude'))
+    lat = _number(tags.get(XMP_LATITUDE_TAG))
+    lon = _number(tags.get(XMP_LONGITUDE_TAG))
     if lat is None or lon is None or not _is_fix(lat, lon):
         return None
     return CaptureLocation(
