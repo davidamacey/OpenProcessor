@@ -5,6 +5,8 @@ import {
   getTrackVideos,
   getVideo,
   getVideoTrack,
+  moveTracks,
+  moveVideos,
   postPlayback,
 } from '$lib/api_libraryVideo';
 
@@ -59,5 +61,26 @@ describe('video routes', () => {
     expect(url.pathname).toBe('/curation/projects/holiday/library/videos/v1/playback');
     expect(init.method).toBe('POST');
     expect(init.body).toBe(JSON.stringify({ mode: 'remux' }));
+  });
+});
+
+describe('trash routes', () => {
+  it('moves videos and tracks in and out of the trash, one POST each', async () => {
+    await moveVideos(['v1', 'v2'], true);
+    await moveVideos(['v1'], false);
+    await moveTracks(['t1'], true);
+    await moveTracks(['t1'], false);
+    const paths = [0, 1, 2, 3].map((n) => call(n).url.pathname);
+    expect(paths).toEqual([
+      '/curation/projects/holiday/library/videos/trash',
+      '/curation/projects/holiday/library/videos/restore',
+      '/curation/projects/holiday/library/tracks/trash',
+      '/curation/projects/holiday/library/tracks/restore',
+    ]);
+    expect(call(0).init.method).toBe('POST');
+    expect(JSON.parse(String(call(0).init.body))).toEqual({
+      ids: ['v1', 'v2'],
+      dry_run: false,
+    });
   });
 });

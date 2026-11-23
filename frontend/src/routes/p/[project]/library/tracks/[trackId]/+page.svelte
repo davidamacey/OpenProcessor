@@ -16,6 +16,7 @@
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import Icon from '$components/ui/Icon.svelte';
+  import MoveToTrashButton from '$components/library/MoveToTrashButton.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -97,6 +98,7 @@
       {/if}
     {/snippet}
     {#snippet actions()}
+      {#if track && !track.video_id}<MoveToTrashButton kind="track" id={trackId} />{/if}
       {#if track?.video_id}
         <a
           class="btn btn-primary max-md:min-h-11"
