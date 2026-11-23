@@ -31,12 +31,14 @@ MAX_GROUPING_EDGES = 20_000_000
 entries per edge: measured at about 415 bytes per edge at peak (2,000,371 edges among 20,000 faces
 merged into one person, ``ru_maxrss``, 22 November 2026), so the bound is about 8.3 GB beside the
 vectors. The edges grow with the square of the largest person (k faces of one person give about
-k*k/2 edges), so a person of about 6,300 faces reaches it, whatever the library's size. Counted per
-query chunk, so the run fails with :class:`TooManyFaceEdgesError` before the merge allocates
-anything, and the job ends once (a :class:`JobFailedError` is not resumed) instead of an OOM kill
-that the resume budget would retry."""
+k*k/2 edges), so a person of about 6,300 faces reaches it, whatever the library's size. The count
+is checked after each query chunk's range search returns, so the run fails with
+:class:`TooManyFaceEdgesError` before the merge allocates anything; the edges kept so far and the
+answer of that one chunk (at most ``QUERY_CHUNK`` rows times the faces) are held when it fails.
+The job then ends once (a :class:`JobFailedError` is not resumed) instead of an OOM kill that the
+resume budget would retry."""
 QUERY_CHUNK = 4096
-"""Query rows per range search, so the answer of one call stays bounded."""
+"""Query rows per range search: the unit at which the edge count is checked."""
 
 
 class TooManyFacesError(JobFailedError):
@@ -73,8 +75,9 @@ def _flat_index(x: np.ndarray) -> Any:
 
 
 def face_edges(vectors: np.ndarray, floor: float) -> FaceEdges:
-    """Every pair of rows with cosine at least ``floor`` (L2-normalised rows), once, ``i < j``;
-    :class:`TooManyFaceEdgesError` past :data:`MAX_GROUPING_EDGES`."""
+    """Every pair of rows with cosine at least ``floor`` (L2-normalised rows), once, ``i < j``.
+    Raises :class:`TooManyFaceEdgesError` once the pairs counted so far pass
+    :data:`MAX_GROUPING_EDGES`, checked after each query chunk's range search has returned."""
     n = len(vectors)
     if n < 2:
         empty = np.zeros(0, dtype=np.int64)

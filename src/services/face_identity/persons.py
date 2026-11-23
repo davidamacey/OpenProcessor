@@ -30,7 +30,9 @@ class PersonFaces:
 
 
 async def person_chain(session: AsyncSession, project: uuid.UUID, person_key: int) -> list[int]:
-    """The person (a live chain end) and every person whose merge chain ends at it, ascending."""
+    """The person and every person whose merge chain ends at it, ascending. Callers pass a live
+    chain end (the persons L-P2 lists and forgets); a merged-away key gives only itself, so a
+    forget can never reach the persons it was merged with."""
     merged = {
         p.entity_key: p.merged_into
         for p in await repo.persons(session, project)
