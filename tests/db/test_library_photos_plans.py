@@ -38,7 +38,7 @@ CASES: tuple[tuple[str, str | None, tuple[str, ...]], ...] = (
     ('TEXT_READ_SQL', None, ('analysis_ledger',)),
     ('COLLECTIONS_SQL', 'ix_membership_state_subject', ('membership_state',)),
     ('SIGNALS_SQL', None, ('photo_signals',)),
-    ('TRACK_SQL', 'ix_media_tracks_start', ('media_tracks',)),
+    ('TRACK_SQL', 'ix_media_tracks_span', ('media_tracks',)),
     ('PLACE_SQL', None, ('photo_places',)),
     ('FACES_SQL', 'ix_faces_photo_key', ('faces',)),
     ('MERGE_ENDS_SQL', None, ('entity_state',)),
@@ -88,9 +88,8 @@ def planner(pg):
                 'role': 'sidecar',
                 'undated': UNDATED_BUCKET,
                 'shown': 0,
-                't': '2019-06-01T00:30:00',
+                't': '2020-06-01T00:30:00',
                 'max_depth': reads.MERGE_CHAIN_MAX,
-                'nearest': reads.TRACK_PROBE,
             },
         )
 

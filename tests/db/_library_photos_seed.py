@@ -21,6 +21,8 @@ __all__ = ['seed_library_photos']
 OPEN_EVERY = 100
 """One ledger row in this many is open (``failed``): a backfill that has almost finished."""
 KINDS = ('face_detector', 'face_grouping', 'text_reader')
+TRACKS = 50_000
+"""Tracks added to each library: a sequential scan of the table is a real cost, so the planner's choice means something."""
 BIG = 1_000
 """A project with more photos than this is a library of the seed (a test database may hold small ones)."""
 
@@ -61,6 +63,14 @@ def _extras(conn: Any, project: uuid.UUID, det: int) -> None:
         (det, project),
     )
     conn.execute(
+        'INSERT INTO media_tracks (project_id, source_kind, file_name, start_utc, end_utc, n_points, '
+        'min_lat, min_lon, max_lat, max_lon, simplified, policy_applied) '
+        "SELECT %s, 'gpx_file', 'span-' || g || '.gpx', TIMESTAMPTZ '2020-01-01' + g * interval '6 hours', "
+        "TIMESTAMPTZ '2020-01-01' + g * interval '6 hours' + interval '1 hour', 1, 40, 10, 41, 11, "
+        "'[]', 'store' FROM generate_series(1, %s) AS g ORDER BY g",
+        (project, TRACKS),
+    )
+    conn.execute(
         'INSERT INTO face_state (face_key, project_id, person_entity_key, person_state) '
         'SELECT f.face_key, f.project_id, (SELECT min(entity_key) FROM entities WHERE project_id = %s '
         "AND kind = 'keyword'), 'assigned' FROM faces f WHERE f.project_id = %s ORDER BY f.face_key",
@@ -82,6 +92,6 @@ def seed_library_photos(conn: Any) -> uuid.UUID:
         _extras(conn, each, det)
     analyse(
         conn, 'analysis_ledger', 'sum_timeline', 'sum_photos', 'photo_signals', 'text_lines',
-        'faces', 'face_state',
+        'faces', 'face_state', 'media_tracks',
     )  # fmt: skip
     return project
