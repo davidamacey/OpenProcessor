@@ -470,8 +470,24 @@ LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any
     # and test_geotag.py: POSTGRES_BACKED_PREFIXES)
     ('POST', '/library/keywords'): lambda _p: {'json': {'name': 'sweep-new'}},
     ('PATCH', '/library/keywords/{keyword_id}'): lambda _p: {'json': {'name': 'sweep-renamed'}},
+    # lane L-A1: marks, trash and restore name the world's first photo
+    ('POST', '/library/photos/annotations'): lambda p: {
+        'json': {'selection': {'image_ids': [p['image_id']]}, 'set': {'favourite': True}}
+    },
+    ('POST', '/library/photos/trash'): lambda p: {
+        'json': {'selection': {'image_ids': [p['image_id']]}}
+    },
+    ('POST', '/library/photos/restore'): lambda p: {
+        'json': {'selection': {'image_ids': [p['image_id']]}}
+    },
+    ('POST', '/library/trash/empty'): lambda _p: {'json': {'dry_run': True}},
 }
 # Mutating library routes that write no row, with the reason.
 LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/library/smart_albums/preview'): 'a read with a rule in its body (READ_ONLY_POST)',
+    ('POST', '/library/trash/empty'): 'dry run: the counts and the copies a model keeps',
+    ('POST', '/library/photos/restore'): 'restores what the trash holds; the world has none yet',
+    ('POST', '/library/operations/{op_id}/undo'): (
+        "the world's operation holds no claim: the route only marks it undone"
+    ),
 }

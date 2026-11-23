@@ -32,6 +32,7 @@ TASK_FAMILIES = (
     'library_scan',
     'library_erasure',
     'library_metadata',
+    'library_organise',
     'clustering',
     'embedding_reindex',
     'near_dup',

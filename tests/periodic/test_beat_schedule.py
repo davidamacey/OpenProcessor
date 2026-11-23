@@ -33,6 +33,7 @@ EXPECTED = {
     'video_cache',
     'keyword_import',
     'library_person_assign',
+    'library_trash_expire',
 }
 
 

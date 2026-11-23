@@ -26,4 +26,5 @@ ROUTES: dict[str, str] = {
     'op.periodic.video_cache': TaskQueues.PERIODIC,
     'op.periodic.keyword_import': TaskQueues.PERIODIC,
     'op.periodic.library_person_assign': TaskQueues.PERIODIC,
+    'op.periodic.library_trash_expire': TaskQueues.PERIODIC,
 }

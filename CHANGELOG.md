@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Added
+
+- **Marks, picks, archive, trash and the operations list of a photo library.** `POST {L}/photos/annotations` sets favourite, pick, archive or hidden on a selection (named photos, a filter, or both) as one operation; `POST {L}/photos/trash` and `/restore` move photos in and out of the trash; each answers what it changed and an `op_id`, and a selection above 200 photos runs as job `library_bulk_op` that survives a kill. `GET {L}/trash` lists the trash newest first with the days each photo has left (30 days), `POST {L}/trash/empty` counts the photos, detected objects and faces it would erase (and the copies a trained model keeps), asks for the count back (`409` when the trash changed) and starts job `library_trash_empty`; the daily tick `op.periodic.library_trash_expire` erases what outlived the retention. `GET {L}/operations` lists the library's operations with a served sentence each and `POST {L}/operations/{op_id}/undo` undoes one (a later edit of the same photo is kept). Library operations keep their own history (1,000 multi-photo and 5,000 one-photo), so labelling batches never push them out.
+
 ### Removed
 
 - **The combine request's `dedup` field.** A byte-identical photo is always merged into the first source's copy; a request that sends `dedup` (`content_hash` or `none`) is refused with 422. `dedup_iou` stays.

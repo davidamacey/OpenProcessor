@@ -15,3 +15,6 @@ WORKER_CAPABILITIES_MAX_AGE = timedelta(days=1)
 GPU_DEVICES_MAX_AGE = timedelta(days=1)
 METADATA_REPORT_MAX_AGE = timedelta(minutes=10)
 DELETE_BATCH = 10_000
+TRASH_RETENTION_DAYS = 30
+"""Days a trashed photo stays in the trash before the daily expiry erases it (until the owner asks
+for a per-library setting)."""

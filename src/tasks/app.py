@@ -44,6 +44,7 @@ TASK_MODULES = (
     'src.tasks.library_erasure',
     'src.tasks.library_metadata',
     'src.tasks.library_people',
+    'src.tasks.library_organise',
 )
 
 app = build_app(TASK_MODULES)

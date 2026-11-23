@@ -2812,6 +2812,35 @@ inlines its rule.
 | DELETE | `{L}/smart_albums/{smart_album_id}` | | `204` (no undo; the screen asks once) | `404 not_found` |
 | GET | `{L}/facets` | `FacetsQuery` (`fields` repeated, `limit` 1 to 100 values per field, `LibraryFilter`) | `Facets` (per field its values, the photos each leaves, most first, ties by value; a value is what the filter field takes; `year`, `class_name`, `camera_model`, `lens_model`, `keyword`) | `400` (`place_country` and `person` until their families land) |
 
+## Library routes: marks, trash, operations
+
+All under `{L}`; a workspace project answers `409 project_not_library`. One request is one operation:
+a selection (`LibrarySelection`: named photos, a filter with its buckets, or both) is resolved to photo
+keys by the one resolver, and the act writes one claim per photo whose value differs, so a photo already
+at the asked value is skipped, a request that changes nothing records no operation (`op_id` null) and an
+undo never reverts a later edit. Up to 200 photos run in the request; more open the operation as
+`writing` and start job `library_bulk_op` (the answer carries `job_id` and `n_photos`; `changes` is `{}`
+until the job ends), which a kill leaves resumable from its saved cursor. Operations of the library kinds
+keep their own history, apart from labelling's (the newest 1,000 multi-photo and 5,000 one-photo
+operations).
+
+| Method | Path | Request | Response | Errors |
+|---|---|---|---|---|
+| POST | `{L}/photos/annotations` | `AnnotationsRequest` (`selection`, `set` with `favourite`, `pick`, `archived`, `hidden`; a field sent as null is not asked; `dry_run`) | `LibraryOpResponse` (`n_photos` changed, `changes` per field, `op_id`, `job_id`) | `400`, `422` (an empty `set`) |
+| POST | `{L}/photos/trash` | `TrashRequest` (`selection`, `dry_run`) | `LibraryOpResponse` | `400` |
+| POST | `{L}/photos/restore` | `TrashRequest` | `LibraryOpResponse` | `400` |
+| GET | `{L}/trash` | `PageQuery` | `TrashPage` (newest trashed first; each tile has `trashed_at` and `days_left`; `retention_days` 30) | `400` (a cursor this list did not serve) |
+| POST | `{L}/trash/empty` | `TrashEmptyRequest` (`dry_run`; `confirm_count` is required unless a dry run) | `TrashEmptyResponse` (`n_photos`, `n_items`, `n_faces` of the trash up to a watermark on the database clock, `kept_for_models`, `job_id` null on a dry run) | `409 job_busy`, `409` (`The trash changed: N photos are in it now.`: re-count and ask again) |
+| GET | `{L}/operations` | `PageQuery` | `LibraryOperations` (newest first; each row's `label` is a served sentence) | `400` |
+| POST | `{L}/operations/{op_id}/undo` | | `MetadataOpResponse` (`n_media` photos changed back; `0` for an operation already undone; `job_id` above 200 photos) | `404` (another kind or project), `409` (the operation is still being written) |
+
+Emptying the trash is the erasure runner's: job `library_trash_empty` erases the photos trashed up to
+the watermark (a photo trashed after the person looked stays), their derived files and the copies in
+other projects, except those a trained model of that project saw (`kept_for_models` says how many and
+where). A source folder is never touched. The daily tick `op.periodic.library_trash_expire` starts job
+`library_trash_expire` for a library that holds a photo trashed more than `TRASH_RETENTION_DAYS` (30)
+ago; both jobs share the group `library_trash`, so one runs per library.
+
 ## Video on the map (models)
 
 A library video plays beside its GPS route; a marker on the route moves with playback, and a video

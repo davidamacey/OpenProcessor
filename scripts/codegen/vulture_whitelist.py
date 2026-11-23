@@ -286,3 +286,4 @@ _.keyword_subtree  # src/db/repos/entities.py the subtree a keyword rename locks
 _.kept_preview  # src/services/erasure/kept.py read-only dry run of what an erase keeps for models: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.person_chain  # src/services/face_identity/persons.py a person and the persons merged into it: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.faces_of_person  # src/services/face_identity/persons.py the faces forget counts and erases: first caller lane L-P2 (chapter 4); entry removed by that lane
+_.OPERATION_SENTENCES  # src/domain/library_operations.py the served line of each kind: first caller lane L-A1 (chapter 4), the operations list of its next commit; entry removed by that commit

@@ -1,0 +1,155 @@
+"""The library's operations: the list, the undo of any of them, and the job that finishes a large act.
+
+``label_operations`` holds the library's and labelling's operations side by side; the list serves the
+library kinds only, newest first. The undo is the gallery's own walk
+(``src.services.record.human.undo_gallery_operation``): it withdraws the operation's live claims, so
+a later claim on the same photo is kept. Up to :data:`INLINE_UNDO_MAX` photos undo in the request,
+more through job ``library_bulk_op`` (action ``undo``).
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos.library_operations import count_library_operations, list_library_operations
+from src.db.repos.records import RecordNotFoundError, get_label_operation
+from src.db.session import async_session_factory, project_tx
+from src.domain.library_operations import LIBRARY_OPERATION_KINDS, OPERATION_SENTENCES, photo_count
+from src.schemas.curation.library_metadata import (
+    LibraryOperations,
+    MetadataOpResponse,
+    OperationRow,
+)
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.jobs.service import start_job
+from src.services.library import annotations as photo_acts
+from src.services.library.annotations import BULK_JOB_KIND, INLINE_MAX_PHOTOS
+from src.services.record.human import undo_gallery_operation
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.tasks.runtime.context import JobContext
+
+INLINE_UNDO_MAX = INLINE_MAX_PHOTOS
+_SORT_ID = 'library_operations'
+
+
+class OperationNotFoundError(Exception):
+    """No library operation of this project has that id (404)."""
+
+
+class OperationBusyError(Exception):
+    """The operation is still being written or undone (409)."""
+
+
+def _cursor_point(cursor: str) -> tuple[dt.datetime, uuid.UUID]:
+    values = decode_cursor(cursor, sort_id=_SORT_ID)
+    try:
+        return dt.datetime.fromisoformat(values[0]), uuid.UUID(values[1])
+    except (IndexError, TypeError, ValueError) as exc:
+        msg = 'cursor is not one the operations list served'
+        raise CursorError(msg) from exc
+
+
+async def list_operations(
+    session: AsyncSession, project: uuid.UUID, *, cursor: str | None, limit: int
+) -> LibraryOperations:
+    """One page of the library's operations; ``total`` is exact (the retention caps bound it).
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another list (400).
+    """
+    after = None if cursor is None else _cursor_point(cursor)
+    async with project_tx(session, project):
+        rows = await list_library_operations(session, project, after=after, limit=limit + 1)
+        total = await count_library_operations(session, project)
+    page = rows[:limit]
+    last = page[-1] if len(rows) > limit else None
+    return LibraryOperations(
+        operations=[
+            OperationRow(
+                op_id=str(r.id),
+                kind=r.kind,
+                label=OPERATION_SENTENCES[r.kind](r.params),
+                created_at=r.created_at.isoformat(),
+                n_media=photo_count(r.params),
+                undone=r.undone_at is not None,
+            )
+            for r in page
+        ],
+        next_cursor=(
+            None
+            if last is None
+            else encode_cursor(_SORT_ID, [last.created_at.isoformat(), str(last.id)])
+        ),
+        total=total,
+    )
+
+
+async def _operation(project: uuid.UUID, op_id: str) -> Any:
+    try:
+        key = uuid.UUID(op_id)
+    except ValueError as exc:
+        raise OperationNotFoundError(op_id) from exc
+    async with async_session_factory()() as session, project_tx(session, project):
+        row = await get_label_operation(session, project, key)
+    if row is None or row.kind not in LIBRARY_OPERATION_KINDS:
+        raise OperationNotFoundError(op_id)
+    return row
+
+
+async def undo_operation(project: uuid.UUID, op_id: str) -> MetadataOpResponse:
+    """Undo one library operation. An operation already undone answers ``n_media = 0``.
+
+    Raises:
+        OperationNotFoundError: no such library operation of this project (404).
+        OperationBusyError: its job is still writing it (409).
+    """
+    row = await _operation(project, op_id)
+    key = row.id
+    if row.status == 'undone':
+        return MetadataOpResponse(dry_run=False, n_media=0, samples=[], op_id=op_id, job_id=None)
+    if row.status == 'writing':
+        raise OperationBusyError(op_id)
+    if photo_count(row.params) > INLINE_UNDO_MAX:
+        async with async_session_factory()() as session:
+            started = await start_job(
+                session,
+                BULK_JOB_KIND,
+                project,
+                params={'op_id': str(key), 'action': 'undo'},
+                requested_by='api',
+            )
+        return MetadataOpResponse(
+            dry_run=False,
+            n_media=photo_count(row.params),
+            samples=[],
+            op_id=op_id,
+            job_id=str(started.job.id),
+        )
+    try:
+        tally = await undo_gallery_operation(project, key)
+    except RecordNotFoundError as exc:
+        raise OperationNotFoundError(op_id) from exc
+    return MetadataOpResponse(
+        dry_run=False, n_media=tally.withdrawn, samples=[], op_id=op_id, job_id=None
+    )
+
+
+async def run_bulk_job(ctx: JobContext) -> dict[str, Any]:
+    """The body of job ``library_bulk_op``: finish a large act from its saved cursor, or undo a
+    large operation. A killed job leaves the operation as it was and the resumed job continues."""
+    project = ctx.project_id
+    if project is None:
+        msg = 'job library_bulk_op needs its project'
+        raise ValueError(msg)
+    key = uuid.UUID(str(ctx.params['op_id']))
+    if ctx.params['action'] == 'undo':
+        tally = await undo_gallery_operation(project, key, ctx=ctx)
+        return {'n_photos': tally.withdrawn, 'complete': not tally.cancelled}
+    outcome = await photo_acts.continue_bulk_op(project, key, cancelled=ctx.cancelled)
+    return {'n_photos': outcome.n_photos, 'changes': outcome.changes, 'complete': outcome.complete}

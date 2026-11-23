@@ -15,6 +15,7 @@ from src.services.periodic import (
     job_stats,
     keyword_import,
     library_person_assign,
+    library_trash,
     near_dup_ticks,
     open_vocab_sweep,
     reload_promoted,
@@ -141,3 +142,9 @@ def keyword_import_tick() -> None:
 def library_person_assign_tick() -> None:
     """Start the assignment of new faces in every library project with photos waiting."""
     run_periodic('library_person_assign', library_person_assign.tick())
+
+
+@app.task(name='op.periodic.library_trash_expire', **_TICK)
+def library_trash_expire_tick() -> None:
+    """Start the erase of the photos that outlived the trash retention, in each library that has any."""
+    run_periodic('library_trash_expire', library_trash.tick())
