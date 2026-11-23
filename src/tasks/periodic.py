@@ -20,6 +20,7 @@ from src.services.periodic import (
     library_trash,
     near_dup_ticks,
     open_vocab_sweep,
+    project_size_reconcile,
     reload_promoted,
     resource_reachability,
     serving_inventory,
@@ -162,3 +163,9 @@ def library_source_scan_tick() -> None:
 def library_places_tick() -> None:
     """Start the place job in every library project with photos waiting for a place."""
     run_periodic('library_places', library_places.tick())
+
+
+@app.task(name='op.periodic.project_size_reconcile', **_TICK)
+def project_size_reconcile_tick() -> None:
+    """Start the recount of the kept data sizes of every project."""
+    run_periodic('project_size_reconcile', project_size_reconcile.tick())

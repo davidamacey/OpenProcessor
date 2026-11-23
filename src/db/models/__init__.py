@@ -123,6 +123,7 @@ from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbeP
 from src.db.models.serving import ServingReport
 from src.db.models.summaries import (
     PhotoCounts,
+    ProjectDataSize,
     SumBox,
     SumCluster,
     SumClusterCard,
@@ -245,6 +246,7 @@ __all__ = [
     'ProbePrediction',
     'Project',
     'ProjectClass',
+    'ProjectDataSize',
     'ProjectKeymap',
     'ProjectSettings',
     'ProjectSlug',

@@ -20,7 +20,7 @@ import _library_people_seed as seed
 import psycopg
 import pytest
 
-from src.db.repos import core_reads, vector_search
+from src.db.repos import core_reads, project_sizes, vector_search
 from src.domain.embedding_spaces import Target
 
 
@@ -37,7 +37,9 @@ class _Recorder:
 
     async def execute(self, statement: Any, values: dict[str, Any] | None = None) -> Any:
         self.seen.append((str(statement), values or {}))
-        return type('R', (), {'all': lambda _s: [], 'scalar_one': lambda _s: 0})()
+        return type(
+            'R', (), {'all': lambda _s: [], 'scalar_one': lambda _s: 0, 'one': lambda _s: (0, 0)}
+        )()
 
 
 def _sql(call: Any) -> tuple[str, dict[str, Any]]:
@@ -117,6 +119,25 @@ def _text_world(conn: Any, people: Any) -> None:
     conn.execute('ANALYZE photos')
 
 
+def _sizes_world(conn: Any) -> None:
+    """The kept sizes of a deployment of 400 more projects (three counted tables, sixteen slot rows
+    each), so the counter table is no longer a handful of rows."""
+    conn.execute(
+        "INSERT INTO project_slugs (slug) SELECT 'sz-' || n FROM generate_series(1, 400) n"
+    )
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
+        "mlflow_experiment, created_by) SELECT gen_random_uuid(), 'sz-' || n, 'sz-' || n, 'active', "
+        "'projects/sz-' || n, 'sz-' || n || '__', 'sz-' || n, 'test' FROM generate_series(1, 400) n"
+    )
+    conn.execute(
+        'INSERT INTO project_data_sizes (project_id, kind, slot, bytes, rows) '
+        "SELECT p.id, k.kind, s.slot, 1000, 10 FROM projects p, (VALUES ('items'), ('text_lines'), "
+        "('v1_f_sizes')) k(kind), generate_series(0, 15) s(slot) WHERE p.slug LIKE 'sz-%%'"
+    )
+    conn.execute('ANALYZE project_data_sizes')
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -136,6 +157,7 @@ def planner(pg):
         )
         conn.execute(f'ANALYZE {people.face_table}')
         _text_world(conn, people)
+        _sizes_world(conn)
         yield conn, people
 
 
@@ -201,6 +223,20 @@ def _core_cases(people: Any) -> list[tuple[str, str, tuple[str, ...], str, dict[
             {'project': project},
         ),
         (
+            'kept sizes of the stats kinds',
+            'pk_project_data_sizes',
+            ('project_data_sizes',),
+            str(project_sizes.SUMS_SQL),
+            {'project': project, 'kinds': ['items', 'text_lines', 'v1_f_sizes']},
+        ),
+        (
+            'kept kinds of a project',
+            'pk_project_data_sizes',
+            ('project_data_sizes',),
+            str(project_sizes.KINDS_SQL),
+            {'project': project},
+        ),
+        (
             'word search ranking',
             'ix_photo_search_doc',
             ('photo_search',),
@@ -230,6 +266,8 @@ CORE_CASE_IDS = [
     'faces by keys',
     'counts of one photo',
     'library totals',
+    'kept sizes of the stats kinds',
+    'kept kinds of a project',
     'word search ranking',
     'word search total',
     'word search best lines of a page',
@@ -245,3 +283,27 @@ def test_each_core_read_uses_its_index_and_never_scans_a_large_table(planner, ca
     assert any(i in plan for i in index.split('|')), f'{name}: none of {index} is used:\n{plan}'
     for table in tables:
         assert f'Seq Scan on {table}' not in plan, f'{name}:\n{plan}'
+
+
+def test_the_reconcile_recount_reads_a_range_of_the_key_and_the_key_span_two_index_probes(
+    planner,
+) -> None:
+    """The reconcile job's reads of a shared table: a window of the primary key (the project filter is
+    applied to the rows of the range) and the smallest and largest key."""
+    conn, people = planner
+    for case, call, index in (
+        (
+            'recount window',
+            lambda s, p: project_sizes.recount_window(s, p, 'text_lines', low=100, high=50_100),
+            'pk_text_lines|text_lines_pkey',
+        ),
+        (
+            'key span',
+            lambda s, _p: project_sizes.key_span(s, 'text_lines'),
+            'pk_text_lines|text_lines_pkey',
+        ),
+    ):
+        sql, values = _sql(lambda session, call=call: call(session, people.project))
+        plan = explain(conn, sql, values)
+        assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
+        assert 'Seq Scan on text_lines' not in plan, f'{case}:\n{plan}'
