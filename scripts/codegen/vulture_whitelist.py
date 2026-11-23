@@ -144,3 +144,5 @@ _.delete_image_everywhere  # src/services/image_admin.py: its last caller, the o
 _.fetch_image_data  # src/services/image_admin.py: same, the old GET /query/image; entry removed by lane K3a
 _.get_index_stats  # src/services/visual_search/lifecycle.py: its last caller, the old GET /query/stats, now reads PostgreSQL (lane K1a); entry removed by lane K3a
 _.inference  # src/services/visual_search/__init__.py, face_identity/__init__.py: the text encoder the removed search mixin used; entry removed by lane K3a
+_.skip_unless_seeded  # scripts/dev/gate_pytest.py: loaded by path by the live conftests (tests/live/_gate.py, frontend/e2e/live/conftest.py); a gate helper, not imported
+_.skip_or_fail  # scripts/dev/gate_pytest.py: same, the tier-wide precondition of frontend/e2e/live/conftest.py
