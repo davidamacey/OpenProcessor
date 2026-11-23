@@ -14,6 +14,9 @@ from tests.release.test_acceptance_run import SCRIPT, P, _happy_routes, by_name,
 
 LIB = 'acc-test-lib'
 L = f'/curation/projects/{LIB}'
+SENT = 'acc-test-sent'
+S = f'/curation/projects/{SENT}'
+IDS = [f'img{i}' for i in range(3)]  # the library's photos; part 1 takes the first half
 N = 3  # photos the walk uploads
 
 
@@ -32,9 +35,20 @@ def _library_routes(
     finish: bool = True,
     job_status: str = 'completed',
     buckets_total: int = N,
+    sent_status: str = 'active',
+    sent_total: int = N,
+    part2_status: str = 'completed',
+    sent_classes: tuple[str, ...] = ('car',),
 ) -> dict:
     routes = _happy_routes()
-    life = {'created': False, 'deleted': False, 'sent': False, 'uploaded': False}
+    life = {
+        'created': False,
+        'deleted': False,
+        'sent': False,
+        'uploaded': False,
+        'sent_new': False,
+        'deleted_sent': False,
+    }
     dry = {'n_photos': N, 'n_items': 5, 'classes': [{'class_name': 'car', 'count': 5}]}
     result = job_counts or {
         'n_photos_copied': N,
@@ -64,6 +78,20 @@ def _library_routes(
 
     def send(payload: str):
         body = json.loads(payload)
+        ids = body['selection'].get('image_ids')
+        if ids is not None:  # the parts of the send to a new project
+            part = {'new': 'p1', 'slug': 'p2'}['new' if 'new' in body['target'] else 'slug']
+            n = len(ids)
+            answer = {
+                'dry_run': body['dry_run'],
+                'n_photos': n,
+                'n_items': n,
+                'classes': dry['classes'],
+            }
+            if body['dry_run']:
+                return 200, {**answer, 'n_left_out_by_rules': 0, 'job_id': None}
+            life['sent_new'] = True
+            return 200, {**answer, 'n_left_out_by_rules': 0, 'job_id': part}
         assert body['target'] == {'slug': 'acc-test'}, body
         assert body['selection'] == {'filter': {}}, body
         if body['dry_run']:
@@ -75,6 +103,23 @@ def _library_routes(
         if not finish:
             return 200, {'id': 'send1', 'status': 'running', 'result': None}
         return 200, {'id': 'send1', 'status': job_status, 'result': result, 'error_code': 'boom'}
+
+    def part_job(part: str, status: str):
+        def job_view(_payload: str):
+            n = 1 if part == 'p1' else 2
+            return 200, {'id': part, 'status': status, 'result': {'n_photos_copied': n},
+                         'error_code': 'boom', 'error_message': 'x'}  # fmt: skip
+
+        return job_view
+
+    def get_sent(_payload: str):
+        if not life['sent_new'] or life['deleted_sent']:
+            return 404, {'detail': 'nf'}
+        return 200, {'slug': SENT, 'status': sent_status}
+
+    def delete_sent(_payload: str):
+        life['deleted_sent'] = True
+        return 200, {'deleted': True}
 
     def upload(_payload: str):
         life['uploaded'] = True
@@ -105,6 +150,21 @@ def _library_routes(
     routes[('POST', f'{L}/library/send_to_project')] = (200, send)
     routes[('GET', f'{L}/jobs/send1')] = (200, job)
     routes[('GET', f'{P}/ingest/status')] = (200, train_status)
+
+    def bucket_photos(_payload: str, query: dict):
+        ids = IDS[:2] if query['bucket'] == ['2019-06'] else IDS[2:]
+        return 200, {'photos': [{'image_id': i} for i in ids], 'next_cursor': None, 'total': N}
+
+    routes[('GET', f'{L}/library/timeline/photos')] = (200, bucket_photos)
+    routes[('GET', f'{L}/jobs/p1')] = (200, part_job('p1', 'completed'))
+    routes[('GET', f'{L}/jobs/p2')] = (200, part_job('p2', part2_status))
+    routes[('GET', S)] = (200, get_sent)
+    routes[('DELETE', S)] = (200, delete_sent)
+    routes[('GET', f'{S}/ingest/status')] = (200, {'total': sent_total})
+    routes[('GET', f'{S}/classes')] = (
+        200,
+        {'classes': [{'class_name': c} for c in sent_classes]},
+    )
     return routes
 
 
@@ -126,6 +186,7 @@ def test_with_library_both_phases_pass_and_ingest_is_skipped(fake, tmp_path, ima
     evidence = json.dumps(ph['send_to_project']['evidence'])
     assert f'{N} photos, 5 items, 1 classes' in evidence
     assert f.count('DELETE', L) == 1, 'the library is deleted with the run'
+    assert f.count('DELETE', S) == 1, 'the project the parts built is deleted with the run'
 
 
 def test_job_counts_that_differ_from_the_dry_run_fail_the_run(fake, tmp_path, images):
@@ -188,7 +249,7 @@ def test_without_the_option_both_phases_skip_and_ingest_runs(fake, tmp_path, ima
         assert '--with-library' in ph[name]['message']
         assert ph[name]['required'] is True  # --only makes every named phase required
     assert ph['ingest']['status'] == 'pass'
-    assert f.count('POST', f'{L}/send_to_project') == 0
+    assert f.count('POST', f'{L}/library/send_to_project') == 0
     assert f.count('POST', '/curation/projects') == 1
 
 
@@ -199,3 +260,63 @@ def test_the_library_phases_sit_between_project_create_and_ingest():
     assert names.index('project_create') < names.index('library_ingest')
     assert names.index('library_ingest') + 1 == names.index('send_to_project')
     assert names.index('send_to_project') + 1 == names.index('ingest')
+
+
+def _posts(f) -> list[dict]:
+    return [
+        json.loads(r[2])
+        for r in f.raw
+        if r[:2] == ('POST', f'{L}/library/send_to_project') and r[2]
+    ]
+
+
+def test_the_library_goes_to_a_new_project_in_two_parts_back_to_back(fake, tmp_path, images):
+    f = fake(_library_routes())
+    proc, data = run(f, tmp_path, '--with-library', '--only', _PHASES, '--images-dir', str(images))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ph = by_name(data)['send_to_project']
+    assert ph['status'] == 'pass', ph
+    real = [b for b in _posts(f) if b['selection'].get('image_ids') and not b['dry_run']]
+    assert [len(b['selection']['image_ids']) for b in real] == [1, 2]
+    assert 'new' in real[0]['target']
+    assert real[1]['target'] == {'slug': SENT}
+    assert real[0]['target']['new']['slug'] == SENT
+    calls = [(r[0], r[1]) for r in f.raw]
+    first_poll = calls.index(('GET', f'{L}/jobs/p1'))
+    posted = [
+        i for i, r in enumerate(f.raw) if r[0] == 'POST' and r[1] == f'{L}/library/send_to_project'
+    ]
+    assert posted[-1] < first_poll, 'both parts are posted before the first job is polled'
+    evidence = json.dumps(ph['evidence'])
+    assert f'new project {SENT} active with {N} photos' in evidence
+    assert 'classes merged by name: car' in evidence
+
+
+def test_a_new_project_that_is_not_active_after_the_parts_fails(fake, tmp_path, images):
+    f = fake(_library_routes(sent_status='building'))
+    proc, data = run(f, tmp_path, '--with-library', '--only', _PHASES, '--images-dir', str(images))
+    ph = by_name(data)['send_to_project']
+    assert proc.returncode == 1
+    assert 'not active' in ph['message']
+    assert f.count('DELETE', S) == 1
+
+
+def test_a_photo_count_that_is_not_each_photo_once_fails(fake, tmp_path, images):
+    f = fake(_library_routes(sent_total=N + 1))
+    proc, data = run(f, tmp_path, '--with-library', '--only', _PHASES, '--images-dir', str(images))
+    assert proc.returncode == 1
+    assert 'each photo once' in by_name(data)['send_to_project']['message']
+
+
+def test_a_part_job_that_fails_fails_the_phase(fake, tmp_path, images):
+    f = fake(_library_routes(part2_status='failed'))
+    proc, data = run(f, tmp_path, '--with-library', '--only', _PHASES, '--images-dir', str(images))
+    assert proc.returncode == 1
+    assert 'part job p2 ended failed' in by_name(data)['send_to_project']['message']
+
+
+def test_classes_that_repeat_by_name_fail_the_phase(fake, tmp_path, images):
+    f = fake(_library_routes(sent_classes=('car', 'car')))
+    proc, data = run(f, tmp_path, '--with-library', '--only', _PHASES, '--images-dir', str(images))
+    assert proc.returncode == 1
+    assert 'repeat by name: car' in by_name(data)['send_to_project']['message']

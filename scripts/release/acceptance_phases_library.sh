@@ -91,4 +91,93 @@ ph_send_to_project() {
         || fail "training project ${SLUG} holds $(jqb '.total // 0') photos (before the send ${base_total}); the send copied ${n_photos}"
     st_set ingested "$n_photos"
     ev "training project ${SLUG} holds ${n_photos} sent photos; counts match the dry run (${n_photos} photos, ${n_items} items, ${n_classes} classes)"
+    send_in_parts "$lib_api" "$(st_get library_photos)"
+}
+
+# library_image_ids LIB_API: every photo id of the library, one per line (each month bucket of the
+# timeline, paged by cursor).
+library_image_ids() {
+    local lib_api="$1" key cursor
+    api GET "${lib_api}/library/timeline/buckets"; expect 200
+    local -a keys
+    mapfile -t keys < <(jqb '.buckets[].key')
+    for key in "${keys[@]}"; do
+        cursor=""
+        while true; do
+            api GET "${lib_api}/library/timeline/photos?bucket=${key}&limit=500${cursor:+&cursor=${cursor}}"; expect 200
+            jqb '.photos[].image_id'
+            cursor="$(jqb '.next_cursor // empty')"
+            [[ -n "$cursor" ]] || break
+        done
+    done
+}
+
+# send_part_body PART_FILE TARGET_JSON: a real send of the photo ids listed in PART_FILE.
+send_part_body() {
+    jq -nc --slurpfile ids <(jq -R . "$1") --argjson t "$2" \
+        '{selection:{image_ids:$ids}, target:$t, include_items:true, dry_run:false}'
+}
+
+# send_in_parts LIB_API STORED: the frontend's send flow. The library goes in two parts posted back to
+# back to a NEW project: part 1 names it (the server claims it `building` and its job builds it), part 2
+# is accepted against the building project and waits for it. Both jobs must complete, the project must
+# end active with every photo once and its classes merged by name.
+send_in_parts() {
+    local lib_api="$1" stored="$2" slug="${SLUG}-sent" half n
+    local -a ids=()
+    mapfile -t ids < <(library_image_ids "$lib_api")
+    n=${#ids[@]}
+    ((n >= 2)) || fail "the library lists ${n} photos; a send in two parts needs at least 2"
+    ((n == stored)) || fail "the library lists ${n} photo ids but stored ${stored}"
+    half=$((n / 2))
+    printf '%s\n' "${ids[@]:0:half}" > "$WORKDIR/part1.ids"
+    printf '%s\n' "${ids[@]:half}" > "$WORKDIR/part2.ids"
+    api GET "${API_PREFIX}/projects/${slug}"
+    [[ "$HTTP_CODE" == 404 ]] || fail "project '${slug}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
+    track_extra_project "$slug"
+    local new_target existing_target dry_sum=0 part names=""
+    new_target="$(jq -nc --arg s "$slug" '{new:{slug:$s, display_name:("Acceptance " + $s)}}')"
+    existing_target="$(jq -nc --arg s "$slug" '{slug:$s}')"
+    for part in 1 2; do
+        api_json POST "${lib_api}/library/send_to_project" \
+            "$(send_part_body "$WORKDIR/part${part}.ids" "$new_target" | jq -c '.dry_run = true')"; expect 200
+        dry_sum=$((dry_sum + $(jqb '.n_photos')))
+        names+="$(jqb '.classes[].class_name') "
+        ev "part ${part} dry run: $(jqb '.n_photos') photos, $(jqb '.n_items') items"
+    done
+    local job1 job2
+    api_json POST "${lib_api}/library/send_to_project" "$(send_part_body "$WORKDIR/part1.ids" "$new_target")"; expect 200
+    job1="$(jqb '.job_id')"
+    api_json POST "${lib_api}/library/send_to_project" "$(send_part_body "$WORKDIR/part2.ids" "$existing_target")"; expect 200
+    job2="$(jqb '.job_id')"
+    [[ -n "$job1" && "$job1" != null && -n "$job2" && "$job2" != null ]] || fail "a part answered no job_id (${job1:-}, ${job2:-})"
+    ev "parts queued back to back: jobs ${job1} and ${job2} into the new project ${slug}"
+    local job copied=0 status
+    for job in "$job1" "$job2"; do
+        _part_finished() {
+            api GET "${lib_api}/jobs/${job}"
+            [[ "$HTTP_CODE" == 200 ]] || return 1
+            status="$(jqb '.status')"
+            [[ "$status" =~ ^(${LIBRARY_JOB_FINAL})$ ]]
+        }
+        poll "$PHASE_TIMEOUT" _part_finished || fail "part job ${job} not finished within ${PHASE_TIMEOUT}s (status ${status:-unknown})"
+        [[ "$status" == completed ]] || fail "part job ${job} ended ${status}: $(jqb '.error_code // ""') $(jqb '.error_message // ""')"
+        copied=$((copied + $(jqb '.result.n_photos_copied')))
+    done
+    api GET "${API_PREFIX}/projects/${slug}"; expect 200
+    [[ "$(jqb '.status')" == active ]] || fail "new project ${slug} is $(jqb '.status'), not active, after both parts completed"
+    api GET "${API_PREFIX}/projects/${slug}/ingest/status"; expect 200
+    local total
+    total="$(jqb '.total // 0')"
+    [[ "$total" == "$copied" && "$total" == "$stored" ]] \
+        || fail "new project ${slug} holds ${total} photos; the jobs copied ${copied}, the library has ${stored} (each photo once)"
+    api GET "${API_PREFIX}/projects/${slug}/classes"; expect 200
+    local dup name
+    dup="$(jqb '[.classes[].class_name] | group_by(.) | map(select(length > 1) | .[0]) | join(",")')"
+    [[ -z "$dup" ]] || fail "classes of ${slug} repeat by name: ${dup}"
+    for name in $names; do
+        jq -e --arg n "$name" '[.classes[].class_name] | index($n) != null' "$BODY" > /dev/null \
+            || fail "class '${name}' of the parts is missing in ${slug}"
+    done
+    ev "new project ${slug} active with ${total} photos (dry runs said ${dry_sum}; each photo once); classes merged by name: $(jqb '[.classes[].class_name] | join(",")')"
 }
