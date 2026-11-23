@@ -48,7 +48,7 @@ from src.schemas.curation.library_organise import (
 )
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
-from src.services.library import query, summary, timeline
+from src.services.library import query, summary
 from src.services.library.tiles import tiles_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -350,7 +350,7 @@ async def list_album_photos(
         row = None if favourites else await album_row(session, project, album_id)
         listed, counted = _spec(album_id, row, favourites=favourites)
         if total is None:
-            total = timeline._carried(cursor, query.build(scope, listed).sort.sort_id)
+            total = query.carried_total(cursor, query.build(scope, listed).sort.sort_id)
         if total is None:
             total = await query.count(session, scope, counted)
         page = await query.page_keys(

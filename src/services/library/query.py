@@ -55,6 +55,7 @@ from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.services.curation.list_cursor import (
     CursorError,
+    cursor_carry,
     cursor_for_row,
     decode_cursor,
     decode_cursor_state,
@@ -367,6 +368,20 @@ async def count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> To
         session, statement, {**built.params, 'cap_plus': TOTAL_CAP + 1}, COUNT_BUDGET_MS
     )
     return Total.not_counted() if n is None else Total.of_count(int(n), TOTAL_CAP)
+
+
+def carried_total(cursor: str | None, sort_id: str) -> Total | None:
+    """The total the first page counted and ``cursor`` carries, ``None`` when this page has to count.
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another sort.
+    """
+    if cursor is None:
+        return None
+    carry = cursor_carry(cursor, sort_id=sort_id)
+    if carry is None:
+        return None
+    return Total(int(carry['total']), bool(carry['total_capped']), bool(carry['total_unknown']))
 
 
 async def selection_watermark(session: AsyncSession, project_id: uuid.UUID) -> int | None:
