@@ -30,11 +30,15 @@ def test_an_index_name_fits_the_63_byte_limit_and_differs_per_table() -> None:
 
 
 @pytest.mark.parametrize(
-    'name', ['items', 'vec.items', 'vec.v1_x_abc', 'vec.v1_i_abc; DROP TABLE x', 'public.v1_i_abc']
+    'name', ['items', 'vec.items', 'vec.v1_z_abc', 'vec.v1_i_abc; DROP TABLE x', 'public.v1_i_abc']
 )
 def test_a_name_that_vector_ddl_would_not_build_is_refused(name: str) -> None:
     with pytest.raises(vector_ddl.VectorDdlError):
         statements.checked_table(name)
+
+
+def test_the_face_space_code_is_a_legal_table_name() -> None:
+    assert statements.checked_table('vec.v1_x_abc') == 'vec.v1_x_abc'
 
 
 def test_the_drop_and_state_statements_name_the_same_index() -> None:
