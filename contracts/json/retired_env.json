@@ -34,6 +34,38 @@
       "was": "removed: the text runs on the frame engine; no OCR pipeline model is served"
     },
     {
+      "name": "OPENSEARCH_DASHBOARDS_IMAGE",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_DASHBOARDS_PORT",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_HEAP",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_IMAGE",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_INDEX",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_PORT",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_TIMEOUT",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
+      "name": "OPENSEARCH_URL",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
+    },
+    {
       "name": "OPENWEBUI_API_KEY",
       "was": "renamed to OP_VLM_API_KEY"
     },
@@ -180,6 +212,10 @@
     {
       "name": "OP_MAX_REFINE_MEMBERS",
       "was": "removed: the per-cluster AHC refine is gone; the assist loop splits a node itself"
+    },
+    {
+      "name": "OP_OPENSEARCH_DATA",
+      "was": "removed: the product runs no search service; records, vectors and text are in PostgreSQL"
     },
     {
       "name": "OP_OPEN_VOCAB_STALE_S",

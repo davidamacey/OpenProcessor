@@ -95,14 +95,6 @@ def queue_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 # per-test just to get a stable, non-empty verifier/labeler string.
 os.environ.setdefault('OP_VLM_MODEL', 'test-vlm-model')
 
-# Tests that enter the app lifespan build a real OpenSearch client from the
-# default in-cluster hostname. On a CI runner that name resolves slowly (10-15 s
-# per lookup, several lookups per startup), which made lifespan setup take
-# minutes and tripped the 400 s per-test timeout. A refused loopback port fails
-# at once, and every test that needs OpenSearch fakes it.
-os.environ.setdefault('OPENSEARCH_URL', 'http://127.0.0.1:9')
-
-
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
@@ -111,7 +103,7 @@ if TYPE_CHECKING:
 def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The startup gate finds every dependency up and the schema current.
 
-    The lifespan refuses to start without PostgreSQL, the queue, OpenSearch and Triton, and the
+    The lifespan refuses to start without PostgreSQL, the queue and Triton, and the
     Docker-free suite has none of them. A test about the gate itself replaces these two names
     again with its own probes."""
     from src.app import startup_gate
