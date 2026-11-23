@@ -333,7 +333,7 @@ def test_touch_sets_last_played_at_and_nothing_else(world) -> None:
 
     async def touch() -> bool:
         async with async_session_factory()() as session, project_tx(session, project):
-            return await lifecycle.touch(session, project, source.video_key, 'remux')
+            return await lifecycle.record_play(session, project, source.video_key, 'remux')
 
     assert asyncio.run(touch()) is True
     after = sql(

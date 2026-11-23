@@ -203,22 +203,6 @@ _.TrashEmptyJobResult  # src/schemas/curation/library_organise.py wire model of 
 _.TrashPage  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.ByContentResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A2 (chapter 4); entry removed by that lane
 _.LibrarySummary  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineBuckets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineBucketsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineLocate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelineLocateQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelinePhotos  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.TimelinePhotosQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.NeighboursQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.PhotoNeighbours  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.Facets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.FacetsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RuleInvalidDetail  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RulePreview  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RulePreviewRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.RuleSchema  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.SmartAlbumWrite  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
-_.SmartAlbums  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.Albums  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
 _.AlbumCreate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
 _.AlbumPatch  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
@@ -242,11 +226,6 @@ _.MetadataErrorDetail  # src/schemas/curation/library_metadata.py wire model of 
 _.MetadataOpResponse  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.MetadataReport  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
 _.MediaMetadata  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M2 (chapter 4); entry removed by that lane
-_.Tracks  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M1b (chapter 4); entry removed by that lane
-_.TracksQuery  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M1b (chapter 4); entry removed by that lane
-_.TrackQuery  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M1b (chapter 4); entry removed by that lane
-_.Track  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M1b (chapter 4); entry removed by that lane
-_.Videos  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M1b (chapter 4); entry removed by that lane
 _.SidecarExportRequest  # src/schemas/curation/library_metadata.py wire model of a route: first caller lane L-M3 (chapter 4); entry removed by that lane
 _.People  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
 _.PeopleQuery  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P2 (chapter 4); entry removed by that lane
@@ -279,7 +258,6 @@ _.probe_specs  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter
 _.codec_label  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.display_size  # src/domain/video_codec.py rule: first caller lane L-V1 (chapter 4); entry removed by that lane
 _.MediaSettings  # src/config/media.py settings class: first caller lane L-V1 (chapter 4); entry removed by that lane
-_.require_library  # src/services/library/scope.py FastAPI dependency of every library route: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.VISIBILITY_SQL  # src/domain/library_visibility.py the same rule as SQL: first caller lane L-A3 (chapter 4); entry removed by that lane
 _.LIBRARY_TRASH_EXPIRE  # src/config/advisory_locks.py advisory lock class of the daily trash expiry: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.LIBRARY_PERSON_ASSIGN  # src/config/advisory_locks.py advisory lock class of a person assignment: first caller lane L-P1 (chapter 4); entry removed by that lane
@@ -289,7 +267,7 @@ _.timeline_key  # src/domain/tallies.py the key a photo_state row counts under: 
 _.hls_file  # src/domain/video_keys.py a file of an HLS folder: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.live_capable  # src/db/repos/worker_liveness.py a fresh row whose capability is true: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.prepare  # src/services/library/video/lifecycle.py start or join a prepared version: first caller lane L-V3b (chapter 4); entry removed by that lane
-_.touch  # src/services/library/video/lifecycle.py record a play: first caller lane L-V3b (chapter 4); entry removed by that lane
+_.record_play  # src/services/library/video/lifecycle.py record a play: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.view  # src/services/library/video/lifecycle.py the state of one mode of one video: first caller lane L-V3b (chapter 4); entry removed by that lane
 _.run_gallery_act  # src/services/record/human.py bulk library act: first caller lane L-A1 (chapter 4); entry removed by that lane
 _.run_gallery_one  # src/services/record/human.py one-subject library act: first caller lane L-A1 (chapter 4); entry removed by that lane

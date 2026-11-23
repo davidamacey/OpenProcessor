@@ -19,20 +19,28 @@ use crate::wire::plan::RenditionSpec;
 pub(super) type RenditionsInFlight = JobHandle<Result<Rendered, GpuFault>>;
 
 impl<D: Device> Work<'_, D> {
-    /// Start the renditions `specs` of `frame` on the launch pool; `None` when there are none.
+    /// Start the renditions `specs` of `frame` on the launch pool, and the placeholder's picture
+    /// when the photo carries `derived`; `None` when there is nothing to make.
     pub fn start_renditions(
         &mut self,
         specs: &[RenditionSpec],
         frame: &Arc<D::Frame>,
     ) -> Result<Option<RenditionsInFlight>, Stop> {
-        if specs.is_empty() {
+        let wants_placeholder = self.derived.is_some();
+        if specs.is_empty() && !wants_placeholder {
             return Ok(None);
         }
         let (w, h) = self.size;
         let renditions = derivatives::plan(w, h, specs).map_err(engine)?;
+        let placeholder = if wants_placeholder {
+            derivatives::plan_placeholder(w, h).map_err(engine)?
+        } else {
+            None
+        };
         let job = RenditionJob {
             frame: Arc::clone(frame),
             renditions,
+            placeholder,
             request: Arc::clone(&self.request),
         };
         self.device
@@ -42,7 +50,7 @@ impl<D: Device> Work<'_, D> {
     }
 
     /// Finish (`derivatives`): the JPEGs, answered or, for a request with `derived`, written as
-    /// its thumbnails; and the job's seconds per stage.
+    /// its thumbnails with the placeholder's hash; and the job's seconds per stage.
     pub async fn finish_renditions(&mut self, job: RenditionsInFlight) -> Result<(), Stop> {
         self.clock.enter(DERIVATIVE_JPEG);
         let rendered = job
@@ -51,6 +59,7 @@ impl<D: Device> Work<'_, D> {
             .map_err(|e| Stop::Fail(job_failed(DERIVATIVE_JPEG, &e)))??;
         self.clock.merge(rendered.stages);
         if self.derived.is_some() {
+            self.encode_placeholder(rendered.placeholder).await?;
             return self.write_renditions(rendered.jpegs).await;
         }
         self.answers.out.push(derivatives::output(rendered.jpegs));

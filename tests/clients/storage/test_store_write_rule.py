@@ -38,6 +38,26 @@ def test_a_prepared_video_folder_is_written_and_deleted(rooted: RootedStore) -> 
     assert not rooted.exists(f'{folder}/remux.mp4')
 
 
+def test_a_part_file_is_reserved_written_by_a_tool_and_committed(rooted: RootedStore) -> None:
+    folder = 'store/projects/12/derived/video/0123456789abcdef0123456789abcdef/remux-7'
+    part = rooted.reserve_path(f'{folder}/remux.mp4.part')
+    assert part.parent.is_dir()
+    part.write_bytes(b'mp4')
+    rooted.commit(f'{folder}/remux.mp4.part', f'{folder}/remux.mp4')
+    assert rooted.open_read(f'{folder}/remux.mp4').read() == b'mp4'
+    assert not part.exists()
+
+
+def test_a_commit_to_a_read_only_key_is_refused_and_leaves_the_part(rooted: RootedStore) -> None:
+    part = rooted.reserve_path('store/projects/12/derived/exports/run1/a.part')
+    part.write_bytes(b'x')
+    with pytest.raises(ReadOnlyRootError):
+        rooted.commit(
+            'store/projects/12/derived/exports/run1/a.part', 'store/projects/12/originals/a'
+        )
+    assert part.exists()
+
+
 @pytest.mark.parametrize(
     'key',
     [
@@ -57,6 +77,10 @@ def test_other_store_keys_stay_read_only(rooted: RootedStore, key: str) -> None:
         rooted.delete_prefix(key)
     with pytest.raises(ReadOnlyRootError):
         rooted.local_path_for(key, write=True)
+    with pytest.raises(ReadOnlyRootError):
+        rooted.reserve_path(key)
+    with pytest.raises(ReadOnlyRootError):
+        rooted.commit(key, key)
 
 
 def test_a_read_path_of_a_read_only_key_is_still_handed_out(rooted: RootedStore) -> None:

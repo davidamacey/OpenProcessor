@@ -5,10 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.config.project_context import try_current_project
 from src.services.curation.bulk_ingest.folder_scan import scan_folder, scan_manifest
 from src.services.curation.bulk_ingest.object_store import S3Config, get_object_store
 from src.services.curation.bulk_ingest.s3_listing import ScanResult, scan_s3
 from src.services.curation.bulk_ingest.sources import source_queue
+from src.services.library.metadata.bundles import is_member_still
 
 
 if TYPE_CHECKING:
@@ -43,6 +45,14 @@ def scan_source(
         )
     if source.backend == 'manifest':
         return scan_manifest(queue, Path(source.path), should_stop=should_stop)
+    bound = try_current_project()
+    # a library's photo pass leaves out the files that are members of another photo
+    skip = is_member_still if bound is not None and bound.record.kind == 'library' else None
     return scan_folder(
-        queue, Path(source.path), extensions=source.extensions, should_stop=should_stop, full=full
+        queue,
+        Path(source.path),
+        extensions=source.extensions,
+        should_stop=should_stop,
+        full=full,
+        skip=skip,
     )

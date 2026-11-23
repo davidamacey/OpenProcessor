@@ -1,0 +1,308 @@
+"""The library home's counts and one photo's detail, each read one statement by key or by summary.
+
+Summary counts read ``sum_timeline_now`` and ``sum_photos_now`` (never a scan of ``photo_state``), the
+favourites partial index, the video and track recency indexes, ``ix_entity_state_list``,
+``ix_photo_places_filter`` and ``ix_analysis_ledger_open`` (open rows only). The detail statements each
+load by the photo's key. The statements are module constants so the plan test reads the very text the
+code sends. Every function runs inside the caller's ``project_tx``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.db.queries.library_filter.visibility import visibility_clause
+from src.domain.library_visibility import SHOWN
+from src.domain.tallies import UNDATED_BUCKET
+
+
+if TYPE_CHECKING:
+    import datetime as dt
+    import uuid
+    from collections.abc import Mapping, Sequence
+
+    from sqlalchemy import Result
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+SHOWN_SQL = text(
+    'SELECT COALESCE(sum(n), 0)::bigint AS total, '
+    'COALESCE(sum(n) FILTER (WHERE bucket = :undated), 0)::bigint AS undated '
+    'FROM sum_timeline_now WHERE project_id = :project AND vis = :shown'
+)
+STORED_SQL = text(
+    'SELECT COALESCE(sum(n), 0)::bigint FROM sum_photos_now WHERE project_id = :project'
+)
+VIDEO_TRACK_SQL = text(
+    'SELECT (SELECT count(*) FROM library_videos WHERE project_id = :project)::bigint, '
+    '(SELECT count(*) FROM media_tracks WHERE project_id = :project)::bigint'
+)
+FAVOURITES_SQL = text(
+    'SELECT count(*) FROM photo_state s WHERE s.project_id = :project '  # nosec B608  constant fragment; value is bound
+    f'AND {visibility_clause("favourites")}'
+)
+ALBUMS_SQL = text(
+    "SELECT count(*) FROM entity_state WHERE project_id = :project AND kind = 'album' "
+    "AND merged_into IS NULL AND state = 'active'"
+)
+PLACES_SQL = text(
+    'SELECT count(DISTINCT geonames_id) FROM photo_places '
+    'WHERE project_id = :project AND geonames_id IS NOT NULL'
+)
+LEDGER_OPEN_SQL = text(
+    'SELECT kind, state, count(*)::bigint AS n FROM analysis_ledger '
+    "WHERE project_id = :project AND kind = ANY(:kinds) AND state IN ('pending', 'failed') "
+    'GROUP BY kind, state'
+)
+
+BASE_SQL = text(
+    'SELECT p.image_id, p.source_identifier, p.storage_key, p.source_state, p.width, p.height, '
+    'c.analyser_id AS capture_analyser, c.exif_status, c.taken_local AS read_local, '
+    'c.time_source AS read_time_source, c.offset_source AS read_offset_source, '
+    'c.time_precision, c.camera_make, c.camera_model, c.lens_model, c.focal_length_mm, '
+    'c.focal_length_35mm, c.orientation, c.has_location, c.altitude_m, c.location_accuracy_m, '
+    'c.heading_deg, c.camera_serial, c.software, c.title AS read_title, c.caption AS read_caption, '
+    'c.keywords_read, c.gps_speed_mps, c.gps_direction_ref, c.gps_datum, '
+    's.taken_local, s.taken_utc, s.time_source, s.lat, s.lon, s.location_source, '
+    's.favourite, s.pick, s.hidden, s.archived, s.trashed_at, s.title, s.caption '
+    'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
+    'LEFT JOIN photo_state s ON s.photo_key = p.photo_key '
+    'WHERE p.photo_key = :key AND p.project_id = :project'
+)
+OBJECTS_SQL = text(
+    'SELECT COALESCE(pc.name, s.detector_class_name) AS class_name, count(*)::int AS n '
+    'FROM item_state s LEFT JOIN project_classes pc '
+    'ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
+    'WHERE s.photo_key = :key AND s.project_id = :project AND NOT s.excluded '
+    'AND COALESCE(pc.name, s.detector_class_name) IS NOT NULL '
+    'GROUP BY 1 ORDER BY n DESC, class_name'
+)
+TEXT_SQL = text(
+    'SELECT text FROM text_lines WHERE photo_key = :key AND project_id = :project '
+    'AND item_key IS NULL ORDER BY seq'
+)
+TEXT_READ_SQL = text(
+    "SELECT state FROM analysis_ledger WHERE photo_key = :key AND kind = 'text_reader'"
+)
+COLLECTIONS_SQL = text(
+    'SELECT es.kind, es.name, es.path, e.entity_id FROM membership_state m '
+    'JOIN entity_state es ON es.entity_key = m.entity_key '
+    'JOIN entities e ON e.entity_key = m.entity_key '
+    "WHERE m.project_id = :project AND m.subject_kind = 'photo' AND m.subject_key = :key "
+    "AND es.kind IN ('keyword', 'album') AND es.merged_into IS NULL AND es.state = 'active' "
+    'ORDER BY es.kind, es.path, es.name, e.entity_id'
+)
+SIGNALS_SQL = text(
+    'SELECT analyser_id, sharpness, exposure, aesthetic, utility_class '
+    'FROM photo_signals WHERE photo_key = :key'
+)
+TRACK_SQL = text(
+    'SELECT track_id FROM media_tracks WHERE project_id = :project '
+    "AND tstzrange(start_utc, end_utc, '[]') @> CAST(:t AS timestamptz) "
+    'ORDER BY start_utc DESC, track_key DESC LIMIT 1'
+)
+PLACE_SQL = text(
+    'SELECT pp.country_code, pp.admin1, pp.locality, pp.geonames_id, g.admin1_name '
+    'FROM photo_places pp LEFT JOIN geo_places g ON g.geonames_id = pp.geonames_id '
+    'WHERE pp.photo_key = :key'
+)
+FACES_SQL = text(
+    'SELECT f.face_id, f.bbox, fs.person_state, fs.person_entity_key '
+    'FROM faces f LEFT JOIN face_state fs ON fs.face_key = f.face_key '
+    'WHERE f.photo_key = :key AND f.project_id = :project ORDER BY f.face_key'
+)
+MERGE_ENDS_SQL = text(
+    'WITH RECURSIVE chain(start_key, entity_key, depth) AS ('
+    'SELECT entity_key, entity_key, 0 FROM entity_state '
+    'WHERE entity_key = ANY(:keys) AND project_id = :project '
+    'UNION ALL SELECT c.start_key, es.merged_into, c.depth + 1 FROM chain c '
+    'JOIN entity_state es ON es.entity_key = c.entity_key '
+    'WHERE es.merged_into IS NOT NULL AND c.depth < :max_depth), '
+    'ends AS (SELECT DISTINCT ON (start_key) start_key, entity_key FROM chain '
+    'ORDER BY start_key, depth DESC) '
+    'SELECT ends.start_key, e.entity_id, es.name FROM ends '
+    'JOIN entities e ON e.entity_key = ends.entity_key '
+    'JOIN entity_state es ON es.entity_key = ends.entity_key'
+)
+FILES_SQL = text(
+    'SELECT role, storage_key FROM photo_files WHERE photo_key = :key '
+    'AND project_id = :project ORDER BY role, storage_key'
+)
+
+ROLE_FILES_SQL = text(
+    'SELECT storage_key FROM photo_files WHERE photo_key = :key AND project_id = :project '
+    'AND role = :role ORDER BY storage_key'
+)
+IMAGE_PRESENT_SQL = text(
+    'SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'
+)
+
+MERGE_CHAIN_MAX = 16
+"""How many ``merged_into`` hops are followed; the writer refuses a cycle, this bounds a damaged one."""
+
+
+def _first(result: Result[Any]) -> dict[str, Any] | None:
+    row = result.mappings().first()
+    return None if row is None else dict(row)
+
+
+@dataclass(frozen=True)
+class ShownPhotoCounts:
+    """Photos of the default list: all, and the ones with no date (``sum_timeline_now``)."""
+
+    total: int
+    undated: int
+
+
+async def shown_photo_counts(session: AsyncSession, project_id: uuid.UUID) -> ShownPhotoCounts:
+    """The default list's total and undated count: the sums the timeline's own totals are."""
+    row = (
+        await session.execute(
+            SHOWN_SQL, {'project': project_id, 'undated': UNDATED_BUCKET, 'shown': SHOWN}
+        )
+    ).one()
+    return ShownPhotoCounts(int(row.total), int(row.undated))
+
+
+async def stored_photo_total(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """Every stored photo of the project, trashed and hidden included (``sum_photos_now``)."""
+    return int((await session.execute(STORED_SQL, {'project': project_id})).scalar_one())
+
+
+async def count_videos_and_tracks(session: AsyncSession, project_id: uuid.UUID) -> tuple[int, int]:
+    """``(videos, tracks)`` of the project, one statement of two index-only counts."""
+    row = (await session.execute(VIDEO_TRACK_SQL, {'project': project_id})).one()
+    return int(row[0]), int(row[1])
+
+
+async def favourites_count(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """The photos the Favourites list holds, exact, over ``ix_photo_state_favourite``."""
+    return int((await session.execute(FAVOURITES_SQL, {'project': project_id})).scalar_one())
+
+
+async def album_count(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """The person's live albums that are not merged into another (``ix_entity_state_list``)."""
+    return int((await session.execute(ALBUMS_SQL, {'project': project_id})).scalar_one())
+
+
+async def place_count(session: AsyncSession, project_id: uuid.UUID) -> int:
+    """The distinct places of the project's photos (``ix_photo_places_filter``)."""
+    return int((await session.execute(PLACES_SQL, {'project': project_id})).scalar_one())
+
+
+async def open_ledger_counts(
+    session: AsyncSession, project_id: uuid.UUID, kinds: Sequence[str]
+) -> Mapping[tuple[str, str], int]:
+    """``(kind, state) -> rows`` of the pending and failed ledger rows of ``kinds``: one grouped read
+    of ``ix_analysis_ledger_open``, which holds only the rows that are not done."""
+    rows = await session.execute(LEDGER_OPEN_SQL, {'project': project_id, 'kinds': list(kinds)})
+    return {(r.kind, r.state): int(r.n) for r in rows}
+
+
+# --- one photo's detail: each statement loads by the photo's key -------------------------------------
+
+
+async def photo_base(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int
+) -> Mapping[str, Any] | None:
+    """The photo with its read capture and its folded state: three primary-key lookups."""
+    result = await session.execute(BASE_SQL, {'key': photo_key, 'project': project_id})
+    return _first(result)
+
+
+async def object_counts(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int
+) -> list[tuple[str, int]]:
+    """``(class name, items)`` of the photo's kept items, most first; an item with no class of its
+    own counts under the detector's name (``ix_item_state_photo_rank``, ``project_classes_pkey``)."""
+    rows = await session.execute(OBJECTS_SQL, {'key': photo_key, 'project': project_id})
+    return [(r.class_name, r.n) for r in rows]
+
+
+async def photo_text(session: AsyncSession, project_id: uuid.UUID, photo_key: int) -> str:
+    """The whole-photo text lines in reading order, joined by newlines (``ix_text_lines_photo_key``)."""
+    rows = await session.execute(TEXT_SQL, {'key': photo_key, 'project': project_id})
+    return '\n'.join(r.text for r in rows)
+
+
+async def text_read(session: AsyncSession, photo_key: int) -> bool:
+    """Whether the photo's text-reader ledger row is done (primary key ``(photo_key, kind)``)."""
+    result = await session.execute(TEXT_READ_SQL, {'key': photo_key})
+    return result.scalar_one_or_none() == 'done'
+
+
+async def photo_collections(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int
+) -> list[Mapping[str, Any]]:
+    """The photo's keywords and albums, one statement: kind, name, path and wire id of each entity
+    the photo is a member of (``ix_membership_state_subject``, then the entity's primary keys)."""
+    rows = await session.execute(COLLECTIONS_SQL, {'key': photo_key, 'project': project_id})
+    return [dict(r) for r in rows.mappings()]
+
+
+async def photo_signal_row(session: AsyncSession, photo_key: int) -> Mapping[str, Any] | None:
+    """The photo's scores (``photo_signals`` primary key)."""
+    return _first(await session.execute(SIGNALS_SQL, {'key': photo_key}))
+
+
+async def covering_track(
+    session: AsyncSession, project_id: uuid.UUID, taken_utc: dt.datetime
+) -> uuid.UUID | None:
+    """The latest-starting track whose time range holds ``taken_utc``: exact, through ``ix_media_tracks_span``."""
+    result = await session.execute(TRACK_SQL, {'project': project_id, 't': taken_utc})
+    return result.scalar_one_or_none()
+
+
+async def place_row(session: AsyncSession, photo_key: int) -> Mapping[str, Any] | None:
+    """The photo's place with the first-level name of its place (``photo_places`` primary key, then
+    ``geo_places`` primary key)."""
+    return _first(await session.execute(PLACE_SQL, {'key': photo_key}))
+
+
+async def photo_faces(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int
+) -> list[Mapping[str, Any]]:
+    """The photo's faces with the person each was given (``ix_faces_photo_key``, ``face_state`` primary key)."""
+    rows = await session.execute(FACES_SQL, {'key': photo_key, 'project': project_id})
+    return [dict(r) for r in rows.mappings()]
+
+
+async def merged_person_ends(
+    session: AsyncSession, project_id: uuid.UUID, entity_keys: Sequence[int]
+) -> dict[int, tuple[uuid.UUID, str | None]]:
+    """``entity key -> (wire id, name)`` of the person each key ends in after following
+    ``merged_into``: one recursive statement over ``entity_state``'s primary key for all keys."""
+    if not entity_keys:
+        return {}
+    rows = await session.execute(
+        MERGE_ENDS_SQL,
+        {'keys': sorted(set(entity_keys)), 'project': project_id, 'max_depth': MERGE_CHAIN_MAX},
+    )
+    return {r.start_key: (r.entity_id, r.name) for r in rows}
+
+
+async def photo_member_files(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int
+) -> list[tuple[str, str]]:
+    """``(role, storage_key)`` of the photo's other files in ``(role, storage_key)`` order
+    (``photo_files`` primary key)."""
+    rows = await session.execute(FILES_SQL, {'key': photo_key, 'project': project_id})
+    return [(r.role, r.storage_key) for r in rows]
+
+
+async def role_file_keys(
+    session: AsyncSession, project_id: uuid.UUID, photo_key: int, role: str
+) -> list[str]:
+    """The storage keys of the photo's files of one role in key order (``photo_files`` primary key)."""
+    rows = await session.execute(
+        ROLE_FILES_SQL, {'key': photo_key, 'project': project_id, 'role': role}
+    )
+    return [r.storage_key for r in rows]
+
+
+async def image_present(session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID) -> bool:
+    """Whether the project holds a photo with this content-derived id (``uq_photos_image_id``)."""
+    result = await session.execute(IMAGE_PRESENT_SQL, {'project': project_id, 'image_id': image_id})
+    return result.first() is not None

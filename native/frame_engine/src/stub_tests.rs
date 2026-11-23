@@ -329,7 +329,7 @@ async fn a_request_with_derived_is_answered_with_the_names_and_without_the_jpegs
         .expect("answer");
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
     assert!(!names.contains(&"crop_jpegs"));
-    assert_eq!(names.last(), Some(&"derived_names"));
+    assert_eq!(names[names.len() - 2..], ["derived_names", "thumbhash"]);
     // two detections, then the one cut, then the thumbnail
     let written = names_of(&answer);
     assert_eq!(written.len(), 4);
@@ -449,4 +449,30 @@ fn a_stub_without_a_store_refuses_derived_and_names_the_setting() {
         refusal.to_string(),
         "derived_store_missing: 'OP_STORAGE_URL'"
     );
+}
+
+#[tokio::test]
+async fn a_request_with_derived_gets_a_valid_placeholder_and_one_without_gets_none() {
+    let stub = StubPipeline::new(None);
+    let answer = stub
+        .process(photo_asking(INGEST, None))
+        .await
+        .expect("answer");
+    let Some((_, Tensor::Bytes(items))) = answer.outputs.iter().find(|(n, _)| n == "thumbhash")
+    else {
+        panic!("no thumbhash in {:?}", answer.outputs);
+    };
+    assert_eq!(items.len(), 1);
+    assert!(items[0].len() <= 100, "{} bytes", items[0].len());
+    let (r, g, b, a) = thumbhash::thumb_hash_to_average_rgba(&items[0]).expect("decodes");
+    assert!(
+        [r, g, b].iter().all(|c| (c - 128.0 / 255.0).abs() < 0.05),
+        "{r} {g} {b}"
+    );
+    assert!((a - 1.0).abs() < 1e-6);
+    let plain = stub
+        .process(photo(b"\xff\xd8x", INGEST, None))
+        .await
+        .expect("answer");
+    assert!(plain.outputs.iter().all(|(n, _)| n != "thumbhash"));
 }

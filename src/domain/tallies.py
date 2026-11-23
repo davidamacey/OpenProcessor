@@ -51,6 +51,8 @@ KINDS = (
     KIND_PHOTO_COUNTS,
     KIND_TIMELINE,
 )
+LIBRARY_SUMMARY_KINDS = (KIND_PHOTOS, KIND_TIMELINE)
+"""The summaries a library's photo writes keep (a rebuild of a library rebuilds these)."""
 
 UNDATED_BUCKET = dt.date(1, 1, 1)
 """The month key of a photo with no capture time (the timeline's "no date" bucket)."""

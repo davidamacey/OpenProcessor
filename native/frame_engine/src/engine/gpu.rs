@@ -564,6 +564,7 @@ fn render_on_thread(
     let RenditionJob {
         frame,
         renditions,
+        placeholder,
         request,
     } = job;
     let _wait = WaitOnDrop(Arc::clone(&t.stream));
@@ -575,9 +576,16 @@ fn render_on_thread(
         weights: &mut t.weights,
         encoder: &mut t.encoder,
     };
-    let jpegs = derivatives::render(tools, &*frame, &renditions, &mut clock)?;
+    let (jpegs, placeholder) = derivatives::render(
+        tools,
+        &*frame,
+        &renditions,
+        placeholder.as_ref(),
+        &mut clock,
+    )?;
     Ok(Rendered {
         jpegs,
+        placeholder,
         stages: clock.stages,
     })
 }

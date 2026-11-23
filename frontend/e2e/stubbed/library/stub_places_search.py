@@ -262,6 +262,8 @@ def serve_tracks(
             'next_points_cursor': str(end) if end < len(every) else None,
         }
 
+    # The track page of a GPX track also asks for the videos recorded along it (none here).
+    stub.on('GET', r'/library/tracks/([^/]+)/videos$', _counted([], None, videos=[]))
     stub.on('GET', r'/library/tracks$', tracks)
     stub.on('GET', r'/library/tracks/([^/]+)$', one)
     return cursors

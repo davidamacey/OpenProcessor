@@ -194,6 +194,12 @@ Index(
     MediaTrack.start_utc.desc(),
     MediaTrack.track_key.desc(),
 )
+# L-A2 (0019c): the track covering a moment (range @> point), exact
+Index(
+    'ix_media_tracks_span',
+    func.tstzrange(MediaTrack.start_utc, MediaTrack.end_utc, '[]'),
+    postgresql_using='gist',
+)
 
 
 class MediaTrackPoint(Base):

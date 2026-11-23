@@ -166,6 +166,8 @@ PLAIN_INDEXES = {
     'ix_library_videos_recent', 'ix_photo_search_doc', 'ix_media_track_points_project_id',
     'ix_photo_search_project_id', 'ix_media_tracks_video', 'ix_video_playables_video_key',
 }  # fmt: skip
+# revision 0019c (lane L-A2): the track covering a moment
+INDEXES_0019C = {'ix_media_tracks_span'}
 # the first four are built CONCURRENTLY in their own autocommit blocks, before the revision's transaction
 CONCURRENT_INDEXES = (
     'ix_claims_entity_fields',

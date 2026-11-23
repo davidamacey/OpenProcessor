@@ -14,6 +14,9 @@ sorted keys, ``", "`` and ``": "`` separators, ASCII only, floats as ``repr`` wr
   and encoder setting here, with the detector, the encoders and the crop-vector choice that made
   it (the class ids come from the policy's class names and the detector's labels; the Rust
   builder is given the ids);
+* ``library_ingest``: the same plans for a library project (faces with their vectors and the
+  whole-photo text added; ``_faces_off`` when ``OP_FACES_ENABLED`` is false, which drops the two
+  face branches only), with the ``ingest`` id prefixed ``library_``. The Rust builder does not build these yet;
 * ``stored_boxes``: the plan ``reprocess_gpu_embed.embed_on_gpu`` sends for stored boxes;
 * ``strings``: detector model names with quotes, control characters, DEL, non-ASCII and
   characters outside the basic plane, and the text ``to_json`` writes with each;
@@ -128,7 +131,9 @@ def _strings(wire: Any) -> list[dict[str, str]]:
     return out
 
 
-def _ingest(ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]]) -> list[dict[str, Any]]:
+def _ingest(
+    ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]], *, library: bool = False
+) -> list[dict[str, Any]]:
     from src.config import DetectionProfile
     from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
 
@@ -148,7 +153,7 @@ def _ingest(ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]]) -> lis
             embedding=EmbeddingPolicy(mode='selected', classes=['nonesuch']))),
     ]  # fmt: skip
     detectors = [('det', 640, 114), ('yolo_b', 1280, 0)]
-    out = []
+    out: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as tmp:
         labels = Path(tmp) / 'labels.txt'
         labels.write_text('\n'.join(LABELS) + '\n')
@@ -167,7 +172,7 @@ def _ingest(ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]]) -> lis
                 )
                 for name, policy in policies:
                     service = SimpleNamespace(profile=profile, later_profiles=(), policy=policy)
-                    plan = ingest_gpu_decode.ingest_engine_plan(service)
+                    plan = ingest_gpu_decode.ingest_engine_plan(service, library=library)
                     crops = 'deferred'
                     classes: list[int] | None = None
                     if 'embed_crops' in plan.branches:
@@ -191,6 +196,25 @@ def _ingest(ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]]) -> lis
                         }
                     )
     return out
+
+
+def _library_ingest(
+    ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]]
+) -> list[dict[str, Any]]:
+    """The ``ingest`` cases for a library, faces on, then faces off (``_faces_off`` ids)."""
+    out = _ingest(ingest_gpu_decode, encoders, library=True)
+    saved = os.environ.get('OP_FACES_ENABLED')
+    os.environ['OP_FACES_ENABLED'] = 'false'
+    try:
+        off = _ingest(ingest_gpu_decode, encoders, library=True)
+    finally:
+        if saved is None:
+            del os.environ['OP_FACES_ENABLED']
+        else:
+            os.environ['OP_FACES_ENABLED'] = saved
+    return [{**c, 'id': f'library_{c["id"]}'} for c in out] + [
+        {**c, 'id': f'library_{c["id"]}_faces_off'} for c in off
+    ]
 
 
 def _stored_boxes(
@@ -250,6 +274,7 @@ def render() -> str:
             'sources': SOURCES,
             'parsed': _parsed(wire),
             'ingest': _ingest(ingest_gpu_decode, encoders),
+            'library_ingest': _library_ingest(ingest_gpu_decode, encoders),
             'stored_boxes': _stored_boxes(reprocess_gpu_embed, ingest_gpu_decode, encoders),
             'strings': _strings(wire),
             'floats': _floats(),

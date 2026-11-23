@@ -8,6 +8,7 @@ the project's current one, or its state is not ``done``"), never a "below" (15a 
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.config.faces import FACE_SPACE_ENCODER, FRAME_ENGINE_FACE_DETECTOR
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
 from src.domain.derived_keys import RENDITIONS
@@ -28,6 +30,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.frame_engine_wire import FaceSpec, OcrSpec
     from src.domain.training_choice import DetectorRef
 
 
@@ -125,6 +128,56 @@ async def renditions_analyser(session: AsyncSession) -> int:
         name=RENDITIONS_ANALYSER,
         version=str(PROTOCOL_VERSION),
         params={'renditions': [list(r) for r in RENDITIONS]},
+    )
+
+
+async def face_detector_analyser(session: AsyncSession, spec: FaceSpec) -> int:
+    """The analyser of the engine's ``faces`` and ``face_embed`` branches (``faces.analyser_id``, the
+    ``face_detector`` ledger row). The engine's protocol version is its version and the detector,
+    recogniser, input size and thresholds of ``spec`` are the parameters: a changed spec is a new
+    row. The batch size is a throughput setting, not part of the identity."""
+    return await get_or_create_analyser(
+        session,
+        kind='face_detector',
+        name=FRAME_ENGINE_FACE_DETECTOR,
+        version=str(PROTOCOL_VERSION),
+        params={
+            'detector': spec.detector,
+            'recogniser': spec.recogniser,
+            'input_size': spec.input_size,
+            'score_min': spec.score_min,
+            'nms': spec.nms,
+            'max_faces': spec.max_faces,
+        },
+    )
+
+
+async def photo_text_analyser(session: AsyncSession, spec: OcrSpec) -> int:
+    """The analyser of the engine's ``ocr`` branch on a whole photo (``text_lines.analyser_id`` of a
+    line with no item): the models and thresholds of ``spec`` are the parameters."""
+    return await get_or_create_analyser(
+        session,
+        kind='text_reader',
+        name='frame_engine_photo_text',
+        version=str(PROTOCOL_VERSION),
+        params=dataclasses.asdict(spec),
+    )
+
+
+#: The two cosines of the face grouping (research run R1): a face joins a person automatically at
+#: or above ``auto_cosine`` and is offered for review between ``review_cosine`` and it.
+FACE_GROUPING_PARAMS = {'auto_cosine': 0.45, 'review_cosine': 0.30}
+
+
+async def face_grouping_analyser(session: AsyncSession) -> int:
+    """The analyser of the people service's grouping (the ``face_grouping`` ledger row and the person
+    edges); the face recogniser is its version, the two cosines its parameters."""
+    return await get_or_create_analyser(
+        session,
+        kind='face_grouping',
+        name='face_grouping',
+        version=FACE_SPACE_ENCODER[0],
+        params=FACE_GROUPING_PARAMS,
     )
 
 

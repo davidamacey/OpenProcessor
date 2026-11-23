@@ -47,7 +47,6 @@ PROGRESS_EVERY_S: Final = 5.0
 _PROGRESS_WRITE_WAIT_S: Final = 10.0
 _GB: Final = 1024**3
 MODE: Final = 'remux'
-PART_NAME: Final = video_keys.REMUX_NAME + '.part'
 AUDIO_BITRATE: Final = '192k'
 
 _SENTENCES: Final = {
@@ -62,6 +61,10 @@ _SENTENCES: Final = {
 
 class _Store(Protocol):
     def local_path_for(self, key: str, *, write: bool = False) -> Path: ...
+
+    def reserve_path(self, key: str) -> Path: ...
+
+    def commit(self, part_key: str, final_key: str) -> None: ...
 
     def delete_prefix(self, prefix: str) -> int: ...
 
@@ -181,9 +184,8 @@ async def _convert(
         raise _failure('source_unreadable') from None
     if playable.source_state != 'present' or not src.is_file():
         raise _failure('source_unreadable')
-    final = store.local_path_for(video_keys.remux_file(folder), write=True)
-    part = final.with_name(PART_NAME)
-    part.parent.mkdir(parents=True, exist_ok=True)
+    final_key = video_keys.remux_file(folder)
+    part = store.reserve_path(video_keys.remux_part_file(folder))
     argv = remux_argv(playable.facts, src, part)
     progress = _Progress(ctx, playable.playable_key, part)
     result = await asyncio.to_thread(
@@ -206,8 +208,11 @@ async def _convert(
                 result.returncode, result.stderr_tail, result.timed_out, result.cancelled
             )
         )
-    part.replace(final)
-    return {'bytes': _folder_bytes(final), 'ready_s': playable.facts.duration_s or 0.0}
+    store.commit(video_keys.remux_part_file(folder), final_key)
+    return {
+        'bytes': _folder_bytes(store.local_path_for(final_key)),
+        'ready_s': playable.facts.duration_s or 0.0,
+    }
 
 
 async def execute(

@@ -1,0 +1,108 @@
+"""``tiles_for``: one statement per page, every badge, the alt text and the input order kept."""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Any
+
+import pytest
+
+from src.db.queries.item_filter.scope import FilterScope
+from src.services.library.tiles import TILES_SQL, tiles_for
+
+
+def _row(key: int, **over: Any) -> dict[str, Any]:
+    row = {
+        'photo_key': key,
+        'image_id': uuid.UUID(int=key),
+        'taken_local': dt.datetime.fromisoformat('2019-06-14T18:22:05'),
+        'favourite': False,
+        'pick': 'none',
+        'hidden': False,
+        'archived': False,
+        'trashed': False,
+        'located': False,
+        'aspect': 1.5,
+        'thumbhash': None,
+        'locality': None,
+        'edited': False,
+        'live': False,
+        'raw': False,
+    }
+    row.update(over)
+    return row
+
+
+class _Result:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self._rows = rows
+
+    def mappings(self) -> list[dict[str, Any]]:
+        return self._rows
+
+
+class _Session:
+    """Counts the statements a call runs and answers the rows of the keys it is asked for."""
+
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self.rows = {r['photo_key']: r for r in rows}
+        self.statements: list[str] = []
+
+    async def execute(self, statement: Any, params: dict[str, Any]) -> _Result:
+        self.statements.append(str(statement))
+        return _Result([self.rows[k] for k in params['keys'] if k in self.rows])
+
+
+SCOPE = FilterScope(project_id=uuid.uuid4(), location_policy='store')
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_500_is_one_statement_in_input_order(bound_library) -> None:
+    keys = list(range(500, 0, -1))
+    session = _Session([_row(k) for k in keys])
+    tiles = await tiles_for(session, SCOPE, keys)  # type: ignore[arg-type]
+    assert session.statements == [TILES_SQL]
+    assert [t.image_id for t in tiles] == [uuid.UUID(int=k).hex for k in keys]
+
+
+@pytest.mark.asyncio
+async def test_no_keys_reads_nothing(bound_library) -> None:
+    session = _Session([])
+    assert await tiles_for(session, SCOPE, []) == []  # type: ignore[arg-type]
+    assert session.statements == []
+
+
+@pytest.mark.asyncio
+async def test_every_badge(bound_library) -> None:
+    flags = dict.fromkeys(
+        ('archived', 'hidden', 'trashed', 'located', 'edited', 'live', 'raw'), True
+    )
+    session = _Session([_row(1, **flags), _row(2)])
+    every, none = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
+    assert every.badges == ['archived', 'hidden', 'trashed', 'location', 'edited', 'live', 'raw']
+    assert none.badges == []
+
+
+@pytest.mark.asyncio
+async def test_a_drop_policy_serves_no_location_badge(bound_library) -> None:
+    session = _Session([_row(1, located=True)])
+    scope = FilterScope(project_id=SCOPE.project_id, location_policy='drop')
+    (tile,) = await tiles_for(session, scope, [1])  # type: ignore[arg-type]
+    assert 'location' not in tile.badges
+
+
+@pytest.mark.asyncio
+async def test_alt_url_thumbhash_and_time(bound_library) -> None:
+    session = _Session(
+        [_row(1, locality='Lisbon', thumbhash=b'\x01\x02'), _row(2, taken_local=None)]
+    )
+    placed, undated = await tiles_for(session, SCOPE, [1, 2])  # type: ignore[arg-type]
+    assert placed.alt == 'Photo of 14 June 2019 in Lisbon'
+    assert placed.thumbhash == 'AQI='
+    assert placed.taken_local == '2019-06-14T18:22:05'
+    assert placed.thumbnail_url == (
+        f'/curation/projects/{bound_library.slug}/images/{uuid.UUID(int=1).hex}/thumbnail'
+    )
+    assert undated.alt == 'Photo with no date'
+    assert undated.taken_local is None

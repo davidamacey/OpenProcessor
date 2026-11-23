@@ -64,6 +64,7 @@ dependencies = [
     "open-clip-torch==4.2.1",  # F-13(b): MobileCLIP2 configs need >=3.2
     "faiss-gpu-cu12==1.14.1.post1",
     "imohash==1.1.0",
+    "gpxpy==1.6.2",
     "pyexiftool==0.5.6",
     "prometheus-client==0.26.0",
     "scikit-learn==1.9.1",

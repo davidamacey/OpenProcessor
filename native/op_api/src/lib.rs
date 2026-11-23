@@ -77,9 +77,16 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
         .with_state(state.clone());
     let internal = photo_path::router(&state);
     let pool = std::sync::Arc::clone(&state.exiftool);
+    let tracks_pool = std::sync::Arc::clone(&state.tracks_pool);
     Ok(Front {
         public: middleware::common(public, &origins),
         internal: middleware::common(internal, &origins),
-        on_stop: vec![Box::pin(async move { pool.close().await }), upload_stop],
+        on_stop: vec![
+            Box::pin(async move {
+                pool.close().await;
+                tracks_pool.close().await;
+            }),
+            upload_stop,
+        ],
     })
 }

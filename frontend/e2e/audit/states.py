@@ -26,6 +26,7 @@ import baseline
 import confirm_views
 import export_views
 import project_views
+import video_views
 
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -1400,7 +1401,12 @@ def all_views() -> list[View]:
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
     return (
-        merged + EXTRA_VIEWS + confirm_views.build() + project_views.build() + export_views.build()
+        merged
+        + EXTRA_VIEWS
+        + confirm_views.build()
+        + project_views.build()
+        + export_views.build()
+        + video_views.build()
     )
 
 

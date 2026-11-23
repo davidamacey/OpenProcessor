@@ -1,0 +1,169 @@
+"""The library world of the isolation sweep: one project of kind ``library`` beside the three workspaces.
+
+A library route (``{L}`` = ``/curation/projects/{project}/library/...``) is swept against this
+project; a workspace project answers it ``409 project_not_library``. The library holds photos with
+their ``photo_state`` rows (written by the one writer, through ``insert_photos``), one album entity,
+one smart album and one operation, so every ``{L}`` path parameter names a real row of it. Route lanes
+add only their rows to the sweep tables, never a second world.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from integration.ingest_fakes import jpeg_bytes
+
+from src.domain.wire_ids import to_wire
+
+
+LIBRARY_SLUG = 'shelf'
+LIBRARY_PHOTOS = 3
+EDITED_NAME = 'IMG_E0.jpg'
+
+
+@dataclass(frozen=True)
+class LibraryWorld:
+    """The seeded library: its project id and the wire ids each ``{L}`` path parameter takes."""
+
+    project: uuid.UUID
+    image_ids: tuple[str, ...]
+    album_id: str
+    smart_album_id: str
+    op_id: str
+
+    def params(self) -> dict[str, str]:
+        """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role)."""
+        return {
+            'image_id': self.image_ids[0],
+            'album_id': self.album_id,
+            'smart_album_id': self.smart_album_id,
+            'op_id': self.op_id,
+            'role': 'edited',
+        }
+
+
+async def _create_library() -> uuid.UUID:
+    from src.services.projects.lifecycle import create_vector_tables
+    from src.services.projects.records import new_project_for, record_from_row
+    from src.services.projects.registry import get_project_registry
+    from src.services.projects.store import create_with_default_spaces, run_repo
+
+    row = await run_repo(
+        'seed the library world',
+        create_with_default_spaces,
+        new_project_for(LIBRARY_SLUG, display_name='Shelf', status='active', kind='library'),
+    )
+    await create_vector_tables(record_from_row(row))
+    await get_project_registry().refresh_strict()
+    return uuid.UUID(str(row.id))
+
+
+async def _photos(project: uuid.UUID) -> list[int]:
+    import os
+
+    from src.db.repos.photos import NewPhoto, insert_photos
+    from src.db.session import async_session_factory, project_tx
+
+    folder = Path(os.environ['OP_SOURCE_ROOT']) / LIBRARY_SLUG
+    folder.mkdir(parents=True, exist_ok=True)
+    for i in range(LIBRARY_PHOTOS):
+        (folder / f'{i}.jpg').write_bytes(jpeg_bytes(i))
+    (folder / EDITED_NAME).write_bytes(jpeg_bytes(99))
+    new = [
+        NewPhoto(
+            uuid.uuid4().hex, os.urandom(16), os.urandom(32),
+            f'source/source_root/{LIBRARY_SLUG}/{i}.jpg', 10, 300, 200, 1, 'gpu', 'upload',
+        )
+        for i in range(LIBRARY_PHOTOS)
+    ]  # fmt: skip
+    async with async_session_factory()() as session, project_tx(session, project):
+        stored = await insert_photos(session, project, new)
+    return sorted(stored.values())
+
+
+def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
+    rule = {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        image_ids = [
+            to_wire(r[0])
+            for r in conn.execute(
+                'SELECT image_id FROM photos WHERE photo_key = ANY(%s) ORDER BY photo_key', (keys,)
+            )
+        ]
+        conn.execute(
+            "UPDATE photo_state SET taken_local = TIMESTAMP '2019-06-14 18:22:05' + photo_key * "
+            "interval '1 hour', lat = 38.7, lon = -9.1 WHERE photo_key = ANY(%s)",
+            (keys[:-1],),
+        )
+        conn.execute(
+            'INSERT INTO photo_files (photo_key, project_id, role, storage_key, size_bytes) '
+            "SELECT photo_key, project_id, 'edited', %s, 1 FROM photos WHERE photo_key = %s",
+            (f'source/source_root/{LIBRARY_SLUG}/{EDITED_NAME}', keys[0]),
+        )
+        album_key, album_id = conn.execute(
+            "INSERT INTO entities (project_id, kind) VALUES (%s, 'album') "
+            'RETURNING entity_key, entity_id',
+            (project,),
+        ).fetchone()  # type: ignore[misc]
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, state, member_count, '
+            "revision, updated_at) VALUES (%s, %s, 'album', 'shelf-album', 'active', 1, 1, now())",
+            (album_key, project),
+        )
+        conn.execute(
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source) '
+            "VALUES (%s, %s, 'photo', %s, 'human')",
+            (album_key, project, keys[0]),
+        )
+        (smart_album_id,) = conn.execute(
+            'INSERT INTO smart_albums (project_id, title, kind, rule, rule_version, revision) '
+            "VALUES (%s, 'shelf-smart', 'smart_album', %s, 1, 1) RETURNING smart_album_id",
+            (project, json.dumps(rule)),
+        ).fetchone()  # type: ignore[misc]
+        (op_id,) = conn.execute(
+            'INSERT INTO label_operations (project_id, kind, status, params, created_by) '
+            "VALUES (%s, 'trash', 'written', '{}', 'sweep') RETURNING id",
+            (project,),
+        ).fetchone()  # type: ignore[misc]
+    return {
+        'image_ids': tuple(image_ids),
+        'album_id': str(album_id),
+        'smart_album_id': str(smart_album_id),
+        'op_id': str(op_id),
+    }
+
+
+def seed_library_world(conninfo: str) -> LibraryWorld:
+    """Create the library project, register it and seed its rows (``conninfo``: the superuser's).
+
+    Runs after the leak environment is built, so the three workspaces' seeders never see it."""
+    project = asyncio.run(_create_library())
+    keys = asyncio.run(_photos(project))
+    return LibraryWorld(project=project, **_rows(conninfo, project, keys))
+
+
+def library_rows(conninfo: str, project: uuid.UUID) -> tuple[int, ...]:
+    """The library's witness of a write: its photos and the sum of their revisions, its entities and
+    memberships, its smart albums and the sum of their revisions, its operations."""
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT (SELECT count(*) FROM photo_state WHERE project_id = %(p)s), '
+            '(SELECT coalesce(sum(revision), 0) FROM photo_state WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM entity_state WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM membership_state WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM smart_albums WHERE project_id = %(p)s), '
+            '(SELECT coalesce(sum(revision), 0) FROM smart_albums WHERE project_id = %(p)s), '
+            '(SELECT count(*) FROM label_operations WHERE project_id = %(p)s)',
+            {'p': project},
+        ).fetchone()
+    assert row is not None
+    return tuple(int(v) for v in row)
+
+
+__all__ = ['LIBRARY_SLUG', 'LibraryWorld', 'library_rows', 'seed_library_world']

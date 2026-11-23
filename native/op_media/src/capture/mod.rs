@@ -9,7 +9,7 @@
 //! <https://exiftool.org/exiftool_pod.html>) and returns the capture fields. A missing or garbled tag gives `None` for that field and never an error; a
 //! malformed capture date sets [`ExifStatus::Malformed`].
 
-mod clock;
+pub(crate) mod clock;
 mod document;
 mod location;
 mod sidecar_read;

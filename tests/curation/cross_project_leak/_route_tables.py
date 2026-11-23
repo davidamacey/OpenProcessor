@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from curation.cross_project_leak._constants import (
     GEOMETRY_ITEM,
@@ -22,7 +22,9 @@ if TYPE_CHECKING:
 # OpenSearch accesses and files, so it cannot see them. Their isolation is row-level security,
 # proven in the database tier (tests/db/test_row_level_security.py, tests/config_store/). The
 # embedding space routes (spaces, build, promote, retire, re-index runs) are proven per route in
-# tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404).
+# tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404). The library's
+# track and video routes are proven in tests/library/test_tracks_routes.py: another project's track is
+# a 404 and another project's rows are in no list.
 POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/cluster_profiles',
     '/assist_loop_presets',
@@ -30,6 +32,8 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/embedding',
     '/location_policy',
     '/library/media',
+    '/library/tracks',
+    '/library/videos',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a
@@ -438,3 +442,31 @@ STREAMING_ROUTES: frozenset[str] = frozenset({f'{SCOPED}/events', f'{SCOPED}/pip
 UUID_JOB_ID: frozenset[tuple[str, str]] = frozenset(
     {('POST', '/train/promote/{job_id}'), ('POST', '/train/cancel/{job_id}')}
 )
+
+
+# --- library routes ({L} = /library/...), swept against the library world (_library_world.py) ------
+# A workspace project answers every one of them 409 project_not_library. Each route lane adds the rows
+# of its own routes, keyed like the tables above.
+LIBRARY_PREFIX = '/library/'
+# The request a library route needs to get past validation (``params`` or ``json``), given the
+# world's path parameters (``LibraryWorld.params()``).
+_RULE = {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
+_SMART_ALBUM = {'title': 'sweep-smart', 'kind': 'smart_album', 'rule': _RULE}
+LIBRARY_REQUESTS: dict[tuple[str, str], Callable[[dict[str, str]], dict[str, Any]]] = {
+    # lane L-A3: the timeline
+    ('GET', '/library/timeline/photos'): lambda _p: {'params': {'bucket': '2019-06'}},
+    ('GET', '/library/timeline/locate'): lambda p: {'params': {'image_id': p['image_id']}},
+    # lane L-A3: smart albums
+    ('GET', '/library/smart_albums/{smart_album_id}/photos'): lambda _p: {
+        'params': {'bucket': '2019-06'}
+    },
+    ('POST', '/library/smart_albums'): lambda _p: {'json': _SMART_ALBUM},
+    # lane L-A3: facets
+    ('GET', '/library/facets'): lambda _p: {'params': {'fields': ['year', 'keyword']}},
+    ('POST', '/library/smart_albums/preview'): lambda _p: {'json': {'rule': _RULE}},
+    ('PUT', '/library/smart_albums/{smart_album_id}'): lambda _p: {'json': _SMART_ALBUM},
+}
+# Mutating library routes that write no row, with the reason.
+LIBRARY_NO_WRITE: dict[tuple[str, str], str] = {
+    ('POST', '/library/smart_albums/preview'): 'a read with a rule in its body (READ_ONLY_POST)',
+}

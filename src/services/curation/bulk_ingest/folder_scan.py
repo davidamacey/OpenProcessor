@@ -10,9 +10,15 @@ written.
 from __future__ import annotations
 
 import time
+from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
+from src.services.curation.bulk_ingest.limits import (
+    LIBRARY_MEDIA_EXTENSIONS,
+    TRACK_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+)
 from src.services.curation.bulk_ingest.s3_listing import (
     LAST_SCAN_META,
     WATERMARK_META,
@@ -25,11 +31,12 @@ from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator
 
     from src.services.curation.bulk_ingest.source_queue import SourceQueue
 
 SETTLE_S = 5.0
+LIBRARY_MEDIA_WATERMARK_META = 'library_media_watermark'
 UNREADABLE_SAMPLE_LIMIT = 10
 _CHUNK = 500
 
@@ -50,9 +57,11 @@ def scan_folder(
     should_stop: Callable[[], bool] = lambda: False,
     now: float | None = None,
     full: bool = False,
+    skip: Callable[[Path], bool] | None = None,
 ) -> ScanResult:
     """One pass. ``full`` ignores the watermark and the settle delay and queues every file: a
-    one-shot start names a folder a person has finished writing, and has no next pass."""
+    one-shot start names a folder a person has finished writing, and has no next pass. ``skip`` names
+    the files that belong to another file (a library's member of a photo) and are not queued."""
     started = now if now is not None else time.time()
     watermark: float | None = None if full else queue.meta_get(WATERMARK_META)
     result = ScanResult()
@@ -71,6 +80,8 @@ def scan_folder(
     ):
         if should_stop():
             break
+        if skip is not None and skip(path):
+            continue
         try:
             stat = path.stat()
         except OSError:
@@ -112,6 +123,53 @@ def scan_folder(
     return result
 
 
+@dataclass(frozen=True)
+class MediaEntry:
+    """A file of a library's media pass: a video, a GPX file or a member of a photo."""
+
+    path: Path
+    size: int
+    mtime_ns: int
+
+    @property
+    def kind(self) -> Literal['video', 'track', 'member']:
+        suffix = self.path.suffix.lower()
+        if suffix in VIDEO_EXTENSIONS:
+            return 'video'
+        return 'track' if suffix in TRACK_EXTENSIONS else 'member'
+
+
+def scan_library_media(
+    root: Path,
+    *,
+    watermark: float | None,
+    should_stop: Callable[[], bool],
+    now: float | None = None,
+    workers: int = 8,
+    stats: WalkStats | None = None,
+) -> Iterator[MediaEntry]:
+    """The files of ``root`` the media pass reads, one at a time: the walk of :func:`scan_folder` over
+    :data:`LIBRARY_MEDIA_EXTENSIONS`, with its settle delay and its watermark rule (a file older than
+    ``watermark`` was seen by an earlier pass; ``None`` lists every file). The caller keeps the
+    watermark (``LIBRARY_MEDIA_WATERMARK_META`` of the source's queue) and moves it only after a
+    pass that was not stopped."""
+    started = now if now is not None else time.time()
+    for path in iter_image_paths(
+        root, frozenset(LIBRARY_MEDIA_EXTENSIONS), workers, stats=stats, should_stop=should_stop
+    ):
+        if should_stop():
+            return
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        if stat.st_mtime > started - SETTLE_S:
+            continue
+        if watermark is not None and stat.st_mtime < watermark:
+            continue
+        yield MediaEntry(path, stat.st_size, stat.st_mtime_ns)
+
+
 def scan_manifest(
     queue: SourceQueue, path: Path, *, should_stop: Callable[[], bool] = lambda: False
 ) -> ScanResult:
@@ -136,4 +194,10 @@ def scan_manifest(
     return result
 
 
-__all__ = ['scan_folder', 'scan_manifest']
+__all__ = [
+    'LIBRARY_MEDIA_WATERMARK_META',
+    'MediaEntry',
+    'scan_folder',
+    'scan_library_media',
+    'scan_manifest',
+]

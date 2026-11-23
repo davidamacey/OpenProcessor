@@ -613,6 +613,13 @@
       "shape": [
         -1
       ]
+    },
+    {
+      "datatype": "BYTES",
+      "name": "thumbhash",
+      "shape": [
+        -1
+      ]
     }
   ],
   "outputs_filter": {

@@ -29,7 +29,8 @@
 //! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
 //! and without `crop_jpegs` and `derivative_jpegs`, as the engine answers, and the stub writes
 //! each of those files to the store as a tiny valid JPEG, through the engine's own write
-//! ([`DerivedStore::write`]); a failed write answers the photo `derived_failed`. It refuses
+//! ([`DerivedStore::write`]); a failed write answers the photo `derived_failed`. The same answer
+//! carries a `thumbhash`: the ThumbHash of a flat grey picture. It refuses
 //! `derived` (`derived_store_missing`) unless it was given a store with
 //! [`StubPipeline::with_store`].
 //!
@@ -54,6 +55,7 @@ use tokio::sync::Notify;
 
 use crate::admission::Overload;
 use crate::branches::crops;
+use crate::branches::derivatives::{Pixels, thumbhash, thumbhash_output};
 use crate::branches::detect::Detections;
 use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::cut::plain_boxes;
@@ -402,6 +404,7 @@ fn plain_answer(
             "derived_names".to_owned(),
             Tensor::Bytes(files.iter().map(|(_, n)| Bytes::from(n.clone())).collect()),
         ));
+        outputs.extend(grey_placeholder().map(thumbhash_output));
     }
     let answer = PhotoAnswer {
         status: "ok".into(),
@@ -414,6 +417,14 @@ fn plain_answer(
         outputs,
     };
     Ok((answer, files))
+}
+
+/// The stub's placeholder: the ThumbHash of a flat mid-grey picture.
+fn grey_placeholder() -> Option<Vec<u8>> {
+    thumbhash(&Pixels {
+        size: (8, 8),
+        rgb: vec![128; 8 * 8 * 3],
+    })
 }
 
 /// A valid JPEG of a few pixels: what the stub writes for every derived file.

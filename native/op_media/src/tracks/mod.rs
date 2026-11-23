@@ -1,0 +1,208 @@
+//! A video's stream facts and its embedded GPS track, read by path through ExifTool without
+//! decoding a frame (the `tracks` call, `INTERFACE.md` section 14).
+//!
+//! Two passes, both on the pool of the call (see [`crate::exiftool::TracksSettings`]):
+//!
+//! 1. `-j -G1 -n -u -b` of the stream tags ([`Streams`]) and the tags that reveal a timed-metadata
+//!    track (a `meta` handler's sample description such as GoPro `gpmd` or `camm`, a text or
+//!    subtitle handler, a `GPSDataList` atom). A file with none has no track and no second pass.
+//! 2. `-j -ee3 -a -G3:4 -n` of the timed documents: per sample the time, the position, the
+//!    altitude, the speed and the heading ([`Point`]).
+//!
+//! The points are ordered by time, a point at (0, 0) or off the globe is dropped, they are thinned
+//! to one per second and cut into segments of at most [`SEGMENT_POINTS`] points.
+
+mod codec;
+mod embedded;
+mod streams;
+mod time;
+
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+pub use codec::{audio_codec_string, video_bit_depth, video_codec_string};
+pub use embedded::Point;
+use embedded::{EMBEDDED_TAGS, SpeedUnit, read_points, thin_per_second};
+pub use streams::{AudioStream, Container, Streams, Transfer, VideoStream};
+use streams::{FIRST_PASS_TAGS, read_streams};
+use time::iso_utc;
+
+use crate::exiftool::{ExifToolError, ExifToolPool};
+
+/// The most points of one segment: an hour at one point per second.
+pub const SEGMENT_POINTS: usize = 3_600;
+/// More segments than this is a refusal, not a long answer.
+pub const MAX_SEGMENTS: usize = 50;
+
+/// What the `tracks` call knows of one file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileTracks {
+    /// The file holds at least one usable timed fix.
+    pub has_track: bool,
+    /// Make and model.
+    pub device: Option<String>,
+    /// The Apple content identifier of a Live Photo's clip.
+    pub content_identifier: Option<String>,
+    /// The stream facts.
+    pub streams: Streams,
+    /// The thinned points, in time order, cut into segments.
+    pub segments: Vec<Vec<Point>>,
+}
+
+/// Why the tracks of a file were not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TracksError {
+    /// ExifTool did not answer.
+    ExifTool(ExifToolError),
+    /// The thinned track needs more than [`MAX_SEGMENTS`] segments.
+    TooManySegments {
+        /// The number of segments it would need.
+        segments: usize,
+    },
+}
+
+impl std::fmt::Display for TracksError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ExifTool(e) => e.fmt(f),
+            Self::TooManySegments { segments } => write!(
+                f,
+                "the track needs {segments} segments of at most {SEGMENT_POINTS} points; at most {MAX_SEGMENTS} are kept"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TracksError {}
+
+impl From<ExifToolError> for TracksError {
+    fn from(error: ExifToolError) -> Self {
+        Self::ExifTool(error)
+    }
+}
+
+/// Read the streams and the embedded track of the video at `path`; each of the two passes may
+/// take `bound`.
+///
+/// # Errors
+///
+/// [`TracksError::ExifTool`] when a pass fails (see [`ExifToolError`]);
+/// [`TracksError::TooManySegments`] for a track of more than 50 x 3,600 thinned points.
+pub async fn read_tracks(
+    pool: &ExifToolPool,
+    path: &Path,
+    bound: Duration,
+) -> Result<FileTracks, TracksError> {
+    let first = pool.read_binary(path, &FIRST_PASS_TAGS, bound).await?;
+    let (streams, hints) = read_streams(&first);
+    let mut points = Vec::new();
+    if hints.timed_metadata {
+        let unit = if hints.gopro {
+            SpeedUnit::MetresPerSecond
+        } else {
+            SpeedUnit::KilometresPerHour
+        };
+        let second = pool.read_embedded(path, &EMBEDDED_TAGS, bound).await?;
+        points = thin_per_second(read_points(&second, unit));
+    }
+    let segments = segments_of(points)?;
+    Ok(FileTracks {
+        has_track: !segments.is_empty(),
+        device: hints.device,
+        content_identifier: hints.content_identifier,
+        streams,
+        segments,
+    })
+}
+
+fn segments_of(points: Vec<Point>) -> Result<Vec<Vec<Point>>, TracksError> {
+    let segments = points.len().div_ceil(SEGMENT_POINTS);
+    if segments > MAX_SEGMENTS {
+        return Err(TracksError::TooManySegments { segments });
+    }
+    Ok(points
+        .chunks(SEGMENT_POINTS)
+        .map(<[Point]>::to_vec)
+        .collect())
+}
+
+fn point_document(point: &Point) -> Value {
+    json!({
+        "t_utc": iso_utc(point.t_utc),
+        "t_media_s": point.t_media_s,
+        "lat": point.lat,
+        "lon": point.lon,
+        "alt_m": point.alt_m,
+        "speed_mps": point.speed_mps,
+        "heading_deg": point.heading_deg,
+    })
+}
+
+/// The `tracks` object of an item of the answer.
+#[must_use]
+pub fn tracks_document(tracks: &FileTracks) -> Value {
+    json!({
+        "has_track": tracks.has_track,
+        "device": tracks.device,
+        "content_identifier": tracks.content_identifier,
+        "streams": tracks.streams.document(),
+        "segments": tracks.segments.iter().map(|points| json!({
+            "points": points.iter().map(point_document).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn point(t: f64) -> Point {
+        Point {
+            t_utc: t,
+            t_media_s: Some(t),
+            lat: 1.0,
+            lon: 2.0,
+            alt_m: Some(3.0),
+            speed_mps: None,
+            heading_deg: None,
+        }
+    }
+
+    #[test]
+    fn segments_hold_at_most_3600_points_and_more_than_50_are_refused() {
+        let points: Vec<Point> = (0..=SEGMENT_POINTS).map(|i| point(i as f64)).collect();
+        let segments = segments_of(points).unwrap();
+        assert_eq!(segments.iter().map(Vec::len).collect::<Vec<_>>(), [3600, 1]);
+        let full = vec![point(0.0); MAX_SEGMENTS * SEGMENT_POINTS];
+        assert_eq!(segments_of(full).unwrap().len(), MAX_SEGMENTS);
+        let over = vec![point(0.0); MAX_SEGMENTS * SEGMENT_POINTS + 1];
+        assert_eq!(
+            segments_of(over).unwrap_err(),
+            TracksError::TooManySegments {
+                segments: MAX_SEGMENTS + 1
+            }
+        );
+        assert!(segments_of(Vec::new()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_document_has_the_wire_names_and_iso_times() {
+        let tracks = FileTracks {
+            has_track: true,
+            device: Some("GoPro HERO10".into()),
+            content_identifier: None,
+            streams: Streams::default(),
+            segments: vec![vec![point(1_696_939_200.0)]],
+        };
+        let doc = tracks_document(&tracks);
+        let p = &doc["segments"][0]["points"][0];
+        assert_eq!(p["t_utc"], "2023-10-10T12:00:00.000Z");
+        assert_eq!(p["t_media_s"], 1_696_939_200.0);
+        assert!(p["speed_mps"].is_null());
+        assert_eq!(doc["device"], "GoPro HERO10");
+        assert!(doc["content_identifier"].is_null());
+        assert!(doc["streams"]["audio"].is_null());
+    }
+}

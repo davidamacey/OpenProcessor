@@ -1,0 +1,455 @@
+"""The timeline reads: one bucket's photos page by page, where a date or a photo sits, and a photo's
+neighbours in the list it was opened from.
+
+Every read goes through :func:`src.services.library.query.build`. A page holds at most ``MAX_PAGE``
+tiles and its total is counted once, on the first page, then carried in the cursor. The neighbours of
+a photo are read one row each way on the order's index: the next with the keyset of
+:mod:`src.db.queries.keyset`, the previous one segment at a time with ``before_segments`` (never an
+``ORDER BY`` over a NULL expression). A context is a line of :data:`NEIGHBOUR_CONTEXTS`; a later lane
+adds its own (``album:<id>`` L-A5, ``search:<token>`` L-A6, ``track:<id>`` L-M1b).
+
+Each public function opens the bound project's transaction (``project_tx``) on the request session
+and builds the library scope once.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime as dt
+import hashlib
+import json
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import text
+
+from src.db.queries.keyset import before_clause, before_segments, column_label
+from src.db.queries.library_filter import (
+    capped_count_sql,
+    exact_count_sql,
+    row_sql,
+    summary_buckets_sql,
+)
+from src.db.queries.library_filter.time import bucket_bounds_sql, grouped_buckets_sql
+from src.db.queries.totals import scalar_in_budget
+from src.db.repos.photo_reads import pin_image_ids
+from src.db.repos.photos import photo_keys_by_image_id
+from src.db.session import project_tx
+from src.domain.library_filter import UNDATED, UNDATED_BUCKET, parse_bucket
+from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
+from src.domain.wire_ids import WireIdError
+from src.schemas.curation.library_organise import (
+    LibraryFilter,
+    PhotoNeighbours,
+    TimelineBucket,
+    TimelineBuckets,
+    TimelineLocate,
+    TimelinePhotos,
+)
+from src.services.curation.list_cursor import cursor_carry
+from src.services.library import query
+from src.services.library.tiles import tiles_for
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Callable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter.scope import FilterScope
+    from src.db.queries.keyset import Segment
+    from src.domain.library_filter import LibraryFilterSpec
+    from src.schemas.curation.library_organise import (
+        NeighboursQuery,
+        TimelineBucketsQuery,
+        TimelineLocateQuery,
+        TimelinePhotosQuery,
+    )
+
+
+class PhotoNotInLibraryError(LookupError):
+    """The photo is not one of the bound library's, or not in the list asked (the route answers 404)."""
+
+
+def filter_of(model: LibraryFilter) -> LibraryFilterSpec:
+    """The library filter fields of a query model that extends ``LibraryFilter``."""
+    return query.spec_of(LibraryFilter(**model.model_dump(include=set(LibraryFilter.model_fields))))
+
+
+async def scope_for(
+    session: AsyncSession, project_id: uuid.UUID, f: LibraryFilterSpec
+) -> FilterScope:
+    """The library scope a read of ``f`` needs (the class families its ``class_name`` asks, the
+    stored rule of its ``smart_album``)."""
+    return await query.library_scope(
+        session,
+        project_id,
+        class_names=f.class_name or (),
+        smart_albums=() if f.smart_album is None else (f.smart_album,),
+    )
+
+
+def _timeline(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
+    if arg is not None:
+        msg = 'context: timeline takes no id'
+        raise ValueError(msg)
+    return query.ListSpec(f)
+
+
+def _smart_album(arg: str | None, f: LibraryFilterSpec) -> query.ListSpec:
+    if arg is None:
+        msg = 'context: smart_album takes a smart_album_id'
+        raise ValueError(msg)
+    if f.smart_album not in (None, arg):
+        msg = 'context: the filter names another smart album'
+        raise ValueError(msg)
+    return query.ListSpec(dataclasses.replace(f, smart_album=arg))
+
+
+NEIGHBOUR_CONTEXTS: dict[str, Callable[[str | None, LibraryFilterSpec], query.ListSpec]] = {
+    'timeline': _timeline,
+    'smart_album': _smart_album,
+}
+
+
+def context_spec(context: str, f: LibraryFilterSpec) -> query.ListSpec:
+    """The list a neighbour context names. Raises ``ValueError`` (400) for an unknown context."""
+    name, _, arg = context.partition(':')
+    make = NEIGHBOUR_CONTEXTS.get(name)
+    if make is None:
+        msg = f'context: {context!r} is not one of {", ".join(NEIGHBOUR_CONTEXTS)}'
+        raise ValueError(msg)
+    return make(arg or None, f)
+
+
+def _carried(cursor: str | None, sort_id: str) -> Total | None:
+    if cursor is None:
+        return None
+    carry = cursor_carry(cursor, sort_id=sort_id)
+    if carry is None:
+        return None
+    return Total(int(carry['total']), bool(carry['total_capped']), bool(carry['total_unknown']))
+
+
+async def timeline_photos(
+    session: AsyncSession, project_id: uuid.UUID, q: TimelinePhotosQuery
+) -> TimelinePhotos:
+    """One page of one bucket (``undated`` included), newest first or by ``added``.
+
+    Raises:
+        CursorError: a cursor of another order or list (400).
+        FilterNotMovedError, ValueError: a pending field or a malformed value (400).
+    """
+    f = filter_of(q)
+    spec = query.ListSpec(f, q.order, (parse_bucket(q.bucket),))
+    async with project_tx(session, project_id):
+        scope = await scope_for(session, project_id, f)
+        built = query.build(scope, spec)
+        total = _carried(q.cursor, built.sort.sort_id)
+        if total is None:
+            total = await query.count(session, scope, spec)
+        page = await query.page_keys(
+            session, scope, spec, cursor=q.cursor, limit=q.limit, carry=total.as_wire()
+        )
+        photos = await tiles_for(session, scope, page.photo_keys)
+    return TimelinePhotos(
+        bucket=q.bucket, photos=photos, next_cursor=page.next_cursor, **total.as_wire()
+    )
+
+
+def bucket_key(taken_local: dt.datetime | None, granularity: str) -> str:
+    """The bucket key a wall-clock time falls in at ``granularity``; ``undated`` for none."""
+    if taken_local is None:
+        return UNDATED
+    if granularity == 'year':
+        return f'{taken_local.year:04d}'
+    if granularity == 'day':
+        return taken_local.date().isoformat()
+    return f'{taken_local.year:04d}-{taken_local.month:02d}'
+
+
+async def _own_row(
+    session: AsyncSession, built: query.BuiltList, photo_key: int
+) -> Mapping[str, Any] | None:
+    sql = row_sql(
+        [*built.where, 's.photo_key = :own'], built.sort, 'v', reverse=False, ordered=False
+    )
+    found = await session.execute(text(sql), {**built.params, 'own': photo_key})
+    row = found.mappings().first()
+    return None if row is None else dict(row)
+
+
+async def _photo_key(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> int:
+    try:
+        found = await photo_keys_by_image_id(session, project_id, [image_id])
+    except WireIdError as exc:
+        raise PhotoNotInLibraryError(image_id) from exc
+    if not found:
+        raise PhotoNotInLibraryError(image_id)
+    return next(iter(found.values()))
+
+
+def _values(sort_len: int, row: Mapping[str, Any]) -> list[Any]:
+    return [row[column_label(i)] for i in range(sort_len)]
+
+
+async def _target(
+    session: AsyncSession, scope: FilterScope, f: LibraryFilterSpec, q: TimelineLocateQuery
+) -> tuple[str, list[Any]]:
+    """The bucket key of the date or photo and the sort values the bucket's count runs before."""
+    if q.image_id is not None:
+        whole = query.build(scope, query.ListSpec(f))
+        own = await _own_row(
+            session, whole, await _photo_key(session, query.project_of(scope), q.image_id)
+        )
+        if own is None:
+            raise PhotoNotInLibraryError(q.image_id)
+        values = _values(len(whole.sort.keys), own)
+        return bucket_key(values[0], q.granularity), values
+    if q.date is None:
+        msg = 'give exactly one of date or image_id'
+        raise ValueError(msg)
+    try:
+        day = dt.date.fromisoformat(q.date[:10])
+    except ValueError as exc:
+        msg = f'date: {q.date!r} is not an ISO date'
+        raise ValueError(msg) from exc
+    # the photos of the bucket newer than the whole day sort before it (taken order, newest first)
+    after_day = dt.datetime.combine(day + dt.timedelta(days=1), dt.time())
+    return bucket_key(dt.datetime.combine(day, dt.time()), q.granularity), [after_day, 0]
+
+
+async def locate(
+    session: AsyncSession, project_id: uuid.UUID, q: TimelineLocateQuery
+) -> TimelineLocate:
+    """The bucket of a date or a photo and its index inside the bucket: how many photos of the bucket
+    sort before it (``before_clause`` within the bucket).
+
+    Raises:
+        PhotoNotInLibraryError: the photo is not in the library or not in this list (404).
+        FilterNotMovedError, ValueError: a pending field or a malformed value (400).
+    """
+    f = filter_of(q)
+    async with project_tx(session, project_id):
+        scope = await scope_for(session, project_id, f)
+        key, values = await _target(session, scope, f, q)
+        bucket = query.build(scope, query.ListSpec(f, buckets=(parse_bucket(key),)))
+        before = before_clause(bucket.sort, values)
+        sql = exact_count_sql([*bucket.where, before.sql])
+        index = (await session.execute(text(sql), {**bucket.params, **before.params})).scalar_one()
+    return TimelineLocate(bucket=key, index=int(index))
+
+
+async def _previous(
+    session: AsyncSession, built: query.BuiltList, values: Sequence[Any]
+) -> int | None:
+    for seg, keyset in before_segments(built.sort, values):
+        if seg not in built.segments:
+            continue
+        sql = row_sql([*built.where, keyset.sql], built.sort, seg, reverse=True)
+        found = (await session.execute(text(sql), {**built.params, **keyset.params})).first()
+        if found is not None:
+            return int(found[0])
+    return None
+
+
+async def _position(
+    session: AsyncSession, built: query.BuiltList, values: Sequence[Any]
+) -> int | None:
+    before = before_clause(built.sort, values)
+    counted = capped_count_sql([*built.where, before.sql], cap_param='cap_plus')
+    n = await scalar_in_budget(
+        session,
+        text(counted),
+        {**built.params, **before.params, 'cap_plus': TOTAL_CAP + 1},
+        COUNT_BUDGET_MS,
+    )
+    return None if n is None else min(int(n), TOTAL_CAP)
+
+
+async def neighbours(
+    session: AsyncSession, project_id: uuid.UUID, image_id: str, q: NeighboursQuery
+) -> PhotoNeighbours:
+    """The previous and next photo of ``image_id`` in its context, its position (counted before it
+    to ``TOTAL_CAP`` inside the budget; null when the count ran over) and the context's total by the
+    totals rule. A photo of the library that the context leaves out has no position and no
+    neighbours.
+
+    Raises:
+        PhotoNotInLibraryError: the photo is not in the library (404).
+        ValueError, FilterNotMovedError: an unknown context or a pending field (400).
+    """
+    f = filter_of(q)
+    spec = context_spec(q.context, f)
+    async with project_tx(session, project_id):
+        scope = await scope_for(session, project_id, spec.filter)
+        built = query.build(scope, spec)
+        own_key = await _photo_key(session, project_id, image_id)
+        total = await query.count(session, scope, spec)
+        own = await _own_row(session, built, own_key)
+        if own is None:
+            return PhotoNeighbours(
+                previous_image_id=None, next_image_id=None, position=None, **total.as_wire()
+            )
+        values = _values(len(built.sort.keys), own)
+        nullable = built.sort.nullable_index
+        seg: Segment = 'n' if nullable is not None and values[nullable] is None else 'v'
+        after = await query.walk_rows(session, built, (seg, values), 1)
+        next_key = int(after[0]['photo_key']) if after else None
+        previous_key = await _previous(session, built, values)
+        position = await _position(session, built, values)
+        ids = await pin_image_ids(session, [k for k in (previous_key, next_key) if k is not None])
+    return PhotoNeighbours(
+        previous_image_id=None if previous_key is None else ids[previous_key],
+        next_image_id=None if next_key is None else ids[next_key],
+        position=position,
+        **total.as_wire(),
+    )
+
+
+_MONTHS = (
+    'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
+    'October', 'November', 'December',
+)  # fmt: skip
+_REVISION_BITS = 53
+
+
+def bucket_label(key: str) -> str:
+    """The served label of a bucket key: ``2019``, ``June 2019``, ``14 June 2019`` or ``No date``."""
+    if key == UNDATED:
+        return 'No date'
+    year = key[:4]
+    if len(key) == 4:
+        return year
+    month = _MONTHS[int(key[5:7]) - 1]
+    return f'{month} {year}' if len(key) == 7 else f'{int(key[8:10])} {month} {year}'
+
+
+def buckets_revision(served: Sequence[tuple[str, int]]) -> int:
+    """The first 53 bits of a BLAKE2b hash of the served ``(key, count)`` list: it changes exactly
+    when a bucket count changes, and fits a JavaScript number."""
+    digest = hashlib.blake2b(json.dumps(list(served)).encode(), digest_size=8).digest()
+    return int.from_bytes(digest, 'big') >> (64 - _REVISION_BITS)
+
+
+def _local(value: dt.datetime | None) -> str | None:
+    return None if value is None else value.isoformat()
+
+
+# one dated bucket: (start of the bucket, count, first taken_local, last taken_local)
+_Row = tuple[dt.datetime, int, dt.datetime | None, dt.datetime | None]
+
+
+async def _summary_rows(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    built: query.BuiltList,
+    vis: Sequence[int],
+    granularity: str,
+) -> tuple[list[_Row], int]:
+    """The dated buckets and the undated count from ``sum_timeline_now``; the first and last time of
+    each non-empty bucket by two index probes in one statement."""
+    found = await session.execute(
+        text(summary_buckets_sql('sum_vis')), {'sum_project': project_id, 'sum_vis': list(vis)}
+    )
+    counts: dict[dt.datetime, int] = {}
+    undated = 0
+    for bucket, n in found.all():
+        if bucket == UNDATED_BUCKET:
+            undated = int(n)
+            continue
+        start = dt.datetime.combine(
+            dt.date(bucket.year, 1 if granularity == 'year' else bucket.month, 1), dt.time()
+        )
+        counts[start] = counts.get(start, 0) + int(n)
+    if not counts:
+        return [], undated
+    bounds = await session.execute(
+        text(bucket_bounds_sql(built.where, granularity, starts_param='starts')),
+        {**built.params, 'starts': sorted(counts)},
+    )
+    by_start = {r[0]: (r[1], r[2]) for r in bounds.all()}
+    rows = [(start, n, *by_start.get(start, (None, None))) for start, n in counts.items()]
+    return rows, undated
+
+
+async def _grouped_rows(
+    session: AsyncSession, built: query.BuiltList, granularity: str
+) -> tuple[list[_Row], int]:
+    found = await session.execute(
+        text(grouped_buckets_sql(built.where, granularity)), dict(built.params)
+    )
+    rows: list[_Row] = []
+    undated = 0
+    for bucket, n, first, last in found.all():
+        if bucket is None:
+            undated = int(n)
+        else:
+            rows.append((bucket, int(n), first, last))
+    return rows, undated
+
+
+async def timeline_buckets(
+    session: AsyncSession, project_id: uuid.UUID, q: TimelineBucketsQuery
+) -> TimelineBuckets:
+    """The buckets of the timeline, newest first, with ``undated`` last when it holds a photo.
+
+    A filter that is a visibility list only reads the month summary (exact; ``year`` sums its
+    months); any other filter, and ``day``, groups the photos the builder keeps in one statement.
+
+    Raises:
+        FilterNotMovedError, ValueError: a pending field or a malformed value (400).
+    """
+    f = filter_of(q)
+    spec = query.ListSpec(f)
+    async with project_tx(session, project_id):
+        scope = await scope_for(session, project_id, f)
+        built = query.build(scope, spec)
+        vis = query.summary_vis_of(spec)
+        if vis is not None and q.granularity != 'day':
+            rows, undated = await _summary_rows(session, project_id, built, vis, q.granularity)
+        else:
+            rows, undated = await _grouped_rows(session, built, q.granularity)
+    buckets = [
+        TimelineBucket(
+            key=(key := bucket_key(start, q.granularity)),
+            label=bucket_label(key),
+            count=n,
+            first_taken_local=_local(first),
+            last_taken_local=_local(last),
+        )
+        for start, n, first, last in sorted(rows, key=lambda r: r[0], reverse=True)
+    ]
+    if undated:
+        buckets.append(
+            TimelineBucket(
+                key=UNDATED,
+                label=bucket_label(UNDATED),
+                count=undated,
+                first_taken_local=None,
+                last_taken_local=None,
+            )
+        )
+    return TimelineBuckets(
+        granularity=q.granularity,
+        buckets=buckets,
+        undated_count=undated,
+        total=sum(b.count for b in buckets),
+        revision=buckets_revision([(b.key, b.count) for b in buckets]),
+    )
+
+
+__all__ = [
+    'NEIGHBOUR_CONTEXTS',
+    'PhotoNotInLibraryError',
+    'bucket_key',
+    'bucket_label',
+    'buckets_revision',
+    'context_spec',
+    'filter_of',
+    'locate',
+    'neighbours',
+    'scope_for',
+    'timeline_buckets',
+    'timeline_photos',
+]

@@ -62,11 +62,20 @@ from curation.cross_project_leak._constants import (
     crop_wire_id,
     image_id,
 )
+from curation.cross_project_leak._library_world import (
+    LIBRARY_SLUG,
+    LibraryWorld,
+    library_rows,
+    seed_library_world,
+)
 from curation.cross_project_leak._pg_rows import record_rows
 from curation.cross_project_leak._record_routes import FOREIGN_REFUSED, OWN_SERVES
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
     EXPECTED_5XX,
+    LIBRARY_NO_WRITE,
+    LIBRARY_PREFIX,
+    LIBRARY_REQUESTS,
     NO_WRITE,
     PG_ROW_IDS,
     POSTGRES_BACKED_PREFIXES,
@@ -97,6 +106,27 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.db
+
+
+def _is_library(key: tuple[str, str]) -> bool:
+    """A library route (``{L}``): swept against the library world, refused by a workspace."""
+    return key[1] == LIBRARY_PREFIX.rstrip('/') or key[1].startswith(LIBRARY_PREFIX)
+
+
+def _refused_as_workspace(response: Any, tag: str) -> list[str]:
+    """A workspace project must answer a library route ``409 project_not_library``."""
+    body = (
+        response.json()
+        if response.headers.get('content-type', '').startswith('application/json')
+        else {}
+    )
+    detail = body.get('detail') if isinstance(body, dict) else None
+    code = detail.get('error') if isinstance(detail, dict) else None
+    if response.status_code == 409 and code == 'project_not_library':
+        return []
+    return [
+        f'{tag}: a workspace answered {response.status_code} {response.text[:200]}, not 409 project_not_library'
+    ]
 
 
 def _served_urls(value: Any) -> list[str]:
@@ -257,6 +287,11 @@ def _sweep(
         if only is not None and not only(key):
             continue
         url = _fill(template, slug, key, env.pg_ids.get(slug))
+        if _is_library(key):
+            ask: dict[str, Any] = {} if method in ('GET', 'DELETE') else {'json': {}}
+            refused = client.request(method, url, **ask)
+            leaks.extend(_refused_as_workspace(refused, f'[{slug}] {method} {key[1]}'))
+            continue
         before_access, before_write, before_events = (
             len(env.accesses),
             len(env.transport.writes),
@@ -431,7 +466,11 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     assert len(routes) > 100, f'expected the full scoped surface, got {len(routes)} routes'
     streaming_unmapped = sorted({p for _m, p in routes if _is_streaming(app, p)} - STREAMING_ROUTES)
     assert not streaming_unmapped, f'unmapped streaming route(s): {streaming_unmapped}'
-    mutating = {(m, p[len(SCOPED) :]) for m, p in routes if m != 'GET'}
+    mutating = {
+        (m, p[len(SCOPED) :])
+        for m, p in routes
+        if m != 'GET' and not _is_library((m, p[len(SCOPED) :]))
+    }
     every = {(m, p[len(SCOPED) :]) for m, p in routes}
     mapped = set(NO_WRITE) | set(route_bodies('x'))
     stale = sorted(
@@ -483,3 +522,84 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     assert expected_writers <= wrote, f'routes that never wrote: {sorted(expected_writers - wrote)}'
     stale_excuses = sorted(set(NO_WRITE) & wrote)
     assert not stale_excuses, f'these routes do write; drop them from NO_WRITE: {stale_excuses}'
+
+
+@pytest.fixture
+def library_world(leak_env: LeakEnv) -> LibraryWorld:
+    return seed_library_world(leak_env.pg_conninfo)
+
+
+def _library_url(template: str, params: dict[str, str]) -> str:
+    def _sub(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name == 'project':
+            return LIBRARY_SLUG
+        if name not in params:
+            raise AssertionError(
+                f'unmapped library route {template}: add {name!r} to LibraryWorld.params'
+            )
+        return params[name]
+
+    return re.sub(r'\{(\w+)(?::\w+)?\}', _sub, template)
+
+
+def _library_request(client: TestClient, method: str, template: str, world: LibraryWorld) -> Any:
+    key = (method, template[len(SCOPED) :])
+    params = world.params()
+    make = LIBRARY_REQUESTS.get(key)
+    kwargs = make(params) if make is not None else {}
+    if not kwargs and method not in ('GET', 'DELETE'):
+        kwargs = {'json': {}}
+    return client.request(method, _library_url(template, params), **kwargs)
+
+
+def test_every_library_route_stays_inside_the_library(
+    leak_env: LeakEnv, library_world: LibraryWorld
+) -> None:
+    """Every ``{L}`` route answers the library world from the library alone: no workspace marker or
+    URL in its answer, no 5xx, no 4xx (a valid request for every route), and a mutating route writes
+    the library's rows and no other project's."""
+    from src.services.projects.registry import get_project_registry
+
+    record = get_project_registry().snapshot()[LIBRARY_SLUG]
+    assert record.kind == 'library'
+    conninfo = leak_env.pg_conninfo
+    assert library_rows(conninfo, library_world.project)[0] > 0, 'the library world has no photos'
+    routes = [(m, p) for m, p in _scoped_routes(leak_env.app) if _is_library((m, p[len(SCOPED) :]))]
+    keys = {(m, p[len(SCOPED) :]) for m, p in routes}
+    stale = sorted((set(LIBRARY_REQUESTS) | set(LIBRARY_NO_WRITE)) - keys)
+    assert not stale, f'library entries for routes that no longer exist: {stale}'
+    workspace_markers = [m for slug in SLUGS for m in _markers(slug)]
+    client = TestClient(leak_env.app, raise_server_exceptions=False)
+    leaks: list[str] = []
+    for method, template in sorted(routes, key=lambda r: (r[0] != 'GET', r[1])):
+        key = (method, template[len(SCOPED) :])
+        tag = f'[{LIBRARY_SLUG}] {method} {key[1]}'
+        before = record_rows(conninfo), library_rows(conninfo, library_world.project)
+        response = _library_request(client, method, template, library_world)
+        leaks.extend(
+            f'{tag}: response carries {m!r}' for m in workspace_markers if m in response.text
+        )
+        if response.headers.get('content-type', '').startswith('application/json'):
+            prefix = f'{API}/projects/{LIBRARY_SLUG}/'
+            leaks.extend(
+                f'{tag}: served URL {u!r} is not under {LIBRARY_SLUG}'
+                for u in _served_urls(response.json())
+                if not u.startswith(prefix)
+            )
+        if response.status_code >= 400:
+            leaks.append(f'{tag}: answered {response.status_code} {response.text[:200]}')
+        if method == 'GET':
+            continue
+        rows_after = record_rows(conninfo)
+        leaks.extend(
+            f'{tag}: the rows of project {project} changed'
+            for project, rows in rows_after.items()
+            if project != library_world.project and rows != before[0].get(project)
+        )
+        if (
+            library_rows(conninfo, library_world.project) == before[1]
+            and key not in LIBRARY_NO_WRITE
+        ):
+            leaks.append(f'{tag}: mutating library route wrote nothing')
+    assert not leaks, 'library route leak(s):\n' + '\n'.join(sorted(set(leaks)))

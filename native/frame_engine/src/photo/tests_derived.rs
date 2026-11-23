@@ -334,3 +334,98 @@ async fn a_failed_write_fails_that_photo_with_derived_failed_and_the_others_succ
     assert_eq!(names_of(&served).len(), 4);
     assert_released(&b).await;
 }
+
+fn thumbhash_of(answer: &PhotoAnswer) -> Option<Vec<u8>> {
+    let Some(Tensor::Bytes(items)) = output(answer, "thumbhash") else {
+        return None;
+    };
+    assert_eq!(items.len(), 1, "one hash per photo");
+    Some(items[0].to_vec())
+}
+
+/// The reference encoder's hash of the picture the fake reads back for `size`.
+fn reference_hash(size: (u32, u32)) -> Vec<u8> {
+    let pixels = fake::placeholder_pixels(size);
+    let rgba: Vec<u8> = pixels
+        .rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|p| [p[0], p[1], p[2], 255])
+        .collect();
+    thumbhash::rgba_to_thumb_hash(size.0 as usize, size.1 as usize, &rgba)
+}
+
+#[tokio::test]
+async fn a_photo_with_derived_answers_the_placeholder_of_its_frame_after_the_names() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let derived = derived_json(
+        7,
+        r#""crops": false, "cuts": [], "renditions": ["grid_360"]"#,
+    );
+    let answer = b
+        .flow
+        .process(photo_with(BRANCHLESS, &derived))
+        .await
+        .expect("answer");
+    // the frame is 1000 x 750: the placeholder's picture is 100 x 75
+    let hash = thumbhash_of(&answer).expect("a thumbhash");
+    assert!(hash.len() <= 100, "{} bytes", hash.len());
+    assert_eq!(hash, reference_hash((100, 75)));
+    let names: Vec<_> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(&names[names.len() - 2..], ["derived_names", "thumbhash"]);
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn the_placeholder_does_not_need_a_thumbnail_in_the_request() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let derived = derived_json(7, r#""crops": true, "cuts": [], "renditions": []"#);
+    let answer = b
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("answer");
+    assert_eq!(thumbhash_of(&answer), Some(reference_hash((100, 75))));
+    assert_eq!(names_of(&answer), detected_names());
+}
+
+#[tokio::test]
+async fn a_photo_the_card_could_not_give_a_placeholder_for_answers_without_one_and_is_not_failed() {
+    let store = test_store();
+    let b = bed_over(&store);
+    b.fake.set(|s| s.no_placeholder = true);
+    let derived = derived_json(
+        7,
+        r#""crops": false, "cuts": [], "renditions": ["grid_360"]"#,
+    );
+    let answer = b
+        .flow
+        .process(photo_with(BRANCHLESS, &derived))
+        .await
+        .expect("answer");
+    assert_eq!(answer.status, "ok");
+    assert!(thumbhash_of(&answer).is_none());
+    assert_eq!(names_of(&answer), ["grid_360.jpg"]);
+}
+
+#[tokio::test]
+async fn a_request_without_derived_makes_and_answers_no_placeholder() {
+    let b = bed();
+    let derivatives = r#", "derivatives": [{"name": "grid", "side": 360, "quality": 80}]}"#;
+    let plan = format!("{}{derivatives}", &INGEST[..INGEST.len() - 1]);
+    let answer = b.flow.process(photo(&plan)).await.expect("answer");
+    assert!(thumbhash_of(&answer).is_none());
+    assert!(matches!(
+        output(&answer, "derivative_jpegs"),
+        Some(Tensor::Bytes(items)) if items.len() == 1
+    ));
+    let events = b.fake.log.lock().expect("log");
+    let renditions: Vec<_> = events
+        .iter()
+        .filter(|e| matches!(e, fake::Event::Renditions(_)))
+        .collect();
+    assert_eq!(renditions.len(), 1, "the one job of the plan");
+}
