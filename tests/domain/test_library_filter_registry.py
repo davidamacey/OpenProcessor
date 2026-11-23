@@ -8,7 +8,7 @@ import pytest
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.item_filter.scope import FilterScope
-from src.db.queries.library_filter import FAMILIES, ORDERS, PENDING, known_fields
+from src.db.queries.library_filter import FAMILIES, ORDERS, PENDING, known_fields, media
 from src.domain.library_filter import FILTER_FIELDS, LibraryFilterSpec
 from src.schemas.curation.library_organise import LibraryFilter
 from src.services.library.query import ListSpec, build, spec_of
@@ -18,11 +18,11 @@ SCOPE = FilterScope(project_id=uuid.uuid4())
 
 
 def test_the_domain_filter_has_the_fields_of_the_wire_filter() -> None:
-    assert frozenset(LibraryFilter.model_fields) == FILTER_FIELDS
+    assert frozenset(LibraryFilter.model_fields) == FILTER_FIELDS - media.FIELDS
 
 
 def test_every_wire_field_is_registered_or_pending() -> None:
-    assert frozenset(LibraryFilter.model_fields) == known_fields()
+    assert frozenset(LibraryFilter.model_fields) == known_fields() - media.FIELDS
 
 
 def test_no_field_has_two_answers() -> None:

@@ -416,6 +416,10 @@ export interface MetadataReport {
   with_location: number;
   tracks: number;
   parser: string;
+  time_source_labels: Record<string, string>;
+  offset_labels: Record<string, string>;
+  computed_at: string | null;
+  refreshing: boolean;
 }
 
 export interface NeighboursQuery {

@@ -41,6 +41,7 @@ TASK_MODULES = (
     'src.tasks.record_derived',
     'src.tasks.library_video',
     'src.tasks.library_scan',
+    'src.tasks.library_metadata',
 )
 
 app = build_app(TASK_MODULES)

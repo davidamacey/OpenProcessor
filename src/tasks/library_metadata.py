@@ -1,0 +1,12 @@
+"""Tasks of the library's metadata jobs: a thin registration over ``services/library/metadata``."""
+
+from __future__ import annotations
+
+from src.services.library.metadata import batch_edit, geotag, keyword_import, report
+from src.tasks.runtime.register import register_job
+
+
+register_job('library_metadata_edit', batch_edit.run_edit_job)
+register_job('library_gpx_geotag', geotag.run_geotag_job)
+register_job('library_keyword_import', keyword_import.run_job)
+register_job('library_metadata_report', report.run_report_job)

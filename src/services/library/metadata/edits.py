@@ -149,9 +149,22 @@ async def run_photo_edit(
     photo_keys: Sequence[int],
     build_for: human.GalleryBuilderFor,
     expected_revision: int | None = None,
+    op_id: uuid.UUID | None = None,
 ) -> EditOutcome:
-    """Run one photo through ``run_gallery_one`` (revision checked), several through one operation."""
+    """Run one photo through ``run_gallery_one`` (revision checked), several through one operation.
+    With ``op_id`` (an operation a job opened) the claims are written to it, a killed run resuming
+    where it stopped (``write_gallery_act``), whatever the number of photos."""
     keys = sorted(set(photo_keys))
+    if op_id is not None:
+        act = await human.write_gallery_act(
+            project, op_id, params=params, photo_keys=keys, build_for=build_for
+        )
+        return EditOutcome(
+            'written' if act.written else 'skipped',
+            str(act.op_id),
+            act.written,
+            len(act.missing.photo_keys),
+        )
     if len(keys) == 1:
         one = await human.run_gallery_one(
             project,
@@ -182,6 +195,7 @@ async def edit_capture_time(
     change: TimeChange,
     *,
     expected_revision: int | None = None,
+    op_id: uuid.UUID | None = None,
 ) -> EditOutcome:
     """Shift, re-offset or set the capture time of the photos (operation ``capture_edit``)."""
     return await run_photo_edit(
@@ -191,15 +205,15 @@ async def edit_capture_time(
         photo_keys=photo_keys,
         build_for=time_builder_for(change, photo_keys),
         expected_revision=expected_revision,
+        op_id=op_id,
     )
 
 
-async def policy_position(
-    lat: float, lon: float, altitude_m: float | None
+def apply_policy(
+    policy: str, lat: float, lon: float, altitude_m: float | None
 ) -> tuple[float, float, float | None]:
-    """The position the bound project's location policy lets a person set: refused under ``drop``,
-    rounded to the coarse grid (no altitude) under ``store_coarse``."""
-    policy, _revision = await read_location_policy(fresh=True)
+    """The position a location policy lets be stored: refused under ``drop``, rounded to the coarse
+    grid (no altitude) under ``store_coarse``."""
     if policy == 'drop':
         raise rejection(
             409, 'location_forbidden', "this project's location policy keeps no positions"
@@ -207,6 +221,14 @@ async def policy_position(
     if policy == 'store_coarse':
         return round(lat, COARSE_DECIMALS), round(lon, COARSE_DECIMALS), None
     return lat, lon, altitude_m
+
+
+async def policy_position(
+    lat: float, lon: float, altitude_m: float | None
+) -> tuple[float, float, float | None]:
+    """:func:`apply_policy` with the bound project's current policy."""
+    policy, _revision = await read_location_policy(fresh=True)
+    return apply_policy(policy, lat, lon, altitude_m)
 
 
 async def edit_location(
@@ -217,6 +239,7 @@ async def edit_location(
     lon: float,
     altitude_m: float | None = None,
     expected_revision: int | None = None,
+    op_id: uuid.UUID | None = None,
 ) -> EditOutcome:
     """Put the photos at a position a person gave (operation ``location_edit``)."""
     lat, lon, altitude_m = await policy_position(lat, lon, altitude_m)
@@ -235,4 +258,5 @@ async def edit_location(
         photo_keys=photo_keys,
         build_for=make,
         expected_revision=expected_revision,
+        op_id=op_id,
     )

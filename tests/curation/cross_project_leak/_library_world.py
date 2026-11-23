@@ -36,6 +36,7 @@ class LibraryWorld:
     album_id: str
     smart_album_id: str
     op_id: str
+    keyword_id: str = ''
 
     def params(self) -> dict[str, str]:
         """The path parameters of every ``{L}`` route, mapped once (``role`` names a file role)."""
@@ -45,6 +46,7 @@ class LibraryWorld:
             'smart_album_id': self.smart_album_id,
             'op_id': self.op_id,
             'role': 'edited',
+            'keyword_id': self.keyword_id,
         }
 
 
@@ -126,6 +128,18 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
             "VALUES (%s, 'shelf-smart', 'smart_album', %s, 1, 1) RETURNING smart_album_id",
             (project, json.dumps(rule)),
         ).fetchone()  # type: ignore[misc]
+        # lane L-M2: a keyword the keyword routes act on
+        keyword_key, keyword_id = conn.execute(
+            "INSERT INTO entities (project_id, kind) VALUES (%s, 'keyword') "
+            'RETURNING entity_key, entity_id',
+            (project,),
+        ).fetchone()  # type: ignore[misc]
+        conn.execute(
+            'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, path, state, '
+            "member_count, revision, updated_at) VALUES (%s, %s, 'keyword', 'shelf-keyword', "
+            "'shelf-keyword', 'shelf-keyword', 'active', 0, 1, now())",
+            (keyword_key, project),
+        )
         (op_id,) = conn.execute(
             'INSERT INTO label_operations (project_id, kind, status, params, created_by) '
             "VALUES (%s, 'trash', 'written', '{}', 'sweep') RETURNING id",
@@ -136,6 +150,7 @@ def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
         'album_id': str(album_id),
         'smart_album_id': str(smart_album_id),
         'op_id': str(op_id),
+        'keyword_id': str(keyword_id),
     }
 
 

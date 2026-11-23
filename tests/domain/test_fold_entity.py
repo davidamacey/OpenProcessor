@@ -174,10 +174,11 @@ def test_memberships_move_member_count_by_the_signed_change_in_one_statement() -
         FakeResult([Row(entity_key=3, subject_key=7)]),  # rows there now
         FakeResult([_member_row(3, 5, 1), _member_row(3, 7, 2, 'removed')]),  # member claims
         FakeResult(
-            [Row(e=3, inserted=True), Row(e=3, inserted=True)]
+            [Row(e=3, p=5, inserted=True), Row(e=3, p=6, inserted=True)]
         ),  # upsert: 5 human, 6 machine
-        FakeResult([Row(entity_key=3)]),  # delete: 7 removed by a person
+        FakeResult([Row(entity_key=3, subject_key=7)]),  # delete: 7 removed by a person
         FakeResult(),  # member_count
+        FakeResult(),  # which of the entities are keywords (none: no search copy to refresh)
     )
     changed = run(
         gallery_state.store_memberships(

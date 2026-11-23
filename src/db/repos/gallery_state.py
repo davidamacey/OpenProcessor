@@ -353,13 +353,13 @@ async def store_memberships(
             _DELETE_MEMBERS, {'entities': [e for e, _p in drop], 'photos': [p for _e, p in drop]}
         )
         moves.subtract(r.entity_key for r in deleted)
-    await _refresh_tagged(session, [*((r.e, r.p) for r in written), *drop])
     counted = sorted((e, n) for e, n in moves.items() if n)
     if counted:
         await session.execute(
             _MOVE_COUNTS,
             {'entities': [e for e, _n in counted], 'moves': [n for _e, n in counted]},
         )
+    await _refresh_tagged(session, [*((r.e, r.p) for r in written), *drop])
     return len(written) + len(drop)
 
 

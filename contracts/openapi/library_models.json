@@ -3624,7 +3624,16 @@
                 "videos": 14
               }
             ],
+            "computed_at": "2026-11-20T10:00:00Z",
+            "offset_labels": {
+              "none": "Not recorded"
+            },
             "parser": "capture@2",
+            "refreshing": false,
+            "time_source_labels": {
+              "exif_original": "Camera clock",
+              "gps_utc": "GPS time"
+            },
             "tracks": 4,
             "undated": 12,
             "unreadable": 1,
@@ -3639,10 +3648,44 @@
             "title": "Cameras",
             "type": "array"
           },
+          "computed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the job that made this report ran; null while there is none.",
+            "title": "Computed At"
+          },
+          "offset_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The plain words for each key of any `offsets` that is not an offset itself (a UTC offset such as `+01:00` stands for itself).",
+            "title": "Offset Labels",
+            "type": "object"
+          },
           "parser": {
             "description": "The capture reader version that made these values.",
             "title": "Parser",
             "type": "string"
+          },
+          "refreshing": {
+            "default": false,
+            "description": "A newer report is being computed; this one may be out of date.",
+            "title": "Refreshing",
+            "type": "boolean"
+          },
+          "time_source_labels": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The plain words for each key of any `time_sources`.",
+            "title": "Time Source Labels",
+            "type": "object"
           },
           "tracks": {
             "title": "Tracks",
@@ -3668,7 +3711,11 @@
           "unreadable",
           "with_location",
           "tracks",
-          "parser"
+          "parser",
+          "time_source_labels",
+          "offset_labels",
+          "computed_at",
+          "refreshing"
         ],
         "title": "MetadataReport",
         "type": "object"

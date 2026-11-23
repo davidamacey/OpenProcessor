@@ -421,30 +421,53 @@ async def resolve_selection(
     watermark: int | None = None,
     after: str | None = None,
 ) -> AsyncIterator[SelectionChunk]:
-    """The photo keys of ``selection`` in chunks of at most :data:`SELECTION_CHUNK`, ascending.
-
-    The named ``image_ids`` come first, resolved in one statement whatever their visibility (the
-    trash view restores named trashed photos); unknown ids and ids of another project are counted in
-    the first chunk's ``missing``. The ``filter`` part then walks :func:`build` in the taken order
-    (its buckets, ``undated`` included, and its visibility applied), each chunk sorted ascending,
-    leaving out keys the named part yielded. ``watermark`` bounds the filter part to the photos
-    that existed when the act started; ``after`` (a chunk's ``after``) resumes the walk. A mixed
-    selection is one call, so one operation.
+    """The photo keys of ``selection`` in chunks of at most :data:`SELECTION_CHUNK`, ascending
+    (:func:`resolve_spec` of the wire selection's own parts).
 
     Raises:
         CursorError: ``after`` is not a cursor of this selection (400).
         FilterNotMovedError: the filter sets a pending field (400).
         ValueError: a malformed filter value or bucket (400).
     """
-    spec = _filter_spec(selection, watermark)
+    async for chunk in resolve_spec(
+        session, scope, selection.image_ids, _filter_spec(selection, watermark), after=after
+    ):
+        yield chunk
+
+
+async def resolve_spec(
+    session: AsyncSession,
+    scope: FilterScope,
+    image_ids: Sequence[str] | None,
+    spec: ListSpec | None,
+    *,
+    after: str | None = None,
+) -> AsyncIterator[SelectionChunk]:
+    """The photo keys of the named ``image_ids`` and of the list ``spec`` (either may be absent), in
+    chunks of at most :data:`SELECTION_CHUNK`, ascending.
+
+    The named ids come first, resolved in one statement whatever their visibility (the trash view
+    restores named trashed photos); unknown ids and ids of another project are counted in the first
+    chunk's ``missing``. The list part then walks :func:`build` in the taken order (its buckets,
+    ``undated`` included, and its visibility applied), each chunk sorted ascending, leaving out keys
+    the named part yielded. ``spec.max_key`` bounds it to the photos that existed when the act
+    started; ``after`` (a chunk's ``after``) resumes the walk. A mixed selection is one call, so one
+    operation. A caller whose filter is not the wire ``LibraryFilter`` (the metadata edits' media
+    filter) builds the spec itself.
+
+    Raises:
+        CursorError: ``after`` is not a cursor of this selection (400).
+        FilterNotMovedError: the filter sets a pending field (400).
+        ValueError: a malformed filter value or bucket (400).
+    """
     built = None if spec is None else build(scope, spec)
     taken_sort = ORDERS['taken'].sort
     last_named, state = _resume_point(after, taken_sort)
-    named, missing = await _named_keys(session, project_of(scope), selection.image_ids)
+    named, missing = await _named_keys(session, project_of(scope), image_ids)
     named_set = set(named)
     if state is None:
         rest = [k for k in named if last_named is None or k > last_named]
-        if after is None and not rest and selection.image_ids:
+        if after is None and not rest and image_ids:
             yield SelectionChunk((), encode_cursor(_IDS_SORT, [0]) if built else None, missing)
             missing = 0
         for i in range(0, len(rest), SELECTION_CHUNK):
@@ -484,8 +507,22 @@ async def count_selection(
         FilterNotMovedError: the filter sets a pending field (400).
         ValueError: a malformed filter value or bucket (400).
     """
-    named, _missing = await _named_keys(session, project_of(scope), selection.image_ids)
-    spec = _filter_spec(selection, None)
+    return await count_spec(
+        session, scope, selection.image_ids, _filter_spec(selection, None), cap=cap
+    )
+
+
+async def count_spec(
+    session: AsyncSession,
+    scope: FilterScope,
+    image_ids: Sequence[str] | None,
+    spec: ListSpec | None,
+    *,
+    cap: int | None = None,
+) -> Total:
+    """:func:`count_selection` of the named ``image_ids`` and the list ``spec``, the same set
+    :func:`resolve_spec` yields."""
+    named, _missing = await _named_keys(session, project_of(scope), image_ids)
     if cap is not None and len(named) > cap:
         return Total.of_count(len(named), cap)
     if spec is None:
@@ -516,10 +553,12 @@ __all__ = [
     'build',
     'count',
     'count_selection',
+    'count_spec',
     'library_scope',
     'page_keys',
     'project_of',
     'resolve_selection',
+    'resolve_spec',
     'selection_watermark',
     'spec_of',
     'summary_vis_of',

@@ -305,7 +305,12 @@ class TagOutcome:
 
 
 async def tag_photos(
-    project: uuid.UUID, photo_keys: Sequence[int], *, add: Sequence[str], remove: Sequence[str]
+    project: uuid.UUID,
+    photo_keys: Sequence[int],
+    *,
+    add: Sequence[str],
+    remove: Sequence[str],
+    op_id: uuid.UUID | None = None,
 ) -> TagOutcome:
     """Tag the photos with the ``add`` keyword paths (created when missing) and take the ``remove``
     paths off them (a path nobody has is skipped). One operation ``keyword_tag``."""
@@ -331,14 +336,26 @@ async def tag_photos(
         return drafts
 
     keys = sorted(set(photo_keys))
-    act = await human.run_gallery_act(
-        project,
-        kind='keyword_tag',
-        params={'add': list(add), 'remove': list(remove)},
-        photo_keys=keys,
-        entity_keys=entity_keys,
-        build_for=paged_builder_for(keys, _image_ids, claims),
-    )
+    params = {'add': list(add), 'remove': list(remove)}
+    build_for = paged_builder_for(keys, _image_ids, claims)
+    if op_id is None:
+        act = await human.run_gallery_act(
+            project,
+            kind='keyword_tag',
+            params=params,
+            photo_keys=keys,
+            entity_keys=entity_keys,
+            build_for=build_for,
+        )
+    else:
+        act = await human.write_gallery_act(
+            project,
+            op_id,
+            params=params,
+            photo_keys=keys,
+            entity_keys=entity_keys,
+            build_for=build_for,
+        )
     return TagOutcome(str(act.op_id), act.written, len(act.missing.photo_keys))
 
 

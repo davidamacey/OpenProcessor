@@ -28,6 +28,7 @@ async def edit_text(
     title: str | None = None,
     caption: str | None = None,
     expected_revision: int | None = None,
+    op_id: uuid.UUID | None = None,
 ) -> EditOutcome:
     """Set the title and/or caption (operation ``text_edit``); ``None`` leaves a field alone, an
     empty string clears it back to what the file says."""
@@ -45,4 +46,5 @@ async def edit_text(
         photo_keys=photo_keys,
         build_for=make,
         expected_revision=expected_revision,
+        op_id=op_id,
     )

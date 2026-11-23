@@ -9,12 +9,12 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from _metadata_world import Shot, capture_rows, search_doc, state, world
 
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.services.library.metadata import edits, text, view
 from src.services.record import human
 
@@ -192,3 +192,94 @@ def test_another_projects_photo_is_missing_not_edited(pg) -> None:
     assert (many.written, many.missing) == (0, 2)
     assert page is None
     assert _local(pg, theirs.keys[0]) == dt.datetime.fromisoformat('2019-06-14T18:22:05')
+
+
+def _serial_world_shots() -> list[Shot]:
+    return [Shot(serial='SN-004821'), Shot(serial='SN-000007'), Shot(serial='X-004821')]
+
+
+def test_a_batch_shift_by_serial_suffix_writes_one_operation_and_a_dry_run_writes_nothing(
+    pg,
+) -> None:
+    from src.schemas.curation.library_metadata import MediaFilter, MediaSelection
+    from src.services.library.metadata import batch_edit
+
+    async def scenario() -> Any:
+        w = await world(pg, 'batch', _serial_world_shots())
+        media = MediaSelection(filter=MediaFilter(serial_suffix='4821'))
+        body = {'shift_minutes': 60}
+        with w.bound():
+            async with async_session_factory()() as session:
+                dry = await batch_edit.run_media_edit(
+                    session, w.project, 'capture_time', body, media, dry_run=True
+                )
+            untouched = [state(pg, k)['taken_local'] for k in w.keys]
+            async with async_session_factory()() as session:
+                done = await batch_edit.run_media_edit(
+                    session, w.project, 'capture_time', body, media, dry_run=False
+                )
+        return w, dry, untouched, done
+
+    w, dry, untouched, done = asyncio.run(scenario())
+    assert (dry.dry_run, dry.n_media, dry.op_id) == (True, 2, None)
+    assert {s.after['taken_local'] for s in dry.samples} == {'2019-06-14T19:22:05'}
+    assert {s.before['taken_local'] for s in dry.samples} == {'2019-06-14T18:22:05'}
+    assert len(set(untouched)) == 1
+    assert (done.n_media, done.job_id) == (2, None)
+    assert done.op_id is not None
+    shifted = [state(pg, k)['taken_local'].isoformat() for k in w.keys]
+    assert shifted == ['2019-06-14T19:22:05', '2019-06-14T18:22:05', '2019-06-14T19:22:05']
+
+
+def test_a_job_that_is_run_again_continues_its_operation_and_writes_nothing_twice(pg) -> None:
+    from src.services.library.metadata import batch_edit
+
+    class Ctx:
+        def __init__(self, resume: dict[str, str] | None) -> None:
+            self.resume_from = resume
+            self.job_id = None
+            self.saved: dict[str, str] | None = None
+
+        async def checkpoint(self, cursor: Any) -> None:
+            self.saved = dict(cursor)
+
+    async def scenario() -> Any:
+        w = await world(pg, 'resume', [Shot(), Shot()])
+        change = edits.TimeChange(shift_minutes=30)
+        async with async_session_factory()() as session, project_tx(session, w.project):
+            op = await human.open_operation(
+                session,
+                w.project,
+                kind='capture_edit',
+                created_by=human.LIBRARY_WRITER,
+                params=change.params(),
+            )
+        ctx = cast('Any', Ctx({'op_id': str(op)}))
+        with w.bound():
+
+            async def write(op_id: uuid.UUID) -> edits.EditOutcome:
+                return await edits.edit_capture_time(w.project, w.keys, change, op_id=op_id)
+
+            first = await batch_edit.run_operation_job(
+                ctx,
+                w.project,
+                'capture_edit',
+                change.params(),
+                write,
+                2,
+            )
+            again = await batch_edit.run_operation_job(
+                ctx,
+                w.project,
+                'capture_edit',
+                change.params(),
+                write,
+                2,
+            )
+        return w, op, first, again
+
+    w, op, first, again = asyncio.run(scenario())
+    assert first['op_id'] == again['op_id'] == str(op)
+    assert first['written'] == 2
+    assert state(pg, w.keys[0])['taken_local'].isoformat() == '2019-06-14T18:52:05'
+    assert state(pg, w.keys[0])['revision'] == 1

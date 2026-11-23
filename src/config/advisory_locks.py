@@ -23,6 +23,7 @@ NEAR_DUP_CORE = 20
 LIBRARY_TRASH_EXPIRE = 30
 LIBRARY_PERSON_ASSIGN = 31
 LIBRARY_SOURCE_SCAN = 32
+LIBRARY_KEYWORD_IMPORT = 34
 # pg_advisory_xact_lock(33, hashtext(<project lock_key>:<sha256 hex>)): every writer that records a
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33

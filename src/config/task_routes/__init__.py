@@ -18,6 +18,7 @@ from src.config.task_routes import (
     gpu_export,
     gpu_train,
     infra,
+    library_metadata,
     library_scan,
     library_video,
     near_dup,
@@ -53,6 +54,7 @@ _MODULES = (
     record_derived,
     library_video,
     library_scan,
+    library_metadata,
 )
 
 

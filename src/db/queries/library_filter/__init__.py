@@ -21,7 +21,15 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms, sort_spec
-from src.db.queries.library_filter import capture, collections, location, objects, time, visibility
+from src.db.queries.library_filter import (
+    capture,
+    collections,
+    location,
+    media,
+    objects,
+    time,
+    visibility,
+)
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.library_filter import set_fields
 from src.domain.library_rules import is_forgotten
@@ -76,6 +84,7 @@ FAMILIES: dict[str, LibraryFamily] = {
     'objects': LibraryFamily(
         objects.FIELDS, objects.clauses, objects.condition, objects.RULE_FIELDS, objects.FACETS
     ),
+    'media': LibraryFamily(media.FIELDS, media.clauses, media.condition, media.RULE_FIELDS),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled

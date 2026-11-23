@@ -15,21 +15,26 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.repos import library_keywords as repo
+from src.db.repos import library_keywords as repo, library_report as report_repo
 from src.db.repos.entities import keyword_key_by_name
 from src.db.repos.gallery_state import create_machine_entity, store_memberships
 from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
 from src.domain.fold_entity import entity_name_key
+from src.services.jobs.bound import bound_job_project
 from src.services.source_backfill.capture import capture_analyser
 
 
 if TYPE_CHECKING:
     import uuid
+    from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.tasks.runtime.context import JobContext
+
 PAGE = 1000
+KIND = 'library_keyword_import'
 SEPARATOR = '/'
 
 
@@ -144,3 +149,36 @@ async def import_read_keywords(project: uuid.UUID, *, after: int = 0) -> ImportR
         photos += page.photos
         created += page.keywords_created
         edges += page.edges
+
+
+async def mark_of_last_run(session: AsyncSession, project: uuid.UUID) -> tuple[int, int]:
+    """``(the photo key the last finished run stopped at, the capture reader's analyser id)``. The
+    mark is 0 when no run finished or the reader's version changed since (a new version re-reads
+    every photo, so every photo is walked again)."""
+    analyser = await capture_analyser(session)
+    stored = await report_repo.newest_result(session, project, KIND)
+    if stored is None or stored.get('analyser_id') != analyser:
+        return 0, analyser
+    return int(stored['mark']), analyser
+
+
+async def has_new_photos(session: AsyncSession, project: uuid.UUID) -> bool:
+    """Whether a photo above the last run's mark has a capture row (one indexed ``max`` read)."""
+    mark, _analyser = await mark_of_last_run(session, project)
+    newest = await report_repo.newest_capture_key(session, project)
+    return newest is not None and newest > mark
+
+
+async def run_job(ctx: JobContext) -> dict[str, Any]:
+    """``library_keyword_import``: walk the photos above the stored mark; the result is the next mark."""
+    async with bound_job_project(ctx) as project:
+        async with async_session_factory()() as session, project_tx(session, project):
+            after, analyser = await mark_of_last_run(session, project)
+        done = await import_read_keywords(project, after=after)
+    return {
+        'mark': done.mark,
+        'analyser_id': analyser,
+        'photos': done.photos,
+        'keywords_created': done.keywords_created,
+        'edges': done.edges,
+    }
