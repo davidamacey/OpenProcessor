@@ -18,6 +18,7 @@ from db._library_people_seed import PeopleWorld, look, new_people_world, put_fac
 
 from src.db.repos import person_faces as repo
 from src.domain import person_identity as rules
+from src.services.face_identity import graph, grouping
 from src.services.face_identity.grouping import (
     Analysers,
     Plan,
@@ -323,6 +324,21 @@ def test_a_person_needs_three_faces() -> None:
     assert plan_people(faces.world(), set()).edges == []
 
 
+# --- the memory bound -----------------------------------------------------------------------------
+
+
+def test_a_run_past_the_edge_bound_fails_with_its_reason_before_merging(monkeypatch) -> None:
+    monkeypatch.setattr(graph, 'MAX_GROUPING_EDGES', 20)
+    monkeypatch.setattr(graph, 'QUERY_CHUNK', 2)  # counted per query chunk, not at the end
+    faces = Faces()
+    faces.look(0, list(range(10, 20)))  # one person of ten faces: 45 edges
+    with pytest.raises(graph.TooManyFaceEdgesError) as raised:
+        plan_people(faces.world(), set())
+    assert raised.value.code == 'too_many_face_edges'
+    monkeypatch.setattr(graph, 'MAX_GROUPING_EDGES', 45)
+    assert len(_persons(plan_people(faces.world(), set()))) == 1
+
+
 # --- the decisions as the database holds them (pending the wave run) --------------------------------
 
 
@@ -458,3 +474,20 @@ def test_a_face_erased_after_the_read_gets_no_edge(people_world: PeopleWorld) ->
     w.sql('DELETE FROM faces WHERE face_key = %s', new)
     _write(w, plan, analysers)
     assert _edge_persons(w, new) == set()
+
+
+@pytest.mark.db
+def test_a_library_past_the_face_bound_fails_before_any_vector_is_read(
+    people_world: PeopleWorld, monkeypatch
+) -> None:
+    w = people_world
+    put_faces(w, [(look(0), 1), (look(1), 2)])
+    monkeypatch.setattr(graph, 'MAX_GROUPING_FACES', 1)
+
+    async def no_vectors(*_args: object) -> None:
+        raise AssertionError('the vectors were read past the bound')
+
+    monkeypatch.setattr(grouping, 'face_vectors', no_vectors)
+    with pytest.raises(graph.TooManyFacesError) as raised:
+        w.run(lambda s: _decisions_and_world(w, s))
+    assert raised.value.code == 'too_many_faces'

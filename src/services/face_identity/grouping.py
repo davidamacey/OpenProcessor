@@ -42,7 +42,8 @@ from src.domain import person_identity as rules
 from src.domain.embedding_spaces import Target
 from src.domain.face_merge import merge_average, reference_rows
 from src.domain.job_failure import JobFailedError
-from src.services.face_identity.graph import face_edges, reference_hits
+from src.services.face_identity import graph
+from src.services.face_identity.graph import face_edges, reference_hits, within_face_bound
 from src.services.jobs.bound import bound_job_project
 
 
@@ -208,7 +209,9 @@ def place_decisions(
 
 async def read_world(session: AsyncSession, project: uuid.UUID, decisions: Decisions) -> World:
     """The faces, vectors and decisions of one run, in the caller's (short) transaction. Faces of a
-    person under a running forget are left out: nothing about them changes."""
+    person under a running forget are left out: nothing about them changes. A project past the
+    face bound fails before a face row or vector is read."""
+    within_face_bound(await repo.count_faces(session, project, cap=graph.MAX_GROUPING_FACES + 1))
     people = await repo.face_people(session, project)
     end = {fp.face_key: rules.chain_end(fp.person_key, decisions.merged) for fp in people}
     owning = {fp.face_key for fp in people if fp.state in repo.OWNING}

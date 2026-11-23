@@ -31,6 +31,7 @@ def _psycopg(statement: Any) -> str:
 
 # (case, index that must appear, large tables never scanned, statement)
 CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
+    ('face count', 'uq_faces_face_id', ('faces',), _psycopg(repo._COUNT_FACES)),
     ('grouping faces', 'uq_faces_face_id', ('faces',), _psycopg(repo._FACES)),
     ('faces of photos', 'ix_faces_photo_key', ('faces',), _psycopg(repo._FACES_OF_PHOTOS)),
     ('faces with a person', 'ix_face_state', ('face_state',), _psycopg(repo._FACE_PEOPLE)),
@@ -62,6 +63,7 @@ def planner(pg):
                 'keep_analyser': [people.analysers['face_grouping']] * len(keep),
                 'after': 0,
                 'n': 1000,
+                'cap': 1_000_001,
                 'persons': people.person_keys,
                 'states': list(repo.OWNING),
             },

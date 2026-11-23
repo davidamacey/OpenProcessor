@@ -73,6 +73,11 @@ class EdgeWrite:
 _FACES = text(
     'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces WHERE project_id = :p'
 )
+# How many faces the project holds, counted up to :cap (uq_faces_face_id, project first): a
+# library past the bound is refused without reading all of its rows.
+_COUNT_FACES = text(
+    'SELECT count(*) FROM (SELECT 1 FROM faces WHERE project_id = :p LIMIT :cap) AS bounded'
+)
 # The faces of some photos (ix_faces_photo_key).
 _FACES_OF_PHOTOS = text(
     'SELECT face_key, face_id, photo_key, det_score, side_px FROM faces '
@@ -164,6 +169,11 @@ async def lock_person_assign(session: AsyncSession, lock_key: int, *, wait: bool
 async def project_faces(session: AsyncSession, project: uuid.UUID) -> list[FaceRow]:
     """Every face of the project, by key."""
     return _face_rows(await session.execute(_FACES, {'p': project}))
+
+
+async def count_faces(session: AsyncSession, project: uuid.UUID, *, cap: int) -> int:
+    """The number of the project's faces, or ``cap`` when it holds at least that many."""
+    return int((await session.execute(_COUNT_FACES, {'p': project, 'cap': cap})).scalar_one())
 
 
 async def faces_of_photos(
