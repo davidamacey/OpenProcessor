@@ -73,7 +73,7 @@
         "type": "custom",
         "name": "stage",
         "label": "Stage",
-        "query": "decode,crop,embed,jpeg_encode,opensearch_write,hash,persist,letterbox,triton_request,whole_frame_preprocess,blur,doc_build,bulk_serialize,admission_wait,file_read,gpu_decode,capture,class_create,placement,claim,release,publish",
+        "query": "decode,crop,embed,jpeg_encode,hash,persist,letterbox,triton_request,whole_frame_preprocess,blur,doc_build,bulk_serialize,admission_wait,file_read,gpu_decode,capture,class_create,placement,claim,release,publish",
         "multi": true,
         "includeAll": true,
         "allValue": ".*",
@@ -111,7 +111,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Each stage of the ingest path (decode, crop, embed, jpeg_encode, opensearch_write, hash, persist, letterbox, triton_request, whole_frame_preprocess, blur, doc_build, bulk_serialize, admission_wait, file_read; and, per photo and per commit group of the flow, gpu_decode for the engine call, capture, class_create, placement, claim, release and publish). Series are empty until the API has processed images. All API workers are aggregated."
+        "content": "Each stage of the ingest path (decode, crop, embed, jpeg_encode,  hash, persist, letterbox, triton_request, whole_frame_preprocess, blur, doc_build, bulk_serialize, admission_wait, file_read; and, per photo and per commit group of the flow, gpu_decode for the engine call, capture, class_create, placement, claim, release and publish). Series are empty until the API has processed images. All API workers are aggregated."
       },
       "transparent": true
     },
@@ -169,7 +169,7 @@
       "id": 3,
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 8,
         "x": 0,
         "y": 3
       }
@@ -227,8 +227,8 @@
       "id": 4,
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 8,
+        "x": 8,
         "y": 3
       }
     },
@@ -293,74 +293,8 @@
       "id": 5,
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 3
-      }
-    },
-    {
-      "type": "stat",
-      "title": "OpenSearch write p95",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(op_pipeline_stage_seconds_bucket{stage=\"opensearch_write\"}[$__rate_interval])))",
-          "legendFormat": "",
-          "refId": "A",
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#56A64B",
-                "value": null
-              },
-              {
-                "color": "#E0B400",
-                "value": 1
-              },
-              {
-                "color": "#E02F44",
-                "value": 5
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds",
-            "fixedColor": "#3274D9"
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "auto"
-      },
-      "id": 6,
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 8,
+        "x": 16,
         "y": 3
       }
     },
