@@ -277,5 +277,5 @@ def test_the_rule_and_cover_reads_use_their_indexes(pg) -> None:
             ([memory],),
         )
     assert 'uq_exclusion_rules_rule_id' in rule_plan
-    assert 'memory_member_details_pkey' in cover_plan
+    assert 'pk_memory_member_details' in cover_plan
     assert 'Seq Scan' not in rule_plan + cover_plan
