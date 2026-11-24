@@ -195,6 +195,41 @@ Index(
     postgresql_where=text('region_rejected_count >= 1 AND NOT excluded AND NOT region_validated'),
 )
 
+# 0019i: the list's confidence, detector class and detector confidence walks; each nullable sort reads the
+# rows with a value and the rows without one as two segments, so each key has an index for each
+Index(
+    'ix_item_state_class_confidence',
+    ItemStateRow.project_id,
+    ItemStateRow.class_confidence,
+    ItemStateRow.crop_id,
+    postgresql_where=text('class_confidence IS NOT NULL'),
+)
+Index(
+    'ix_item_state_class_confidence_missing',
+    ItemStateRow.project_id,
+    ItemStateRow.crop_id,
+    postgresql_where=text('class_confidence IS NULL'),
+)
+Index(
+    'ix_item_state_detector_class',
+    ItemStateRow.project_id,
+    ItemStateRow.detector_class_name,
+    ItemStateRow.crop_id,
+    postgresql_where=text('detector_class_name IS NOT NULL'),
+)
+Index(
+    'ix_item_state_detector_class_missing',
+    ItemStateRow.project_id,
+    ItemStateRow.crop_id,
+    postgresql_where=text('detector_class_name IS NULL'),
+)
+Index(
+    'ix_item_state_detector_confidence_missing',
+    ItemStateRow.project_id,
+    ItemStateRow.item_key,
+    postgresql_where=text('detector_confidence IS NULL'),
+)
+
 
 class BoxStateRow(Base):
     """One row per live box: the machine box folded with its box claims."""

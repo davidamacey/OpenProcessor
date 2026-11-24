@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019h_drop_core_globals'
+HEAD = '0019i_item_read_indexes'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -255,6 +255,33 @@ def test_0018c_builds_the_rejected_region_index_and_its_downgrade_drops_it(pg) -
     assert sql(pg, probe) == []
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert sql(pg, probe) == [(True,)]
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0019i_builds_the_item_read_indexes_and_its_downgrade_drops_them(pg) -> None:
+    """The five walk indexes are valid at head, gone one revision down, and back after the upgrade."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    probe = (
+        'SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid '
+        "WHERE c.relname IN ('ix_item_state_class_confidence', "
+        "'ix_item_state_class_confidence_missing', 'ix_item_state_detector_class', "
+        "'ix_item_state_detector_class_missing', 'ix_item_state_detector_confidence_missing') "
+        'ORDER BY 1'
+    )
+    assert [row[1] for row in sql(pg, probe)] == [True] * 5
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0019h_drop_core_globals')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, probe) == []
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert [row[1] for row in sql(pg, probe)] == [True] * 5
     assert migrate.current(pg.settings) == HEAD
 
 
