@@ -1,4 +1,4 @@
--- alembic revision: 0019h_drop_core_globals
+-- alembic revision: 0019i_item_read_indexes
 --
 -- PostgreSQL database dump
 --
@@ -6143,6 +6143,20 @@ CREATE INDEX ix_item_state_audit_report ON public.item_state USING btree (projec
 
 
 --
+-- Name: ix_item_state_class_confidence; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_class_confidence ON public.item_state USING btree (project_id, class_confidence, crop_id) WHERE (class_confidence IS NOT NULL);
+
+
+--
+-- Name: ix_item_state_class_confidence_missing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_class_confidence_missing ON public.item_state USING btree (project_id, crop_id) WHERE (class_confidence IS NULL);
+
+
+--
 -- Name: ix_item_state_class_op; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6164,10 +6178,31 @@ CREATE INDEX ix_item_state_detector ON public.item_state USING btree (project_id
 
 
 --
+-- Name: ix_item_state_detector_class; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_detector_class ON public.item_state USING btree (project_id, detector_class_name, crop_id) WHERE (detector_class_name IS NOT NULL);
+
+
+--
+-- Name: ix_item_state_detector_class_missing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_detector_class_missing ON public.item_state USING btree (project_id, crop_id) WHERE (detector_class_name IS NULL);
+
+
+--
 -- Name: ix_item_state_detector_confidence; Type: INDEX; Schema: public; Owner: -
 --
 
 CREATE INDEX ix_item_state_detector_confidence ON public.item_state USING btree (project_id, detector_confidence DESC, item_key);
+
+
+--
+-- Name: ix_item_state_detector_confidence_missing; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_item_state_detector_confidence_missing ON public.item_state USING btree (project_id, item_key) WHERE (detector_confidence IS NULL);
 
 
 --
