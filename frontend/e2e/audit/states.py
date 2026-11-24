@@ -23,6 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import baseline
+import calendar_views
 import confirm_views
 import export_views
 import project_views
@@ -1409,6 +1410,7 @@ def all_views() -> list[View]:
         + export_views.build()
         + video_views.build()
         + trash_views.build()
+        + calendar_views.build()
     )
 
 

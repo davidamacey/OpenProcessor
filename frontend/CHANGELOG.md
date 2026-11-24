@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Library, Calendars (on stub data until the backend lands): connect Google Calendar either by returning to this page on its own or, from another computer, by pasting the address Google ends on; add an ICS file or link; see each connected calendar with its state, last read time and how many of its calendars are on, read it now, switch its calendars on and off (with Undo), reconnect one that stopped working (a banner says which) and disconnect with a choice to keep or delete what was stored, with the deleted counts shown. Calendar matches are reviewed one by one with the server's reasons, and accepted or rejected matches stay listed. The Calendars entry opens a new Create group in the library sidebar.
 - Library, Calendars (on stub data until the backend lands): coming back from Google sign-in on the root page now finishes the connection in the library named by the sign-in's state and opens its Calendars page. The server's sentence is shown if it refuses, and nothing about the sign-in is kept in the browser.
 - Library sidebar: a Create group for the screens of events, calendars and memories (no entry yet).
 - Library, Trash: the trash has a tab each for photos, videos and GPS tracks, with the served counts; a video or a track is selected and restored like a photo, and Empty trash names all three counts. A video page and a GPS track page have a Move to trash action with a confirm step and an Undo in the toast.

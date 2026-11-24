@@ -1,0 +1,185 @@
+<script lang="ts">
+  /**
+   * Calendars: connect Google Calendar or add an ICS calendar, see what is connected and whether
+   * it works, switch an account's calendars on and off, review the matches between calendar entries
+   * and events, and disconnect. What is shown, in what state and with which count is the server's.
+   */
+  import AccountList from '$components/library/calendar/AccountList.svelte';
+  import AddIcsDialog from '$components/library/calendar/AddIcsDialog.svelte';
+  import CalendarMatches from '$components/library/calendar/CalendarMatches.svelte';
+  import ConnectGoogleDialog from '$components/library/calendar/ConnectGoogleDialog.svelte';
+  import DisconnectDialog from '$components/library/calendar/DisconnectDialog.svelte';
+  import ReconnectBanner from '$components/library/calendar/ReconnectBanner.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { CalendarAccount } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
+  import { getCalendarAccounts, syncAccount } from '$lib/api_libraryCalendar';
+  import { followJob } from '$lib/jobs/followJob';
+  import { toastStore } from '$stores/toast.svelte';
+
+  type Dialog =
+    | { kind: 'google'; account?: CalendarAccount }
+    | { kind: 'ics' }
+    | { kind: 'disconnect'; account: CalendarAccount };
+
+  let status = $state<'loading' | 'ready' | 'failed'>('loading');
+  let error = $state<unknown>(null);
+  let accounts = $state.raw<CalendarAccount[]>([]);
+  let googleConfigured = $state(true);
+  let dialog = $state<Dialog | null>(null);
+  let syncing = $state<string | null>(null);
+
+  const empty = $derived(status === 'ready' && accounts.length === 0);
+  const needsReconnect = $derived(accounts.filter((a) => a.status === 'needs_reauth'));
+  // One primary act: the banner's or the empty state's, else the header's Connect.
+  const headerPrimary = $derived(needsReconnect.length === 0);
+
+  async function load(signal?: AbortSignal, quiet = false): Promise<void> {
+    if (!quiet) status = 'loading';
+    try {
+      const got = await getCalendarAccounts(signal);
+      accounts = got.accounts;
+      googleConfigured = got.google_client_configured;
+      status = 'ready';
+    } catch (e) {
+      if (signal?.aborted) return;
+      error = e;
+      status = 'failed';
+    }
+  }
+
+  $effect(() => {
+    const ctrl = new AbortController();
+    void load(ctrl.signal);
+    return () => ctrl.abort();
+  });
+
+  async function sync(account: CalendarAccount): Promise<void> {
+    syncing = account.account_id;
+    try {
+      const ref = await syncAccount(account.account_id);
+      toastStore.info(`Reading ${account.display_name}`);
+      const done = await followJob(ref.id);
+      if (done.status === 'completed' || done.status === 'completed_with_errors') {
+        toastStore.success(`${account.display_name} is up to date`);
+      } else {
+        toastStore.error(
+          done.error_message ?? `${account.display_name} could not be read`,
+        );
+      }
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      syncing = null;
+      void load(undefined, true);
+    }
+  }
+
+  function closed(): void {
+    dialog = null;
+    void load(undefined, true);
+  }
+</script>
+
+{#snippet connectActs(primary: boolean)}
+  <Button
+    variant={primary ? 'primary' : 'secondary'}
+    class="max-md:min-h-11"
+    icon="calendar"
+    disabled={!googleConfigured}
+    title={googleConfigured ? undefined : 'Google sign-in is not set up on this server'}
+    data-testid="connect-google"
+    onclick={() => (dialog = { kind: 'google' })}>Connect Google Calendar</Button
+  >
+  <Button
+    class="max-md:min-h-11"
+    icon="upload"
+    data-testid="add-ics"
+    onclick={() => (dialog = { kind: 'ics' })}>Add an ICS calendar</Button
+  >
+{/snippet}
+
+<PageShell width="wide" data-testid="calendars-page">
+  <PageHeader
+    title="Calendars"
+    description="Connect your calendars so events, trips and memories can take the names you gave them."
+  >
+    {#snippet actions()}
+      {#if !empty && status === 'ready'}
+        {@render connectActs(headerPrimary)}
+      {/if}
+    {/snippet}
+  </PageHeader>
+
+  {#if status === 'ready' && !googleConfigured}
+    <p
+      class="mb-4 flex items-start gap-2 rounded-card border border-line bg-surface-2 px-3 py-2 text-meta text-fg-2"
+      data-testid="google-not-configured"
+    >
+      <Icon name="info" size={16} class="mt-0.5" />
+      <span>
+        Google sign-in is not set up on this server. Ask whoever runs it to add the Google
+        client file. ICS calendars work without it.
+      </span>
+    </p>
+  {/if}
+
+  {#if status === 'loading'}
+    <div data-testid="calendars-loading" class="flex flex-col gap-3">
+      <Skeleton block class="h-20" />
+      <Skeleton block class="h-20" />
+    </div>
+  {:else if status === 'failed'}
+    <ErrorState title="Your calendars did not load" {error} onretry={() => void load()} />
+  {:else if empty}
+    <EmptyState
+      icon="calendar"
+      title="No calendars connected"
+      description="Connect a calendar and events that match your photos get their real names."
+    >
+      {#snippet action()}
+        <div class="flex flex-wrap justify-center gap-2">
+          {@render connectActs(true)}
+        </div>
+      {/snippet}
+    </EmptyState>
+  {:else}
+    {#each needsReconnect as a (a.account_id)}
+      <ReconnectBanner
+        account={a}
+        onreconnect={(acc) => (dialog = { kind: 'google', account: acc })}
+      />
+    {/each}
+    <AccountList
+      {accounts}
+      {syncing}
+      onsync={(a) => void sync(a)}
+      onreconnect={(a) => (dialog = { kind: 'google', account: a })}
+      ondisconnect={(a) => (dialog = { kind: 'disconnect', account: a })}
+      onchanged={() => void load(undefined, true)}
+    />
+    <div class="mt-8"><CalendarMatches /></div>
+  {/if}
+</PageShell>
+
+{#if dialog?.kind === 'google'}
+  <ConnectGoogleDialog
+    account={dialog.account}
+    onclose={() => (dialog = null)}
+    onconnected={closed}
+  />
+{:else if dialog?.kind === 'ics'}
+  <AddIcsDialog onclose={() => (dialog = null)} onadded={closed} />
+{:else if dialog?.kind === 'disconnect'}
+  <DisconnectDialog
+    account={dialog.account}
+    onclose={() => (dialog = null)}
+    ondone={closed}
+  />
+{/if}

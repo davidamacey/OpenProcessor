@@ -90,6 +90,9 @@ import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import LocateFixed from '@lucide/svelte/icons/locate-fixed';
 import Play from '@lucide/svelte/icons/play';
 import Video from '@lucide/svelte/icons/video';
+import Calendar from '@lucide/svelte/icons/calendar';
+import Link from '@lucide/svelte/icons/link';
+import Unlink from '@lucide/svelte/icons/unlink';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -185,6 +188,10 @@ export const ICONS = {
   play: Play,
   video: Video,
   follow: LocateFixed,
+  // Create: a calendar and the link to one that is connected or let go.
+  calendar: Calendar,
+  link: Link,
+  unlink: Unlink,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
