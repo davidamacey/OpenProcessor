@@ -13,7 +13,11 @@ reads the database; it calls the routes `contracts/openapi/curation.json` lists.
 `create` makes a project of the kind (POST /curation/projects, with an idempotency key, so a repeat is
 safe) and prints its row. `run` adds a folder source to the project (`--create KIND` makes the project
 first if it is missing), starts it, waits for its run, then prints counts and every failure as
-JSON: `{"status", "progress", "failures", "failures_total", "elapsed_s", "timed_out"}`. `send` picks
+JSON: `{"status", "progress", "failures", "failures_total", "elapsed_s", "timed_out",
+"metadata_scan"}`. A library's run starts job `library_metadata_scan` (the videos, GPX tracks and
+members of its folders) when it ends; `run` waits for that job too and reports it as
+`"metadata_scan": {"job_id", "status", "result", "timed_out"}` with the library's `"library":
+{"videos_total", "tracks_total"}` (`"metadata_scan": null` when no scan was started). `send` picks
 the first N photos of the library's timeline and sends them to an existing project
 (`POST .../library/send_to_project`, gate row 13), or only counts them with `--dry-run`.
 
@@ -24,10 +28,11 @@ in the compose project), written as the container sees it. `--api` defaults to `
 
 Waiting: the project's event stream wakes the loop (a frame arrives when something changes); the run
 itself is the truth and is read again each time. The whole wait is bounded by `--timeout` (default
-3600 s); a run that has not ended by then is reported with `timed_out: true` and exit code 3.
+3600 s, for the run and again for the metadata scan); one that has not ended by then is reported with
+`timed_out: true` and exit code 3.
 
-Exit codes: 0 loaded with no failure, 1 the run ended with failures or not `completed`, 2 a usage or
-API error, 3 timed out.
+Exit codes: 0 loaded with no failure, 1 the run or the metadata scan ended with failures or not
+`completed`, 2 a usage or API error, 3 timed out.
 """
 
 from __future__ import annotations
@@ -51,6 +56,7 @@ DEFAULT_API: Final = 'http://127.0.0.1:4603'
 DEFAULT_TIMEOUT_S: Final = 3600
 EVENT_WAIT_S: Final = 10.0
 TERMINAL: Final = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled'})
+METADATA_SCAN_KIND: Final = 'library_metadata_scan'
 FAILURE_PAGE: Final = 500
 MAX_FAILURES: Final = 2000
 PHOTO_PAGE: Final = 500
@@ -109,6 +115,41 @@ def wait_for_run(
         api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
 
 
+def metadata_scans(api: LiveApi, prefix: str) -> list[dict[str, Any]]:
+    """The project's newest metadata-scan jobs (newest first)."""
+    items: list[dict[str, Any]] = api.get(f'{prefix}/jobs?kind={METADATA_SCAN_KIND}&limit=50')[
+        'items'
+    ]
+    return items
+
+
+def wait_for_metadata_scan(
+    api: LiveApi,
+    prefix: str,
+    known: set[str],
+    timeout_s: float,
+    clock: Any = time.monotonic,
+) -> dict[str, Any] | None:
+    """The metadata scan the run started (a job not in `known`) once it has ended, as
+    `{job_id, status, result, timed_out}`; `None` when the run started none."""
+    deadline = clock() + timeout_s
+    while True:
+        new = [j for j in metadata_scans(api, prefix) if j['id'] not in known]
+        if not new:
+            return None
+        job = new[0]
+        ended = job['status'] in TERMINAL
+        remaining = deadline - clock()
+        if ended or remaining <= 0:
+            return {
+                'job_id': job['id'],
+                'status': job['status'],
+                'result': job['result'],
+                'timed_out': not ended,
+            }
+        api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
+
+
 def read_failures(api: LiveApi, prefix: str, run_id: str) -> tuple[list[dict[str, Any]], int]:
     """Up to `MAX_FAILURES` failures, each with its path and the served reason, and the total."""
     found: list[dict[str, Any]] = []
@@ -124,7 +165,9 @@ def read_failures(api: LiveApi, prefix: str, run_id: str) -> tuple[list[dict[str
     return found[:MAX_FAILURES], total
 
 
-def run_folder(api: LiveApi, args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+def run_folder(
+    api: LiveApi, args: argparse.Namespace, clock: Any = time.monotonic
+) -> tuple[dict[str, Any], int]:
     row = project_row(api, args.project)
     if row is None and args.create:
         row = create_project(api, args.project, args.create, None)
@@ -133,9 +176,10 @@ def run_folder(api: LiveApi, args: argparse.Namespace) -> tuple[dict[str, Any], 
     prefix = row['prefix']
     name = args.name or Path(args.folder).name or 'folder'
     source = ensure_source(api, prefix, name, args.folder, args.extensions)
+    known = {j['id'] for j in metadata_scans(api, prefix)}
     started = time.monotonic()
     run = api.post(f'{prefix}/ingest/sources/{source["source_id"]}/run')
-    final, timed_out = wait_for_run(api, prefix, run['run_id'], args.timeout)
+    final, timed_out = wait_for_run(api, prefix, run['run_id'], args.timeout, clock)
     progress = final['progress']
     failures: list[dict[str, Any]] = []
     failures_total = 0
@@ -151,10 +195,22 @@ def run_folder(api: LiveApi, args: argparse.Namespace) -> tuple[dict[str, Any], 
         'failures_total': failures_total,
         'elapsed_s': round(time.monotonic() - started, 1),
         'timed_out': timed_out,
+        'metadata_scan': None,
     }
     if timed_out:
         return report, 3
-    ok = final['status'] == 'completed' and not progress['failed']
+    scan = wait_for_metadata_scan(api, prefix, known, args.timeout, clock)
+    report['metadata_scan'] = scan
+    if scan is not None:
+        summary = api.get(f'{prefix}/library')
+        report['library'] = {k: summary[k] for k in ('videos_total', 'tracks_total')}
+        if scan['timed_out']:
+            return report, 3
+    ok = (
+        final['status'] == 'completed'
+        and not progress['failed']
+        and (scan is None or scan['status'] == 'completed')
+    )
     return report, 0 if ok else 1
 
 

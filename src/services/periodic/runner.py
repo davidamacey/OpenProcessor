@@ -124,10 +124,14 @@ async def start_job_or_busy(
     key: str,
     *,
     params: dict[str, str] | None = None,
+    requested_by: str = BEAT_REQUESTER,
+    parent_job_id: uuid.UUID | None = None,
 ) -> bool:
-    """Start ``kind`` as the beat; ``False`` when a job of its exclusive group is already live.
+    """Start ``kind`` as the beat (or as a job's follow-up: ``requested_by`` and ``parent_job_id``);
+    ``False`` when a job of its exclusive group is already live.
 
-    The idempotency ``key`` carries the tick's time slot, so a message delivered twice starts one job.
+    The idempotency ``key`` carries the tick's time slot (or the parent job's id), so a message
+    delivered twice starts one job.
     """
     async with async_session_factory()() as session:
         try:
@@ -136,7 +140,8 @@ async def start_job_or_busy(
                 kind,
                 project_id,
                 params=params or {},
-                requested_by=BEAT_REQUESTER,
+                parent_job_id=parent_job_id,
+                requested_by=requested_by,
                 idempotency_key=key,
             )
         except RequestRejectedError as exc:
