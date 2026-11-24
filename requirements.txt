@@ -57,8 +57,7 @@ tenacity==9.2.1  # Retry/backoff for src/services/labeling/vlm_client.py (VLM HT
 # Metrics
 prometheus-client==0.26.0  # /metrics exposition + HTTP latency histogram
 
-# OpenSearch for Visual Search
-opensearch-py==3.2.0  # Async OpenSearch client with k-NN support
+# Text search
 transformers==5.22.2  # CLIP tokenizer for text-to-image search
 
 # MobileCLIP dependencies
