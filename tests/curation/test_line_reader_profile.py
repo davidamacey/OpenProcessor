@@ -14,12 +14,14 @@ from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from src.config.detection_profile import TEXT_RECOGNIZERS, DetectionProfile
 from src.domain import frame_engine_wire as wire
+from src.domain.text_consensus import Reader
 from src.routers.curation import _region_profile_schema as schema
 from src.routers.curation._region_profile_models import RegionProfileBody
 from src.routers.curation.config_vocabulary import CHOICE_SOURCES
 from src.services import engine_inference
 from src.services.config_store.profile_field_checks import _check_text_mode
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
+from src.services.detection.region_text import ocr_reader
 from tests._engine_fake import HEIGHT, WIDTH, FakeEngine, install
 
 
@@ -158,3 +160,13 @@ def test_the_export_script_expects_what_the_plan_carries() -> None:
     assert (want['img_height'], want['img_width']) == (spec.height, spec.width)
     assert (want['alphabet'], want['pad_char']) == (spec.alphabet, spec.pad_char)
     assert spec.model == exp.MODEL_NAME
+
+
+# ------------------------------------------------------- who is named as the reader of a reading
+
+
+def test_a_reading_is_credited_to_the_model_that_read_it() -> None:
+    assert ocr_reader(NEUTRAL_REGION_PROFILE) == Reader(
+        NEUTRAL_REGION_PROFILE.ocr_rec_model, NEUTRAL_REGION_PROFILE.ocr_rec_version
+    )
+    assert ocr_reader(LINE_READER_PROFILE) == Reader(READER, '1')

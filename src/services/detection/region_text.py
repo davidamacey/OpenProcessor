@@ -267,7 +267,10 @@ def read_dominant_text(lines: Iterable[OcrLine], cfg: DominantTextConfig) -> Dom
 
 
 def ocr_reader(profile: DetectionProfile) -> Reader:
-    """The reader of an OCR reading: the rec model and version the pipeline ran."""
+    """The reader of an OCR reading: the model and version that read the text, the line reader
+    when the profile picks it and the recogniser the pipeline ran otherwise."""
+    if profile.text_recognizer == 'line_reader':
+        return Reader(profile.text_line_reader_model, profile.text_line_reader_version)
     return Reader(profile.ocr_rec_model, profile.ocr_rec_version)
 
 
