@@ -36,6 +36,8 @@
   import Card from '$components/ui/Card.svelte';
   import Section from '$components/ui/Section.svelte';
   import { getIngestShell } from '$lib/ingest/ingestShell.svelte';
+  import { panelFor } from '$lib/projects/projectPanels';
+  import { projectsStore } from '$stores/projects.svelte';
   import { regionProfileStore } from '$stores/regionProfile.svelte';
   import type { IngestFile } from '$lib/ingest/fileSource';
 
@@ -125,12 +127,14 @@
             <RegionStagePanel />
           </Card>
         {/if}
-        <ClusteringHandoff
-          runState={shell.runState}
-          drain={shell.drain}
-          drainError={shell.drainError}
-          drainObservedAt={shell.drainObservedAt}
-        />
+        {#if panelFor(projectsStore.kind, 'clustering')}
+          <ClusteringHandoff
+            runState={shell.runState}
+            drain={shell.drain}
+            drainError={shell.drainError}
+            drainObservedAt={shell.drainObservedAt}
+          />
+        {/if}
       </div>
     {/if}
   </div>

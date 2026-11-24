@@ -5,7 +5,9 @@
  * (`needs`) is absent from the nav, as its card used to be absent from the old page.
  */
 import { PRESET_KINDS, presetPath } from '$lib/presets/presetKinds';
+import { pageFor } from '$lib/projects/projectPanels';
 import type { ProjectSubPath } from '$lib/projectPaths';
+import type { ProjectKind } from '$lib/types';
 
 export type SettingsScope = 'Project' | 'Deployment' | 'Personal';
 export type SettingsGroupId = 'project' | 'labelling' | 'deployment' | 'personal';
@@ -127,6 +129,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     keywords: 'keys hotkeys keymap bindings',
   },
 ];
+
+/** The sections a project of `kind` has (a library has none whose page `pageFor` refuses it). */
+export function sectionsFor(kind: ProjectKind): SettingsSection[] {
+  return SETTINGS_SECTIONS.filter((s) => pageFor(kind, s.path));
+}
 
 /** The section a pathname belongs to (a sub-page such as `models/vlm/x` belongs to `models`). */
 export function sectionOfPath(pathname: string): SettingsSection | null {

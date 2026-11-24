@@ -94,7 +94,8 @@ must be created by a mapping row. The target registry is new, so `create` define
 `map` names one by `new_class_name`; the same `create` name in two sources is one class.
 
 Issue codes: `too_many_sources`, `duplicate_source`, `target_is_source`, `source_not_found`,
-`source_not_ready`, `source_busy`, `slug_invalid`, `slug_taken`, `slug_retired`,
+`source_not_ready`, `source_busy`, `source_is_library` (a library is never a
+combine source; send its photos with send to project), `slug_invalid`, `slug_taken`, `slug_retired`,
 `unmapped_class`, `mapping_target_invalid`, and warnings
 `label_conflicts`, `holdout_recompute_contamination`,
 `embedding_model_mismatch` (a source's vectors have another dimension than the target

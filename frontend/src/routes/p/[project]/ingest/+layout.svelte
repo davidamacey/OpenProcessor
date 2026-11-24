@@ -17,15 +17,19 @@
   import { serverPathIngestAvailable } from '$lib/ingest/ingestConfig';
   import { IngestShell, setIngestShell } from '$lib/ingest/ingestShell.svelte';
   import { projectHref } from '$lib/projectPaths';
+  import { panelFor } from '$lib/projects/projectPanels';
+  import { projectsStore } from '$stores/projects.svelte';
   import { regionProfileStore } from '$stores/regionProfile.svelte';
 
   let { children }: { children: Snippet } = $props();
 
   const shell = setIngestShell(new IngestShell(() => page.url));
 
-  // The Import dataset tab shows only when the backend serves it (a one-shot probe per project).
+  // The Import dataset tab shows only when the backend serves it (a one-shot probe per project);
+  // a library has none, so it never asks.
+  const datasetImport = $derived(panelFor(projectsStore.kind, 'dataset-import'));
   $effect(() => {
-    void datasetsAvailability.init();
+    if (datasetImport) void datasetsAvailability.init();
   });
   $effect(() => {
     shell.load();
@@ -44,7 +48,7 @@
         ]
       : []),
     { id: 'sources', label: 'Sources', href: projectHref('/ingest?tab=sources') },
-    ...(datasetsAvailability.available === true
+    ...(datasetImport && datasetsAvailability.available === true
       ? [
           {
             id: 'import',

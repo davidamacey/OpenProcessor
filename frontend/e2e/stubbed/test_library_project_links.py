@@ -17,7 +17,7 @@ import pytest
 from fixtures.wire import project, projects_response
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
-from library.stub_data import LIBRARY_SLUG
+from library.stub_data import LIBRARY_SLUG, serve_library
 from playwright.sync_api import expect
 from test_a11y_axe import AXE_JS
 from test_gallery_view import serve as serve_gallery
@@ -64,6 +64,9 @@ def test_the_create_dialog_posts_the_kind_chosen(stub, page, app_url):
 
 def test_the_switcher_lists_libraries_first_with_an_icon(stub, page, app_url):
     serve_gallery(stub, [])
+    # the last handler that matches answers: the library's own reads (the switch lands on its
+    # home) come first, so the project list below is the one served
+    serve_library(stub)
     _serve_projects(stub)
     page.goto(f'{app_url}/p/default/workspace?view=gallery')
     page.get_by_test_id('project-switcher-trigger').click()

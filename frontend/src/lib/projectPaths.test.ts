@@ -5,7 +5,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { API_PREFIX, ProjectNotSelectedError } from '$lib/api';
 import {
+  defaultSectionFor,
   legacyRedirectTarget,
+  sectionRedirect,
+  sectionsOf,
   navGroupsFor,
   PRIMARY_NAV,
   breadcrumbOf,
@@ -159,20 +162,57 @@ describe('the primary navigation', () => {
 
 describe('the nav of a library', () => {
   it('puts the Library group first, and only on a project the server marks a library', () => {
-    expect(navGroupsFor('library').map((g) => g.id)).toEqual([
-      'library',
-      'home',
-      'data',
-      'work',
-      'quality',
-      'model',
-      'settings',
-    ]);
+    expect(navGroupsFor('library')[0]!.id).toBe('library');
     expect(navGroupsFor('library')[0]!.sections).toEqual([
       { section: 'library', label: 'Library' },
     ]);
     expect(navGroupsFor('workspace').some((g) => g.id === 'library')).toBe(false);
     expect(sectionOf('/p/alpha/library/albums')).toBe('library');
+  });
+
+  it('shows only the sections whose pages call routes a library may use', () => {
+    expect(
+      navGroupsFor('library').map((g) => [g.id, g.sections.map((s) => s.section)]),
+    ).toEqual([
+      ['library', ['library']],
+      ['data', ['ingest']],
+      ['model', ['models']],
+      ['settings', ['settings']],
+    ]);
+  });
+
+  it('decides each section by the project kind, in the one table', () => {
+    expect(sectionsOf('library')).toEqual(['library', 'ingest', 'models', 'settings']);
+    expect(sectionsOf('workspace')).toEqual([
+      'dashboard',
+      'ingest',
+      'classes',
+      'images',
+      'workspace',
+      'quality',
+      'export',
+      'train',
+      'bakeoff',
+      'models',
+      'settings',
+    ]);
+  });
+
+  it('lands a library on its own home and a workspace on the dashboard', () => {
+    expect(defaultSectionFor('library')).toBe('library');
+    expect(defaultSectionFor('workspace')).toBe('dashboard');
+  });
+
+  it('sends a library asking for a workspace-only section home, and no one else', () => {
+    expect(sectionRedirect('/p/lib/workspace', 'library')).toBe('/p/lib/library');
+    expect(sectionRedirect('/p/lib/dashboard', 'library')).toBe('/p/lib/library');
+    expect(sectionRedirect('/p/lib/images/abc', 'library')).toBe('/p/lib/library');
+    expect(sectionRedirect('/p/lib/settings/models', 'library')).toBeNull();
+    expect(sectionRedirect('/p/lib/library/albums', 'library')).toBeNull();
+    expect(sectionRedirect('/p/lib/ingest', 'library')).toBeNull();
+    expect(sectionRedirect('/p/ws/workspace', 'workspace')).toBeNull();
+    expect(sectionRedirect('/p/ws/library', 'workspace')).toBeNull();
+    expect(sectionRedirect('/projects', 'library')).toBeNull();
   });
 });
 

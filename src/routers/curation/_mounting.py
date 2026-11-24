@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 
 from fastapi import Depends
 
+from src.routers.curation._library_routes import refuse_library_on_workspace_route
 from src.routers.curation._project_deps import bind_path_project, install_project_exception_handlers
 
 
@@ -41,13 +42,17 @@ def mount_curation(
 ) -> None:
     """Register ``global_router`` at ``api_prefix``, then every scoped
     router under ``{api_prefix}/projects/{project}`` with
-    :func:`bind_path_project`."""
+    :func:`bind_path_project`, then the guard that refuses a library on every route it may not use
+    (:mod:`src.routers.curation._library_routes`)."""
     app.include_router(global_router, prefix=api_prefix)
     for router in scoped_routers:
         app.include_router(
             router,
             prefix=scoped_prefix(api_prefix),
-            dependencies=[Depends(bind_path_project)],
+            dependencies=[
+                Depends(bind_path_project),
+                Depends(refuse_library_on_workspace_route),
+            ],
         )
 
 

@@ -8,7 +8,9 @@
   import Card from '$components/ui/Card.svelte';
   import IngestStatusTable from '$lib/components/ingest/IngestStatusTable.svelte';
   import RegionDrainPanel from '$lib/components/ingest/RegionDrainPanel.svelte';
+  import { panelFor } from '$lib/projects/projectPanels';
   import type { RegionDrain } from '$lib/types_ingest';
+  import { projectsStore } from '$stores/projects.svelte';
 
   interface Props {
     refreshToken: number;
@@ -38,5 +40,7 @@
       />
     </Card>
   {/if}
-  <ClusterRunPanel primary={false} />
+  {#if panelFor(projectsStore.kind, 'clustering')}
+    <ClusterRunPanel primary={false} />
+  {/if}
 </aside>

@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_SECTIONS, sectionOfPath, searchSections } from './settingsNav';
+import {
+  SETTINGS_SECTIONS,
+  sectionOfPath,
+  searchSections,
+  sectionsFor,
+} from './settingsNav';
+
+describe('settingsNav for a library', () => {
+  it('leaves out the section whose page reads photos through a refused route', () => {
+    expect(sectionsFor('workspace').map((s) => s.id)).toContain('scores');
+    expect(sectionsFor('library').map((s) => s.id)).not.toContain('scores');
+    expect(sectionsFor('library').map((s) => s.id)).toContain('general');
+  });
+});
 
 describe('settingsNav', () => {
   it('lists every section once with a unique id and path', () => {
