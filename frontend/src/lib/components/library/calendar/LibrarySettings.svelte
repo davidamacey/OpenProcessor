@@ -17,10 +17,10 @@
   import { apiErrorText } from '$lib/api_errors';
   import {
     getLibrarySettings,
-    getThingsStatus,
     patchLibrarySettings,
     type SettingsChange,
-  } from '$lib/api_libraryCalendar';
+  } from '$lib/api_librarySettings';
+  import { getThingsStatus } from '$lib/api_libraryThings';
   import { plural } from '$lib/format/plural';
   import { toastStore } from '$stores/toast.svelte';
   import {

@@ -10,8 +10,6 @@ Playwright's Chromium has no H.264 decoder, so the direct video is the WebM.
 
 from __future__ import annotations
 
-import copy
-import json
 import re
 import sys
 from pathlib import Path
@@ -22,18 +20,13 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from collections_stub import serve_media_trash
+from fixtures.wire import library_model
 from harness.constants import API_PREFIX
 from stub_data import LIBRARY_PREFIX, serve_library
 from stub_places_search import serve_map, serve_tracks, track_card, track_detail
 
 
 MEDIA = Path(__file__).resolve().parents[2] / 'fixtures' / 'media'
-_SCHEMAS: dict[str, Any] = json.loads(
-    (
-        Path(__file__).resolve().parents[4] / 'contracts' / 'openapi' / 'library_models.json'
-    ).read_text()
-)['components']['schemas']
-
 VIDEO_ID = 'vid-1'
 TRACK_VIDEO_ID = 'trk-3'
 GPX_ID = 'trk-1'
@@ -44,18 +37,9 @@ VIDEO_URL = f'/p/holiday/library/videos/{VIDEO_ID}'
 START_UTC = '2019-06-14T08:00:00Z'
 
 
-def model(name: str, **over: Any) -> dict[str, Any]:
-    """The first example of a library wire model with `over` applied; an unknown key raises."""
-    schema = _SCHEMAS[name]
-    unknown = set(over) - set(schema['properties'])
-    if unknown:
-        raise KeyError(f'{name} has no field(s) {sorted(unknown)} in the contract')
-    return {**copy.deepcopy(schema['examples'][0]), **over}
-
-
 def probe(key: str = 'original', *, mime: str, decoding_type: str = 'file') -> dict[str, Any]:
     """One served `ProbeType`: the browser answers it through `canPlayType` (no video facts)."""
-    return model(
+    return library_model(
         'ProbeType',
         key=key,
         mime=mime,
@@ -68,7 +52,7 @@ def probe(key: str = 'original', *, mime: str, decoding_type: str = 'file') -> d
 
 def detail(*, portrait: bool = False, has_track: bool = True, **over: Any) -> dict[str, Any]:
     width, height = (360, 640) if portrait else (640, 360)
-    return model(
+    return library_model(
         'VideoDetail',
         video_id=VIDEO_ID,
         file_name='drone-flight.webm',
@@ -134,7 +118,7 @@ NOTES = {
 def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
     """The served `VideoTrack`: `ok`, `coarse`, `partial`, `thinned`, or one of the empty states."""
     if kind in NOTES:
-        return model(
+        return library_model(
             'VideoTrack',
             video_id=VIDEO_ID,
             track_id=None,
@@ -157,7 +141,7 @@ def track(kind: str = 'ok', *, source: str = 'video') -> dict[str, Any]:
         segments = [{'points': _points([0, 1, 2])}, {'points': _points([4, 5, 6])}]
     if kind == 'coarse':
         segments = [{'points': _points([0, 3, 6])}]
-    return model(
+    return library_model(
         'VideoTrack',
         video_id=VIDEO_ID,
         track_id=GPX_ID if source == 'gpx' else TRACK_VIDEO_ID,
@@ -265,7 +249,7 @@ def plan(scenario: str) -> dict[str, Any]:
             'retry_after_s': None,
         },
     }
-    return model('PlaybackPlan', **{**base, **plans[scenario]})
+    return library_model('PlaybackPlan', **{**base, **plans[scenario]})
 
 
 # ---------------------------------------------------------------- media bytes
@@ -391,7 +375,7 @@ def serve_video(
 
 
 def along(video_id: str, name: str, offset_s: float) -> dict[str, Any]:
-    return model(
+    return library_model(
         'VideoAlong',
         video_id=video_id,
         file_name=name,
@@ -426,7 +410,7 @@ def serve_track_page(stub: Any, kind: str = 'video') -> None:
     stub.on(
         'GET',
         rf'/library/tracks/{GPX_ID}/videos$',
-        model('TrackVideos', next_cursor=None, total=len(videos), videos=videos),
+        library_model('TrackVideos', next_cursor=None, total=len(videos), videos=videos),
     )
 
 

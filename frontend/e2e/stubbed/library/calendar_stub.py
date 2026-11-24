@@ -3,7 +3,7 @@ sources, the matches between calendar entries and events, events and trips, the 
 and the state of "things in photos", on the create routes of `contracts/ts/libraryWire.ts`.
 
 Bodies are the examples of the generated wire models with the fields a state needs changed (an
-override key a model lacks raises, as in `stub_video.model`). `serve_calendar(stub)` serves the
+override key a model lacks raises, as in `fixtures.wire.library_model`). `serve_calendar(stub)` serves the
 library shell and every route; it returns the `CalendarData` a test reads to know what is on screen
 and what was written (`stub.calls` holds every write). A test overrides a route with a later
 `stub.on(...)`.
@@ -22,9 +22,9 @@ from fixtures.contract import job
 
 # The shared library stub sits beside this file; the audit loads this module as `library.calendar_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from fixtures.wire import library_model
 from stub_data import LIBRARY_PREFIX, serve_library
 from stub_places_search import suggestions
-from stub_video import model
 
 
 GOOGLE_AUTH_HOST = 'https://accounts.example.test'
@@ -53,7 +53,7 @@ EVENT_TITLES = (
 
 def account(account_id: str = GOOGLE_ID, **over: Any) -> dict[str, Any]:
     """One `CalendarAccount`; the wire example is a connected Google account."""
-    return model('CalendarAccount', account_id=account_id, **over)
+    return library_model('CalendarAccount', account_id=account_id, **over)
 
 
 def needs_reauth(**over: Any) -> dict[str, Any]:
@@ -75,7 +75,7 @@ def ics_account(**over: Any) -> dict[str, Any]:
 
 
 def source(source_id: str, title: str, *, enabled: bool = True) -> dict[str, Any]:
-    return model('CalendarSource', source_id=source_id, title=title, enabled=enabled)
+    return library_model('CalendarSource', source_id=source_id, title=title, enabled=enabled)
 
 
 def event_card(i: int, kind: str = 'event', **over: Any) -> dict[str, Any]:
@@ -83,7 +83,7 @@ def event_card(i: int, kind: str = 'event', **over: Any) -> dict[str, Any]:
     titles = TRIP_TITLES if kind == 'trip' else EVENT_TITLES
     day = 1 + (i * 3) % 27
     month = 1 + (i * 5) % 12
-    return model(
+    return library_model(
         'EventCard',
         **{
             'event_id': f'ev-{kind}-{i:03d}',
@@ -103,19 +103,19 @@ def event_card(i: int, kind: str = 'event', **over: Any) -> dict[str, Any]:
 
 
 def event_detail(card: dict[str, Any], **over: Any) -> dict[str, Any]:
-    return model(
+    return library_model(
         'Event',
         **{
             **card,
             'chapters': [
-                model(
+                library_model(
                     'EventChapter',
                     start_local=card['start_local'],
                     end_local=card['end_local'],
                     photo_count=card['photo_count'],
                 )
             ],
-            'meanings': [model('EventMeaning')],
+            'meanings': [library_model('EventMeaning')],
             **over,
         },
     )
@@ -123,10 +123,10 @@ def event_detail(card: dict[str, Any], **over: Any) -> dict[str, Any]:
 
 def match(match_id: str, i: int = 0) -> dict[str, Any]:
     """One `CalendarMatch` between a calendar entry and an event."""
-    return model(
+    return library_model(
         'CalendarMatch',
         match_id=match_id,
-        calendar_event=model(
+        calendar_event=library_model(
             'CalendarEventRow',
             calendar_event_id=f'ce-{match_id}',
             summary=('Anna`s birthday', 'Dinner at Zé`s', 'Market day')[i % 3],
@@ -189,7 +189,7 @@ def serve_calendar(
             'rejected': [],
         },
         events=events,
-        settings=model('LibrarySettings'),
+        settings=library_model('LibrarySettings'),
         things=things_status(things_on),
         google_client_configured=google_client_configured,
         browser_hint=browser_hint,
@@ -204,11 +204,11 @@ def serve_calendar(
 def things_status(on: bool = True) -> dict[str, Any]:
     if on:
         # The wire example's sentence names "meanings"; the screens say "things", so the stub's does.
-        return model(
+        return library_model(
             'MeaningStatus',
             reason='Things in photos are measured for this library`s picture model.',
         )
-    return model(
+    return library_model(
         'MeaningStatus',
         state='off',
         reason='Things in photos are off: no photo has a stored picture vector yet.',
@@ -220,7 +220,7 @@ def things_status(on: bool = True) -> dict[str, Any]:
 
 
 def _oauth_start(data: CalendarData) -> dict[str, Any]:
-    return model(
+    return library_model(
         'OAuthStart',
         authorization_url=f'{GOOGLE_AUTH_HOST}/o/oauth2/auth?state={STATE}',
         state=STATE,
@@ -236,7 +236,7 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
     base = r'/library/calendar/accounts'
 
     def listing(_request: Any, _match: Any) -> Any:
-        return model(
+        return library_model(
             'CalendarAccounts',
             accounts=data.accounts,
             google_client_configured=data.google_client_configured,
@@ -270,7 +270,7 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
         purge = parse_qs(urlparse(request.url).query).get('purge') == ['true']
         data.disconnected.append((match['id'], purge))
         data.accounts[:] = [a for a in data.accounts if a['account_id'] != match['id']]
-        return model(
+        return library_model(
             'CalendarDisconnect',
             revoked=True,
             n_events_deleted=42 if purge else 0,
@@ -278,7 +278,7 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
         )
 
     def sources(_request: Any, match: Any) -> Any:
-        return model('CalendarSources', sources=data.sources[match['id']])
+        return library_model('CalendarSources', sources=data.sources[match['id']])
 
     def toggle(request: Any, match: Any) -> Any:
         for change in request.post_data_json['sources']:
@@ -288,7 +288,7 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
         _find(data, match['id'])['sources_enabled'] = sum(
             1 for r in data.sources[match['id']] if r['enabled']
         )
-        return model('CalendarSources', sources=data.sources[match['id']])
+        return library_model('CalendarSources', sources=data.sources[match['id']])
 
     def sync(_request: Any, _match: Any) -> Any:
         return (
@@ -321,7 +321,7 @@ def _serve_matches(stub: Any, data: CalendarData) -> None:
         rows = data.matches[query.get('state', ['suggested'])[0]]
         start = int(query.get('cursor', ['0'])[0])
         end = min(len(rows), start + int(query.get('limit', ['50'])[0]))
-        return model(
+        return library_model(
             'CalendarMatches',
             matches=rows[start:end],
             total=len(rows),
@@ -337,7 +337,7 @@ def _serve_matches(stub: Any, data: CalendarData) -> None:
                     if row['match_id'] == match['id']:
                         rows.remove(row)
                         data.matches[state].append(row)
-            return model('CalendarMatchResult', state=state)
+            return library_model('CalendarMatchResult', state=state)
 
         return run
 
@@ -352,7 +352,7 @@ def _serve_events(stub: Any, data: CalendarData) -> None:
         rows = data.of_kind(query.get('kind', [None])[0])
         start = int(query.get('cursor', ['0'])[0])
         end = min(len(rows), start + int(query.get('limit', ['50'])[0]))
-        return model(
+        return library_model(
             'Events',
             events=rows[start:end],
             total=len(rows),
