@@ -15,6 +15,7 @@ import { load as legacyLoad } from './[...legacy]/+page';
 import { load as projectLayoutLoad } from './p/[project]/+layout';
 
 const DEFAULT = testProject({ slug: 'default', prefix: API_PREFIX, is_default: true });
+const HOME = testProject({ slug: 'holiday', kind: 'library' });
 const ALPHA = testProject({ slug: 'alpha' });
 const WIP = testProject({
   slug: 'wip',
@@ -43,7 +44,7 @@ const parent = async () => ({ apiBase: '', projectsError: null });
 const call = (fn: any, event: Record<string, unknown>) => fn({ parent, ...event });
 
 beforeEach(() => {
-  projectsStore.list = [DEFAULT, ALPHA, WIP];
+  projectsStore.list = [DEFAULT, ALPHA, WIP, HOME];
   projectsStore.defaultSlug = 'default';
 });
 
@@ -62,6 +63,32 @@ describe('/ and the legacy bare paths', () => {
     projectsStore.defaultSlug = 'alpha';
     const r = await outcome(() => call(rootLoad, { url: new URL('http://x/') }));
     expect(r.location).toBe('/p/alpha/dashboard');
+  });
+
+  it('the return from Google sign-in finishes in the library the state names', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response('{"account_id":"a1"}', {
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const address = 'http://x/?state=holiday.Zr9k&code=4%2F0A';
+    const r = await outcome(() => call(rootLoad, { url: new URL(address) }));
+    expect(r).toEqual({ location: '/p/holiday/library/calendars', status: 307 });
+    expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
+      `${HOME.prefix}/library/calendar/accounts/google/complete`,
+    ]);
+  });
+
+  it('a return naming a project that is not a library is an ordinary visit to /', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const r = await outcome(() =>
+      call(rootLoad, { url: new URL('http://x/?state=alpha.Zr9k&code=1') }),
+    );
+    expect(r.location).toBe('/p/default/dashboard?state=alpha.Zr9k&code=1');
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('a bare section path keeps its sub-path and query', async () => {

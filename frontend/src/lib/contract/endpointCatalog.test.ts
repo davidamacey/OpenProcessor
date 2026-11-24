@@ -114,6 +114,7 @@ const PROJECT_PREFIX_MARKER = '${projectPrefix(project)}';
 const PROJECT_PREFIX_SCANNED_FILES = [
   'lib/api_projects.ts',
   'lib/api_combine.ts',
+  'lib/api_libraryCalendar.ts',
 ] as const;
 
 function read(rel: string): string {
@@ -594,7 +595,9 @@ const FRONT_ROUTES = new Set<string>(
 /** Library routes the gallery screens are coded against, on stub data, before their routers land
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
-const PENDING_LIBRARY_ROUTES = new Set<string>([]);
+const PENDING_LIBRARY_ROUTES = new Set<string>([
+  'POST /library/calendar/accounts/google/complete',
+]);
 
 function describeCalls(
   file: string,
