@@ -1610,6 +1610,12 @@ The search routes take `space` and `fuse`, and echo the `space` they ranked in; 
 | POST | `/near_duplicates/decisions` | `same` or `different` for a pair; `201` |
 | DELETE | `/near_duplicates/decisions/{decision_id}` | `204` |
 
+On a library project the groups and decisions leave out its trashed and hidden photos: a group counts and lists
+only its shown members (a hidden representative gives way to the shown member closest to it), a group left
+with fewer than two shown members is not listed (its detail is `404 group_not_found`), and a pin on a hidden
+photo is not listed. A page can therefore be shorter than `limit` while `next_cursor` is set. The run and
+status counts are of the stored run.
+
 `409 near_dup_stale` (with `detail.code`) answers a freeze or an export when a holdout is already
 frozen and the groups are stale; before the first freeze an export is never refused, and the first
 freeze needs a current item-level run. The freeze response counts `moved_by_near_dup`. Both exports

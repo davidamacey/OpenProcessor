@@ -18,7 +18,9 @@ from src.db.repos import (
     duplicate_verdicts as verdicts,
     items,
     near_dup as repo,
+    near_dup_visibility,
     photo_locks,
+    photo_state,
     photos,
 )
 from src.db.session import project_tx
@@ -28,7 +30,7 @@ from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation import near_duplicates as wire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import rejection, start_job
-from src.services.near_duplicates import member_views, pending
+from src.services.near_duplicates import library_view, member_views, pending
 from src.services.near_duplicates.profiles import NoActiveProfileError, active_profile
 
 
@@ -188,14 +190,22 @@ async def groups(
             session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
             after=after, limit=limit + 1,
         )  # fmt: skip
-        page = rows[:limit]
+        scanned = rows[:limit]
+        shown = scanned
+        if await photo_state.is_library(session, project):
+            # a library lists its trashed and hidden photos only on its own screens; a page may
+            # come back short, and the cursor still follows the groups scanned
+            seen = await near_dup_visibility.group_visibility(
+                session, current.id, level, purpose, [r.lineage_id for r in scanned]
+            )
+            shown = library_view.shown_groups(scanned, seen, min_size=min_size)
         wire_ids = await repo.member_wire_ids(
-            session, project, level, [r.representative_id for r in page]
+            session, project, level, [r.representative_id for r in shown]
         )
     more = len(rows) > limit
     return wire.NearDupGroupPage(
-        items=[_summary_view(level, r, wire_ids) for r in page],
-        next_cursor=_encode_cursor(page[-1]) if more else None,
+        items=[_summary_view(level, r, wire_ids) for r in shown],
+        next_cursor=_encode_cursor(scanned[-1]) if more else None,
         empty_reason=None
         if rows or cursor
         else empty_reason_text(
@@ -249,6 +259,14 @@ async def group(
         if found is None:
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
         summary, keyed = found
+        if await photo_state.is_library(session, project):
+            hidden = await near_dup_visibility.hidden_member_keys(
+                session, project, level, [m for m, _r, _c in keyed]
+            )
+            kept = library_view.shown_members(summary, keyed, hidden)
+            if kept is None:
+                raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
+            summary, keyed = kept
         wire_ids = await repo.member_wire_ids(session, project, level, [m for m, _r, _c in keyed])
         members = [(wire_ids[m], rep, c) for m, rep, c in keyed if m in wire_ids]
         representative = wire_ids[summary.representative_id]
@@ -307,10 +325,17 @@ async def decisions(
         rows = await verdicts.page_verdicts(
             session, project, level=level, member=member_id, before=before, limit=limit + 1
         )
-    page = rows[:limit]
-    last = page[-1] if len(rows) > limit else None
+        scanned = rows[:limit]
+        shown = scanned
+        if await photo_state.is_library(session, project):
+            hidden: set[str] = set()
+            for lv in LEVELS:
+                ids = [m for r in scanned if r.level == lv for m in (r.first, r.second)]
+                hidden |= await near_dup_visibility.hidden_wire_ids(session, project, lv, ids)
+            shown = library_view.shown_decisions(scanned, hidden)
+    last = scanned[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
-        items=[_decision_view(r) for r in page],
+        items=[_decision_view(r) for r in shown],
         next_cursor=None if last is None else _make_cursor(last.claim_id),
     )
 
