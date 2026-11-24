@@ -143,6 +143,10 @@ async def _refold(project: uuid.UUID, keys: list[int]) -> None:
 
 @pytest.fixture
 def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
+    return make_world(pg)
+
+
+def make_world(pg: Any) -> dict[str, Any]:
     """Eight photos of June 2019, all checked for faces; the person Ana holds a face on the first
     (assigned) and on the second (in the question band), Bo a face on the third."""
     project = library_project(pg, 'excl')
@@ -444,19 +448,21 @@ async def test_a_hidden_person_leaves_the_people_list_and_the_suggestions(
 async def test_a_persons_count_cover_and_faces_follow_the_photos_in_view(
     world: dict[str, Any],
 ) -> None:
-    project = world['project']
+    project, keys, ids, pg = world['project'], world['keys'], world['ids'], world['pg']
+    (ana_key,) = _sql(pg, 'SELECT entity_key FROM entities WHERE entity_id = %s', world['ana'])[0]
+    _face(pg, project, keys[3], _analyser(pg, 'face_detector'), ana_key, 'assigned')
     _listed(world)
     await _june_first(world)
     async with async_session_factory()() as session:
         page = await listing.list_people(session, project, PeopleQuery())
     ana = next(p for p in page.people if p.name == 'Ana')
-    assert (ana.photo_count, ana.cover_url) == (0, None)
+    assert (ana.photo_count, ana.cover_url) == (1, None)
     async with async_session_factory()() as session:
         detail = await listing.person_detail(session, project, world['ana'])
-    assert detail.photo_count == 0
+    assert detail.photo_count == 1
     async with async_session_factory()() as session:
         owned = await faces.list_person_faces(session, project, world['ana'], FacesQuery())
-    assert (owned.faces, owned.total) == ([], 0)
+    assert ([f.image_id for f in owned.faces], owned.total) == ([ids[keys[3]]], 1)
     async with async_session_factory()() as session:
         asked = await faces.list_suggestions(session, project, world['ana'], FacesQuery())
     assert [f.image_id for f in asked.faces] == [world['ids'][world['keys'][1]]]
@@ -541,7 +547,7 @@ async def test_a_tracks_photos_and_a_duplicate_group_leave_out_hidden_photos(
             view=view.where,
             view_params=view.params,
         )
-        members = await dup_status._visible_members(session, project, 'image', keys)
+        members = await dup_status.visible_members(session, project, 'image', keys)
     shown = {r['image_id'].hex for r in along}
     assert ids[keys[0]] not in shown
     assert len(shown) == PHOTOS - 2

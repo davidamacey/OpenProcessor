@@ -20,7 +20,7 @@ a list is paged by a served keyset cursor, never by ``OFFSET``, and every statem
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
@@ -238,7 +238,24 @@ async def owned_face_photo(
     return None if row is None else (row.photo_key, row.image_id)
 
 
-def _people_where(*, include_hidden: bool, named: bool | None, excluding: bool = False) -> str:
+@dataclass(frozen=True)
+class PeopleView:
+    """What an exclusion rule takes out of the people list: the persons a hide rule names
+    (``exclude_keys``), and every person with no photo the view keeps (``where``, conjuncts over
+    ``photo_state s`` with their bound ``params``), as an album with none is left out."""
+
+    exclude_keys: Sequence[int] = ()
+    where: Sequence[str] = ()
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+    def binds(self) -> dict[str, Any]:
+        return {**self.params, 'exclude': sorted(self.exclude_keys)}
+
+
+NO_VIEW = PeopleView()
+
+
+def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW) -> str:
     parts = [
         "e.project_id = :p AND e.kind = 'person' AND e.merged_into IS NULL AND e.member_count > 0"
     ]
@@ -246,8 +263,17 @@ def _people_where(*, include_hidden: bool, named: bool | None, excluding: bool =
         parts.append('NOT e.hidden')
     if named is not None:
         parts.append('e.name IS NOT NULL' if named else 'e.name IS NULL')
-    if excluding:
+    if view.exclude_keys:
         parts.append('e.entity_key <> ALL(CAST(:exclude AS bigint[]))')
+    if view.where:
+        kept = ' AND '.join(view.where)
+        parts.append(
+            'EXISTS (SELECT 1 FROM face_state vfs JOIN faces vf ON vf.face_key = vfs.face_key '  # nosec B608  constant fragments; values are bound
+            'JOIN photo_state s ON s.photo_key = vf.photo_key '
+            'WHERE vfs.person_entity_key = e.entity_key '
+            'AND vfs.person_state = ANY(CAST(:states AS text[])) '
+            f'AND {kept})'
+        )
     return ' AND '.join(parts)
 
 
@@ -257,18 +283,17 @@ async def people_total(
     *,
     include_hidden: bool,
     named: bool | None,
-    exclude_keys: Sequence[int] = (),
+    view: PeopleView = NO_VIEW,
 ) -> Total:
-    """The listed persons but ``exclude_keys`` (the persons a hide rule names), counted to the cap
-    inside the budget."""
-    where = _people_where(include_hidden=include_hidden, named=named, excluding=bool(exclude_keys))
+    """The listed persons ``view`` leaves in, counted to the cap inside the budget."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
     statement = text(
         f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
     )
     counted = await scalar_in_budget(
         session,
         statement,
-        {'p': project, 'cap': TOTAL_CAP + 1, 'exclude': sorted(exclude_keys)},
+        {**view.binds(), 'p': project, 'cap': TOTAL_CAP + 1, 'states': list(OWNING)},
         COUNT_BUDGET_MS,
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
@@ -280,11 +305,11 @@ def people_page_statement(
     include_hidden: bool,
     named: bool | None,
     keyset_sql: str,
-    excluding: bool = False,
+    view: PeopleView = NO_VIEW,
 ) -> Any:
     """The statement of one people page; ``keyset_sql`` is the cursor's WHERE (empty: first page);
-    ``excluding`` leaves out the persons of ``:exclude``."""
-    where = _people_where(include_hidden=include_hidden, named=named, excluding=excluding)
+    ``view`` takes out what an exclusion rule hides."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
     return text(
         f'SELECT {_CARD}, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
         f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
@@ -302,27 +327,17 @@ async def people_page(
     named: bool | None,
     after: Sequence[Any] | None,
     limit: int,
-    exclude_keys: Sequence[int] = (),
+    view: PeopleView = NO_VIEW,
 ) -> list[dict[str, Any]]:
-    """Up to ``limit`` person cards after the cursor, with the keys a cursor is made of; the persons
-    of ``exclude_keys`` (a hide rule names them) are left out."""
+    """Up to ``limit`` person cards after the cursor, with the keys a cursor is made of; what
+    ``view`` hides is left out."""
     clause = keyset_clause(sort, after)
     statement = people_page_statement(
-        sort,
-        include_hidden=include_hidden,
-        named=named,
-        keyset_sql=clause.sql,
-        excluding=bool(exclude_keys),
+        sort, include_hidden=include_hidden, named=named, keyset_sql=clause.sql, view=view
     )
     rows = await session.execute(
         statement,
-        {
-            'p': project,
-            'limit': limit,
-            'states': list(OWNING),
-            'exclude': sorted(exclude_keys),
-            **clause.params,
-        },
+        {**view.binds(), 'p': project, 'limit': limit, 'states': list(OWNING), **clause.params},
     )
     return [dict(r._mapping) for r in rows]
 

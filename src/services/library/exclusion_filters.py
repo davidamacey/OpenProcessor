@@ -2,7 +2,8 @@
 
 ``query.build()`` applies the view clauses to every list it composes. A surface that reads photos
 with its own statement (a cover, a member or person count, a person's faces, a map box, a track's
-photos, keyword counts, the suggestions, the Duplicates page, the metadata report) takes
+photos, keyword counts, the suggestions, the Duplicates page, the metadata report, the searches,
+clusters and duplicates the inference API answers from the built-in ``core`` library) takes
 :func:`view_filter`: the same conjuncts over ``photo_state s`` with their bound values, empty while
 no hide-level rule is enabled, so a statement with no rule is the one it was. Created outputs and
 send to project take :func:`created_photo_keys` (block and hide, failing closed on photos not yet
@@ -17,7 +18,12 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import text
 
 from src.db.queries.item_filter.scope import Binder
-from src.db.queries.library_filter.exclusions import ExclusionSql, rules_of, subset_sql
+from src.db.queries.library_filter.exclusions import (
+    ExclusionSql,
+    rules_of,
+    subset_sql,
+    video_view_clauses,
+)
 from src.domain.library_visibility import (
     PERSON_RULE,
     VIEW_LEVELS,
@@ -43,17 +49,29 @@ VIEW_PREFIX = 'xv'
 @dataclass(frozen=True)
 class ViewFilter:
     """The view conjuncts of a library's enabled hide-level rules over ``photo_state s``, with their
-    bound values (none while no such rule is enabled), and the live persons those rules name."""
+    bound values (none while no such rule is enabled), the live persons those rules name, and the
+    conjuncts of the date rules over a video (``library_videos v``)."""
 
     where: tuple[str, ...] = ()
     params: dict[str, Any] = field(default_factory=dict)
     hidden_persons: frozenset[int] = frozenset()
+    videos: tuple[str, ...] = ()
 
     @property
     def applies(self) -> bool:
         """Whether a rule leaves photos out: then a count shown to the person is the grouped count
         over the filtered photos."""
         return bool(self.where)
+
+    def on(self, photo_key: str) -> tuple[str, ...]:
+        """The view as one conjunct over a photo key of another alias (an item's, a face's photo):
+        the key is among the photos the view keeps (``photo_state`` primary key, a hashed subplan);
+        none while no rule hides. The left side of ``IN`` reads the outer row, so the conjuncts keep
+        their own ``s``."""
+        if not self.where:
+            return ()
+        kept = ' AND '.join(self.where)
+        return (f'{photo_key} IN (SELECT s.photo_key FROM photo_state s WHERE {kept})',)  # nosec B608  constant fragments; values are bound
 
 
 def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
@@ -68,18 +86,13 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         for r in rules
         if r.subject_kind == PERSON_RULE and r.level in VIEW_LEVELS and r.person_key is not None
     )
-    return ViewFilter(where, b.params, persons)
+    videos = tuple(video_view_clauses(rules, b))
+    return ViewFilter(where, b.params, persons, videos)
 
 
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
     """The :class:`ViewFilter` of the library's enabled rules, read once."""
     return view_filter_of(await query.library_scope(session, project, positions=False))
-
-
-async def hidden_person_keys(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
-    """The live persons an enabled hide-level rule names: the people list and the suggestions leave
-    them out."""
-    return (await view_filter(session, project)).hidden_persons
 
 
 async def _kept(
@@ -124,7 +137,6 @@ __all__ = [
     'VIEW_PREFIX',
     'ViewFilter',
     'created_photo_keys',
-    'hidden_person_keys',
     'keys_kept_by',
     'view_filter',
     'view_filter_of',

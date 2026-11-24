@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.db.queries.library_filter import collections, location, objects, place, text, time
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
-from src.domain.library_visibility import ActiveRule
+from src.domain.library_visibility import VIEW_LEVELS, ActiveRule
 from src.domain.place_keys import admin1_key, country_key, locality_key
 
 
@@ -260,6 +260,39 @@ def predicate(rule: ActiveRule, scope: FilterScope, b: Binder) -> str:
         msg = f'exclusion rule: the kind {rule.subject_kind!r} is not served'
         raise ValueError(msg)
     return build()
+
+
+_VIDEO_TAKEN: Final = "(v.capture ->> 'taken_local')"
+"""A video's local capture time as the source scan stored it (ISO text, ``YYYY-MM-DDTHH:MM:SS``)."""
+
+
+def _video_excluded(rule: ActiveRule, b: Binder) -> str | None:
+    """The test of ``rule`` over a video (``library_videos v``): the date kinds read the video's
+    local capture date; a person, class or text rule has no face, object or text row on a video, and
+    a place or album rule no position or membership, so they never cover one (``None``)."""
+    subject = rule.subject
+    if rule.subject_kind == 'date_range':
+        start, end = b.bind(subject['from']), b.bind(subject['to'])
+        return f'left({_VIDEO_TAKEN}, 10) BETWEEN {start} AND {end}'
+    if rule.subject_kind == 'annual_date':
+        if subject.get('holiday') is not None:
+            msg = 'annual_date: a holiday rule is not available'
+            raise ValueError(msg)
+        days = annual_days(
+            int(subject['month']), int(subject['day']), int(subject.get('span_days', 0))
+        )
+        month_days = [f'{d // 100:02d}-{d % 100:02d}' for d in days]
+        return f'substr({_VIDEO_TAKEN}, 6, 5) = ANY({b.bind(month_days, cast="text[]")})'
+    return None
+
+
+def video_view_clauses(rules: Sequence[ActiveRule], b: Binder) -> list[str]:
+    """The conjuncts that keep the videos of hide-level rules out of a video list (over
+    ``library_videos v``; a video with no capture time is never covered)."""
+    tests = [
+        t for r in rules if r.level in VIEW_LEVELS and (t := _video_excluded(r, b)) is not None
+    ]
+    return [f'NOT COALESCE(({" OR ".join(tests)}), false)'] if tests else []
 
 
 class ExclusionSql:

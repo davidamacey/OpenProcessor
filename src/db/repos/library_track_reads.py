@@ -191,30 +191,51 @@ async def photos_along(
     return [dict(r._mapping) for r in rows]
 
 
-async def video_total(session: AsyncSession, project_id: uuid.UUID) -> Total:
-    """The videos, counted to the cap inside the budget."""
+def _kept_videos(view: Sequence[str]) -> str:
+    """`` AND`` the exclusion conjuncts over ``library_videos v`` (empty: none)."""
+    return ''.join(f' AND {w}' for w in view)
+
+
+async def video_total(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> Total:
+    """The videos ``view`` keeps, counted to the cap inside the budget."""
     statement = text(
-        'SELECT count(*) FROM (SELECT 1 FROM library_videos v WHERE v.project_id = :project '
-        'AND v.trashed_at IS NULL LIMIT :cap) c'
+        'SELECT count(*) FROM (SELECT 1 FROM library_videos v WHERE v.project_id = :project '  # nosec B608  constant fragments; values are bound
+        f'AND v.trashed_at IS NULL{_kept_videos(view)} LIMIT :cap) c'
     )
     counted = await scalar_in_budget(
-        session, statement, {'project': project_id, 'cap': TOTAL_CAP + 1}, COUNT_BUDGET_MS
+        session,
+        statement,
+        {**(view_params or {}), 'project': project_id, 'cap': TOTAL_CAP + 1},
+        COUNT_BUDGET_MS,
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
 
 
 async def videos_page(
-    session: AsyncSession, project_id: uuid.UUID, *, after: Sequence[Any] | None, limit: int
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    after: Sequence[Any] | None,
+    limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Up to ``limit`` videos after the cursor, newest scan first (the columns a row of the list shows)."""
+    """Up to ``limit`` videos ``view`` keeps after the cursor, newest scan first (the columns a row of
+    the list shows)."""
     keyset = keyset_clause(VIDEO_SORT, after)
     rows = await session.execute(
         text(
             f"SELECT v.video_id, v.path, v.capture ->> 'taken_local' AS taken_local, v.duration_s, "  # nosec B608  fixed column lists, the sort's own text and bound parameters
             f'v.codec, v.has_track, {VIDEO_SORT.select_list()} FROM library_videos v '
-            f'WHERE v.project_id = :project AND v.trashed_at IS NULL {"AND " + keyset.sql if keyset.sql else ""} '
+            f'WHERE v.project_id = :project AND v.trashed_at IS NULL{_kept_videos(view)} '
+            f'{"AND " + keyset.sql if keyset.sql else ""} '
             f'ORDER BY {order_terms(VIDEO_SORT)} LIMIT :limit'
         ),
-        {'project': project_id, 'limit': limit, **keyset.params},
+        {**(view_params or {}), 'project': project_id, 'limit': limit, **keyset.params},
     )
     return [dict(r._mapping) for r in rows]

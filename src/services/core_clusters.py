@@ -23,6 +23,7 @@ from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page, require_depth
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library.exclusion_filters import visible_photo_keys
 
 
 if TYPE_CHECKING:
@@ -149,7 +150,10 @@ async def cluster_members(
             page=page,
             size=size,
         )
-        photos = await photo_reads.photos_by_keys(session, project, [r.photo_key for r in rows])
+        # the page is walked in the stored order; a member on a photo an exclusion rule hides is
+        # left out of it, so a page may hold fewer members than ``size``
+        kept = await visible_photo_keys(session, project, [r.photo_key for r in rows])
+        photos = await photo_reads.photos_by_keys(session, project, kept)
     views = []
     for r in rows:
         if (photo := photos.get(r.photo_key)) is None:

@@ -44,7 +44,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library import query, timeline
-from src.services.library.exclusion_filters import hidden_person_keys
+from src.services.library.exclusion_filters import view_filter
 from src.services.library.people.listing import person_wire
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
@@ -302,13 +302,14 @@ async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery)
         return SearchSuggest(items=[])
     async with project_tx(session, project_id):
         countries = _suggest_names(prefix)
-        held = await reads.countries_held(session, project_id, [c for c, _n in countries])
-        regions = await reads.suggest_regions(session, project_id, prefix)
-        towns = await reads.suggest_towns(session, project_id, prefix)
-        hidden = sorted(await hidden_person_keys(session, project_id))
-        people = await reads.suggest_people(session, project_id, prefix, hidden)
+        found = await view_filter(session, project_id)
+        view = reads.SuggestView(sorted(found.hidden_persons), found.where, found.params)
+        held = await reads.countries_held(session, project_id, [c for c, _n in countries], view)
+        regions = await reads.suggest_regions(session, project_id, prefix, view)
+        towns = await reads.suggest_towns(session, project_id, prefix, view)
+        people = await reads.suggest_people(session, project_id, prefix, view)
         keywords = await reads.suggest_keywords(session, project_id, prefix)
-        albums = await reads.suggest_albums(session, project_id, prefix)
+        albums = await reads.suggest_albums(session, project_id, prefix, view)
         classes = await reads.suggest_classes(session, project_id, prefix)
     items = [_item('place', name, place=[country_key(c)]) for c, name in countries if c in held]
     items += [

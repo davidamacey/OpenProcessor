@@ -20,7 +20,7 @@ from sqlalchemy import text
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,25 +80,29 @@ _EXACT = "phraseto_tsquery('simple', CAST(:ocr_query AS text))"
 _VISIBLE = 's.trashed_at IS NULL AND NOT s.hidden'
 
 
-def _ocr_hits_sql(exact: bool) -> str:
+def _visible(view: Sequence[str]) -> str:
+    return ' AND '.join([_VISIBLE, *view])
+
+
+def _ocr_hits_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
         'SELECT ps.photo_key, ts_rank(ps.doc, q.query, 32)::float8 AS score '  # nosec B608  constants
         f'FROM photo_search ps CROSS JOIN (SELECT {query} AS query) q '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
-        f'WHERE ps.project_id = :project AND {_VISIBLE} AND ps.doc @@ q.query '
+        f'WHERE ps.project_id = :project AND {_visible(view)} AND ps.doc @@ q.query '
         'AND ts_rank(ps.doc, q.query, 32) >= :min_score '
         'ORDER BY score DESC, ps.photo_key DESC LIMIT :limit'
     )
 
 
-def _ocr_total_sql(exact: bool) -> str:
+def _ocr_total_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
         'SELECT count(*) FROM (SELECT 1 FROM photo_search ps '  # nosec B608  constants
         f'CROSS JOIN (SELECT {query} AS query) q '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
-        f'WHERE ps.project_id = :project AND {_VISIBLE} AND ps.doc @@ q.query '
+        f'WHERE ps.project_id = :project AND {_visible(view)} AND ps.doc @@ q.query '
         'AND ts_rank(ps.doc, q.query, 32) >= :min_score LIMIT :cap) c'
     )
 
@@ -260,12 +264,21 @@ async def ocr_hits(
     exact: bool,
     min_score: float,
     limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> list[tuple[int, float]]:
     """The visible photos whose search copy matches ``query``, best ``ts_rank`` first (ties newest
-    first), at most ``limit`` (``ix_photo_search_doc``)."""
+    first), at most ``limit`` (``ix_photo_search_doc``); ``view`` are the library's exclusion
+    conjuncts over ``photo_state s``."""
     rows = await session.execute(
-        text(_ocr_hits_sql(exact)),
-        {'project': project_id, 'ocr_query': query, 'min_score': min_score, 'limit': limit},
+        text(_ocr_hits_sql(exact, view)),
+        {
+            **(view_params or {}),
+            'project': project_id,
+            'ocr_query': query,
+            'min_score': min_score,
+            'limit': limit,
+        },
     )
     return [(int(r.photo_key), float(r.score)) for r in rows]
 
@@ -278,11 +291,19 @@ async def ocr_total(
     exact: bool,
     min_score: float,
     cap: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> int:
-    """How many visible photos match, counting at most ``cap``."""
+    """How many visible photos match, counting at most ``cap``; ``view`` as :func:`ocr_hits`."""
     row = await session.execute(
-        text(_ocr_total_sql(exact)),
-        {'project': project_id, 'ocr_query': query, 'min_score': min_score, 'cap': cap},
+        text(_ocr_total_sql(exact, view)),
+        {
+            **(view_params or {}),
+            'project': project_id,
+            'ocr_query': query,
+            'min_score': min_score,
+            'cap': cap,
+        },
     )
     return int(row.scalar_one())
 

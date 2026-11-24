@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import current_project_id
 from src.db.repos import core_reads as photo_reads, near_dup as repo
@@ -22,13 +22,14 @@ from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.near_duplicates.status import MIN_GROUP_SIZE, viewed_groups, visible_members
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-LEVEL = 'image'
-PURPOSE = 'dedup'
+LEVEL: Final = 'image'
+PURPOSE: Final = 'dedup'
 
 
 @dataclass(frozen=True)
@@ -96,6 +97,7 @@ async def groups(session: AsyncSession, page: int, size: int, min_size: int) -> 
             page=page,
             size=size,
         )
+        rows = await viewed_groups(session, project, LEVEL, run.id, PURPOSE, rows)
         photos = await photo_reads.photos_by_keys(
             session, project, [r.representative_id for r in rows]
         )
@@ -131,7 +133,11 @@ async def group_members(session: AsyncSession, group_id: str) -> list[MemberView
         )
         if found is None:
             return None
-        _summary, keyed = found
+        _summary, every = found
+        kept = await visible_members(session, project, LEVEL, [k for k, _r, _c in every])
+        keyed = [m for m in every if m[0] in kept]
+        if len(keyed) < MIN_GROUP_SIZE:
+            return None
         photos = await photo_reads.photos_by_keys(session, project, [k for k, _r, _c in keyed])
     views = []
     for key, is_rep, cosine in sorted(keyed, key=lambda m: (not m[1], -m[2], m[0])):

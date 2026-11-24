@@ -2,9 +2,11 @@
 
 A person is an entity of kind ``person``. Its photo count is ``entity_state.member_count`` (ruling K4),
 so the list pages on ``ix_entity_state_list`` and a person with no photo is left out of it (it stays
-readable by id). While an exclusion rule hides photos, a person it names is left out of the list, and
-a photo count is the grouped count over the photos the rules keep (:func:`viewed_rows`). A route resolves a ``person_id`` through :func:`require_person`: a person merged into
-another answers as the live end of its chain, a deleted (forgotten) or unknown one is 404.
+readable by id). While an exclusion rule hides photos, a person it names and a person with no photo
+in view are left out of the list and its total (:func:`people_view`), and a photo count is the
+grouped count over the photos the rules keep (:func:`viewed_rows`). A route resolves a ``person_id``
+through :func:`require_person`: a person merged into another answers as the live end of its chain, a
+deleted (forgotten) or unknown one is 404.
 """
 
 from __future__ import annotations
@@ -128,15 +130,11 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
     after = None if q.cursor is None else decode_cursor_state(q.cursor, sort).after
     async with project_tx(session, project):
         view = await view_filter(session, project)
-        left_out = sorted(view.hidden_persons)
+        left_out = people_view(view)
         total = _carried(q.cursor, sort.sort_id)
         if total is None:
             total = await reads.people_total(
-                session,
-                project,
-                include_hidden=q.include_hidden,
-                named=q.named,
-                exclude_keys=left_out,
+                session, project, include_hidden=q.include_hidden, named=q.named, view=left_out
             )
         rows = await reads.people_page(
             session,
@@ -146,11 +144,17 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
             named=q.named,
             after=after,
             limit=q.limit + 1,
-            exclude_keys=left_out,
+            view=left_out,
         )
         page, next_cursor = split_rows(rows, sort, q.limit, total.as_wire())
         cards = await viewed_rows(session, project, view, [reads.person_row(r) for r in page])
     return People(people=[card_of(r) for r in cards], next_cursor=next_cursor, **total.as_wire())
+
+
+def people_view(view: ViewFilter) -> reads.PeopleView:
+    """What the people list leaves out under ``view``: the persons a hide rule names, and a person
+    with no photo in view (shown with none, it would tell that the hidden photos exist)."""
+    return reads.PeopleView(sorted(view.hidden_persons), view.where, view.params)
 
 
 async def viewed_rows(

@@ -103,7 +103,13 @@ leave out (`views`, `created`, `send_to_project`), `GET .../library/exclusions/{
 says what a rule covers and what still waits, and `POST .../library/exclusions/reset` deletes every
 rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
 422 `holiday_rule_not_available` for now. A photo's detail lists the rules that cover it
-(`excluded_by`).
+(`excluded_by`); a photo, its preview and its faces still open by id at every level.
+
+A `hide` rule also reaches the counts and names that would tell a hidden photo exists: a person with
+no photo in view leaves the people list, and a place, an album or a person whose photos are all hidden
+is not suggested. Date rules keep a video out of the video lists (a video has no faces, objects, text,
+place or album rows, so the other kinds do not cover it). The inference API's searches, clusters and
+duplicates over the built-in `core` library honour its rules the same way.
 
 ## Videos on the map
 

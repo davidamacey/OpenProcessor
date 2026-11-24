@@ -10,15 +10,17 @@ class table, and the place names of ``geo_places`` kept to the places the librar
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
+
+from src.db.repos.person_faces import OWNING
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping, Sequence
-    from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,46 +60,70 @@ _KEYWORDS = text(
     "AND es.merged_into IS NULL AND NOT es.hidden AND es.state = 'active' "
     'AND es.path ILIKE :pattern ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
-_ALBUMS = text(
+
+# Under an exclusion rule's view (conjuncts over ``photo_state s``, see :func:`_kept`) a name is
+# suggested only while a photo in view holds it: an album or a place whose photos are all hidden, or a
+# person with no photo in view, would tell that the hidden photos exist. An empty album stays.
+_ALBUMS = (
     'SELECT e.entity_id, es.name FROM entity_state es JOIN entities e ON e.entity_key = es.entity_key '
     "WHERE es.project_id = :project AND es.kind = 'album' AND es.merged_into IS NULL "
-    "AND es.state = 'active' AND es.name ILIKE :pattern "
+    "AND es.state = 'active' AND es.name ILIKE :pattern{kept} "
     'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
+)
+_ALBUM_IN_VIEW = (
+    ' AND (es.member_count = 0 OR EXISTS (SELECT 1 FROM membership_state m '
+    'JOIN photo_state s ON s.photo_key = m.subject_key WHERE m.entity_key = es.entity_key '
+    "AND m.subject_kind = 'photo' AND {tests}))"
 )
 # a person that holds a photo (member_count, ruling K4: a person with no face is never suggested), not
 # hidden, not merged away; its name starts with the typed words; the project's persons are walked
 # through ix_entity_state_list, most photos first
-_PEOPLE = text(
+_PEOPLE = (
     'SELECT e.entity_id, es.name FROM entity_state es JOIN entities e ON e.entity_key = es.entity_key '
     "WHERE es.project_id = :project AND es.kind = 'person' AND es.merged_into IS NULL "
     'AND NOT es.hidden AND es.member_count > 0 AND es.name ILIKE :pattern '
-    'AND es.entity_key <> ALL(CAST(:exclude AS bigint[])) '
+    'AND es.entity_key <> ALL(CAST(:exclude AS bigint[])){kept} '
     'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
+_PERSON_IN_VIEW = (
+    ' AND EXISTS (SELECT 1 FROM face_state vfs JOIN faces vf ON vf.face_key = vfs.face_key '
+    'JOIN photo_state s ON s.photo_key = vf.photo_key WHERE vfs.person_entity_key = es.entity_key '
+    'AND vfs.person_state = ANY(CAST(:owning AS text[])) AND {tests})'
+)
+_PLACE_IN_VIEW = (
+    ' AND EXISTS (SELECT 1 FROM photo_state s WHERE s.photo_key = pp.photo_key AND {tests})'
+)
+
+
+def _kept(template: str, probe: str, view: Sequence[str]) -> str:
+    """``template`` with ``probe`` filled by the view's conjuncts (nothing while no rule hides)."""
+    return template.format(kept=probe.format(tests=' AND '.join(view)) if view else '')
+
+
 _CLASSES = text(
     'SELECT pc.name FROM project_classes pc WHERE pc.project_id = :project AND NOT pc.deprecated '
     'AND pc.merged_into IS NULL AND pc.name ILIKE :pattern ORDER BY pc.name LIMIT :n'
 )
 # the names of geo_places that start with the typed words, kept to those the library holds: the
 # probe names all four columns of ix_photo_places_filter
-_PLACES = text(
+_PLACES = (
     'SELECT g.geonames_id, g.name, g.country_code, g.admin1_code, g.admin1_name '
     'FROM geo_places g WHERE (g.ascii_name ILIKE :pattern OR g.name ILIKE :pattern) '
     'AND EXISTS (SELECT 1 FROM photo_places pp WHERE pp.project_id = :project '
     'AND pp.country_code = g.country_code AND pp.admin1 IS NOT DISTINCT FROM g.admin1_code '
-    'AND pp.geonames_id = g.geonames_id) '
+    'AND pp.geonames_id = g.geonames_id{kept}) '
     'ORDER BY g.population DESC NULLS LAST, g.geonames_id LIMIT :n'
 )
-_ADMIN1 = text(
+_ADMIN1 = (
     'SELECT DISTINCT g.country_code, g.admin1_code, g.admin1_name FROM geo_places g '
     'WHERE g.admin1_name ILIKE :pattern AND g.admin1_code IS NOT NULL '
     'AND EXISTS (SELECT 1 FROM photo_places pp WHERE pp.project_id = :project '
-    'AND pp.country_code = g.country_code AND pp.admin1 = g.admin1_code) '
+    'AND pp.country_code = g.country_code AND pp.admin1 = g.admin1_code{kept}) '
     'ORDER BY g.admin1_name, g.country_code LIMIT :n'
 )
-_COUNTRIES = text(
+_COUNTRIES = (
     'SELECT DISTINCT pp.country_code FROM photo_places pp WHERE pp.project_id = :project '
-    'AND pp.country_code = ANY(:codes)'
+    'AND pp.country_code = ANY(:codes){kept}'
 )
 
 
@@ -115,31 +141,50 @@ async def suggest_keywords(session: AsyncSession, project: uuid.UUID, prefix: st
     return [str(r[0]) for r in rows]
 
 
+@dataclass(frozen=True)
+class SuggestView:
+    """What an exclusion rule takes out of the suggestions: the persons a hide rule names, and the
+    names no photo in view holds (``where``: conjuncts over ``photo_state s``, ``params`` bound)."""
+
+    exclude_keys: Sequence[int] = ()
+    where: Sequence[str] = ()
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+
+NO_VIEW = SuggestView()
+
+
+async def _names(
+    session: AsyncSession, statement: str, view: SuggestView, binds: Mapping[str, Any]
+) -> Sequence[Any]:
+    rows = await session.execute(text(statement), {**view.params, **binds})
+    return rows.all()
+
+
 async def suggest_albums(
-    session: AsyncSession, project: uuid.UUID, prefix: str
+    session: AsyncSession, project: uuid.UUID, prefix: str, view: SuggestView = NO_VIEW
 ) -> list[tuple[uuid.UUID, str]]:
-    """``(album uuid, title)`` of the albums whose title starts with ``prefix``."""
-    rows = await session.execute(
-        _ALBUMS, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
-    )
-    return [(r[0], str(r[1])) for r in rows]
+    """``(album uuid, title)`` of the albums whose title starts with ``prefix``, but an album whose
+    photos ``view`` all hides."""
+    statement = _kept(_ALBUMS, _ALBUM_IN_VIEW, view.where)
+    binds = {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+    return [(r[0], str(r[1])) for r in await _names(session, statement, view, binds)]
 
 
 async def suggest_people(
-    session: AsyncSession, project: uuid.UUID, prefix: str, exclude_keys: Sequence[int] = ()
+    session: AsyncSession, project: uuid.UUID, prefix: str, view: SuggestView = NO_VIEW
 ) -> list[tuple[uuid.UUID, str]]:
     """``(person uuid, name)`` of the named, visible people with a photo whose name starts with
-    ``prefix``, most photos first; the persons of ``exclude_keys`` (a hide rule names them) never."""
-    rows = await session.execute(
-        _PEOPLE,
-        {
-            'project': project,
-            'pattern': _like(prefix),
-            'n': SUGGEST_LIMIT,
-            'exclude': sorted(exclude_keys),
-        },
-    )
-    return [(r[0], str(r[1])) for r in rows]
+    ``prefix``, most photos first; never a person a hide rule names or with no photo in ``view``."""
+    statement = _kept(_PEOPLE, _PERSON_IN_VIEW, view.where)
+    binds = {
+        'project': project,
+        'pattern': _like(prefix),
+        'n': SUGGEST_LIMIT,
+        'exclude': sorted(view.exclude_keys),
+        'owning': list(OWNING),
+    }
+    return [(r[0], str(r[1])) for r in await _names(session, statement, view, binds)]
 
 
 async def suggest_classes(session: AsyncSession, project: uuid.UUID, prefix: str) -> list[str]:
@@ -151,32 +196,35 @@ async def suggest_classes(session: AsyncSession, project: uuid.UUID, prefix: str
 
 
 async def suggest_towns(
-    session: AsyncSession, project: uuid.UUID, prefix: str
+    session: AsyncSession, project: uuid.UUID, prefix: str, view: SuggestView = NO_VIEW
 ) -> list[tuple[int, str, str, str | None, str | None]]:
     """``(geonames_id, name, country, admin1 code, admin1 name)`` of the towns that start with
-    ``prefix`` and hold photos of the library, the largest first."""
-    rows = await session.execute(
-        _PLACES, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
-    )
+    ``prefix`` and hold photos of the library in ``view``, the largest first."""
+    statement = _kept(_PLACES, _PLACE_IN_VIEW, view.where)
+    binds = {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+    rows = await _names(session, statement, view, binds)
     return [(int(r[0]), str(r[1]), str(r[2]), r[3], r[4]) for r in rows]
 
 
 async def suggest_regions(
-    session: AsyncSession, project: uuid.UUID, prefix: str
+    session: AsyncSession, project: uuid.UUID, prefix: str, view: SuggestView = NO_VIEW
 ) -> list[tuple[str, str, str]]:
     """``(country, admin1 code, admin1 name)`` of the first-level regions that start with ``prefix``
-    and hold photos of the library."""
-    rows = await session.execute(
-        _ADMIN1, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
-    )
-    return [(str(r[0]), str(r[1]), str(r[2])) for r in rows]
+    and hold photos of the library in ``view``."""
+    statement = _kept(_ADMIN1, _PLACE_IN_VIEW, view.where)
+    binds = {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+    return [
+        (str(r[0]), str(r[1]), str(r[2])) for r in await _names(session, statement, view, binds)
+    ]
 
 
 async def countries_held(
-    session: AsyncSession, project: uuid.UUID, codes: Sequence[str]
+    session: AsyncSession, project: uuid.UUID, codes: Sequence[str], view: SuggestView = NO_VIEW
 ) -> set[str]:
-    """The country codes among ``codes`` that hold photos of the library (``ix_photo_places_filter``)."""
+    """The country codes among ``codes`` that hold photos of the library in ``view``
+    (``ix_photo_places_filter``)."""
     if not codes:
         return set()
-    rows = await session.execute(_COUNTRIES, {'project': project, 'codes': sorted(set(codes))})
-    return {str(r[0]) for r in rows}
+    statement = _kept(_COUNTRIES, _PLACE_IN_VIEW, view.where)
+    binds = {'project': project, 'codes': sorted(set(codes))}
+    return {str(r[0]) for r in await _names(session, statement, view, binds)}

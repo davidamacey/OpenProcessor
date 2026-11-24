@@ -279,14 +279,14 @@ def _core_cases(people: Any) -> list[tuple[str, str, tuple[str, ...], str, dict[
             'word search ranking',
             'ix_photo_search_doc',
             ('photo_search',),
-            core_reads._ocr_hits_sql(False),
+            core_reads._ocr_hits_sql(False, ()),
             {**word, 'limit': 100},
         ),
         (
             'word search total',
             'ix_photo_search_doc',
             ('photo_search',),
-            core_reads._ocr_total_sql(False),
+            core_reads._ocr_total_sql(False, ()),
             {**word, 'cap': 10_100},
         ),
         (

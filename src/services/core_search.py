@@ -45,6 +45,7 @@ from src.services import engine_inference
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.inference import InferenceService
+from src.services.library.exclusion_filters import ViewFilter, view_filter
 from src.services.vector_index.search import search_space
 
 
@@ -60,12 +61,24 @@ if TYPE_CHECKING:
 #: ``page * top_k`` of an OCR search stops here; a deeper page is a 400 (a keyset walk of the
 #: ranked photos is bounded, never an ``OFFSET``).
 OCR_MAX_DEPTH = 10_000
-_PHOTO_FILTER = FilterSql('s.trashed_at IS NULL AND NOT s.hidden', {})
+_PHOTO_VISIBLE_HERE = 's.trashed_at IS NULL AND NOT s.hidden'
 _WORD = re.compile(r'\w+')
 _PHOTO_VISIBLE = (
     'EXISTS (SELECT 1 FROM photo_state ps WHERE ps.photo_key = s.photo_key '
     'AND ps.trashed_at IS NULL AND NOT ps.hidden)'
 )
+
+
+def frame_filter(view: ViewFilter) -> FilterSql:
+    """The photos a frame search may answer: not in the trash, not hidden, and kept by the library's
+    exclusion rules (the frame space's rows are ``photo_state s``)."""
+    return FilterSql(' AND '.join([_PHOTO_VISIBLE_HERE, *view.where]), view.params)
+
+
+def face_filter(view: ViewFilter) -> FilterSql:
+    """The faces a face search may answer: those on a photo the exclusion rules keep (the face
+    space's photo is ``fc.photo_key``)."""
+    return FilterSql(' AND '.join(view.on('fc.photo_key')), view.params)
 
 
 def _metadata(photo: reads.PhotoRow) -> dict[str, Any] | None:
@@ -117,8 +130,9 @@ async def _frame_matches(
     project = current_project_id()
     literal = vector_literal(vector.tolist())
     async with project_tx(session, project):
+        flt = frame_filter(await view_filter(session, project))
         found = await search_space(
-            session, project, space, literal, _PHOTO_FILTER, depth=top_k, count_missing=False
+            session, project, space, literal, flt, depth=top_k, count_missing=False
         )
         photos = await reads.photos_by_keys(session, project, [h.item_key for h in found.hits])
     return [(photos[h.item_key], h.score) for h in found.hits if h.item_key in photos]
@@ -202,15 +216,10 @@ async def search_by_face(
     project = current_project_id()
     literal = vector_literal(found['embeddings'][face_index].tolist())
     async with project_tx(session, project):
+        flt = face_filter(await view_filter(session, project))
         hits = (
             await search_space(
-                session,
-                project,
-                space,
-                literal,
-                FilterSql('', {}),
-                depth=top_k,
-                count_missing=False,
+                session, project, space, literal, flt, depth=top_k, count_missing=False
             )
         ).hits
         hits = [h for h in hits if h.score >= min_score]
@@ -264,15 +273,16 @@ def _query_object(
     }
 
 
-async def _object_filter(session: AsyncSession, project: uuid.UUID, names: list[str]) -> FilterSql:
-    """The items of these classes whose photo is visible (a class the project has not registered
-    names nothing, so nothing matches)."""
+async def object_filter(session: AsyncSession, project: uuid.UUID, names: list[str]) -> FilterSql:
+    """The items of these classes whose photo is visible and kept by the library's exclusion rules
+    (a class the project has not registered names nothing, so nothing matches)."""
     ids = await reads.class_ids_of(session, project, names)
     if not ids:
         return FilterSql('FALSE', {})
+    view = await view_filter(session, project)
+    where = ['NOT s.excluded AND s.class_id = ANY(:obj_classes)', _PHOTO_VISIBLE]
     return FilterSql(
-        f'NOT s.excluded AND s.class_id = ANY(:obj_classes) AND {_PHOTO_VISIBLE}',
-        {'obj_classes': ids},
+        ' AND '.join([*where, *view.on('s.photo_key')]), {**view.params, 'obj_classes': ids}
     )
 
 
@@ -314,7 +324,7 @@ async def search_by_object(
     project = current_project_id()
     literal = vector_literal(found['box_embeddings'][box_index].tolist())
     async with project_tx(session, project):
-        where = await _object_filter(session, project, names)
+        where = await object_filter(session, project, names)
         hits = (
             await search_space(
                 session, project, space, literal, where, depth=top_k, count_missing=False
@@ -380,12 +390,15 @@ async def search_by_ocr(
             search_time_ms=_elapsed_ms(started),
         )
     async with project_tx(session, project):
+        view = await view_filter(session, project)
         ranked = await reads.ocr_hits(
-            session, project, query, exact=not fuzzy, min_score=min_score, limit=depth
-        )
+            session, project, query, exact=not fuzzy, min_score=min_score, limit=depth,
+            view=view.where, view_params=view.params,
+        )  # fmt: skip
         total = await reads.ocr_total(
-            session, project, query, exact=not fuzzy, min_score=min_score, cap=OCR_MAX_DEPTH + top_k
-        )
+            session, project, query, exact=not fuzzy, min_score=min_score,
+            cap=OCR_MAX_DEPTH + top_k, view=view.where, view_params=view.params,
+        )  # fmt: skip
         page_hits = ranked[page * top_k : depth]
         keys = [k for k, _score in page_hits]
         lines = await reads.ocr_best_lines(

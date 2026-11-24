@@ -170,7 +170,7 @@ MIN_GROUP_SIZE = 2
 """A group shows while at least this many of its members are in view."""
 
 
-async def _visible_members(
+async def visible_members(
     session: AsyncSession, project: uuid.UUID, level: wire.Level, members: list[int]
 ) -> set[int]:
     """The members whose photo the library's exclusion rules keep in view (all of them while no
@@ -190,7 +190,7 @@ def _regrouped(row: repo.GroupSummaryRow, kept: list[int]) -> repo.GroupSummaryR
     return dataclasses.replace(row, member_count=len(kept), representative_id=rep)
 
 
-async def _viewed_groups(
+async def viewed_groups(
     session: AsyncSession,
     project: uuid.UUID,
     level: wire.Level,
@@ -205,7 +205,7 @@ async def _viewed_groups(
         return rows
     members = await repo.lineage_members(session, run_id, [r.lineage_id for r in rows], purpose)
     every = [m for ms in members.values() for m in ms]
-    kept = await _visible_members(session, project, level, every)
+    kept = await visible_members(session, project, level, every)
     out = []
     for r in rows:
         shown = [m for m in members.get(r.lineage_id, []) if m in kept]
@@ -238,7 +238,7 @@ async def groups(
             session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
             after=after, limit=limit + 1,
         )  # fmt: skip
-        page = await _viewed_groups(session, project, level, current.id, purpose, rows[:limit])
+        page = await viewed_groups(session, project, level, current.id, purpose, rows[:limit])
         wire_ids = await repo.member_wire_ids(
             session, project, level, [r.representative_id for r in page]
         )
@@ -299,7 +299,7 @@ async def group(
         if found is None:
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
         summary, every = found
-        kept = await _visible_members(session, project, level, [m for m, _r, _c in every])
+        kept = await visible_members(session, project, level, [m for m, _r, _c in every])
         keyed = [k for k in every if k[0] in kept]
         if len(keyed) < len(every):
             if len(keyed) < MIN_GROUP_SIZE:

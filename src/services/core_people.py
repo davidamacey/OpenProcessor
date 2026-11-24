@@ -28,8 +28,9 @@ from src.schemas.curation.library_people import GroupingRunRequest, PeopleMergeR
 from src.services.core_face_thumbs import stored_thumbnails
 from src.services.core_search import image_path_of
 from src.services.jobs.service import start_job
-from src.services.library.exclusion_filters import hidden_person_keys
+from src.services.library.exclusion_filters import view_filter
 from src.services.library.people import edits, grouping, listing
+from src.services.library.people.listing import people_view
 from src.services.rejections import rejection
 
 
@@ -107,7 +108,7 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
             named=None,
             after=None,
             limit=limit,
-            exclude_keys=sorted(await hidden_person_keys(session, project)),
+            view=people_view(await view_filter(session, project)),
         )
         counts = await reads.face_counts_of_persons(
             session, project, [r['entity_key'] for r in rows]
