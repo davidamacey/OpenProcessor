@@ -8878,6 +8878,7 @@
               "project_deleting",
               "project_failed",
               "project_not_library",
+              "project_is_library",
               "project_busy",
               "slug_taken",
               "slug_retired",

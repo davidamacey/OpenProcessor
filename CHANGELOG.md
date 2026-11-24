@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Security
+
+- **A library no longer answers the workspace routes that read its photos.** A library hides trashed and hidden photos (and, with exclusion rules, the photos a rule hides) on its own `/library/...` routes only, but `GET /images`, `/images/locate`, `/images/{id}`, `/crops`, `/search/*`, `/map*`, `/table`, `/clusters*`, `/review/{tab}`, `/stats/*`, `/detections/summary`, `/export/*`, `/training_set`, `/select/diverse` and the other workspace routes were mounted on every project and listed a library's photos with no such filter. Every route under `/projects/{project}` now answers a library `409 project_is_library` unless `LIBRARY_OPEN_ROUTES` names it with a reason (the library routes, settings, jobs, location policy, near duplicates, ingest, the class registry, the config documents, the model and embedding settings, the thumbnail and file of an image); a route added later is closed to a library until it is listed. A route-table test fails on a route whose group nobody decided. The shell no longer asks a library for the workspace map.
+
 ### Fixed
 
 - **Re-running the installer on a running install no longer refuses because of the install's own GPU use.** The GPU plan read the card while the install's own `triton-server`, `frame-engine`, `vlm` and `segmenter` still held its VRAM, so an upgrade with `--gpu-plan triton=0,...` stopped with `GPU plan refused ... only 4 GB free`; counting the install's processes through `nvidia-smi` pids is not reliable, and a vlm left running would also hold its card while the engines export. A re-run that goes on to start services (not `--no-start`, not `--dry-run`) now stops the install's own running services first (`docker compose -p <project> --profile '*' stop`, as the documented stop-the-world upgrade) and then plans from what the card really has free. Another project's containers are not touched and still count as used, so a card they hold still refuses the plan. A `--no-start` re-run stops nothing and keeps counting the install's own VRAM as before.

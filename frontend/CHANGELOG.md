@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A library project no longer asks the workspace `GET /map` when the project opens: the backend answers a library `409 project_is_library` on every workspace route that reads photos, and a library's own map is `{L}/map`.
+
 ### Added
 
 - Library, video page (tests only): a library of videos with GPS tracks and no located photo shows its route and marker, because the served map answer is now available for it; the stubbed page test covers that case.

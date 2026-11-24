@@ -81,7 +81,11 @@ before anything is written.
 
 A project is a `workspace` (labelling and training, the default) or a `library` (a photo library).
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
-`PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`.
+`PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`. A library hides trashed and hidden
+photos only on its own `/library` routes, so the workspace routes that read photos (images, crops,
+search, map, table, clusters, review, export, training and the rest) answer a library 409
+`project_is_library`; a library keeps its settings, jobs, location policy, near-duplicates, ingest,
+class registry and config documents.
 
 ## Videos on the map
 

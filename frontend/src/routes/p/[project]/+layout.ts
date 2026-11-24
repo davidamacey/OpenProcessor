@@ -1,4 +1,5 @@
 import { regionRuleWarnings } from '$lib/annotations/registeredSlots';
+import { kindOf } from '$lib/projects/projectKind';
 import { loadKeymap } from '$stores/keymap.svelte';
 import { mapAvailabilityStore } from '$stores/mapAvailability.svelte';
 import { strategiesStore } from '$stores/strategies.svelte';
@@ -32,8 +33,11 @@ export const load: LayoutLoad = async ({
   // The switcher's "paused" chip. Not awaited: it never blocks render,
   // and a failed read just leaves the chip absent.
   void projectPauseStore.load(resolution.project);
-  // The Map nav link: shown only when the project has a served map.
-  void mapAvailabilityStore.load(resolution.project.slug);
+  // The Map nav link: shown only when the project has a served map. A library has its own map
+  // under `/library`; the workspace `GET /map` refuses it (409 `project_is_library`).
+  if (kindOf(resolution.project) !== 'library') {
+    void mapAvailabilityStore.load(resolution.project.slug);
+  }
   // The Embedding tab: shown only when `/methods` reports the projection overlay.
   void strategiesStore.init();
 
