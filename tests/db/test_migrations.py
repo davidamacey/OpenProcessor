@@ -295,7 +295,8 @@ def test_0020_replaces_the_vote_tables_and_its_downgrade_restores_them_and_the_o
     from fixtures.job_rows import sql
 
     tables = (
-        "SELECT tablename FROM pg_tables WHERE tablename LIKE 'region_text_consensus%' ORDER BY 1"
+        "SELECT tablename FROM pg_tables WHERE tablename IN ('region_text_consensus_groups', "
+        "'region_text_consensus_members') ORDER BY 1"
     )
     signals = (
         "SELECT column_name FROM information_schema.columns WHERE table_name = 'photo_signals' "

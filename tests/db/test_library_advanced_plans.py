@@ -45,8 +45,10 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'uq_exclusion_candidates_rule_photo_evidence_face',
         'exclusion_candidates',
-        ('SELECT candidate_key FROM exclusion_candidates WHERE rule_key = %(rule)s '
-        "AND photo_key = ANY(%(keys)s) AND evidence = 'face'"),
+        # the upsert of a sweep: the unique key is the conflict arbiter
+        ('INSERT INTO exclusion_candidates (project_id, rule_key, photo_key, face_key, evidence, score) '
+        "VALUES (%(p)s, %(rule)s, %(photo)s, %(photo)s, 'face', 0.5) "
+        'ON CONFLICT (rule_key, photo_key, evidence, face_key) DO NOTHING'),
     ),
     (
         'ix_exclusion_candidates_photo',
@@ -201,19 +203,19 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
         ),
         (
             'INSERT INTO memory_member_details (entity_key, project_id, photo_key, chapter_idx, position, '
-            "role, reasons) SELECT %(base)s + div(g, 10), %(p)s, %(base)s + g, 0, mod(g, 10), 'member', '[]' "
+            "role, reasons) SELECT %(base)s + (g / 10), %(p)s, %(base)s + g, 0, mod(g, 10), 'member', '[]' "
             'FROM generate_series(1, %(n)s) g'
         ),
         (
-            "INSERT INTO featured_log SELECT %(p)s, DATE '2025-01-01' + div(g, 20), %(base)s + g "
+            "INSERT INTO featured_log SELECT %(p)s, DATE '2025-01-01' + (g / 20), %(base)s + g "
             'FROM generate_series(1, %(n)s) g'
         ),
         (
             'INSERT INTO renders (project_id, memory_entity_key, timeline, preset, n_photos, status) '
-            "SELECT %(p)s, %(base)s + div(g, 5), '{}', 'landscape_1080p', 5, 'done' FROM generate_series(1, %(n)s) g"
+            "SELECT %(p)s, %(base)s + (g / 5), '{}', 'landscape_1080p', 5, 'done' FROM generate_series(1, %(n)s) g"
         ),
         (
-            'INSERT INTO render_members SELECT %(base)s / 1000 + 1 + div(g, 10), %(base)s + g, %(p)s '
+            'INSERT INTO render_members SELECT %(base)s / 1000 + 1 + (g / 10), %(base)s + g, %(p)s '
             'FROM generate_series(1, %(n)s) g'
         ),
         (
@@ -230,7 +232,7 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             'time_zone, event_type, status, visibility, updated_at) SELECT %(p)s, '
             '(SELECT min(source_key) FROM calendar_sources WHERE project_id = %(p)s) + mod(g, 2000), '
             "'e-' || g, 's', CASE WHEN mod(g, 5) <> 0 THEN TIMESTAMPTZ '2020-01-01' + g * interval '30 minutes' END, "
-            "CASE WHEN mod(g, 5) = 0 THEN DATE '2020-01-01' + div(g, 20) END, 'UTC', 'default', 'confirmed', "
+            "CASE WHEN mod(g, 5) = 0 THEN DATE '2020-01-01' + (g / 20) END, 'UTC', 'default', 'confirmed', "
             "'default', now() FROM generate_series(1, %(n)s) g"
         ),
         (
@@ -240,7 +242,7 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
         (
             'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, vote_id) '
             "SELECT %(base)s + g, %(p)s, 'vote', %(det)s, CASE WHEN mod(g, 50) = 0 THEN "
-            'md5((%(base)s + div(g, 50))::text)::uuid END FROM generate_series(1, %(n)s) g'
+            'md5((%(base)s + (g / 50))::text)::uuid END FROM generate_series(1, %(n)s) g'
         ),
         (
             'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, weight) '
@@ -280,7 +282,7 @@ def planner(pg):
         yield (
             conn,
             {
-                'p': project, 'rule': 3, 'keys': KEY_LIST, 'render': 2, 'memory': 5, 'source': source,
+                'p': project, 'rule': 3, 'photo': 22, 'keys': KEY_LIST, 'render': 2, 'memory': 5, 'source': source,
                 'account': account, 'vote': vote,
             },
         )  # fmt: skip
