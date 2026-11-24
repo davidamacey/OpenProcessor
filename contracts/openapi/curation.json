@@ -25166,7 +25166,7 @@
         "type": "object"
       },
       "MapMeta": {
-        "description": "What the Map page needs before it draws. `available` is false (and the page is hidden)\nwhen the project's location policy is `drop` or no image has a stored position.",
+        "description": "What the Map page needs before it draws. `available` is false (and the page is hidden)\nwhen the project's location policy is `drop` or no image has a stored position. A library map\nis also available when a video's or a GPX file's GPS track is stored; `n_located` still counts\nimages only and `bounds` covers the tracks too.",
         "properties": {
           "available": {
             "title": "Available",
