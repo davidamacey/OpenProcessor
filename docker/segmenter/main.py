@@ -67,14 +67,27 @@ log = logging.getLogger('segmenter')
 # Process singleton, populated by the lifespan handler. Empty until the
 # model pool finishes loading, which is what /health reports on.
 _pool = ProcessorPool([])
+# Why the pool is empty for good (a refused Hugging Face token), reported by /health and the 503s;
+# None while it is merely loading.
+_not_ready_reason: str | None = None
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Load the model pool off the event loop, then serve."""
-    global _pool  # noqa: PLW0603 — FastAPI lifespan populates module state
-    _pool = ProcessorPool(await asyncio.to_thread(sam3_backend.load_processors))
-    log.info('segmenter ready: %d processor(s) on %s', len(_pool), sam3_backend.device_name())
+    """Load the model pool off the event loop, then serve.
+
+    A missing or refused Hugging Face token is not a crash: the service stays up, logs the one
+    line that says what to do, and answers ``/health`` with ``status: not_ready`` and the reason.
+    """
+    global _pool, _not_ready_reason  # noqa: PLW0603 — FastAPI lifespan populates module state
+    _not_ready_reason = None
+    try:
+        _pool = ProcessorPool(await asyncio.to_thread(sam3_backend.load_processors))
+    except sam3_backend.CredentialError as exc:
+        _not_ready_reason = str(exc)
+        log.error('%s', exc)
+    else:
+        log.info('segmenter ready: %d processor(s) on %s', len(_pool), sam3_backend.device_name())
     yield
 
 
@@ -187,6 +200,11 @@ class BatchSegmentResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
+    reason: str | None = Field(
+        default=None,
+        description='Why the service is not ready and will not become so without an operator'
+        ' (a missing or refused Hugging Face token); null while loading and once loaded.',
+    )
     model: str
     device: str
     loaded: bool
@@ -240,7 +258,7 @@ def _require_ready() -> None:
     useful than a 400 about a payload nobody was going to process.
     """
     if not _pool:
-        raise HTTPException(status_code=503, detail='model still loading')
+        raise HTTPException(status_code=503, detail=_not_ready_reason or 'model still loading')
 
 
 async def _run(
@@ -278,8 +296,13 @@ async def _run(
 async def health() -> HealthResponse:
     """Liveness + readiness probe. ``loaded`` flips true after lifespan."""
     loaded = bool(_pool)
+    if loaded:
+        status = 'healthy'
+    else:
+        status = 'not_ready' if _not_ready_reason else 'loading'
     return HealthResponse(
-        status='healthy' if loaded else 'loading',
+        status=status,
+        reason=None if loaded else _not_ready_reason,
         model='sam3',
         device=sam3_backend.device_name(),
         loaded=loaded,
