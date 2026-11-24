@@ -1,17 +1,28 @@
-"""Which list a photo shows in: the one rule behind the timeline counts and the list filters.
+"""Which list a photo shows in: the one rule behind the timeline counts and the list filters, and
+which exclusion rule keeps a photo out of which surface.
 
 A photo is shown, archived, hidden or trashed; trashed beats hidden beats archived beats shown. The
 writer of the month counts (kind 11 of ``sum_deltas``) and lane L-A3's query builder both use this module,
 so a count and the list it opens cannot disagree.
+
+An exclusion rule (``exclusion_rules``) has a level: ``hide`` takes its photos out of every view,
+``block`` and ``hide`` out of every created output (memories, featured photos, slideshows, renders,
+send to project), and ``show_less`` only lowers a photo's weight there (20_p2b_curate.md section 2.1).
+:func:`view_clauses` and :func:`created_clauses` are the two clause sets; the SQL of each rule's test
+comes from the caller (:class:`RuleSql`, written by ``src.db.queries.library_filter.exclusions``), so
+this module only decides which rules reach a surface and how their tests combine. While a person rule
+exists, a photo whose faces are not yet processed fails closed (INTERFACE section 7).
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 
 if TYPE_CHECKING:
     import datetime as dt
+    from collections.abc import Iterable, Mapping
 
 SHOWN, ARCHIVED, HIDDEN, TRASHED = 0, 1, 2, 3
 
@@ -32,3 +43,91 @@ def visibility(trashed_at: dt.datetime | None, hidden: bool, archived: bool) -> 
     if archived:
         return ARCHIVED
     return SHOWN
+
+
+VIEW_LEVELS: Final = frozenset({'hide'})
+"""The levels that take a photo out of the views (the timeline and every browsing list)."""
+CREATED_LEVELS: Final = frozenset({'block', 'hide'})
+"""The levels that take a photo out of created outputs and out of send to project."""
+SHOW_LESS: Final = 'show_less'
+SHOW_LESS_WEIGHT: Final = 0.2
+"""The weight of a photo a show-less rule covers, as a memory's cover or key photo."""
+PERSON_RULE: Final = 'person'
+
+
+@dataclass(frozen=True)
+class ActiveRule:
+    """An enabled rule as one request reads it: its stored subject, and for a person rule the live
+    end of the person's merge chain (``None``: the person is gone), for an album rule the album's wire
+    id (``None``: the album is gone). ``rule_key`` is ``None`` for an unsaved rule (a preview), which
+    has no decisions and no candidates."""
+
+    rule_key: int | None
+    subject_kind: str
+    level: str
+    subject: Mapping[str, Any] = field(default_factory=dict)
+    person_key: int | None = None
+    album_id: str | None = None
+
+
+class RuleSql(Protocol):
+    """The SQL of the tests a clause set combines, over the photo row of the statement."""
+
+    def excluded(self, rule: ActiveRule) -> str:
+        """TRUE when ``rule`` covers the photo: its predicate, overridden both ways by a person's
+        forced or released decision; never NULL."""
+        ...
+
+    def unprocessed(self) -> str:
+        """TRUE when the photo's faces are not yet detected, or detected and not yet grouped."""
+        ...
+
+
+def has_view(rules: Iterable[ActiveRule]) -> bool:
+    """Whether any rule takes photos out of the views: then no summary counts a list, and a count shown
+    to the person is the grouped count over the filtered photos."""
+    return any(r.level in VIEW_LEVELS for r in rules)
+
+
+def _left_out(tests: list[str]) -> list[str]:
+    return [f'NOT ({" OR ".join(tests)})'] if tests else []
+
+
+def view_clauses(rules: Iterable[ActiveRule], sql: RuleSql) -> list[str]:
+    """The conjuncts that keep the photos of hide-level rules out of a browsing list, failing closed
+    on unprocessed photos while a hide-level person rule exists."""
+    hiding = [r for r in rules if r.level in VIEW_LEVELS]
+    tests = [sql.excluded(r) for r in hiding]
+    if any(r.subject_kind == PERSON_RULE for r in hiding):
+        tests.append(sql.unprocessed())
+    return _left_out(tests)
+
+
+def created_clauses(rules: Iterable[ActiveRule], sql: RuleSql) -> list[str]:
+    """The conjuncts that keep the photos of block- and hide-level rules out of a created output and
+    out of send to project, failing closed on unprocessed photos while any person rule exists."""
+    every = list(rules)
+    tests = [sql.excluded(r) for r in every if r.level in CREATED_LEVELS]
+    if any(r.subject_kind == PERSON_RULE for r in every):
+        tests.append(sql.unprocessed())
+    return _left_out(tests)
+
+
+def show_less_weight(rules: Iterable[ActiveRule], sql: RuleSql) -> str:
+    """A photo's weight as a created output's cover or key photo: :data:`SHOW_LESS_WEIGHT` when a
+    show-less rule covers it, else 1.0 (a number expression over the photo row)."""
+    tests = [sql.excluded(r) for r in rules if r.level == SHOW_LESS]
+    if not tests:
+        return '1.0'
+    return f'(CASE WHEN ({" OR ".join(tests)}) THEN {SHOW_LESS_WEIGHT} ELSE 1.0 END)'
+
+
+def left_out_by_surface(level: str, n_covered: int) -> dict[str, int]:
+    """A preview's ``by_surface``: of the ``n_covered`` photos a rule of ``level`` covers, how many
+    each surface leaves out."""
+    created = n_covered if level in CREATED_LEVELS else 0
+    return {
+        'views': n_covered if level in VIEW_LEVELS else 0,
+        'created': created,
+        'send_to_project': created,
+    }

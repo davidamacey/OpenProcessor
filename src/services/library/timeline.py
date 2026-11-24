@@ -396,7 +396,7 @@ async def timeline_buckets(
     async with project_tx(session, project_id):
         scope = await scope_for(session, project_id, f)
         built = query.build(scope, spec)
-        vis = query.summary_vis_of(spec)
+        vis = query.summary_vis_of(scope, spec)
         if vis is not None and q.granularity != 'day':
             rows, undated = await _summary_rows(session, project_id, built, vis, q.granularity)
         else:

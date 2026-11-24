@@ -202,6 +202,7 @@ ErrorCode = Literal[
     # The record store: a project made before it.
     'project_predates_record',
     'embedded_track',
+    'holiday_rule_not_available',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

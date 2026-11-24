@@ -1,0 +1,763 @@
+"""The exclusion rules of a library: the rules, what a rule would leave out, its coverage, the reset,
+and the reads other services call so every surface honours the rules.
+
+A rule (``exclusion_rules``) stores keys, never wire ids: a person or an album as
+``{"entity_key": n}`` (a person's live key at the time; a later merge is followed on every read), a
+class as ``{"class_name": s}``, the other kinds as their wire fields. It is served with the wire id
+of the live person or of the album, a served ``subject_label`` and its counts. At most
+:data:`RULES_MAX` rules per library. A change applies on the next request: every list reads the
+enabled rules once (:func:`src.services.library.query.library_scope`) and ``query.build()`` applies
+the view clauses; created outputs and send to project apply the created clauses
+(:mod:`src.domain.library_visibility`).
+
+Deleting a rule is one library operation (kind ``exclusion_rule_delete``) whose ``params`` hold the
+rule's columns and the photos a person decided under it; its undo brings the rule back with the same
+``rule_id`` and refolds those photos, so the decision claims, which name the ``rule_id``, apply again.
+The delete locks those photos first (the photo writer's lock, rank 5, key order), so a refold of one
+of them cannot write a decision row for a rule that is being deleted: it either finishes first (the
+cascade then removes its row) or waits and finds the rule gone.
+"""
+
+from __future__ import annotations
+
+import calendar
+import datetime as dt
+import json
+import uuid
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Final, cast
+
+from sqlalchemy import text
+
+from src.db.queries.item_filter.scope import Binder
+from src.db.queries.library_filter.exclusions import (
+    ALBUM_KEY_SQL,
+    AUDIT_SQL,
+    DECIDED_PHOTOS_SQL,
+    DELETE_ALL_RULES_SQL,
+    DELETE_PERSON_RULES_SQL,
+    DELETE_RULE_SQL,
+    ENABLED_RULES_SQL,
+    ENTITY_ID_SQL,
+    ENTITY_NAMES_SQL,
+    INSERT_RULE_SQL,
+    RULE_COUNT_SQL,
+    RULE_SQL,
+    RULE_TALLIES_SQL,
+    RULES_SQL,
+    UPDATE_RULE_SQL,
+    ExclusionSql,
+    active_rule,
+    counts_sql,
+    rules_of,
+    subset_sql,
+    tests_sql,
+)
+from src.db.repos import library_people_reads
+from src.db.repos.photo_locks import lock_photos
+from src.db.repos.photo_state import store_photo_states
+from src.db.repos.records import save_label_operation
+from src.db.session import project_tx
+from src.domain.library_operations import EXCLUSION_RULE_DELETE
+from src.domain.library_visibility import (
+    PERSON_RULE,
+    ActiveRule,
+    created_clauses,
+    has_view,
+    left_out_by_surface,
+    view_clauses,
+)
+from src.schemas.curation.library_curate import (
+    SUBJECT_MODELS,
+    AuditRow,
+    ExclusionCoverage,
+    ExclusionCreated,
+    ExclusionPreview,
+    ExclusionPreviewRequest,
+    ExclusionResetRequest,
+    ExclusionResetResponse,
+    ExclusionRule,
+    ExclusionRuleCreate,
+    ExclusionRulePatch,
+    ExclusionRules,
+    ExclusionSubject,
+)
+from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
+from src.services.library import query
+from src.services.library.timeline import bucket_label
+from src.services.record.human import LIBRARY_WRITER, open_operation
+from src.services.rejections import rejection
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter.scope import FilterScope
+    from src.db.queries.library_filter import LibraryScope
+
+RULES_MAX: Final = 200
+AUDIT_ROWS: Final = 20
+"""The newest sweeps and nightly checks a coverage answer lists."""
+UNNAMED_PERSON: Final = 'Unnamed person'
+GONE_PERSON: Final = 'A person no longer in the library'
+UNTITLED_ALBUM: Final = 'Untitled album'
+GONE_ALBUM: Final = 'An album no longer in the library'
+_WAITING: Final = 'Not yet checked for faces of {label}'
+_FIRST_REVISION: Final = 1
+
+
+class RuleNotFoundError(LookupError):
+    """No rule of this library has that id (404)."""
+
+
+# --- one read of the rules: the scope their tests run in, their wire subjects and labels ------------
+
+
+@dataclass(frozen=True)
+class _Rules:
+    rows: list[dict[str, Any]]
+    scope: LibraryScope
+    active: dict[int, ActiveRule]
+    subjects: dict[int, tuple[ExclusionSubject, str]]
+
+
+async def _rows(session: AsyncSession, sql: str, params: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [dict(r) for r in (await session.execute(text(sql), params)).mappings()]
+
+
+async def _read(session: AsyncSession, project: uuid.UUID, rows: list[dict[str, Any]]) -> _Rules:
+    """The scope the tests of ``rows`` run in (every class they name, every person resolved to the
+    live end of its merge chain, the location policy when a rule names a box) and each rule's wire
+    subject and label, in a fixed number of set reads."""
+    persons = [str(r['entity_id']) for r in rows if _entity_of(r, PERSON_RULE)]
+    scope = await query.library_scope(
+        session,
+        project,
+        positions=False,
+        class_names=sorted(
+            {r['subject']['class_name'] for r in rows if r['subject_kind'] == 'class'}
+        ),
+        persons=persons,
+    )
+    live = await library_people_reads.live_persons(
+        session, project, sorted({uuid.UUID(p) for p in persons})
+    )
+    albums = [int(r['subject']['entity_key']) for r in rows if _entity_of(r, 'album')]
+    names = {
+        int(k): n
+        for k, n in (
+            await session.execute(text(ENTITY_NAMES_SQL), {'keys': sorted(set(albums))})
+        ).all()
+    }
+    subjects = {}
+    for r in rows:
+        entity = None if r['entity_id'] is None else uuid.UUID(str(r['entity_id']))
+        person = live.get(entity) if entity is not None else None
+        subjects[int(r['rule_key'])] = _served(r, person, names)
+    active = {int(r['rule_key']): active_rule(r, scope.person_keys) for r in rows}
+    return _Rules(rows, scope, active, subjects)
+
+
+def _entity_of(row: Mapping[str, Any], kind: str) -> bool:
+    return row['subject_kind'] == kind and row['entity_id'] is not None
+
+
+def _subject(kind: str, data: Mapping[str, Any]) -> ExclusionSubject:
+    return cast('ExclusionSubject', SUBJECT_MODELS[kind].model_validate(data))
+
+
+def _served(
+    row: Mapping[str, Any],
+    person: library_people_reads.PersonRow | None,
+    album_names: Mapping[int, str | None],
+) -> tuple[ExclusionSubject, str]:
+    """The wire subject and the served label of one stored rule."""
+    kind, stored = row['subject_kind'], row['subject']
+    entity = '' if row['entity_id'] is None else str(row['entity_id'])
+    if kind == PERSON_RULE:
+        if person is None:
+            return _subject(kind, {'person_id': entity}), GONE_PERSON
+        return _subject(kind, {'person_id': str(person.person_id)}), person.name or UNNAMED_PERSON
+    if kind == 'album':
+        wire = _subject(kind, {'album_id': entity})
+        if not entity:
+            return wire, GONE_ALBUM
+        return wire, album_names.get(int(stored['entity_key'])) or UNTITLED_ALBUM
+    return _subject(kind, stored), _LABELS[kind](stored)
+
+
+def _day(value: str) -> str:
+    return bucket_label(value[:10])
+
+
+def _annual_label(stored: Mapping[str, Any]) -> str:
+    if stored.get('holiday') is not None:
+        return str(stored['holiday'])
+    words = f'{stored["day"]} {calendar.month_name[int(stored["month"])]} every year'
+    span = int(stored.get('span_days', 0))
+    return f'{words} and the {span} days after' if span else words
+
+
+def _place_label(stored: Mapping[str, Any]) -> str:
+    if stored.get('bbox') is not None:
+        return 'An area on the map'
+    if stored.get('locality') is not None:
+        return f'Town {stored["locality"]}'
+    if stored.get('admin1') is not None:
+        return f'Region {stored["admin1"]} of {stored.get("country_code")}'
+    return f'Country {stored["country_code"]}'
+
+
+_LABELS: Final[dict[str, Callable[[Mapping[str, Any]], str]]] = {
+    'class': lambda s: str(s['class_name']),
+    'text': lambda s: f'Text "{s["text"]}"',
+    'date_range': lambda s: f'{_day(s["from"])} to {_day(s["to"])}',
+    'annual_date': _annual_label,
+    'place': _place_label,
+}
+"""The served words of a subject that names no entity, by kind."""
+
+
+async def _counts(
+    session: AsyncSession, scope: FilterScope, rules: Sequence[ActiveRule]
+) -> tuple[list[int], int]:
+    """How many photos outside the trash each rule covers, and how many are not yet checked for
+    faces, in one scan of the library's photos.
+
+    Raises:
+        ValueError: a rule whose subject no longer reads (422 at the route)."""
+    b = Binder(prefix='xr')
+    sql = ExclusionSql(scope, b)
+    tests = [sql.excluded(r) for r in rules]
+    tests.append(sql.unprocessed())
+    found = await session.execute(
+        text(counts_sql(tests)), {**b.params, 'project': scope.project_id}
+    )
+    values = [int(v) for v in found.one()]
+    return values[:-1], values[-1]
+
+
+async def _wire(session: AsyncSession, project: uuid.UUID, rules: _Rules) -> list[ExclusionRule]:
+    if not rules.rows:
+        return []
+    keys = [int(r['rule_key']) for r in rules.rows]
+    covered, waiting = await _counts(session, rules.scope, [rules.active[k] for k in keys])
+    tallies = {
+        int(t.rule_key): (int(t.n_reviewed), int(t.n_candidates))
+        for t in await session.execute(text(RULE_TALLIES_SQL), {'project': project, 'keys': keys})
+    }
+    out = []
+    for r, n_covered in zip(rules.rows, covered, strict=True):
+        key = int(r['rule_key'])
+        subject, label = rules.subjects[key]
+        out.append(
+            ExclusionRule(
+                rule_id=str(r['rule_id']),
+                subject_kind=r['subject_kind'],
+                subject=subject,
+                subject_label=label,
+                level=r['level'],
+                enabled=bool(r['enabled']),
+                note=r['note'],
+                n_excluded=n_covered,
+                n_candidates=tallies.get(key, (0, 0))[1],
+                n_waiting=waiting if r['subject_kind'] == PERSON_RULE else 0,
+                revision=int(r['revision']),
+                updated_at=r['updated_at'].isoformat(),
+            )
+        )
+    return out
+
+
+def _refused(exc: ValueError) -> Exception:
+    return rejection(422, 'validation_failed', str(exc))
+
+
+async def _one(session: AsyncSession, project: uuid.UUID, rule_id: str) -> dict[str, Any]:
+    try:
+        wanted = uuid.UUID(rule_id)
+    except ValueError as exc:
+        raise RuleNotFoundError(rule_id) from exc
+    rows = await _rows(session, RULE_SQL, {'project': project, 'rule_id': wanted})
+    if not rows:
+        raise RuleNotFoundError(rule_id)
+    return rows[0]
+
+
+async def _answer(
+    session: AsyncSession, project: uuid.UUID, rows: list[dict[str, Any]]
+) -> list[ExclusionRule]:
+    try:
+        return await _wire(session, project, await _read(session, project, rows))
+    except ValueError as exc:
+        raise _refused(exc) from exc
+
+
+# --- the routes -------------------------------------------------------------------------------------
+
+
+async def list_rules(session: AsyncSession, project: uuid.UUID) -> ExclusionRules:
+    """``GET {L}/exclusions``: every rule, oldest first, with its counts."""
+    async with project_tx(session, project):
+        rows = await _rows(session, RULES_SQL, {'project': project})
+        return ExclusionRules(rules=await _answer(session, project, rows))
+
+
+async def get_rule(session: AsyncSession, project: uuid.UUID, rule_id: str) -> ExclusionRule:
+    """``GET {L}/exclusions/{rule_id}``.
+
+    Raises:
+        RuleNotFoundError: no such rule (404)."""
+    async with project_tx(session, project):
+        (rule,) = await _answer(session, project, [await _one(session, project, rule_id)])
+    return rule
+
+
+async def _stored_subject(
+    session: AsyncSession, project: uuid.UUID, request: ExclusionPreviewRequest
+) -> dict[str, Any]:
+    """The subject as a rule stores it: a person by the live end of its merge chain, an album by
+    its key, the other kinds as given.
+
+    Raises:
+        RequestRejectedError: 422 for a person or album the library does not hold, 422
+            ``holiday_rule_not_available`` for a yearly date given by a holiday."""
+    given = request.subject.model_dump(by_alias=True, exclude_none=True)
+    kind = request.subject_kind
+    if kind == PERSON_RULE:
+        try:
+            person = uuid.UUID(given['person_id'])
+        except ValueError as exc:
+            raise rejection(422, 'validation_failed', 'person_id is not a person id') from exc
+        ends = await library_people_reads.person_end_keys(session, project, [person])
+        if ends.get(person) is None:
+            raise rejection(
+                422, 'validation_failed', f'no person {given["person_id"]} in this library'
+            )
+        return {'entity_key': ends[person]}
+    if kind == 'album':
+        found = None
+        try:
+            found = (
+                await session.execute(
+                    text(ALBUM_KEY_SQL),
+                    {'project': project, 'album_id': uuid.UUID(given['album_id'])},
+                )
+            ).scalar_one_or_none()
+        except ValueError:
+            found = None
+        if found is None:
+            raise rejection(
+                422, 'validation_failed', f'no album {given["album_id"]} in this library'
+            )
+        return {'entity_key': int(found)}
+    if kind == 'annual_date' and given.get('holiday') is not None:
+        raise rejection(
+            422,
+            'holiday_rule_not_available',
+            'a yearly date given by a holiday is not available yet; give a month and a day',
+        )
+    return given
+
+
+def _row_of(
+    rule_key: int | None, kind: str, stored: Mapping[str, Any], entity_id: Any
+) -> dict[str, Any]:
+    return {
+        'rule_key': rule_key,
+        'subject_kind': kind,
+        'subject': stored,
+        'entity_id': entity_id,
+    }
+
+
+async def _entity_id(
+    session: AsyncSession, project: uuid.UUID, kind: str, stored: Mapping[str, Any]
+) -> Any:
+    if kind not in (PERSON_RULE, 'album'):
+        return None
+    found = await session.execute(
+        text(ENTITY_ID_SQL), {'project': project, 'key': int(stored['entity_key'])}
+    )
+    return found.scalar_one_or_none()
+
+
+async def create_rule(
+    session: AsyncSession, project: uuid.UUID, request: ExclusionRuleCreate
+) -> ExclusionCreated:
+    """``POST {L}/exclusions``: a new enabled rule at revision 1. ``sweep_job_id`` is null: the sweep
+    of a person rule is lane L-B2's.
+
+    Raises:
+        RequestRejectedError: 422 for a subject the library does not hold, a subject that cannot be
+            a rule, or a library that holds :data:`RULES_MAX` rules already."""
+    async with project_tx(session, project):
+        stored = await _stored_subject(session, project, request)
+        await _check_room(session, project)
+        found = await session.execute(
+            text(INSERT_RULE_SQL),
+            {
+                'project': project,
+                'rule_id': None,
+                'subject_kind': request.subject_kind,
+                'subject': json.dumps(stored),
+                'level': request.level,
+                'enabled': True,
+                'note': request.note,
+                'revision': _FIRST_REVISION,
+            },
+        )
+        rule_id = found.scalar_one()
+        rows = await _rows(session, RULE_SQL, {'project': project, 'rule_id': rule_id})
+        (rule,) = await _answer(session, project, rows)
+    return ExclusionCreated(rule=rule, sweep_job_id=None)
+
+
+async def _check_room(session: AsyncSession, project: uuid.UUID) -> None:
+    n = (await session.execute(text(RULE_COUNT_SQL), {'project': project})).scalar_one()
+    if int(n) >= RULES_MAX:
+        raise rejection(
+            422, 'validation_failed', f'a library holds at most {RULES_MAX} exclusion rules'
+        )
+
+
+async def patch_rule(
+    session: AsyncSession, project: uuid.UUID, rule_id: str, patch: ExclusionRulePatch
+) -> ExclusionRule:
+    """``PATCH {L}/exclusions/{rule_id}``: only what is sent changes, at the revision edited against.
+
+    Raises:
+        RuleNotFoundError: no such rule (404).
+        RequestRejectedError: 409 ``revision_conflict`` when the rule changed since it was read."""
+    async with project_tx(session, project):
+        row = await _one(session, project, rule_id)
+        changed = await session.execute(
+            text(UPDATE_RULE_SQL),
+            {
+                'project': project,
+                'rule_key': row['rule_key'],
+                'expected': patch.expected_revision,
+                'level': patch.level or row['level'],
+                'enabled': row['enabled'] if patch.enabled is None else patch.enabled,
+                'note': patch.note if 'note' in patch.model_fields_set else row['note'],
+            },
+        )
+        if changed.scalar_one_or_none() is None:
+            raise rejection(
+                409,
+                'revision_conflict',
+                f'the rule changed since you saw it (revision {row["revision"]})',
+            )
+        (rule,) = await _answer(session, project, [await _one(session, project, rule_id)])
+    return rule
+
+
+async def _lock_decided(session: AsyncSession, rule_keys: Iterable[int]) -> list[int]:
+    """The photos decided under the rules, locked by the photo writer's lock (rank 5, key order)."""
+    wanted = sorted(set(rule_keys))
+    if not wanted:
+        return []
+    found = await session.execute(text(DECIDED_PHOTOS_SQL), {'keys': wanted})
+    return await lock_photos(session, [int(k) for k in found.scalars()])
+
+
+async def delete_rule(session: AsyncSession, project: uuid.UUID, rule_id: str) -> LibraryOpResponse:
+    """``DELETE {L}/exclusions/{rule_id}``: one ``exclusion_rule_delete`` operation; its undo brings
+    the rule and its decisions back.
+
+    Raises:
+        RuleNotFoundError: no such rule (404)."""
+    async with project_tx(session, project):
+        row = await _one(session, project, rule_id)
+        photos = await _lock_decided(session, [int(row['rule_key'])])
+        params = {
+            'rule': {
+                'rule_id': str(row['rule_id']),
+                'subject_kind': row['subject_kind'],
+                'subject': row['subject'],
+                'level': row['level'],
+                'enabled': bool(row['enabled']),
+                'note': row['note'],
+                'revision': int(row['revision']),
+            },
+            'photo_keys': photos,
+            'n_photos': len(photos),
+        }
+        op_id = await open_operation(
+            session, project, kind=EXCLUSION_RULE_DELETE, created_by=LIBRARY_WRITER, params=params
+        )
+        await session.execute(
+            text(DELETE_RULE_SQL), {'project': project, 'rule_key': row['rule_key']}
+        )
+        await save_label_operation(session, project, op_id, status='written', params=params)
+    return LibraryOpResponse(
+        dry_run=False, n_photos=len(photos), changes={}, op_id=str(op_id), job_id=None
+    )
+
+
+async def undo_rule_delete(
+    session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
+) -> int:
+    """Undo an ``exclusion_rule_delete``: the rule again, with its ``rule_id`` and a new revision,
+    and the photos decided under it refolded so their decisions apply again; the operation is marked
+    undone. The photos refolded (a photo erased since is skipped).
+
+    Raises:
+        RequestRejectedError: 422 when the library holds :data:`RULES_MAX` rules already."""
+    rule = params['rule']
+    async with project_tx(session, project):
+        photos = await lock_photos(session, [int(k) for k in params['photo_keys']])
+        await _check_room(session, project)
+        await session.execute(
+            text(INSERT_RULE_SQL),
+            {
+                'project': project,
+                'rule_id': rule['rule_id'],
+                'subject_kind': rule['subject_kind'],
+                'subject': json.dumps(rule['subject']),
+                'level': rule['level'],
+                'enabled': rule['enabled'],
+                'note': rule['note'],
+                'revision': int(rule['revision']) + 1,
+            },
+        )
+        if photos:
+            await store_photo_states(session, project, photos)
+        await save_label_operation(
+            session,
+            project,
+            op_id,
+            status='undone',
+            params=params,
+            undone_at=dt.datetime.now(dt.UTC),
+        )
+    return len(photos)
+
+
+async def preview_rule(
+    session: AsyncSession, project: uuid.UUID, request: ExclusionPreviewRequest
+) -> ExclusionPreview:
+    """``POST {L}/exclusions/preview``: how many photos an unsaved rule would leave out of each
+    surface, and how many are not yet checked for faces (a person rule).
+
+    Raises:
+        RequestRejectedError: 422 as :func:`create_rule`."""
+    async with project_tx(session, project):
+        stored = await _stored_subject(session, project, request)
+        entity = await _entity_id(session, project, request.subject_kind, stored)
+        row = _row_of(None, request.subject_kind, stored, entity)
+        row.update({'level': request.level, 'rule_key': 0})
+        try:
+            read = await _read(session, project, [row])
+            unsaved = ActiveRule(
+                rule_key=None,
+                subject_kind=request.subject_kind,
+                level=request.level,
+                subject=stored,
+                person_key=read.active[0].person_key,
+                album_id=read.active[0].album_id,
+            )
+            (covered,), waiting = await _counts(session, read.scope, [unsaved])
+        except ValueError as exc:
+            raise _refused(exc) from exc
+    person = request.subject_kind == PERSON_RULE
+    return ExclusionPreview(
+        by_surface=left_out_by_surface(request.level, covered),
+        n_candidates=0,
+        n_waiting=waiting if person else 0,
+    )
+
+
+async def coverage(session: AsyncSession, project: uuid.UUID, rule_id: str) -> ExclusionCoverage:
+    """``GET {L}/exclusions/{rule_id}/coverage``: what the rule covers, its candidates, the photos
+    decided, the photos waiting for faces, and its newest sweeps (``exclusion_audit``, written by the
+    sweep; null sweep fields while it has none).
+
+    Raises:
+        RuleNotFoundError: no such rule (404)."""
+    async with project_tx(session, project):
+        row = await _one(session, project, rule_id)
+        key = int(row['rule_key'])
+        (rule,) = await _answer(session, project, [row])
+        tallies = (
+            await session.execute(text(RULE_TALLIES_SQL), {'project': project, 'keys': [key]})
+        ).one()
+        audit = (
+            (await session.execute(text(AUDIT_SQL), {'rule_key': key, 'limit': AUDIT_ROWS}))
+            .mappings()
+            .all()
+        )
+    rows = [
+        AuditRow(
+            run_at=a['run_at'].isoformat(),
+            n_photos_excluded=a['n_photos_excluded'],
+            n_candidates=a['n_candidates'],
+            n_reviewed=a['n_reviewed'],
+            n_pending_faces=a['n_pending_faces'],
+            thresholds=dict(a['thresholds']),
+            face_model=a['face_model'] or '',
+            sweep_state=a['sweep_state'],
+        )
+        for a in audit
+    ]
+    last = rows[0] if rows else None
+    return ExclusionCoverage(
+        n_excluded=rule.n_excluded,
+        n_candidates=rule.n_candidates,
+        n_reviewed=int(tallies.n_reviewed),
+        n_waiting_faces=rule.n_waiting,
+        last_sweep_at=None if last is None else last.run_at,
+        last_sweep_state=None if last is None else last.sweep_state,
+        thresholds={} if last is None else last.thresholds,
+        audit=rows,
+    )
+
+
+async def reset_rules(
+    session: AsyncSession, project: uuid.UUID, request: ExclusionResetRequest
+) -> ExclusionResetResponse:
+    """``POST {L}/exclusions/reset``: delete every rule, its decisions and candidates; a dry run
+    only counts. The photos decided under the rules are locked first, as a delete does.
+
+    Raises:
+        RequestRejectedError: 409 ``confirm_mismatch`` when the rules are not the number confirmed."""
+    async with project_tx(session, project):
+        n = int((await session.execute(text(RULE_COUNT_SQL), {'project': project})).scalar_one())
+        if request.dry_run:
+            return ExclusionResetResponse(dry_run=True, n_rules_deleted=n)
+        if request.confirm_count != n:
+            raise rejection(
+                409,
+                'confirm_mismatch',
+                f'the library has {n} rules now, not {request.confirm_count}',
+            )
+        rows = await _rows(session, RULES_SQL, {'project': project})
+        await _lock_decided(session, [int(r['rule_key']) for r in rows])
+        await session.execute(text(DELETE_ALL_RULES_SQL), {'project': project})
+    return ExclusionResetResponse(dry_run=False, n_rules_deleted=n)
+
+
+# --- what other services call (the session is inside the caller's project_tx) ---------------------
+
+
+async def reasons_for_photo(
+    session: AsyncSession, project: uuid.UUID, photo_key: int
+) -> list[ExcludedBy]:
+    """The enabled rules that cover one photo, by rule; a person rule also names a photo not yet
+    checked for faces, since it fails closed on it."""
+    rows = await _rows(session, ENABLED_RULES_SQL, {'project': project})
+    if not rows:
+        return []
+    read = await _read(session, project, rows)
+    b = Binder(prefix='xr')
+    sql = ExclusionSql(read.scope, b)
+    keys = [int(r['rule_key']) for r in rows]
+    tests = [sql.excluded(read.active[k]) for k in keys]
+    tests.append(sql.unprocessed())
+    found = (
+        await session.execute(text(tests_sql(tests)), {**b.params, 'photo_key': photo_key})
+    ).one()
+    out = []
+    for r, covered in zip(rows, found[:-1], strict=True):
+        key = int(r['rule_key'])
+        label = read.subjects[key][1]
+        if covered:
+            out.append(ExcludedBy(rule_id=str(r['rule_id']), level=r['level'], reason_label=label))
+        elif found[-1] and r['subject_kind'] == PERSON_RULE:
+            out.append(
+                ExcludedBy(
+                    rule_id=str(r['rule_id']),
+                    level=r['level'],
+                    reason_label=_WAITING.format(label=label),
+                )
+            )
+    return out
+
+
+async def hidden_person_keys(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
+    """The live persons an enabled hide-level rule names: the people list leaves them out."""
+    scope = await query.library_scope(session, project, positions=False)
+    return frozenset(
+        r.person_key
+        for r in rules_of(scope)
+        if r.subject_kind == PERSON_RULE and r.level == 'hide' and r.person_key is not None
+    )
+
+
+async def delete_rules_of_person(
+    session: AsyncSession, project: uuid.UUID, person_entity_keys: Sequence[int]
+) -> int:
+    """Delete the rules of a person being forgotten (``person_entity_keys``: the person and every
+    person merged into it), locking the photos decided under them first; the rules deleted."""
+    rows = await _rows(session, RULES_SQL, {'project': project})
+    wanted = set(person_entity_keys)
+    doomed = [
+        int(r['rule_key'])
+        for r in rows
+        if r['subject_kind'] == PERSON_RULE and int(r['subject']['entity_key']) in wanted
+    ]
+    if not doomed:
+        return 0
+    await _lock_decided(session, doomed)
+    await session.execute(
+        text(DELETE_PERSON_RULES_SQL), {'project': project, 'keys': sorted(wanted)}
+    )
+    return len(doomed)
+
+
+async def _kept(
+    session: AsyncSession, photo_keys: Sequence[int], clauses: list[str], b: Binder
+) -> list[int]:
+    if not clauses or not photo_keys:
+        return list(photo_keys)
+    found = await session.execute(
+        text(subset_sql(clauses)), {**b.params, 'keys': sorted(set(photo_keys))}
+    )
+    kept = {int(k) for k in found.scalars()}
+    return [k for k in photo_keys if k in kept]
+
+
+async def visible_photo_keys(
+    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
+) -> list[int]:
+    """The keys of ``photo_keys`` the view clauses keep, in the given order, in one set read (none
+    while no hide-level rule is enabled)."""
+    scope = await query.library_scope(session, project, positions=False)
+    rules = rules_of(scope)
+    if not has_view(rules):
+        return list(photo_keys)
+    b = Binder(prefix='xv')
+    return await _kept(session, photo_keys, view_clauses(rules, ExclusionSql(scope, b)), b)
+
+
+async def created_photo_keys(
+    session: AsyncSession, scope: FilterScope, photo_keys: Sequence[int]
+) -> list[int]:
+    """The keys of ``photo_keys`` the created clauses keep (eligible for a created output and for
+    send to project), in the given order, in one set read."""
+    b = Binder(prefix='xc')
+    return await _kept(
+        session, photo_keys, created_clauses(rules_of(scope), ExclusionSql(scope, b)), b
+    )
+
+
+__all__ = [
+    'RULES_MAX',
+    'RuleNotFoundError',
+    'coverage',
+    'create_rule',
+    'created_photo_keys',
+    'delete_rule',
+    'delete_rules_of_person',
+    'get_rule',
+    'hidden_person_keys',
+    'list_rules',
+    'patch_rule',
+    'preview_rule',
+    'reasons_for_photo',
+    'reset_rules',
+    'undo_rule_delete',
+    'visible_photo_keys',
+]

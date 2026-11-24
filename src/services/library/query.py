@@ -2,7 +2,8 @@
 
 :func:`build` composes the statement of a list over ``photo_state s`` from the families of
 :mod:`src.db.queries.library_filter`, in this order: the project and visibility list, the filter's
-families, the view clauses (:func:`view_clauses`), the bucket narrowing, then the keyset cursor of
+families, the view clauses of the library's exclusion rules
+(:func:`~src.domain.library_visibility.view_clauses`), the bucket narrowing, then the keyset cursor of
 the page. :func:`page_keys` reads a page of photo keys, :func:`count` states its total by the totals
 rule (exact from ``sum_timeline_now`` when the filter is a visibility list only, else counted to
 ``TOTAL_CAP`` inside ``COUNT_BUDGET_MS``), and :func:`resolve_selection` turns a
@@ -35,6 +36,12 @@ from src.db.queries.library_filter import (
     summary_count_sql,
 )
 from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
+from src.db.queries.library_filter.exclusions import (
+    ENABLED_RULES_SQL,
+    ExclusionSql,
+    active_rule,
+    rules_of,
+)
 from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
@@ -51,6 +58,7 @@ from src.domain.library_filter import (
     set_fields,
 )
 from src.domain.library_rules import FORGOTTEN, values_of
+from src.domain.library_visibility import has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.wire_ids import WireIdError, to_uuid
@@ -155,13 +163,6 @@ def buckets_of(keys: Sequence[str] | None) -> tuple[BucketRange, ...] | None:
     return None if keys is None else tuple(parse_bucket(k) for k in keys)
 
 
-def view_clauses(rules: Sequence[object] = ()) -> list[str]:
-    """The conjuncts of the excluded-photo views chapter 5's lane L-B1 applies (INTERFACE section 5);
-    chapter 4 has no view, so a list is called with none and gets none."""
-    del rules
-    return []
-
-
 async def library_scope(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -178,9 +179,14 @@ async def library_scope(
     ``class_names``, those stored rules and ``rules`` ask, resolved by the item filter's own rule
     (:func:`~src.db.repos.item_reads.resolve_scope`), one read per distinct name; and the live person of
     each id in ``persons``, those stored rules and ``rules`` (the end of its merge chain, in one read for
-    all). The session is inside ``project_tx``."""
+    all); and the library's enabled exclusion rules (one read), each person rule's person resolved in
+    that same read of merge chains, each class rule's class with the others. The location policy is
+    also read when a rule names a box, so the box is widened as the policy rounds positions. The
+    session is inside ``project_tx``."""
+    found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
+    exclusion_rows = [dict(r) for r in found.mappings()]
     policy = None
-    if positions:
+    if positions or any(_names_box(r) for r in exclusion_rows):
         row = await settings_repo.get_settings(session, project_id)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
     stored = await _stored_rules(session, project_id, smart_albums)
@@ -189,17 +195,28 @@ async def library_scope(
     for rule in (*rules, *(r for r in stored.values() if r is not None)):
         names.update(values_of(rule, 'class_name'))
         named_persons.update(v for v in values_of(rule, 'person') if v != FORGOTTEN)
+    for r in exclusion_rows:
+        if r['subject_kind'] == 'class':
+            names.add(r['subject']['class_name'])
+        elif r['subject_kind'] == 'person' and r['entity_id'] is not None:
+            named_persons.add(str(r['entity_id']))
     families: dict[str, tuple[int, ...]] = {}
     for name in sorted(names):
         resolved = await resolve_scope(session, project_id, ItemFilter(class_names=[name]))
         families[name] = resolved.class_family
+    person_keys = await _person_keys(session, project_id, sorted(named_persons))
     return LibraryScope(
         location_policy=policy,
         project_id=project_id,
         class_families=families,
         smart_album_rules=stored,
-        person_keys=await _person_keys(session, project_id, sorted(named_persons)),
+        person_keys=person_keys,
+        exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
     )
+
+
+def _names_box(row: Mapping[str, Any]) -> bool:
+    return row['subject_kind'] == 'place' and row['subject'].get('bbox') is not None
 
 
 def persons_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:
@@ -285,7 +302,7 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
     where = filter_conjuncts(spec.filter, scope, b)
     if spec.rule is not None:
         where.append(compile_rule(spec.rule, scope, b))
-    where.extend(view_clauses())
+    where.extend(view_clauses(rules_of(scope), ExclusionSql(scope, b)))
     if spec.buckets is not None:
         where.append(buckets_clause(spec.buckets, b))
     if spec.max_key is not None:
@@ -357,14 +374,15 @@ def _summary_buckets(buckets: Sequence[BucketRange] | None, b: Binder) -> list[s
     return ['(' + ' OR '.join(tests) + ')'] if tests else ['FALSE']
 
 
-def summary_vis_of(spec: ListSpec) -> tuple[int, ...] | None:
+def summary_vis_of(scope: FilterScope, spec: ListSpec) -> tuple[int, ...] | None:
     """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
-    summary cannot: a filter beyond the visibility list, a key bound, a view, or ``favourites``."""
+    summary cannot: a filter beyond the visibility list, a key bound, a view (an enabled hide-level
+    exclusion rule of ``scope``), or ``favourites``."""
     if (
         spec.max_key is not None
         or spec.rule is not None
         or set_fields(spec.filter) - {'visibility'}
-        or view_clauses()
+        or has_view(rules_of(scope))
     ):
         return None
     return summary_vis(spec.filter.visibility)
@@ -373,7 +391,7 @@ def summary_vis_of(spec: ListSpec) -> tuple[int, ...] | None:
 async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total | None:
     """The exact count from ``sum_timeline_now`` when ``spec`` is a visibility list only (and its
     buckets are months, years or ``undated``), else ``None``."""
-    vis = summary_vis_of(spec)
+    vis = summary_vis_of(scope, spec)
     if vis is None:
         return None
     b = Binder(prefix='sum')
@@ -622,6 +640,5 @@ __all__ = [
     'selection_watermark',
     'spec_of',
     'summary_vis_of',
-    'view_clauses',
     'walk_rows',
 ]

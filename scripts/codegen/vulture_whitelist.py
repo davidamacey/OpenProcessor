@@ -216,3 +216,4 @@ _.exclusion_released  # src/domain/claim_builders_library_advanced.py: claim bui
 _.stack_pick_set  # src/domain/claim_builders_library_advanced.py: claim builder of a stack's chosen top: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.memory_state_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's saved or dismissed state: first caller lane L-C3a (chapter 5); entry removed by that lane
 _.memory_timeline_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's edited timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.show_less_weight  # src/domain/library_visibility.py: the weight of a photo a show-less exclusion rule covers, as a memory cover or key photo: first caller lane L-C3a (chapter 5); entry removed by that lane

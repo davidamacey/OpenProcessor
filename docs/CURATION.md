@@ -83,6 +83,28 @@ A project is a `workspace` (labelling and training, the default) or a `library` 
 The create request takes `kind`; the project summary serves it; it cannot be changed afterwards (a
 `PATCH` that names it is a 422). Library routes on a workspace answer 409 `project_not_library`.
 
+## Exclusion rules
+
+A library can keep a person, a kind of object, a text read in the picture, a date range, a date of
+every year, a place or an album out of what it shows and makes. Each rule has a level: `hide` takes
+its photos out of every view (timeline, albums, smart albums, places, map, search, facets, trash) and
+hides the person from the people list; `block` keeps them in the views but out of everything the library
+makes (memories, featured photos, slideshows, renders) and out of a send to a project; `show_less` only
+makes them less likely as a memory's cover. A rule applies on the next request and is fully reversible.
+While a person rule exists, a photo whose faces are not yet detected and grouped is treated as covered
+(the rule fails closed), and the rule's counts say how many photos still wait.
+
+`GET /curation/projects/{project}/library/exclusions` lists the rules with their counts (at most 200
+per library); `POST .../library/exclusions` adds one; `GET`, `PATCH` (with `expected_revision`, 409
+`revision_conflict` on a stale one) and `DELETE .../library/exclusions/{rule_id}` read, change and
+delete one. A delete is an operation in `GET .../library/operations`; its undo brings the rule and the
+decisions made under it back. `POST .../library/exclusions/preview` counts what an unsaved rule would
+leave out (`views`, `created`, `send_to_project`), `GET .../library/exclusions/{rule_id}/coverage`
+says what a rule covers and what still waits, and `POST .../library/exclusions/reset` deletes every
+rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
+422 `holiday_rule_not_available` for now. A photo's detail lists the rules that cover it
+(`excluded_by`).
+
 ## Videos on the map
 
 A library video opens on its own page: the video plays from its original with HTTP byte ranges (seeking
