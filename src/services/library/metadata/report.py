@@ -9,8 +9,9 @@ what it has with ``refreshing`` set. The full camera serial is never stored: onl
 characters.
 
 The report counts only the photos and videos the exclusion rules leave in view. The stored result
-keeps the digest of the enabled hide rules it applied (each rule's id and revision); a result whose
-digest is not the current one is not served, so a new or changed rule never leaves a count of photos
+keeps the digest of the enabled hide rules it applied (each rule's id and revision, and the count and
+largest key of the photos they hide); a result whose digest is not the current one is not served, so
+a new or changed rule, or a photo that comes under an unchanged one, never leaves a count of photos
 it hides on screen.
 """
 

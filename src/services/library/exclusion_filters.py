@@ -13,8 +13,9 @@ checked for faces while any person rule exists). Every read is inside the caller
 from __future__ import annotations
 
 import hashlib
+import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
@@ -25,11 +26,13 @@ from src.db.queries.library_filter.exclusions import (
     ExclusionSql,
     hidden_keys_sql,
     hidden_photos_sql,
+    left_out_fingerprint_sql,
     rules_of,
     subset_sql,
     track_view_clauses,
     video_view_clauses,
 )
+from src.db.queries.totals import rows_in_budget
 from src.domain.library_visibility import (
     PERSON_RULE,
     VIEW_LEVELS,
@@ -41,7 +44,6 @@ from src.services.library import query
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -119,6 +121,9 @@ async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
 
 NO_VIEW = ''
 """The digest of a library with no enabled hide-level rule."""
+DIGEST_BUDGET_MS: Final = 2_000
+"""The budget of the fingerprint of the photos a view leaves out, read on each metadata report
+request while a hide rule is enabled."""
 
 
 async def view_digest(session: AsyncSession, project: uuid.UUID) -> str:
@@ -126,18 +131,33 @@ async def view_digest(session: AsyncSession, project: uuid.UUID) -> str:
     under the view keeps it: a different digest means the view changed since); :data:`NO_VIEW` while
     there is none. Per rule its id, revision and last change, which a person's decision under it
     moves (``store_photo_exclusions``); while a person rule hides, the fingerprint of the library's
-    person merges, which every merge and every merge undone moves. One read of at most 200 rows and
-    one of the merged persons."""
+    person merges, which every merge and every merge undone moves; and the count and largest key of
+    the photos the view leaves out (``ViewFilter.left_out``, read at what the rules hide), which a
+    face newly given to a hidden person, an album member, new text, a moved capture time or a
+    resolved place moves while no rule changes (audit M5). Over :data:`DIGEST_BUDGET_MS` that last
+    part is a value no other read gives, so no stored report is served on a guess."""
     found = (
         await session.execute(
             text(VIEW_REVISIONS_SQL), {'project': project, 'levels': sorted(VIEW_LEVELS)}
         )
     ).all()
+    if not found:
+        return NO_VIEW
     parts = [f'{r.rule_id}:{r.revision}:{r.updated_at.isoformat()}' for r in found]
     if any(r.subject_kind == PERSON_RULE for r in found):
         merges = await session.execute(text(PERSON_MERGES_SQL), {'project': project})
         parts.append(f'merges:{merges.scalar_one()}')
-    return hashlib.sha256(';'.join(parts).encode()).hexdigest() if parts else NO_VIEW
+    view = await view_filter(session, project)
+    if view.left_out:
+        rows = await rows_in_budget(
+            session, text(left_out_fingerprint_sql(view.left_out)), view.params, DIGEST_BUDGET_MS
+        )
+        parts.append(
+            f'left_out:unknown:{uuid.uuid4().hex}'
+            if rows is None
+            else f'left_out:{rows[0][0]}:{rows[0][1]}'
+        )
+    return hashlib.sha256(';'.join(parts).encode()).hexdigest()
 
 
 async def _kept(

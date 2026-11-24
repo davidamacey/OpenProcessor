@@ -8,7 +8,7 @@ import uuid
 from typing import Any
 
 import pytest
-from _metadata_world import Shot, world
+from _metadata_world import Shot, capture_rows, world
 
 from src.db.session import async_session_factory
 from src.schemas.curation.library_curate import ExclusionRuleCreate
@@ -96,6 +96,27 @@ def test_the_report_the_job_stores_under_a_rule_is_served_until_the_rules_change
         served = await _read(w.project)
         async with async_session_factory()() as session:
             await exclusions.delete_rule(session, w.project, rule.rule_id)
+        return served, await _read(w.project)
+
+    served, after = asyncio.run(scenario())
+    assert (served.refreshing, [c.model for c in served.cameras]) == (False, ['Z6'])
+    assert (after.refreshing, after.cameras, started) == (True, [], [report.JOB_KIND])
+
+
+def test_a_stored_report_is_stale_once_a_photo_moves_under_an_unchanged_rule(
+    pg: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit M5: a capture time edited into the hidden month changes what the rule hides while the
+    rule itself does not change; the report stored before counts that photo, so it is not served."""
+    started = _started(monkeypatch)
+
+    async def scenario() -> tuple[Any, Any]:
+        w = await world(pg, 'rpw', [JUNE, JANUARY])
+        await _hide_june_2019(w.project)
+        _serve(monkeypatch, await report.stored_result(w.project))
+        served = await _read(w.project)
+        moved = Shot(local='2019-06-20T10:00:00', serial='SN-000007', model='Z6')
+        await capture_rows(w.project, w.keys[1:], [moved])
         return served, await _read(w.project)
 
     served, after = asyncio.run(scenario())

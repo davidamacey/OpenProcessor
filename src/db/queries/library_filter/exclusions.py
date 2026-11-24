@@ -642,6 +642,12 @@ def hidden_photos_sql(candidates: str, where: Sequence[str]) -> str:
     return f'SELECT xh.photo_key {_hidden_rows(candidates, where, "1 AS one")}'  # nosec B608  constant fragments
 
 
+def left_out_fingerprint_sql(left_out: str) -> str:
+    """How many photos the ``left_out`` statement names and the largest of their keys (0 for none):
+    what a stored result computed under a view compares to see that what the rules hide moved."""
+    return f'SELECT count(*), coalesce(max(xlo.photo_key), 0) FROM ({left_out}) xlo'  # nosec B608  constant fragments
+
+
 def hidden_count_sql(candidates: str, where: Sequence[str]) -> str:
     """How many of the candidate photos ``where`` keeps."""
     return f'SELECT count(*) {_hidden_rows(candidates, where, "1 AS one")}'  # nosec B608  constant fragments
