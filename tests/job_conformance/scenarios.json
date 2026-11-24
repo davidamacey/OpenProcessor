@@ -940,14 +940,15 @@
     {
      "op": "insert",
      "job": "a",
-     "kind": "near_dup_core_group",
+     "kind": "library_places",
+     "project": "p1",
      "expect": "created"
     },
     {
      "op": "claim",
      "runner": "r1",
      "kinds": [
-      "near_dup_core_group"
+      "library_places"
      ],
      "limit": 1,
      "expect": [
@@ -965,7 +966,8 @@
     {
      "op": "insert",
      "job": "b",
-     "kind": "near_dup_core_group",
+     "kind": "library_places",
+     "project": "p1",
      "expect": "created"
     },
     {
