@@ -43,7 +43,6 @@ APP_ONLY_PROD = (
 APP_ONLY_HARNESS = (
     'api',
     'interactive-worker',
-    'periodic-worker',
     'jobs-beat',
     'assist-loop-worker',
     'cluster-worker',
@@ -69,6 +68,7 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
     'docker/test/compose.yml': {
         **{name: {'app'} for name in APP_ONLY_HARNESS},
         'jobs-worker': {'app', 'vector'},
+        'periodic-worker': {'app', 'owner'},
         'db-migrate': set(ALL_ROLES),
     },
 }
