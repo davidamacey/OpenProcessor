@@ -11,13 +11,13 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from curation.cross_project_leak._seeded_files import fake_index
+from curation.cross_project_leak._row_witness import changed_tables, scoped_tables, snapshot
 from curation.cross_project_leak._seeders import _activate_detection_profile, _promoted_model
 from fastapi.testclient import TestClient
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
@@ -88,22 +88,18 @@ def test_the_owner_using_its_own_model_does_not_block_unsharing(leak_env: LeakEn
     assert _put(client, shared=False, revision=2).status_code == 200
 
 
-def test_reading_other_projects_reaches_none_of_their_opensearch_indexes(
-    leak_env: LeakEnv,
-) -> None:
-    """The activations are read from PostgreSQL, so another project's OpenSearch indexes
-    are neither read nor written to answer ``used_by`` (the per-project ``configs`` index
-    this used to read is gone: 2F-1)."""
+def test_reading_other_projects_changes_none_of_their_rows(leak_env: LeakEnv) -> None:
+    """The activations are read from PostgreSQL: answering ``used_by`` leaves every row of the
+    other project as it was."""
     _promoted_model(leak_env, 'alpha')
     _activate_profile(leak_env, 'beta', detector=MODEL)
-    beta = {fake_index('beta', 'images'), fake_index('beta', 'items')}
-    before = len(leak_env.accesses)
-    writes_before = len(leak_env.transport.writes)
+    tables = scoped_tables(leak_env.pg_conninfo)
+    beta = leak_env.records['beta'].id
+    before = snapshot(leak_env.pg_app_conninfo, tables, beta)
     r = _put(_client(leak_env), shared=True, revision=1)
     assert r.status_code == 200, r.text
     assert r.json()['used_by'] == [{'project': 'beta', 'profile': 'det'}]
-    assert not [a for a in leak_env.accesses[before:] if a[3] in beta or a[0] == 'beta']
-    assert not beta & set(leak_env.transport.writes[writes_before:])
+    assert changed_tables(before, snapshot(leak_env.pg_app_conninfo, tables, beta)) == []
 
 
 def test_an_unreadable_project_refuses_unsharing_instead_of_being_skipped(

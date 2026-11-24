@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _curation_app import SCOPED, mount_curation_routers
-from curation.reprocess_fixtures import RegionStatus, docs, item, make_fake
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,20 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
     from pathlib import Path
 
-NO_BOX = RegionStatus.NO_REGION_BOX.value
 URL = f'{SCOPED}/region_stage'
-
-
-def _corpus() -> list[dict[str, Any]]:
-    skipped = item('skip', NO_BOX)
-    skipped['region_gate_skip'] = 'tier3_hit_rate'
-    return [
-        item('p1', RegionStatus.PENDING_DETECTION.value),
-        item('p2', RegionStatus.PENDING_DETECTION.value),
-        item('v1', RegionStatus.PENDING_VERIFICATION.value),
-        skipped,
-        item('miss', NO_BOX),  # a real miss: the segmenter looked and found nothing
-    ]
 
 
 @pytest.fixture
@@ -45,7 +31,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path))
     monkeypatch.setattr(curation_config, '_default_curation_config', None)
-    fake = make_fake(_corpus())
     record = _Record()
     monkeypatch.setattr(region_stage_control, 'current_project_id', lambda: uuid.UUID(int=77))
     monkeypatch.setattr(region_stage_control, 'pending_region_counts', record.pending)
@@ -60,7 +45,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     app.dependency_overrides[get_db] = no_session
     return {
         'client': TestClient(app),
-        'fake': fake,
         'record': record,
         'state': tmp_path / 'projects' / 'default',
     }
@@ -107,8 +91,6 @@ def test_pause_and_resume_flip_the_flag_the_worker_reads_and_report_the_waiting_
     assert (resumed['paused'], resumed['paused_since']) == (False, None)
     assert not flag.exists()
     assert client.post(f'{URL}/resume').status_code == 200  # idempotent
-    # Pausing never touched an item.
-    assert docs(env['fake'])['p1']['region_status'] == RegionStatus.PENDING_DETECTION.value
 
 
 @pytest.mark.usefixtures('not_stale_registry', 'reference_region_profile')

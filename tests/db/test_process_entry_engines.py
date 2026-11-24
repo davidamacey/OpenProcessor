@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.db
 
-ENTRY_KINDS = ['migrate_step', 'detection_worker', 'vlm_worker', 'script']
+ENTRY_KINDS = ['detection_worker', 'vlm_worker', 'script']
 # assist_loop is a Celery job handler (src/tasks/assist_loop.py) with no process entry of its own:
 # it runs on the Celery runtime's engine, which tests/tasks covers.
 
@@ -45,11 +45,6 @@ def probe(pg_env) -> Callable[..., Any]:
 
 def _run_entry(kind: str, probe: Callable[..., Any], monkeypatch: pytest.MonkeyPatch) -> bool:
     """Run ``kind``'s ``main`` with its work replaced by ``probe``; True for a one-shot entry."""
-    if kind == 'migrate_step':
-        module = importlib.import_module('scripts.opensearch.migrate')
-        monkeypatch.setattr(module, 'run', probe)
-        assert module.main([]) == 0
-        return True
     if kind == 'detection_worker':
         module = importlib.import_module('scripts.curation.worker.__main__')
         monkeypatch.setattr(module, 'run', probe)

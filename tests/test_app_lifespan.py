@@ -3,7 +3,7 @@ step's failure is handled.
 
 Every collaborator is replaced where the lifespan looks it up (the lazily imported
 service functions at their own modules, the pool and client factories on the lifespan
-module), so the test records the steps without touching Triton, OpenSearch or Docker.
+module), so the test records the steps without touching Triton or Docker.
 """
 
 from __future__ import annotations
@@ -80,11 +80,6 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
         async def close_all() -> None:
             w.step('triton_clients_close')
 
-    class FakeOpenSearchFactory:
-        @staticmethod
-        async def close() -> None:
-            w.step('opensearch_close')
-
     class FakeEncoder:
         text_model = 'fake'
 
@@ -135,8 +130,8 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
             _async_step(w, 'config_store_shutdown'),
         ),
         ('src.app.lifespan', 'AsyncTritonPool', FakePool),
+        ('src.services.core_library', 'ensure_core_library', _async_step(w, 'core_library')),
         ('src.app.lifespan', 'TritonClientFactory', FakeTritonFactory),
-        ('src.app.lifespan', 'OpenSearchClientFactory', FakeOpenSearchFactory),
         ('src.app.lifespan', 'shutdown_cpu_executor', _sync_step(w, 'cpu_executor_shutdown')),
     ]
     for module, name, value in patches:
@@ -165,6 +160,7 @@ EXPECTED_STARTUP = [
     'region_profile',
     'pool_created:4x64',
     'pool_initialize',
+    'core_library',
     'project_registry_bootstrap',
     'config_store_bootstrap',
     'event_listener_start',
@@ -178,7 +174,6 @@ EXPECTED_SHUTDOWN = [
     'pool_close',
     'cpu_executor_shutdown',
     'triton_clients_close',
-    'opensearch_close',
 ]
 
 
@@ -246,7 +241,6 @@ def test_a_failing_pe_encoder_warmup_does_not_block_startup(world: World) -> Non
     [
         'pool_close',
         'triton_clients_close',
-        'opensearch_close',
         'project_registry_shutdown',
         'config_store_shutdown',
     ],

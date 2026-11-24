@@ -230,7 +230,7 @@ async def recognize_faces(
 
     Use embeddings for:
     - Face verification (1:1 matching) - cosine similarity > 0.6
-    - Face identification (1:N search) - OpenSearch k-NN
+    - Face identification (1:N search) - nearest-neighbour search over the stored embeddings
 
     Returns:
         Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.

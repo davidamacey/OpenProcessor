@@ -15,7 +15,6 @@ from _fake_object_store import FakeObjectStore
 from _object_front_fake import install_object_front
 
 from integration.ingest_fakes import (
-    FakeOpenSearch,
     FakePEEncoder,
     FakeTritonPool,
     curation_app,
@@ -31,16 +30,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _content_fake import PhotoFront
+    from _record_fake import Record
     from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.integration
 
 PREFIX = '/curation/projects/default'
-
-
-@pytest.fixture
-def opensearch() -> FakeOpenSearch:
-    return FakeOpenSearch()
 
 
 @pytest.fixture
@@ -52,7 +47,6 @@ def store() -> FakeObjectStore:
 
 @pytest.fixture
 def client(
-    opensearch: FakeOpenSearch,
     store: FakeObjectStore,
     embedding_registry: Any,
     photo_front: PhotoFront,
@@ -64,7 +58,7 @@ def client(
     monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
     install_object_front(store, tmp_path, monkeypatch)
     with curation_app(
-        opensearch, FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
+        FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
     ) as c:
         yield c
 
@@ -98,7 +92,7 @@ ROUTES: list[tuple[str, Callable[[TestClient, str], Any]]] = [
 @pytest.mark.parametrize(('name', 'call'), ROUTES, ids=[n for n, _ in ROUTES])
 def test_an_ingest_route_answers_409_with_the_remedy_and_stores_nothing(
     client: TestClient,
-    opensearch: FakeOpenSearch,
+    record_rows: Record,
     photo: str,
     name: str,
     call: Callable[[TestClient, str], Any],
@@ -109,5 +103,5 @@ def test_an_ingest_route_answers_409_with_the_remedy_and_stores_nothing(
     assert detail['error'] == 'embedding_model_unavailable', resp.text
     for part in ('default', 'older_encoder_image', 'pe_crop_encoder', 'new project'):
         assert part in detail['message'], (part, resp.text)
-    assert opensearch.images == {}, f'{name} stored an image document'
-    assert opensearch.items == {}, f'{name} stored an item document'
+    assert record_rows.photos == {}, f'{name} stored a photo'
+    assert record_rows.items == {}, f'{name} stored an item'

@@ -1,6 +1,6 @@
 """Keymap validator.
 
-Pure function: no OpenSearch I/O beyond the class list the caller
+Pure function: no I/O beyond the class list the caller
 already fetched (per the owner's per-project scope override, §0: class
 conflicts are checked against the *bound project's* registry only, not
 every project's).

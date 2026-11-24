@@ -1,7 +1,7 @@
 """Seams the image's own modules fill, so ``src.tasks.runtime`` stays a leaf layer.
 
 The runtime may import only ``src.db``, ``src.config``, ``src.domain`` and ``src.utils`` (the
-trainer, export and evaluator images carry it without FastAPI, OpenSearch or torch). Two things
+trainer, export and evaluator images carry it without FastAPI or torch). Two things
 it needs live elsewhere:
 
 * the producer side of the queue (``src.clients.task_queue``), used to send a yielded job's

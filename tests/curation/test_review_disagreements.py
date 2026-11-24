@@ -18,7 +18,7 @@ URL = '/curation/projects/default/review'
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    client = review_client(monkeypatch)
+    client = review_client()
     serve_review_rail(client.app, monkeypatch)
     return client
 

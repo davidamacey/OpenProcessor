@@ -143,7 +143,6 @@ async def _write_probe(project: uuid.UUID, crops: dict[str, uuid.UUID]) -> None:
 def client(world, pg_env):
     from _curation_app import mount_curation_routers
 
-    from src.core.dependencies import get_opensearch
     from src.routers.curation import router as curation_router
 
     app = FastAPI()
@@ -151,7 +150,6 @@ def client(world, pg_env):
     # the sort catalogue still asks the index which sort fields exist (lane S9a removes that)
     fake = AsyncMock()
     fake.search = AsyncMock(side_effect=lambda **kw: _coverage_search(**kw))
-    app.dependency_overrides[get_opensearch] = lambda: fake
     _write_registry(pg_env, world)
     with TestClient(app) as c:
         c.crops = seed_items(world, _states())  # type: ignore[attr-defined]

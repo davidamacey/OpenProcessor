@@ -5185,9 +5185,6 @@
             "title": "Max Seconds",
             "type": "number"
           },
-          "opensearch_bytes_per_image": {
-            "$ref": "#/components/schemas/PreviewMeasuredWire"
-          },
           "rates": {
             "items": {
               "$ref": "#/components/schemas/PreviewRateWire"
@@ -5206,7 +5203,6 @@
           "header_sample",
           "rates",
           "embeddings_per_image",
-          "opensearch_bytes_per_image",
           "source_document"
         ],
         "title": "BulkPreviewConfig",
@@ -15744,12 +15740,6 @@
             ],
             "title": "Mlflow Public Url"
           },
-          "opensearch": {
-            "additionalProperties": true,
-            "description": "``{reachable, detail?}``; no index facts.",
-            "title": "Opensearch",
-            "type": "object"
-          },
           "status": {
             "enum": [
               "ok",
@@ -15777,7 +15767,6 @@
         "required": [
           "status",
           "triton",
-          "opensearch",
           "vlm",
           "version",
           "api_version"
@@ -15909,11 +15898,6 @@
             "description": "The browser-reachable MLflow base URL: OP_MLFLOW_PUBLIC_URL verbatim, else the requesting host on OP_MLFLOW_PORT. A served train run may carry its own mlflow_run_url that is correct host-side but unreachable from an operator browser -- a client should build the link from this base rather than guessing a port.",
             "title": "Mlflow Public Url"
           },
-          "opensearch": {
-            "additionalProperties": true,
-            "title": "Opensearch",
-            "type": "object"
-          },
           "project": {
             "description": "The bound project slug, so a late response from a previously selected project can be recognised and dropped.",
             "title": "Project",
@@ -15959,7 +15943,6 @@
           "status",
           "project",
           "triton",
-          "opensearch",
           "vlm",
           "registry",
           "region_profile"
@@ -31471,10 +31454,6 @@
             "title": "Duration S Min",
             "type": "number"
           },
-          "opensearch_bytes": {
-            "title": "Opensearch Bytes",
-            "type": "integer"
-          },
           "vectors": {
             "title": "Vectors",
             "type": "number"
@@ -31484,8 +31463,7 @@
           "basis",
           "duration_s_min",
           "duration_s_max",
-          "vectors",
-          "opensearch_bytes"
+          "vectors"
         ],
         "title": "PreviewEstimateWire",
         "type": "object"
@@ -35856,7 +35834,7 @@
         "description": "Write-size guards, never hardcoded by a client.",
         "properties": {
           "max_boxes_per_write": {
-            "description": "The most boxes one item may hold: max element count of one crop's boxes in a PUT/batch PUT, or the targets count of one batch_box_state call. OP_REGION_MAX_BOXES_PER_WRITE (default 74), lowered to the nested-document bound of the project's live box spaces (74, 49 or 37). A write that would take an item to 150 nested documents is refused with 422 item_over_nested_limit (OpenSearch k-NN issue 3623).",
+            "description": "The most boxes one item may hold: max element count of one crop's boxes in a PUT/batch PUT, or the targets count of one batch_box_state call. OP_REGION_MAX_BOXES_PER_WRITE (default and ceiling 74).",
             "title": "Max Boxes Per Write",
             "type": "integer"
           }
@@ -52516,7 +52494,7 @@
         "type": "object"
       },
       "VlmVerifyRegionBatchItem": {
-        "description": "One item in a batched region-verify request.\n\nMirrors the single-crop ``/curation/vlm/verify_region`` shape. The\ncaller is responsible for cropping the sub-region out of its source\ncrop and base64-encoding the JPEG bytes — the API does not re-derive\nthe region JPEG from OpenSearch on this path so the batch endpoint\ncan serve callers (e.g. a detection worker, training scripts) that\nalready hold the JPEG in memory.",
+        "description": "One item in a batched region-verify request.\n\nMirrors the single-crop ``/curation/vlm/verify_region`` shape. The\ncaller is responsible for cropping the sub-region out of its source\ncrop and base64-encoding the JPEG bytes — the API does not re-derive\nthe region JPEG from the store on this path so the batch endpoint\ncan serve callers (e.g. a detection worker, training scripts) that\nalready hold the JPEG in memory.",
         "properties": {
           "candidate_text": {
             "anyOf": [
@@ -53154,7 +53132,7 @@
     },
     "/curation/health": {
       "get": {
-        "description": "Deployment health: Triton, OpenSearch reachability, VLM, versions.",
+        "description": "Deployment health: Triton, VLM, versions; ``down`` when the database does not answer.",
         "operationId": "global_health_curation_health_get",
         "responses": {
           "200": {
@@ -65262,7 +65240,7 @@
     },
     "/curation/projects/{project}/health": {
       "get": {
-        "description": "Aggregated health for the bound project: Triton + OpenSearch (reachable) + VLM + the\nproject's registry. See the\nmodule docstring for which keys are project-bound.",
+        "description": "Aggregated health for the bound project: Triton + VLM + the project's registry,\nand the database as the floor of ``status``. See the\nmodule docstring for which keys are project-bound.",
         "operationId": "curation_health_curation_projects__project__health_get",
         "parameters": [
           {

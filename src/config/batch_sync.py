@@ -6,7 +6,7 @@ from src.config.env import env_int
 
 
 DEFAULT_BATCH_SYNC_MAX = 500
-"""One page of the bulk OCC loop (``OCC_BULK_PAGE_SIZE``): the largest write that is one ``_mget`` and one ``_bulk``."""
+"""The most ids a batch route writes inside the request."""
 
 
 def batch_sync_max() -> int:

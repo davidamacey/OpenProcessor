@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019g_project_data_sizes'
+HEAD = '0019h_drop_core_globals'
 
 
 def test_there_is_exactly_one_head() -> None:

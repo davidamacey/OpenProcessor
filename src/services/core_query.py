@@ -39,7 +39,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-#: The five names the stats answer keeps from the OpenSearch indexes.
+#: The five names the stats answer keeps (the core wire keys of the retired per-category indexes).
 GLOBAL, VEHICLES, PEOPLE, FACES, OCR = (
     'visual_search_global',
     'visual_search_vehicles',

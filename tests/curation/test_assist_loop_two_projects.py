@@ -57,13 +57,13 @@ def test_two_projects_interleave_their_slices_and_end_with_their_own_labels(
         assert len(turns) < 60
 
     assert set(turns[:2]) == {0, 1}, 'the second project did not wait for the first'
-    assert {d['class_name'] for d in first_world.os.docs(ITEMS).values()} == {
+    assert {d['class_name'] for d in first_world.items.docs(ITEMS).values()} == {
         'car',
         'truck',
         'bus',
         'van',
     }
-    assert {d['class_name'] for d in second_world.os.docs(ITEMS).values()} == {'truck'}
+    assert {d['class_name'] for d in second_world.items.docs(ITEMS).values()} == {'truck'}
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for env, ref in zip(envs, refs, strict=True):
             owner = conn.execute(  # type: ignore[index]

@@ -70,7 +70,7 @@ def test_a_failing_audit_pauses_the_loop_and_keeps_the_labels(
     assert run.outcome.status == 'paused'
     assert run.outcome.pause_reason == 'audit'
     assert decisions(run.record) == {'r10001': 'pass'}, 'nothing is scheduled after the pause'
-    docs = world.os.docs(ITEMS)
+    docs = world.items.docs(ITEMS)
     assert sum(1 for d in docs.values() if d['class_source'] == 'assist_propagated') > 500
     assert not any(d['class_name'] == 'bus' for d in docs.values()), 'audit answers write nothing'
     audit = run.record.tree.audit

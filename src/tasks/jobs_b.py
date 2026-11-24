@@ -2,7 +2,7 @@
 
 Each handler binds the job's project for the length of the run (the run coroutines read their
 index names and directories through the bound project, never through a constant), builds its
-OpenSearch client from the factory registered here (the runtime never imports a client, R-2)
+clients from the factories registered here (the runtime never imports a client, R-2)
 and calls the existing run coroutine with it.
 """
 

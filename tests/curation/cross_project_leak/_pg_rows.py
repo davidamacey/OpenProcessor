@@ -79,26 +79,3 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
                 **seed_world(conn, slug, project, str(root / 'images' / slug)),
             }
     return out
-
-
-def record_rows(conninfo: str) -> dict[uuid.UUID, tuple[int, ...]]:
-    """Each project's counts of photo, item, claim, label-operation, job and queued-region-result
-    rows and the sum of its settings revisions: what a route that ingests, writes a person's
-    decision, queues a re-detection or saves a setting changes in PostgreSQL (the sweep's witness of
-    a write there, and that no other project's rows grew)."""
-    with psycopg.connect(conninfo, autocommit=True) as conn:
-        return {
-            project: tuple(counts)
-            for project, *counts in conn.execute(
-                'SELECT p.project_id, count(DISTINCT p.photo_key), count(i.item_key), '
-                '(SELECT count(*) FROM claims c WHERE c.project_id = p.project_id), '
-                '(SELECT count(*) FROM label_operations o WHERE o.project_id = p.project_id), '
-                '(SELECT count(*) FROM jobs j WHERE j.project_id = p.project_id), '
-                '(SELECT count(*) FROM item_region_results r WHERE r.project_id = p.project_id '
-                "AND r.status = 'pending_detection'), "
-                '(SELECT coalesce(sum(s.revision), 0) FROM project_settings s '
-                'WHERE s.project_id = p.project_id) '
-                'FROM photos p LEFT JOIN items i ON i.photo_key = p.photo_key '
-                'GROUP BY p.project_id'
-            ).fetchall()
-        }

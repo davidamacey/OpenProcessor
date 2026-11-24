@@ -31,8 +31,8 @@ if TYPE_CHECKING:
 
 
 # The constant of reciprocal rank fusion: a hit at rank r in one list adds 1 / (RRF_RANK_CONSTANT
-# + r). 60 is the value of the original method and the default of OpenSearch's RRF score ranker
-# (https://docs.opensearch.org/latest/search-plugins/search-pipelines/score-ranker-processor/).
+# + r). 60 is the value of the original method (Cormack, Clarke and Buettcher, SIGIR 2009)
+# and the default of the common search engines' RRF rankers.
 RRF_RANK_CONSTANT = 60
 
 # How deep a search reads, whatever the page: the ranked list is cut to the page in Python, so the

@@ -9,7 +9,7 @@ from typing import Any
 import psycopg
 
 from curation.cross_project_leak._constants import CLASS_NAMES, PROPOSAL_ITEM, crop_wire_id
-from curation.cross_project_leak._transport import _FAKE_VLM_HOST, LeakEnv
+from curation.cross_project_leak._env_types import _FAKE_VLM_HOST, LeakEnv
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 

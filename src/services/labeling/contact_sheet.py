@@ -2,7 +2,7 @@
 
 A sheet is one PNG of numbered thumbnails that a judge (a hosted model, a local VLM or a person)
 looks at in a single call. This module is pure: the caller supplies crop bytes, nothing here reads
-OpenSearch or the network. Three layouts share one renderer: a cluster sheet (members of one
+the database or the network. Three layouts share one renderer: a cluster sheet (members of one
 group), a pair sheet (one pair per row, labelled A1/B1 ...) and a search sheet (the query in the
 first cell, then the results).
 

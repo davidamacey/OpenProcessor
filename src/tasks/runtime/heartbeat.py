@@ -8,7 +8,7 @@ the claim's token: zero rows is ``Lost`` and sets the stop event. The returned c
 requests set their own events, which the handler reads through ``ctx.cancelled()`` and
 ``ctx.paused()``.
 
-``may_write()`` is the self-fence for writes outside the database (OpenSearch): false once the
+``may_write()`` is the self-fence for writes outside the database: false once the
 last good renew is older than ``LEASE_TTL_S - FENCE_MARGIN_S``, so a holder that cannot reach the
 database stops before a reaper can take the job over. Every beat also refreshes the GPU card
 inventory of the process.

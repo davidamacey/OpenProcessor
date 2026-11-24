@@ -27,10 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-# Numbers from docs/research/storage_sizing_and_ingest_baselines.md section 1 and 3.
-STORAGE_REFERENCE = {'bytes_per_vector': 8350.0, 'bytes_per_image': 22500.0}
-
-
 def fmt(summary: dict[str, Any] | None, digits: int = 1, scale: float = 1.0) -> str:
     """``median (min-max)`` for one :func:`summarize` entry."""
     if not summary or not summary.get('n'):
@@ -66,7 +62,7 @@ def environment(doc: dict[str, Any]) -> str:
         ['RAM', f'{env["hardware"]["ram_gb"]:.0f} GB'],
         [
             'Stack',
-            f'OpenProcessor {sw["stack_version"]}, Triton {sw["triton_server"]}, OpenSearch {sw["opensearch"]}, {sw["tensorrt_runtime_lib"]}',
+            f'OpenProcessor {sw["stack_version"]}, Triton {sw["triton_server"]}, {sw["tensorrt_runtime_lib"]}',
         ],
         ['Harness commit', sw['harness_git_sha'][:8]],
         [
@@ -197,24 +193,6 @@ def gpu_rows(doc: dict[str, Any], mode: str = 'upload', gpu: str = '0') -> str:
     )
 
 
-def storage(doc: dict[str, Any]) -> str:
-    rows = []
-    for mode in ('upload', 'batch'):
-        block = doc['ingest'].get(mode)
-        if not block:
-            continue
-        s = block['summary']
-        rows.append(
-            [
-                f'`{mode}`',
-                fmt(s['bytes_per_image'], 0),
-                fmt(s['bytes_per_vector'], 0),
-                f'{s["bytes_per_vector"]["median"] / STORAGE_REFERENCE["bytes_per_vector"]:.2f}x',
-            ]
-        )
-    return table(['Route', 'bytes/image', 'bytes/vector', 'vs 8.35 KB reference'], rows)
-
-
 def perf_points(doc: dict[str, Any]) -> str:
     rows = []
     for model, by_batch in doc['triton'].items():
@@ -272,7 +250,6 @@ SECTIONS: dict[str, Callable[[dict[str, Any]], str]] = {
     'stages': ingest_stages,
     'models': triton_models,
     'gpu': gpu_rows,
-    'storage': storage,
     'perf': perf_points,
     'endpoints': endpoints,
 }

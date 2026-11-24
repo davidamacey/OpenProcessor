@@ -20,11 +20,8 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch, in_proposal_queue, proposal_ids_stand_in
+from curation.proposal_docs import in_proposal_queue, proposal_ids_stand_in
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
-
-
-ITEMS = 'items'
 
 
 @pytest.fixture
@@ -35,7 +32,9 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
     return reg
 
 
-def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def _client(
+    docs: dict[str, dict[str, Any]], registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import review_resolve, router as curation_router
 
@@ -49,23 +48,23 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
-    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
-    _serve_summary_from(fake, registry, monkeypatch)
+    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(docs))
+    _serve_summary_from(docs, registry, monkeypatch)
     return TestClient(app)
 
 
 def _serve_summary_from(
-    fake: QueryFakeOpenSearch, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+    docs: dict[str, dict[str, Any]], registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The summary's record reads (their statements: ``tests/db/test_raw_labels.py``) answered from the
-    fake's documents: the queue members, their proposed names and the queue's summary total."""
+    documents: the queue members, their proposed names and the queue's summary total."""
     from contextlib import asynccontextmanager
 
     from src.db.repos.raw_labels import ProposedName
     from src.routers.curation import review_proposals
     from src.services.curation import new_class_terms
 
-    queue = [d for d in fake.store[ITEMS].values() if in_proposal_queue(d)]
+    queue = [d for d in docs.values() if in_proposal_queue(d)]
 
     async def groups(_s: Any, _p: Any, _where: Any, *, size: int, samples: int) -> list[Any]:
         by_label: dict[str, list[str]] = {}
@@ -156,7 +155,7 @@ def test_summary_counts_the_queue_selection(
     """The queue's own members (and that no_answer and already-classed items stay out of it) are
     proved on PostgreSQL by ``tests/db/test_review_new_class_queue.py``; the summary reads
     the record's summary total and counts the same nine."""
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     assert summary['total_pending'] == 9
     assert summary['without_term'] == 1
@@ -167,7 +166,7 @@ def test_summary_counts_the_queue_selection(
 def test_term_count_equals_resolve_match(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     sidecar = {t['label']: t for t in summary['top_terms']}['sidecar']
     assert sidecar['count'] == 3
@@ -194,7 +193,7 @@ def test_resolve_selects_the_vlm_flagged_row_too(
         return ResolveOutcome(list(crop_ids), [])
 
     monkeypatch.setattr(review_resolve, 'resolve_items', resolve)
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     class_id = registry.load().classes[0].class_id
     r = client.post(
         '/curation/projects/default/review/new_class_proposals/resolve',
@@ -211,7 +210,7 @@ def test_configured_and_registry_rules_flag_terms(
 ) -> None:
     monkeypatch.setenv('OP_NEW_CLASS_GENERIC_TERMS', 'motorcycle, vehicle')
     monkeypatch.setenv('OP_NEW_CLASS_NON_OBJECT_TERMS', 'blur,empty_road')
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     body = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
 
     assert [t['label'] for t in body['top_terms']] == ['sidecar']
@@ -236,7 +235,7 @@ def test_no_configured_rule_flags_only_registry_matches(
 ) -> None:
     monkeypatch.delenv('OP_NEW_CLASS_GENERIC_TERMS', raising=False)
     monkeypatch.delenv('OP_NEW_CLASS_NON_OBJECT_TERMS', raising=False)
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
+    client = _client(_docs(), registry, monkeypatch)
     body = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     assert {t['label'] for t in body['flagged_terms']} == {'Cars', 'sedan'}
     assert body['term_rules']['generic_terms'] == []

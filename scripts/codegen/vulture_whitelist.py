@@ -136,29 +136,6 @@ _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_
 _.MetadataErrorDetail  # src/schemas/curation/library_metadata.py: frozen wire model of the metadata error body; no route raises it yet (audit 23 Nov), so it is listed rather than dropped from the frozen wire
 _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust crop-rect cases and the GPU crop encoder tests are checked against (tests/curation/test_crop_is_stored_box.py, tests/test_image_geometry.py); its production caller was the deleted parity harness (lane S9a)
 
-_.search_ocr_page  # src/clients/opensearch/ocr.py: its last caller, the old /search/ocr, now reads PostgreSQL (lane K1a, chapter 4); the OpenSearch client goes with lane K3a
-_.search_global  # src/clients/opensearch/search.py: same, the old /search/image and /search/text; entry removed by lane K3a
-_.search_people  # src/clients/opensearch/search.py: same, the old /search/object; entry removed by lane K3a
-_.search_vehicles  # src/clients/opensearch/search.py: same, the old /search/object; entry removed by lane K3a
-_.delete_image_everywhere  # src/services/image_admin.py: its last caller, the old DELETE /query/image, now erases through the erasure runner (lane K1a); the module goes with lane K3a
-_.fetch_image_data  # src/services/image_admin.py: same, the old GET /query/image; entry removed by lane K3a
-_.get_index_stats  # src/services/visual_search/lifecycle.py: its last caller, the old GET /query/stats, now reads PostgreSQL (lane K1a); entry removed by lane K3a
-_.inference  # src/services/visual_search/__init__.py, face_identity/__init__.py: the text encoder the removed search mixin used; entry removed by lane K3a
-_.get_all_embeddings  # src/clients/opensearch/clusters.py: its last caller, the FAISS ClusteringService, went with the old /clusters routes (lane K2, chapter 4); the OpenSearch client goes with lane K3a
-_.get_cluster_members  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
-_.get_cluster_stats  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
-_.get_unclustered_embeddings  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
-_.update_cluster_assignments  # src/clients/opensearch/clusters.py: same; entry removed by lane K3a
-_.search_faces  # src/clients/opensearch/search.py: its last caller, the old /faces/search, now reads PostgreSQL (lane K2); the OpenSearch client goes with lane K3a
-_.bulk_index_faces  # src/clients/opensearch/bulk.py: the global ingest's last caller left with the Python /ingest routes (lane K1b); the OpenSearch client is deleted by lane K3a (chapter 4); entry removed there
-_.bulk_ingest  # src/clients/opensearch/bulk.py: same as bulk_index_faces
-_.index_face  # src/clients/opensearch/bulk.py: same as bulk_index_faces
-_.ingest_image  # src/clients/opensearch/ingest.py: same as bulk_index_faces
-_.index_ocr_results  # src/clients/opensearch/ocr.py: same as bulk_index_faces
-_.claim_many_core  # src/services/near_duplicates/content_key.py: the global ingest's exact-content claim; its callers left with the Python /ingest routes (lane K1b); deleted by lane K3a with the core near-duplicate modules; entry removed there
-_.content_ref_of  # src/services/near_duplicates/content_key.py: same as claim_many_core
-_.find_candidates  # src/services/near_duplicates/core_candidates.py: same as claim_many_core
-_.resolve_holders  # src/services/near_duplicates/core_content.py: same as claim_many_core
 _.skip_unless_seeded  # scripts/dev/gate_pytest.py: loaded by path by the live conftests (tests/live/_gate.py, frontend/e2e/live/conftest.py); a gate helper, not imported
 _.skip_or_fail  # scripts/dev/gate_pytest.py: same, the tier-wide precondition of frontend/e2e/live/conftest.py
-_.get_visual_search_service  # src/core/dependencies.py: its last route caller left with the Python clusters and persons routes (lane K2); tests still override it; deleted by lane K3a with the search service; entry removed there
+_.is_trained  # src/services/curation/item_scores/uniqueness.py: set on a faiss index, which reads it so add() skips k-means

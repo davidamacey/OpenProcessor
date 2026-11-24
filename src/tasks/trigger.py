@@ -1,6 +1,6 @@
 """Tasks of the `trigger` family: the auto-label sweep (and, as each moves, the assist loop and the VLM batches).
 
-The OpenSearch client is injected here, never imported by ``src/tasks/runtime/`` (review R-2).
+Clients are injected here, never imported by ``src/tasks/runtime/`` (review R-2).
 """
 
 from __future__ import annotations

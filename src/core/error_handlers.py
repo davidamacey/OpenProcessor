@@ -19,10 +19,8 @@ from src.core.logging import get_logger, get_request_id
 if TYPE_CHECKING:
     from fastapi import Request
 
-    from src.clients.occ import OCCFinalConflictError
     from src.config.faces import FacesDisabledError
     from src.core.exceptions import EngineUnavailableError, RequestRejectedError
-    from src.domain.nested_limit import NestedLimitError
     from src.domain.wire_ids import WireIdError
     from src.utils.retry import RetryExhaustedError, TritonDeadlineError
     from src.utils.upstream_errors import UpstreamError
@@ -122,7 +120,7 @@ async def triton_deadline_response(request: Request, exc: TritonDeadlineError) -
 
 
 async def upstream_unavailable_response(request: Request, exc: UpstreamError) -> JSONResponse:
-    """A backing service (OpenSearch) failed -> 503 with the stable ``reason``,
+    """A backing service (the database or the engine) failed -> 503 with the stable ``reason``,
     not a bare 500 and never an empty success."""
     req_id = get_request_id()
     logger.warning(
@@ -168,44 +166,4 @@ async def faces_disabled_response(request: Request, exc: FacesDisabledError) -> 
     return JSONResponse(
         status_code=400,
         content={'detail': str(exc), 'error': 'faces_disabled', 'request_id': req_id},
-    )
-
-
-async def nested_limit_response(request: Request, exc: NestedLimitError) -> JSONResponse:
-    """A write the nested-document limit refused (OpenSearch k-NN issue 3623) -> 422 carrying the
-    limit, the item's numbers and the crop id. Registered ahead of the generic ``Exception``
-    handler, so no route turns it into a 404 or a 500."""
-    logger.warning(
-        'nested_limit_refused',
-        request_id=get_request_id(),
-        method=request.method,
-        path=request.url.path,
-        crop_id=exc.doc_id,
-        nested_docs=exc.nested_docs,
-    )
-    return JSONResponse(status_code=422, content={'detail': exc.detail()})
-
-
-async def occ_final_conflict_response(request: Request, exc: OCCFinalConflictError) -> JSONResponse:
-    """A human-write route re-raised an exhausted-retry OCC conflict -> 409, so the labeler can
-    tell "someone else edited this concurrently" from an opaque 500. Registered ahead of the
-    generic ``Exception`` handler."""
-    req_id = get_request_id()
-    logger.warning(
-        'occ_final_conflict',
-        request_id=req_id,
-        method=request.method,
-        path=request.url.path,
-        doc_id=exc.doc_id,
-        retries=exc.retries,
-    )
-    return JSONResponse(
-        status_code=409,
-        content={
-            'detail': 'concurrent write conflict; refresh and retry',
-            'doc_id': exc.doc_id,
-            'retries': exc.retries,
-            'request_id': req_id,
-        },
-        headers={'X-Request-ID': req_id},
     )

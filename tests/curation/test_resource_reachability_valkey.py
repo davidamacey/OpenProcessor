@@ -28,7 +28,7 @@ async def test_the_tick_probes_the_enabled_services_and_writes_one_key_for_90_se
 ) -> None:
     from src.services.periodic import resource_reachability
 
-    _cfg(monkeypatch, prometheus_port=0, dashboards_port=0)
+    _cfg(monkeypatch, prometheus_port=0)
     shared = FakeValkey()
     monkeypatch.setattr(rl, 'valkey_client', lambda: shared)
     seen: list[str] = []
@@ -72,7 +72,7 @@ async def test_a_missing_key_is_unknown_not_down(monkeypatch: pytest.MonkeyPatch
 
     links = rl.resource_links_from_config(await rl.read_reachability())
 
-    assert [link.reachable for link in links if link.kind == 'service'] == [None] * 4
+    assert [link.reachable for link in links if link.kind == 'service'] == [None] * 3
 
 
 @pytest.mark.asyncio
@@ -113,7 +113,7 @@ def test_the_tick_is_routed_to_the_periodic_queue() -> None:
 async def test_the_tick_in_gateway_mode_still_probes_enabled_services_only(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _cfg(monkeypatch, gateway_subpaths=True, prometheus_port=0, dashboards_port=0)
+    _cfg(monkeypatch, gateway_subpaths=True, prometheus_port=0)
     seen: list[str] = []
 
     async def fake_probe(url: str) -> bool:

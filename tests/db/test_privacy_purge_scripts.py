@@ -1,26 +1,22 @@
-"""The face and OCR purge scripts against a real PostgreSQL.
+"""The face and text purge scripts against a real PostgreSQL: what they print and what they refuse.
 
-Only OpenSearch is faked (the in-memory fakes of the offline purge tests). The audit row is
-written by the real ``record_purge`` through the real ``run_with_engine``, and read back as the
-superuser, so a purge that deleted data but wrote no row, or a wrong row, fails here.
+The removal itself is the runner's (``tests/erasure/test_erasure_purges.py``); here a dry run counts
+and changes nothing, a run without ``--yes`` refuses, a face purge refuses while faces are on, and no
+refusal writes an audit row.
 """
 
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
-from test_face_purge import FACES, SECRETS, FakeOpenSearch as FakeFaceSearch
-from test_ocr_purge import OCR, SECRET, FakeOpenSearch as FakeOcrSearch
 
-from scripts import purge_face_data, purge_ocr_data
+from scripts import purge_face_data, purge_text_data
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fixtures.postgres import PgDatabase
 
 pytestmark = pytest.mark.db
@@ -33,70 +29,34 @@ def conn(pg: PgDatabase):
         yield c
 
 
-def _rows(conn: psycopg.Connection) -> list[tuple[str, dict[str, Any]]]:
-    return conn.execute('SELECT kind, counts FROM privacy_purges ORDER BY id').fetchall()
+def _audit_rows(conn: psycopg.Connection) -> int:
+    row = conn.execute('SELECT count(*) FROM privacy_purges').fetchone()
+    assert row is not None
+    return int(row[0])
 
 
-def test_ocr_purge_deletes_and_writes_the_audit_row(
-    pg_env: PgDatabase, conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+def _counts_line(out: str) -> dict[str, int]:
+    return json.loads(out.strip().splitlines()[-1])
+
+
+def test_the_text_purge_counts_and_refuses_without_yes(
+    pg_env: PgDatabase, conn: psycopg.Connection, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake = FakeOcrSearch()
-    monkeypatch.setattr(purge_ocr_data, 'make_client', lambda: fake)
-    assert purge_ocr_data.main(['--yes']) == 0
-    assert [m[:2] for m in fake.mutations] == [
-        ('delete_by_query', OCR),
-        ('forcemerge', OCR),
-    ]
-    assert fake.docs[OCR] == []
-    assert _rows(conn) == [('ocr', {'lines': 4})]
-    assert SECRET not in json.dumps(_rows(conn))
+    assert purge_text_data.main(['--dry-run']) == 0
+    assert set(_counts_line(capsys.readouterr().out)) == {'lines'}
+    assert purge_text_data.main([]) == 2
+    assert _audit_rows(conn) == 0
 
 
-def test_ocr_dry_run_and_refusal_write_no_row(
-    pg_env: PgDatabase, conn: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    fake = FakeOcrSearch()
-    monkeypatch.setattr(purge_ocr_data, 'make_client', lambda: fake)
-    assert purge_ocr_data.main(['--dry-run']) == 0
-    assert purge_ocr_data.main([]) == 2
-    assert fake.mutations == []
-    assert _rows(conn) == []
-
-
-def test_face_purge_deletes_and_writes_the_audit_row(
+def test_the_face_purge_counts_and_refuses_without_yes_and_while_faces_are_on(
     pg_env: PgDatabase,
     conn: psycopg.Connection,
+    capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
-    index_dir = tmp_path / 'faiss'
-    index_dir.mkdir()
-    (index_dir / 'faces.index').write_bytes(b'x')
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
-    fake = FakeFaceSearch()
-    monkeypatch.setattr(purge_face_data, 'make_client', lambda: fake)
-    assert purge_face_data.main(['--yes', '--index-dir', str(index_dir)]) == 0
-    assert [m for m in fake.mutations if m[0] == 'indices.delete'] == [('indices.delete', FACES)]
-    assert not (index_dir / 'faces.index').exists()
-    ((kind, counts),) = _rows(conn)
-    assert kind == 'faces'
-    assert counts['face_docs'] == 5
-    assert counts['persons'] == 3
-    written = json.dumps(counts)
-    for secret in (*SECRETS, str(index_dir), 'f0'):
-        assert secret not in written
-
-
-def test_face_dry_run_writes_no_row(
-    pg_env: PgDatabase,
-    conn: psycopg.Connection,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    monkeypatch.chdir(tmp_path)
-    fake = FakeFaceSearch()
-    monkeypatch.setattr(purge_face_data, 'make_client', lambda: fake)
-    assert purge_face_data.main(['--dry-run', '--index-dir', str(tmp_path)]) == 0
-    assert fake.mutations == []
-    assert _rows(conn) == []
+    assert purge_face_data.main(['--dry-run']) == 0
+    assert set(_counts_line(capsys.readouterr().out)) == {'faces', 'persons', 'named_persons'}
+    assert purge_face_data.main([]) == 2
+    monkeypatch.setenv('OP_FACES_ENABLED', 'true')
+    assert purge_face_data.main(['--yes']) == 2
+    assert _audit_rows(conn) == 0

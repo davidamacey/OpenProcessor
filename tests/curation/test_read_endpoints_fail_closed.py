@@ -1,4 +1,4 @@
-"""Read endpoints fail closed: a database or search index outage is a 503, never an
+"""Read endpoints fail closed: a database outage is a 503, never an
 empty/zero answer that looks like real data.
 
 ``GET /ingest/region_drain`` used to answer ``total_unfinished: 0`` on an
@@ -6,7 +6,7 @@ outage — exactly the "worker has caught up" signal an ingest walker
 waits for. Same shape of bug on ``/ingest/status``, ``/classes`` (counts)
 and ``/stats/classes`` (registry join). Single-item reads tell a missing
 item (404) from an outage (503). These reads are served from the record, so the outage is the
-database's (the review list's sort coverage still reads the index).
+database's.
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -31,7 +30,7 @@ pytest_plugins = ['_records_world']
 CROP = '00000000000000000000000000000001'
 
 
-def _client(fake: Any, session: Any = None) -> TestClient:
+def _client(session: Any = None) -> TestClient:
     from src.core.db_session import install_database_error_handlers
     from src.routers.curation import router as curation_router
 
@@ -45,18 +44,6 @@ def _client(fake: Any, session: Any = None) -> TestClient:
 
         app.dependency_overrides[get_db] = session
     return TestClient(app)
-
-
-def _down() -> AsyncMock:
-    """The search index refusing: the review list's sort coverage still reads it."""
-    fake = AsyncMock()
-    boom = AsyncMock(
-        side_effect=OpenSearchConnectionError('N/A', 'connection refused', OSError('refused'))
-    )
-    fake.search = boom
-    fake.count = boom
-    fake.get = boom
-    return fake
 
 
 def _dead_database(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +68,7 @@ def _dead_database(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.mark.usefixtures('world')
 def test_outage_is_503(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
     _dead_database(monkeypatch)
-    r = _client(_down()).get(path)
+    r = _client().get(path)
     assert r.status_code == 503, (path, r.status_code, r.text)
 
 
@@ -105,7 +92,7 @@ def test_stats_classes_registry_failure_is_503(monkeypatch: pytest.MonkeyPatch) 
         'src.services.curation.stats_classes.read_class_counts',
         AsyncMock(return_value=ClassCounts()),
     )
-    client = _client(AsyncMock(), session=no_session)
+    client = _client(session=no_session)
     r = client.get('/curation/projects/default/stats/classes')
     assert r.status_code == 503, r.text
 
@@ -116,7 +103,4 @@ def test_missing_item_is_still_404() -> None:
     """The history is read from the item's claims, so an item that is not in the project is a 404
     of the record (pending the wave run: a database)."""
     missing = '00000000000000000000000000000001'
-    assert (
-        _client(AsyncMock()).get(f'/curation/projects/default/crops/{missing}/history').status_code
-        == 404
-    )
+    assert _client().get(f'/curation/projects/default/crops/{missing}/history').status_code == 404

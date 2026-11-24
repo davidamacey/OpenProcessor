@@ -1,10 +1,9 @@
 """Script / worker entry points: ``--project`` binds the whole process, and
-their OpenSearch clients carry the same project guard as the API's."""
+a project that is not active refuses to bind."""
 
 from __future__ import annotations
 
 import argparse
-import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
@@ -13,7 +12,7 @@ import pytest
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import ProjectNotBound, bind_process_project, current_project
 from src.config.projects import ProjectRecord, resources_for_new
-from src.services.projects import guard, guard_errors, registry as registry_mod, script_binding
+from src.services.projects import registry as registry_mod, script_binding
 
 
 # Binding is what is under test here.
@@ -52,20 +51,6 @@ class _StaticSource:
 
     def read_one(self, slug: str) -> ProjectRecord | None:
         return next((r for r in self.records if r.slug == slug), None)
-
-
-class _FakeInnerTransport:
-    """Records every call that got past the guard."""
-
-    def __init__(self) -> None:
-        self.passed: list[str] = []
-
-    async def perform_request(self, method: str, url: str, **_kwargs: Any) -> Any:
-        self.passed.append(f'{method} {url}')
-        return {'hits': {'hits': []}}
-
-    async def close(self) -> None:
-        return None
 
 
 _REAL_LOAD_REGISTRY = script_binding.load_registry
@@ -124,24 +109,6 @@ def test_unreadable_registry_refuses_to_bind(monkeypatch: pytest.MonkeyPatch) ->
         script_binding.bind_script_project('default')
     with pytest.raises(ProjectNotBound):
         current_project()
-
-
-def test_script_client_is_guarded(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No project owns a search index: a script bound to a project cannot name one."""
-    beta = _record('beta')
-    _serve(monkeypatch, [beta])
-    inner = _FakeInnerTransport()
-    client = guard.make_script_opensearch(['http://127.0.0.1:9'])
-    client.transport._inner = inner
-
-    async def _run() -> None:
-        await client.search(index='visual_search_global', body={})
-        bind_process_project(beta)
-        with pytest.raises(guard_errors.CrossProjectAccess):
-            await client.search(index='visual_search_global', body={})
-
-    asyncio.run(_run())
-    assert inner.passed == ['POST /visual_search_global/_search']
 
 
 def test_unknown_or_building_project_refuses(monkeypatch: pytest.MonkeyPatch) -> None:

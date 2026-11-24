@@ -37,8 +37,7 @@ src/clients/triton_client_manager.py	2	shutdown cleanup: a failing client close 
 src/clients/triton_pool_core.py	2	retry loop keeps the last error and re-raises it after the attempts; pool shutdown logs a failed client close and closes the rest
 src/routers/analyze.py	1	batch route boundary: a failed file becomes an entry in failures with its error text and the other files go on
 src/routers/curation/_models_vlm.py	2	status boundary: a failed VLM state refresh is logged and a failed probe is reported as unavailable with the error text
-src/routers/curation/global_status.py	1	health boundary: any OpenSearch probe failure leaves reachable false and returns the error text as detail
-src/routers/curation/health.py	3	health boundary: a Triton, VLM or OpenSearch probe failure leaves reachable false and returns the error text as detail
+src/routers/curation/health.py	2	health boundary: a Triton, VLM or OpenSearch probe failure leaves reachable false and returns the error text as detail
 src/routers/curation/pipeline_events.py	1	stats boundary: a failed stats query is cached for the TTL and sent as an error payload on the stream
 src/routers/detect.py	2	batch route boundary: a file that cannot be read or detected becomes a failed_images entry with its error text
 src/routers/embed.py	1	batch route boundary: a failed file becomes a status=error result with its error text

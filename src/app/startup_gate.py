@@ -10,8 +10,6 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-import httpx
-
 from src.clients import task_queue
 from src.db.schema_check import (
     Clock,
@@ -27,25 +25,11 @@ if TYPE_CHECKING:
 
     from src.config import Settings
 
-PROBE_TIMEOUT_S = 2.0
-
 
 def _queue_probe() -> None:
     """The task queue answers. ``ping()`` reports a dead broker as False and never raises."""
     if not task_queue.ping():
         raise ProbeFailed('broker did not answer')
-
-
-def _opensearch_probe(url: str) -> Callable[[], None]:
-    def probe() -> None:
-        try:
-            response = httpx.get(url, timeout=PROBE_TIMEOUT_S)
-        except httpx.HTTPError as exc:
-            raise ProbeFailed(type(exc).__name__) from exc
-        if response.status_code >= 500:
-            raise ProbeFailed(f'HTTP {response.status_code}')
-
-    return probe
 
 
 def _triton_probe(url: str) -> Callable[[], None]:
@@ -69,7 +53,6 @@ def startup_probes(settings: Settings) -> dict[str, Callable[[], None]]:
     return {
         'database': database_probe,
         'queue': _queue_probe,
-        'opensearch': _opensearch_probe(settings.opensearch_url),
         'triton': _triton_probe(settings.triton_url),
     }
 

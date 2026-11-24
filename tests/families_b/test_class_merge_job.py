@@ -367,7 +367,7 @@ async def test_the_registered_task_merges_an_empty_source_through_the_wrapper(
         f'/curation/projects/{slug}/classes/merge', json={'source_id': a, 'target_id': b}
     )
     job_id = reply.json()['id']
-    bind_worker_to(monkeypatch, app, None)
+    bind_worker_to(monkeypatch, app)
 
     outcome = await asyncio.to_thread(
         worker_app.tasks['op.families_b.class_merge'].apply, args=[job_id], task_id=job_id

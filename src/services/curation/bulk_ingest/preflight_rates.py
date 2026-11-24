@@ -15,7 +15,6 @@ from typing import Literal
 
 
 DECODE_SECTION = 'Decode once and the GPU decode (#217)'
-STORAGE_SECTION = 'Storage per image and per vector'
 BASELINE_SECTION = '0.5.0 baseline (set A, public COCO, 2,000 images)'
 
 
@@ -57,12 +56,6 @@ RATES: tuple[Rate, ...] = (
 EMBEDDINGS_PER_IMAGE = Measured(
     7.4, 'embeddings per image', BASELINE_SECTION, 'COCO, policy all (detector + PE encoder)'
 )
-OPENSEARCH_BYTES_PER_IMAGE = Measured(
-    65298,
-    'bytes per image',
-    STORAGE_SECTION,
-    'COCO, policy all, /ingest/batch, merged until the size repeats (images + items indexes)',
-)
 
 
 @dataclass(frozen=True)
@@ -73,7 +66,6 @@ class Estimate:
     duration_s_min: float
     duration_s_max: float
     vectors: float
-    opensearch_bytes: int
 
 
 def estimate(*, files: int, share_large: float | None) -> Estimate:
@@ -94,5 +86,4 @@ def estimate(*, files: int, share_large: float | None) -> Estimate:
         duration_s_min=low,
         duration_s_max=high,
         vectors=files * EMBEDDINGS_PER_IMAGE.value,
-        opensearch_bytes=round(files * OPENSEARCH_BYTES_PER_IMAGE.value),
     )

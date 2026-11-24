@@ -10,18 +10,16 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.domain.exclude_reasons import ExcludeReason
 from src.domain.item_geometry import NOT_AN_OBJECT
 from src.routers.curation import crops_exclude
 from src.services.curation.exclusion import ExclusionResult
 
 
-ITEMS = 'items'
 BASE = '/curation/projects/default'
 
 
-def _client(fake: Any) -> TestClient:
+def _client() -> TestClient:
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
@@ -37,7 +35,7 @@ def _client(fake: Any) -> TestClient:
 
 
 def test_reasons_are_served() -> None:
-    resp = _client(QueryFakeOpenSearch()).get(f'{BASE}/exclude_reasons')
+    resp = _client().get(f'{BASE}/exclude_reasons')
     assert resp.status_code == 200
     reasons = resp.json()['reasons']
     assert [r['id'] for r in reasons] == list(get_args(ExcludeReason))
@@ -46,7 +44,7 @@ def test_reasons_are_served() -> None:
 
 
 def test_left_out_of_training_is_served_with_its_confirm_sentence() -> None:
-    resp = _client(QueryFakeOpenSearch()).get(f'{BASE}/exclude_reasons')
+    resp = _client().get(f'{BASE}/exclude_reasons')
     by_id = {r['id']: r for r in resp.json()['reasons']}
     assert by_id['left_out_of_training']['label'] == 'Left out of the training set'
     assert (
@@ -73,8 +71,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
 
 
 def test_unknown_reason_is_refused(recorder: _Recorder) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: {'a': {'crop_id': 'a'}}})
-    resp = _client(fake).post(
+    resp = _client().post(
         f'{BASE}/crops/batch_exclude', json={'crop_ids': ['a'], 'reason': 'because'}
     )
     assert resp.status_code == 422
@@ -83,10 +80,7 @@ def test_unknown_reason_is_refused(recorder: _Recorder) -> None:
 
 @pytest.mark.parametrize('reason', get_args(ExcludeReason))
 def test_every_served_reason_is_accepted_and_recorded(reason: str, recorder: _Recorder) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: {'a': {'crop_id': 'a'}}})
-    resp = _client(fake).post(
-        f'{BASE}/crops/batch_exclude', json={'crop_ids': ['a'], 'reason': reason}
-    )
+    resp = _client().post(f'{BASE}/crops/batch_exclude', json={'crop_ids': ['a'], 'reason': reason})
     assert resp.status_code == 200, resp.text
     assert resp.json() == {'excluded': 1, 'updated_ids': ['a'], 'errors': 0, 'op_id': 'op-1'}
     assert recorder.calls == [(['a'], reason)]

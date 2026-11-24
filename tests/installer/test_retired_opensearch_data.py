@@ -1,14 +1,16 @@
-"""OP_OPENSEARCH_DATA is gone (OP_DATA_DIR replaced it). A .env that still sets it must stop the
-installer and the CLI: otherwise OpenSearch would start on the empty named volume while the real
-index sits at the old host path."""
+"""The search service variables are retired: a .env that still sets one stops the installer and the CLI.
+
+Chapter 4 stage 3: the product runs no search service, so a leftover value would look like a working
+setting that does nothing (``OP_OPENSEARCH_DATA`` also named a data directory that is no longer read).
+"""
 
 from __future__ import annotations
 
 import subprocess
 from typing import TYPE_CHECKING
 
+import pytest
 from _setup_dry_run_helpers import configure, dry
-from installer_harness import REPO_ROOT
 
 
 if TYPE_CHECKING:
@@ -16,13 +18,25 @@ if TYPE_CHECKING:
 
     from installer_harness import Shimmed
 
+RETIRED = (
+    'OP_OPENSEARCH_DATA',
+    'OPENSEARCH_URL',
+    'OPENSEARCH_INDEX',
+    'OPENSEARCH_TIMEOUT',
+    'OPENSEARCH_HEAP',
+    'OPENSEARCH_PORT',
+    'OPENSEARCH_IMAGE',
+    'OPENSEARCH_DASHBOARDS_PORT',
+    'OPENSEARCH_DASHBOARDS_IMAGE',
+)
 
-def _install(shimmed: Shimmed, value: str | None) -> Path:
+
+def _install(shimmed: Shimmed, name: str | None) -> Path:
     assert configure(shimmed).returncode == 0
     inst = (shimmed.root / 'inst').resolve()
-    if value is not None:
+    if name is not None:
         with (inst / '.env').open('a') as fh:
-            fh.write(f'OP_OPENSEARCH_DATA={value}\n')
+            fh.write(f'{name}=/srv/opensearch-data\n')
     return inst
 
 
@@ -39,44 +53,21 @@ def _cli(shimmed: Shimmed, inst: Path) -> subprocess.CompletedProcess:
     )
 
 
-def test_a_host_path_value_is_refused_with_the_op_data_dir_steps(shimmed: Shimmed) -> None:
-    inst = _install(shimmed, '/srv/opensearch-data')
-    done = _cli(shimmed, inst)
+@pytest.mark.parametrize('name', RETIRED)
+def test_the_cli_refuses_a_retired_search_variable(shimmed: Shimmed, name: str) -> None:
+    done = _cli(shimmed, _install(shimmed, name))
     assert done.returncode == 2, done.stderr
-    assert 'OP_OPENSEARCH_DATA=/srv/opensearch-data' in done.stderr
-    assert 'empty' in done.stderr
-    assert 'OP_DATA_DIR' in done.stderr
-    assert '<dir>/opensearch' in done.stderr
+    assert f'{name} was removed' in done.stderr
 
 
-def test_a_volume_name_value_is_refused_with_the_volume_steps(shimmed: Shimmed) -> None:
-    inst = _install(shimmed, 'my_search_volume')
-    done = _cli(shimmed, inst)
-    assert done.returncode == 2, done.stderr
-    assert 'OP_OPENSEARCH_DATA=my_search_volume' in done.stderr
-    assert 'docker-compose.local.yml' in done.stderr
-
-
-def test_the_installer_refuses_it_too(shimmed: Shimmed) -> None:
-    _install(shimmed, '/srv/opensearch-data')
+@pytest.mark.parametrize('name', RETIRED)
+def test_the_installer_refuses_it_too(shimmed: Shimmed, name: str) -> None:
+    _install(shimmed, name)
     done = dry(shimmed)
     assert done.returncode == 2, done.stderr
-    assert 'OP_OPENSEARCH_DATA' in done.stderr
+    assert f'{name} was removed' in done.stderr
 
 
 def test_without_the_key_nothing_is_refused(shimmed: Shimmed) -> None:
     inst = _install(shimmed, None)
-    assert 'OP_OPENSEARCH_DATA' not in _cli(shimmed, inst).stderr
-
-
-def test_the_compose_file_no_longer_reads_it() -> None:
-    assert 'OP_OPENSEARCH_DATA' not in (REPO_ROOT / 'docker-compose.yml').read_text()
-
-
-def test_old_host_path_full_and_named_volume_empty_is_stopped_by_the_retired_key_refusal(
-    shimmed: Shimmed,
-) -> None:
-    """The data-dir volume check looks at named volumes with data; this case has an empty volume
-    and a full host path, so the refusal on the retired key is the protection."""
-    inst = _install(shimmed, '/srv/opensearch-data')
-    assert _cli(shimmed, inst).returncode == 2
+    assert 'was removed' not in _cli(shimmed, inst).stderr

@@ -1,5 +1,4 @@
-"""Candidate edges: exact kNN for a full build, the record's kNN by key for an incremental one,
-OpenSearch kNN for the core global index.
+"""Candidate edges: exact kNN for a full build, the record's kNN by key for an incremental one.
 
 Every edge carries the exact cosine of two unit-norm vectors, computed here from the vectors
 themselves, so a stored edge never depends on how an index scores (``cosinesimil`` and
@@ -8,8 +7,7 @@ themselves, so a stored edge never depends on how an index scores (``cosinesimil
 cosine from the distance the statement computed (``1 - <=>`` on the stored vectors).
 
 Docs: FAISS ``IndexFlatIP`` and ``Index.search``
-(https://github.com/facebookresearch/faiss/wiki/Getting-started); OpenSearch k-NN query
-(https://docs.opensearch.org/docs/latest/vector-search/vector-search-techniques/knn-core-concepts/).
+(https://github.com/facebookresearch/faiss/wiki/Getting-started).
 The GPU build uses the same index through ``faiss.index_cpu_to_gpu`` when the faiss build has it;
 the result is the same exact search either way.
 """
@@ -25,15 +23,12 @@ from src.domain.similarity import clamp_cosine
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
-    from opensearchpy import AsyncOpenSearch
+    from collections.abc import Sequence
 
     from src.db.repos.vector_search import Neighbour
 
 # Rows searched per FAISS call: bounds the (batch x n) score block in memory.
 SEARCH_BATCH = 4096
-KNN_BATCH = 64
 
 
 def unit_rows(vectors: Sequence[Sequence[float]] | np.ndarray) -> np.ndarray:
@@ -91,44 +86,4 @@ def neighbour_edges(
         cosine = clamp_cosine(1.0 - n.distance)
         if cosine >= min_cosine and n.key != n.other_key:
             found[order_pair(n.key, n.other_key)] = cosine
-    return sorted((a, b, s) for (a, b), s in found.items())
-
-
-async def knn_edges(
-    client: AsyncOpenSearch,
-    *,
-    index: str,
-    field: str,
-    members: Mapping[str, np.ndarray],
-    k: int,
-    min_cosine: float,
-) -> list[tuple[str, str, float]]:
-    """Edges from each member to its ``k`` nearest neighbours in an OpenSearch index (the core
-    global index), named by image id.
-
-    One ``_msearch`` per ``KNN_BATCH`` members. The hit's vector is read back and the cosine
-    computed locally.
-    """
-    found: dict[tuple[str, str], float] = {}
-    ids = sorted(members)
-    for start in range(0, len(ids), KNN_BATCH):
-        batch = ids[start : start + KNN_BATCH]
-        body: list[dict[str, Any]] = []
-        for member in batch:
-            body.append({'index': index})
-            knn: dict[str, Any] = {'vector': members[member].tolist(), 'k': k + 1}
-            body.append({'size': k + 1, '_source': [field], 'query': {'knn': {field: knn}}})
-        responses = (await client.msearch(body=body)).get('responses') or []
-        for member, response in zip(batch, responses, strict=True):
-            if response.get('error'):
-                msg = f'near-duplicate kNN failed for {member}: {response["error"]}'
-                raise RuntimeError(msg)
-            for hit in response['hits']['hits']:
-                other_vector = (hit.get('_source') or {}).get(field)
-                other = str(hit['_id'])
-                if other_vector is None or other == member:
-                    continue
-                cosine = clamp_cosine(unit_rows([other_vector])[0] @ members[member])
-                if cosine >= min_cosine:
-                    found[(member, other) if member < other else (other, member)] = cosine
     return sorted((a, b, s) for (a, b), s in found.items())

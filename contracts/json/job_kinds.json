@@ -13,7 +13,6 @@
     "LIBRARY_SOURCE_SCAN": 32,
     "LIBRARY_TRASH_EXPIRE": 30,
     "MIGRATE": 2,
-    "NEAR_DUP_CORE": 20,
     "NEAR_DUP_RESCORE": 17,
     "OPEN_VOCAB_SWEEP": 11,
     "PROJECT_SIZE_RECONCILE": 21,
@@ -833,24 +832,6 @@
       "slice_s": null,
       "soft_limit_s": 14400,
       "task_name": "op.export.model_export"
-    },
-    {
-      "auto_resume": true,
-      "exclusive_group": "near_dup_core",
-      "exclusive_scope": "",
-      "gpu_affinity": "none",
-      "hard_limit_s": 11700,
-      "maintenance": false,
-      "max_attempts": 3,
-      "max_queue_wait_s": 3600,
-      "name": "near_dup_core_group",
-      "pausable": false,
-      "project_scope": "deployment",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": null,
-      "soft_limit_s": 10800,
-      "task_name": "op.near_dup_core.group"
     },
     {
       "auto_resume": false,

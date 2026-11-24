@@ -144,16 +144,11 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(health, 'vlm_status', _down)
     monkeypatch.setattr(global_status, 'vlm_status', _down)
 
-    async def _no_opensearch() -> dict[str, Any]:
-        return {'reachable': False, 'detail': 'disabled in test'}
+    async def _database_up() -> bool:
+        return True
 
-    monkeypatch.setattr(global_status, '_opensearch_reachable', _no_opensearch)
-
-    class _NoOpenSearch:
-        class indices:  # noqa: N801 - mirrors the client attribute
-            @staticmethod
-            async def exists(**_k: Any) -> bool:
-                raise ConnectionError('disabled in test')
+    monkeypatch.setattr(health, 'database_reachable', _database_up)
+    monkeypatch.setattr(global_status, 'database_reachable', _database_up)
 
     from src.services.projects import registry as registry_mod
 
@@ -190,7 +185,6 @@ def test_global_health_is_deployment_only(client: TestClient) -> None:
     assert set(body) == {
         'status',
         'triton',
-        'opensearch',
         'vlm',
         'mlflow_public_url',
         'version',
@@ -202,7 +196,7 @@ def test_global_health_is_deployment_only(client: TestClient) -> None:
 def test_scoped_health_carries_the_bound_project(client: TestClient) -> None:
     body = client.get(f'{API}/projects/default/health').json()
     assert body['project'] == 'default'
-    assert {'region_profile', 'registry', 'opensearch'} <= set(body)
+    assert {'region_profile', 'registry'} <= set(body)
 
 
 def test_unknown_or_reserved_slug_is_404_not_a_scoped_route(client: TestClient) -> None:

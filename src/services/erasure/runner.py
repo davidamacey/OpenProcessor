@@ -59,7 +59,7 @@ if TYPE_CHECKING:
 
 CHUNK = 1_000
 ACTOR = 'erasure_runner'
-_REASON = 'the erasure runner deletes a subject and, later, its copies in other projects'
+REASON = 'the erasure runner deletes a subject and, later, its copies in other projects'
 PHOTO_COUNTS = ('photos', 'items', 'faces', 'files', 'videos', 'tracks', 'track_points')
 PERSON_COUNTS = ('persons', 'faces', 'faces_unassigned', 'files', 'operations', 'smart_albums')
 RENDER_SWEEP = 'library_render_sweep'
@@ -111,8 +111,8 @@ class ErasureResult:
     n_track_points: int = 0
 
 
-async def _project(project_id: uuid.UUID) -> ProjectRow:
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+async def project_of(project_id: uuid.UUID) -> ProjectRow:
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         row = await get_by_id(session, project_id)
     if row is None:
         msg = f'project {project_id} does not exist'
@@ -120,10 +120,10 @@ async def _project(project_id: uuid.UUID) -> ProjectRow:
     return row
 
 
-async def _open(
+async def open_row(
     job_id: uuid.UUID, project_id: uuid.UUID, subject_kind: str, **subject: Any
 ) -> repo.JobRow:
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         return await repo.open_job(session, job_id, project_id, subject_kind, **subject)
 
 
@@ -202,7 +202,7 @@ async def _photo_chunk(
     after_lock: copies.LockedStep | None = None,
 ) -> tuple[repo.JobRow, bool]:
     """One chunk in one transaction; the row with its new numbers, and whether to go on."""
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         await repo.set_guard(session, row.id)
         keys, more = await _chunk_keys(session, project.id, subject)
         kept_n = 0
@@ -229,15 +229,13 @@ async def _photo_chunk(
     return repo.JobRow(row.id, row.project_id, row.state, counts, pending), more
 
 
-async def _finish(
-    job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PHOTO_COUNTS
-) -> None:
+async def finish(job_id: uuid.UUID, purge_kind: str, names: tuple[str, ...] = PHOTO_COUNTS) -> None:
     """The job's last transaction: the counts-only audit row of the rows it closes, then those rows
     to ``done`` (an earlier pass of the job is already ``done`` and audited)."""
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         rows = await repo.job_rows(session, job_id)
         closing = [r for r in rows if r.state == repo.RUNNING]
-        totals = _sum(closing, names)
+        totals = sum_rows(closing, names)
         if n_kept := sum(int(r.counts.get('kept', 0)) for r in closing):
             totals['kept'] = n_kept
         await privacy_purges.record(
@@ -246,15 +244,15 @@ async def _finish(
         await repo.finish_job(session, job_id)
 
 
-def _sum(rows: list[repo.JobRow], names: tuple[str, ...] = PHOTO_COUNTS) -> dict[str, int]:
+def sum_rows(rows: list[repo.JobRow], names: tuple[str, ...] = PHOTO_COUNTS) -> dict[str, int]:
     return {name: sum(int(r.counts.get(name, 0)) for r in rows) for name in names}
 
 
 async def _result(job_id: uuid.UUID) -> ErasureResult:
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         rows = await repo.job_rows(session, job_id)
         answer = await kept.kept_of_rows(session, rows)
-    return _answer(_sum(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer)
+    return _answer(sum_rows(rows, (*PHOTO_COUNTS, *PERSON_COUNTS)), answer)
 
 
 async def photos_erased(job_id: uuid.UUID) -> int:
@@ -313,9 +311,9 @@ async def erase_photos(
 
     ``reach_copies`` is true only for a library: after each chunk its photos' copies in other projects
     are erased (``copies.erase_copies``), except those a trained model saw."""
-    project = await _project(project_id)
+    project = await project_of(project_id)
     keys = list(subject.keys) if isinstance(subject, PhotoKeys) else None
-    row = await _open(job_id, project_id, 'photo', photo_keys=keys)
+    row = await open_row(job_id, project_id, 'photo', photo_keys=keys)
     if row.state == repo.RUNNING:
         if reach_copies:
             await copies.finish_pending(job_id, project_id, _erase_copy_chunk)
@@ -326,30 +324,33 @@ async def erase_photos(
         while more:
             row, more = await _photo_chunk(project, row, subject)
             row = await _settle(job_id, project, row, reach_copies=reach_copies)
-        await _finish(job_id, 'photos')
+        await finish(job_id, 'photos')
         await sweep_renders(project_id, job_id)
         if isinstance(subject, TrashedBefore) and reach_copies:
             await media.start_cache_reap(job_id)
     return await _result(job_id)
 
 
-def _added(counts: Mapping[str, int], **moves: int) -> dict[str, int]:
+def added(counts: Mapping[str, int], **moves: int) -> dict[str, int]:
     out = dict(counts)
     for name, n in moves.items():
         out[name] = int(out.get(name, 0)) + n
     return out
 
 
-async def _take_faces(
+async def take_faces(
     session: AsyncSession,
     project: ProjectRow,
     faces: list[repo.PersonFace],
     person_keys: list[int],
     *,
     keep_faces: bool,
+    every_operation: bool = False,
 ) -> tuple[dict[str, int], list[str]]:
     """Erase the locked faces that are the person's (with ``keep_faces``, none) and detach the
-    others, which the ``face_state`` writer refolds; the numbers moved and the file entries."""
+    others, which the ``face_state`` writer refolds; the numbers moved and the file entries.
+    ``every_operation`` (the purge of every face) also deletes the person operations of every
+    deleted claim, not only those that name ``person_keys``."""
     erased = [] if keep_faces else [f for f in faces if f.erased_with_the_person]
     detached = [f for f in faces if f not in erased]
     operations = 0
@@ -364,7 +365,9 @@ async def _take_faces(
                 if target == 'face'
             ],
         )
-        operations = await repo.delete_faces(session, project.id, erased, person_keys)
+        operations = await repo.delete_faces(
+            session, project.id, erased, person_keys, every_operation=every_operation
+        )
     if detached:
         operations += await repo.detach_faces(session, project.id, detached, person_keys)
         await store_face_states(session, project.id, [f.face_key for f in detached])
@@ -372,7 +375,7 @@ async def _take_faces(
     return moved, files.face_entries((f.image_id, f.bbox) for f in erased)
 
 
-async def _delete_person_rows(
+async def delete_person_rows(
     session: AsyncSession, project: ProjectRow, person_keys: list[int]
 ) -> dict[str, int]:
     """The set's own rows, once no face names it: its operations, the smart-album clauses that name
@@ -400,7 +403,7 @@ async def _person_chunk(
     and leaves the set alone), the entities ``FOR UPDATE`` (rank 4: a writer that would name them
     waits on its foreign-key check until this commit, then finds them gone), then the faces (rank
     7). So no face can join the set between the last read and the delete."""
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         await repo.set_guard(session, row.id)
         await repo.lock_people(session, project.lock_key)
         locked = await repo.lock_entities_for_erase(session, project.id, person_keys)
@@ -411,11 +414,11 @@ async def _person_chunk(
             msg = f'erasure job row {row.id}: the faces of the person set did not leave it'
             raise RuntimeError(msg)
         seen.update(f.face_key for f in faces)
-        moved, entries = await _take_faces(session, project, faces, locked, keep_faces=keep_faces)
-        counts = _added(row.counts, **moved)
+        moved, entries = await take_faces(session, project, faces, locked, keep_faces=keep_faces)
+        counts = added(row.counts, **moved)
         more = await repo.set_has_faces(session, project.id, locked)
         if not more:
-            counts = _added(counts, **await _delete_person_rows(session, project, locked))
+            counts = added(counts, **await delete_person_rows(session, project, locked))
         await repo.finish_chunk(session, project.id, row.id, counts, entries)
     pending = (*row.pending_files, *entries)
     return repo.JobRow(row.id, row.project_id, row.state, counts, pending), more
@@ -430,10 +433,10 @@ async def erase_person(
 
     The job's ``running`` row (committed first) is the mark the people service reads: it assigns no
     face to a person under a forget."""
-    project = await _project(project_id)
-    row = await _open(job_id, project_id, 'person', entity_key=person_entity_key)
+    project = await project_of(project_id)
+    row = await open_row(job_id, project_id, 'person', entity_key=person_entity_key)
     if row.state == repo.RUNNING:
-        async with async_session_factory()() as session, deployment_tx(session, _REASON):
+        async with async_session_factory()() as session, deployment_tx(session, REASON):
             person_keys = await repo.person_set(session, project_id, person_entity_key)
         row = await files.remove_pending(project, row)
         seen: set[int] = set()
@@ -443,7 +446,7 @@ async def erase_person(
                 project, row, person_keys, keep_faces=keep_faces, seen=seen
             )
             row = await files.remove_pending(project, row)
-        await _finish(job_id, 'person', PERSON_COUNTS)
+        await finish(job_id, 'person', PERSON_COUNTS)
     return await _result(job_id)
 
 
@@ -452,12 +455,12 @@ async def _text_chunk(
 ) -> tuple[repo.JobRow, int]:
     """One chunk of a listed table in one transaction, in the guard of the project's row; the row
     with the deleted rows added under the table's name, and their number."""
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         await repo.set_guard(session, row.id)
         n = await repo.delete_text_chunk(session, project_id, entry.table, entry.column, CHUNK)
         if not n:
             return row, 0
-        counts = _added(row.counts, **{entry.table: n})
+        counts = added(row.counts, **{entry.table: n})
         await repo.finish_chunk(session, project_id, row.id, counts, [])
     return repo.JobRow(row.id, row.project_id, row.state, counts, row.pending_files), n
 
@@ -466,14 +469,14 @@ async def erase_identity_text(job_id: uuid.UUID, project_id: uuid.UUID) -> Erasu
     """Purge the project's plate and identity text: every row of the tables listed in
     ``catalogue.IDENTITY_TEXT_TABLES``, in chunks, then one counts-only audit row of kind
     ``identity_text`` (a table name and its number per entry). Resumable from the job's row."""
-    row = await _open(job_id, project_id, 'identity_text')
+    row = await open_row(job_id, project_id, 'identity_text')
     entries = catalogue.IDENTITY_TEXT_TABLES
     if row.state == repo.RUNNING:
         for entry in entries:
             n = 1
             while n:
                 row, n = await _text_chunk(project_id, row, entry)
-        await _finish(job_id, 'identity_text', tuple(e.table for e in entries))
+        await finish(job_id, 'identity_text', tuple(e.table for e in entries))
     return await _result(job_id)
 
 
@@ -511,6 +514,8 @@ TRASH = 'trash'
 PHOTO = 'photo'
 PERSON = 'person'
 IDENTITY_TEXT = 'identity_text'
+FACES_ALL = 'faces_all'
+TEXT_ALL = 'text_all'
 
 
 class ErasureParamsError(ValueError):
@@ -563,7 +568,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
         raise ErasureParamsError(msg)
     subject = ctx.params.get('subject')
     if subject == TRASH:
-        project = await _project(ctx.project_id)
+        project = await project_of(ctx.project_id)
         result = await erase_photos(
             ctx.job_id,
             ctx.project_id,
@@ -572,7 +577,7 @@ async def run(ctx: JobContext) -> dict[str, Any]:
         )
         return job_result(result)
     if subject == PHOTO:
-        project = await _project(ctx.project_id)
+        project = await project_of(ctx.project_id)
         result = await erase_photos(
             ctx.job_id,
             ctx.project_id,
@@ -580,6 +585,11 @@ async def run(ctx: JobContext) -> dict[str, Any]:
             reach_copies=project.kind == LIBRARY,
         )
         return job_result(result)
+    if subject in (FACES_ALL, TEXT_ALL):
+        from src.services.erasure import purges
+
+        erase = purges.erase_all_faces if subject == FACES_ALL else purges.erase_all_text
+        return await erase(ctx.job_id, ctx.project_id)
     if subject == IDENTITY_TEXT:
         return job_result(await erase_identity_text(ctx.job_id, ctx.project_id))
     if subject == PERSON:
@@ -601,7 +611,7 @@ async def _person_key(job_id: uuid.UUID, project_id: uuid.UUID, person_entity_id
     except ValueError:
         msg = f'library_erasure: person_entity_id is not an id ({person_entity_id!r})'
         raise ErasureParamsError(msg) from None
-    async with async_session_factory()() as session, deployment_tx(session, _REASON):
+    async with async_session_factory()() as session, deployment_tx(session, REASON):
         resumed = await repo.job_entity_key(session, job_id, project_id)
         if resumed is not None:
             return resumed

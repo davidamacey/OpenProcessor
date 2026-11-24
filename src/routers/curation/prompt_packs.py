@@ -467,7 +467,7 @@ async def clone_prompt_pack(name: str, body: PromptPackCloneRequest) -> PromptPa
             cloned_from=cloned_from,
         )
     except RevisionConflictError as exc:
-        # M-5 fix: a name that exists in OpenSearch but wasn't yet visible
+        # M-5 fix: a name that is committed but wasn't yet visible
         # to this process's `all_known_names()` snapshot (a stale/cold
         # target store) must still 409, not bubble up as a bare 500.
         raise api_error(409, 'name_conflict', f'{body.new_name!r} is already taken') from exc

@@ -8,7 +8,7 @@ seconds per stage plus the 202 latency and the total from POST to ``active``.
 
     .venv/bin/python scripts/bench/project_create_stages.py --api http://127.0.0.1:4603 --runs 10
 
-The coordinator posts the table to #439. It needs the stack (API, a ``jobs`` worker, OpenSearch,
+The coordinator posts the table to #439. It needs the stack (API, a ``jobs`` worker,
 Postgres) and nothing else; no GPU.
 """
 

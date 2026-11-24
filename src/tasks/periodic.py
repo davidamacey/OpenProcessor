@@ -75,12 +75,6 @@ def near_dup_full_build_tick() -> None:
     run_periodic('near_dup_full_build', near_dup_ticks.full_build_tick())
 
 
-@app.task(name='op.periodic.near_dup_core_group', **_TICK)
-def near_dup_core_group_tick() -> None:
-    """Start the core near-duplicate grouping job when core ingest left pending rows."""
-    run_periodic('near_dup_core_group', near_dup_ticks.core_group_tick())
-
-
 @app.task(name='op.periodic.serving_inventory', **_TICK)
 def serving_inventory_tick() -> None:
     """Record what each Triton server of the active serving profile reports."""

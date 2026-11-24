@@ -41,7 +41,6 @@ _STDLIB_AND_LOCAL = frozenset(sys.stdlib_module_names) | {'src'}
 _IMPORT_TO_DIST = {
     'cv2': 'opencv-python',
     'PIL': 'Pillow',
-    'opensearchpy': 'opensearch-py',
     'yaml': 'pyyaml',
     'sklearn': 'scikit-learn',
     'google': 'protobuf',

@@ -84,19 +84,6 @@ class Settings(BaseSettings):
     triton_grpc_timeout: float = Field(default=30.0, description='gRPC timeout in seconds')
 
     # ==========================================================================
-    # OpenSearch Configuration
-    # ==========================================================================
-    opensearch_url: str = Field(
-        default='http://opensearch:9200', description='OpenSearch endpoint URL'
-    )
-
-    opensearch_index: str = Field(
-        default='visual_search', description='OpenSearch index name for visual search'
-    )
-
-    opensearch_timeout: int = Field(default=30, description='OpenSearch timeout in seconds')
-
-    # ==========================================================================
     # Performance Configuration
     # ==========================================================================
     max_file_size_mb: int = Field(default=50, description='Maximum upload file size in MB')

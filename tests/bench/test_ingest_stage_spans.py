@@ -40,14 +40,11 @@ def test_stage_list_names_the_formerly_untimed_work() -> None:
     from src.utils.stage_timing import STAGES
 
     assert {
-        'hash',
         'persist',
         'letterbox',
         'triton_request',
         'whole_frame_preprocess',
         'blur',
-        'doc_build',
-        'bulk_serialize',
     } <= set(STAGES)
     assert 'resize' not in STAGES
 
@@ -60,27 +57,6 @@ def test_letterbox_is_timed_and_unchanged() -> None:
     assert chw.shape == (1, 3, 64, 64)
     assert (scale, pad) == (0.32, (0.0, 16.0))
     assert _count('letterbox') - before == 1
-
-
-def test_file_hash_is_timed() -> None:
-    from src.services.near_duplicates.content_key import content_ref_of
-
-    data = _jpeg()
-    before, nbytes = _count('hash'), _bytes('hash')
-    assert content_ref_of(data) == content_ref_of(data)
-    assert _count('hash') - before == 2
-    assert _bytes('hash') - nbytes == 2 * len(data)
-
-
-def test_opensearch_serializer_is_timed_and_encodes_like_the_stock_one() -> None:
-    from opensearchpy.serializer import JSONSerializer
-
-    from src.clients.opensearch.serializer import OrjsonSerializer
-
-    doc = {'a': [1.5, 2.0], 'b': 'text', 'c': None}
-    before = _count('bulk_serialize')
-    assert OrjsonSerializer().dumps(doc) == JSONSerializer().dumps(doc)
-    assert _count('bulk_serialize') - before == 1
 
 
 @pytest.fixture

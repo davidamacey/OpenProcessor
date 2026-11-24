@@ -101,11 +101,11 @@ def _remove(
 
     async def scenario() -> None:
         async with asyncio.timeout(TIMEOUT_S):
-            row = await runner._open(job, project, 'photo')
+            row = await runner.open_row(job, project, 'photo')
             async with async_session_factory()() as session, deployment_tx(session, 'test'):
                 await repo.finish_chunk(session, project, row.id, {}, [f'original:{key}'])
             row = repo.JobRow(row.id, project, row.state, {}, (f'original:{key}',))
-            await files.remove_pending(await runner._project(project), row)
+            await files.remove_pending(await runner.project_of(project), row)
 
     asyncio.run(scenario())
 
@@ -251,11 +251,11 @@ async def _erase_files(pg: Any, project: uuid.UUID, key: str, store: FileStore) 
     from src.db.repos import erasure as repo
     from src.db.session import async_session_factory, deployment_tx
 
-    row = await runner._open(_job(pg, project), project, 'photo')
+    row = await runner.open_row(_job(pg, project), project, 'photo')
     async with async_session_factory()() as session, deployment_tx(session, 'test'):
         await repo.finish_chunk(session, project, row.id, {}, [f'original:{key}'])
     row = repo.JobRow(row.id, project, row.state, {}, (f'original:{key}',))
-    await files.remove_pending(await runner._project(project), row)
+    await files.remove_pending(await runner.project_of(project), row)
 
 
 def _front(monkeypatch: pytest.MonkeyPatch, store: FileStore) -> None:

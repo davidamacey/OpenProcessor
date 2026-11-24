@@ -13,12 +13,10 @@ import pytest
 from _embedding_registry_fake import default_space
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensearchpy.exceptions import NotFoundError
 
 from src.config.project_context import project_api_base
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
-from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation import _common
 from src.routers.curation._item_models import ItemDoc
 from src.schemas.curation.search_target import SearchTarget
@@ -29,78 +27,6 @@ from tests.curation.test_wire_record import _record, _state
 
 
 ITEM_WIRE_KEYS = frozenset(ItemDoc.model_fields)
-
-
-def _region_values() -> dict[str, Any]:
-    """A distinct, JSON-safe value per region wire key."""
-    return {
-        key: ['det:miss', 'seg:hit', 'seg:vlm_verify_ok']
-        if key == 'region_detector_chain'
-        else f'v-{key}'
-        for key in REGION_WIRE_KEYS
-    }
-
-
-def _stored_doc() -> dict[str, Any]:
-    doc: dict[str, Any] = {
-        'crop_id': 'crop-1',
-        'image_id': 'img-1',
-        'image_path': '/data/img-1.jpg',
-        'bbox_norm': [0.0, 0.0, 0.5, 0.5],
-        'class_id': 3,
-        'class_name': 'thing',
-        'class_source': 'vlm',
-        'confidence': 0.42,
-        'label_source': 'vlm',
-        'class_validated': False,
-        'vlm_confidence': 'medium',
-        'vlm_proposed_class': 'thing',
-        'cluster_id': 7,
-        'probe_pred_class': 'sedan',
-        'probe_disagreement': True,
-        'probe_pred_confidence': 0.9,
-        'mistakenness_score': 0.9,
-        'mistakenness_method': 'm',
-        'updated_at': '2026-09-23T00:00:00+00:00',
-        'pe_embedding': [0.0] * 4,
-        'region_box_embeddings': [{'box_id': 'b1', 'embedding': [0.0] * 4}],
-    }
-    box = RegionBox(box_id='b1', bbox_norm=(0.1, 0.2, 0.3, 0.4), state='accepted')
-    doc.update(boxes_write_fields([box]))
-    # The item-level region values last: a distinct value per attribute,
-    # whatever the box write derived.
-    doc.update(_region_values())
-    return doc
-
-
-class _FakeItemsOS:
-    """Serves one document to every read path the item endpoints use."""
-
-    def __init__(self, doc: dict[str, Any], boxes_key: str = 'region_boxes') -> None:
-        self.doc = doc
-        self.boxes_key = boxes_key
-
-    def _hit(self) -> dict[str, Any]:
-        return {
-            '_id': self.doc['crop_id'],
-            '_source': dict(self.doc),
-            '_score': 0.77,
-        }
-
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        return {'hits': {'total': {'value': 1}, 'hits': [self._hit()]}}
-
-    async def get(self, *, index: str, id: str, **_kw: Any) -> dict[str, Any]:
-        if id != self.doc['crop_id']:
-            raise NotFoundError(404, 'not_found', {})
-        return {**self._hit(), 'found': True}
-
-    async def mget(self, *, body: dict[str, Any], **_: Any) -> dict[str, Any]:
-        return {'docs': [{**self._hit(), 'found': True, '_seq_no': 1, '_primary_term': 1}]}
-
-    async def bulk(self, *, body: list[dict[str, Any]], **_: Any) -> dict[str, Any]:
-        items = [{'update': {'_id': a['update']['_id'], 'status': 200}} for a in body[0::2]]
-        return {'errors': False, 'items': items}
 
 
 def _client() -> TestClient:

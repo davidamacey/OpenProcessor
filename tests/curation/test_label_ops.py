@@ -9,8 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import use_registry
 
-from curation.query_fakes import QueryFakeOpenSearch
-
 
 if TYPE_CHECKING:
     import pytest
@@ -20,7 +18,7 @@ BASE = '/curation/projects/default'
 
 
 def test_the_route_records_one_op_for_one_crop(
-    client_for: Any,
+    label_client: Any,
     registry: InMemoryRegistry,
     ids: dict[str, int],
     monkeypatch: pytest.MonkeyPatch,
@@ -38,9 +36,7 @@ def test_the_route_records_one_op_for_one_crop(
         return {'updated': 1, 'updated_ids': crop_ids, 'op_id': 'op-fixed'}
 
     monkeypatch.setattr(crops_write, 'write_recorded', recorded)
-    resp = client_for(QueryFakeOpenSearch({})).put(
-        f'{BASE}/crops/c1/label', json={'class_id': ids['widget']}
-    )
+    resp = label_client.put(f'{BASE}/crops/c1/label', json={'class_id': ids['widget']})
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         'crop_id': 'c1',
@@ -65,7 +61,7 @@ def test_the_route_records_one_op_for_one_crop(
 
 
 def test_an_unknown_crop_is_404(
-    client_for: Any,
+    label_client: Any,
     registry: InMemoryRegistry,
     ids: dict[str, int],
     monkeypatch: pytest.MonkeyPatch,
@@ -78,7 +74,5 @@ def test_an_unknown_crop_is_404(
         return {'updated': 0, 'updated_ids': [], 'op_id': 'op-fixed'}
 
     monkeypatch.setattr(crops_write, 'write_recorded', nothing_written)
-    resp = client_for(QueryFakeOpenSearch({})).put(
-        f'{BASE}/crops/none/label', json={'class_id': ids['widget']}
-    )
+    resp = label_client.put(f'{BASE}/crops/none/label', json={'class_id': ids['widget']})
     assert resp.status_code == 404, resp.text

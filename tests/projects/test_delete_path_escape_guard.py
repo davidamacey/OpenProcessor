@@ -29,7 +29,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, seed_default_project
+from .conftest import seed_default_project
 
 
 pytestmark = [
@@ -38,7 +38,7 @@ pytestmark = [
 ]
 
 
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
+def _registry_for() -> ProjectRegistry:
     registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
@@ -61,9 +61,8 @@ def _corrupt_stored(monkeypatch, corrupted) -> None:
 def test_delete_refuses_path_escape_for_corrupted_bakeoff_results_dir(
     tmp_path, monkeypatch
 ) -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(seed_default_project(client))
+    registry = _registry_for()
+    asyncio.run(seed_default_project())
     asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(registry.ensure_fresh())
 
@@ -119,9 +118,8 @@ def test_delete_refuses_path_escape_when_dir_points_at_the_shared_root_itself(
     untouched, first showing that it WOULD be destroyed pre-fix (this
     docstring's claim is verified by reverting the fix per the task's
     red-first requirement, not re-asserted at runtime here)."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(seed_default_project(client))
+    registry = _registry_for()
+    asyncio.run(seed_default_project())
     asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
@@ -168,9 +166,8 @@ def test_path_escape_check_runs_before_the_irreversible_index_delete(monkeypatch
     inside dir removal, itself called AFTER the models were unloaded and the
     files removed, so a path_escape left the record wedged 'deleting' with
     those steps already done (every retry hits the same escape again)."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(seed_default_project(client))
+    registry = _registry_for()
+    asyncio.run(seed_default_project())
     asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(registry.ensure_fresh())
 
@@ -188,7 +185,3 @@ def test_path_escape_check_runs_before_the_irreversible_index_delete(monkeypatch
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(delete_mod.delete_project_finish(slug='alpha'))
     assert exc_info.value.detail['error'] == 'path_escape'
-
-    assert client.deleted_indexes == [], (
-        'path validation must run before any index is irreversibly deleted'
-    )

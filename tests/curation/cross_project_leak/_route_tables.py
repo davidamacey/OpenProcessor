@@ -18,8 +18,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-# Routes whose data is rows in PostgreSQL, not documents in an OpenSearch index: this sweep watches
-# OpenSearch accesses and files, so it cannot see them. Their isolation is row-level security,
+# Routes whose request needs rows this sweep's world does not seed (spaces, tracks, videos, albums,
+# people, faces): the sweep does not call them. Their isolation is row-level security,
 # proven in the database tier (tests/db/test_row_level_security.py, tests/config_store/). The
 # embedding space routes (spaces, build, promote, retire, re-index runs) are proven per route in
 # tests/embedding_spaces/test_space_routes.py (another project's space or run is a 404). The library's
@@ -208,11 +208,6 @@ NO_WRITE: dict[tuple[str, str], str] = {
     ('POST', '/search/image'): 'kNN search by a stored or uploaded picture; stores nothing',
     ('POST', '/train/preflight'): 'read-only validation under POST',
     ('POST', '/keymap/validate'): 'dry-run report; writes nothing',
-    ('PUT', '/keymap'): 'writes the project_keymaps row, which this OpenSearch sweep cannot see',
-    (
-        'POST',
-        '/keymap/reset',
-    ): 'writes the project_keymaps row, which this OpenSearch sweep cannot see',
     ('POST', '/reprocess/jobs/{job_id}/cancel'): (
         'touches a cancel flag only for a live job; the sweep has none (the live path is '
         'covered in test_reprocess_entrypoints)'
@@ -239,22 +234,17 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'test_assist_proposal)'
     ),
     ('POST', '/train/reload_promoted'): 'asks Triton to load promoted models; stores nothing',
-    (
-        'POST',
-        '/vlm/region_visible_batch',
-    ): "returns the VLM's verdicts to the caller; stores nothing",
-    # P3 lifecycle mutations write the shared op_projects registry doc,
-    # never the project's own item/image/etc indexes or state-dir files
-    # -- the write-detection this sweep does (own_indexes / dir digest)
-    # has nothing of the bound project's *data* to see, by design.
+    # P3 lifecycle mutations write the shared project registry (the projects table), never the
+    # project's own record rows or state-dir files; the write detection of this sweep (the
+    # project's scoped tables and dir digest) has nothing of its *data* to see, by design.
     (
         'DELETE',
         '',
     ): 'dry_run=true in the sweep; a real delete mutates the registry, not project data',
-    ('PATCH', ''): 'mutates the shared project registry doc, not project data',
-    ('POST', '/archive'): 'mutates the shared project registry doc, not project data',
-    ('POST', '/unarchive'): 'mutates the shared project registry doc, not project data',
-    ('POST', '/clone_settings'): 'mutates the shared project registry doc, not project data',
+    ('PATCH', ''): 'mutates the shared project registry, not project data',
+    ('POST', '/archive'): 'mutates the shared project registry, not project data',
+    ('POST', '/unarchive'): 'mutates the shared project registry, not project data',
+    ('POST', '/clone_settings'): 'mutates the shared project registry, not project data',
     ('POST', '/prompt_packs/validate'): 'dry-run report; never writes',
     (
         'POST',
@@ -292,8 +282,7 @@ EXPECTED_5XX: dict[tuple[str, str], str] = {
 # part of the scoped/alias double-mount -- see the module docstring at the
 # top of src/routers/curation/projects.py). They act *on* a project via a
 # plain ``project: str`` path parameter, not *within* one via
-# ``bind_path_project``, so their OpenSearch calls (all against the shared
-# ``op_projects`` registry doc) are correctly unbound (``try_current_project()
+# ``bind_path_project``, so their events are correctly unbound (``try_current_project()
 # is None``) rather than bound to the slug in the URL.
 UNBOUND_BY_DESIGN: frozenset[tuple[str, str]] = frozenset(
     {
@@ -313,17 +302,16 @@ UNBOUND_BY_DESIGN: frozenset[tuple[str, str]] = frozenset(
 
 # Mutating routes whose write this fixture cannot reach yet: the seeded
 # state lacks what the route acts on. They are excused ONLY from the
-# "wrote nothing" check; every isolation check (foreign indexes, foreign
-# markers in the response, events, 5xx, cache parity, foreign files)
-# still applies to them.
+# "wrote nothing" check; every isolation check (foreign ids and markers in the
+# response, foreign rows, events, 5xx, foreign files) still applies to them.
 _CLASS_REGISTRY_IN_POSTGRES = (
-    'the class registry is rows in PostgreSQL keyed by project_id, not an OpenSearch index; '
+    'the class registry is rows in PostgreSQL keyed by project_id; '
     'its per-project isolation is proven by tests/db/test_class_registry.py and the row-level '
     'security tests'
 )
 _CONFIG_STORE_IN_POSTGRES = (
     'the config store (documents, revisions, activations, settings) is rows in PostgreSQL keyed '
-    'by project_id, not an OpenSearch index; its per-project isolation is proven by '
+    'by project_id; its per-project isolation is proven by '
     'tests/db/test_config_repo.py and the row-level security tests'
 )
 _CONFIG_STORE_ROUTES: tuple[tuple[str, str], ...] = (
@@ -348,7 +336,7 @@ _CONFIG_STORE_ROUTES: tuple[tuple[str, str], ...] = (
 )
 _JOB_ROWS_IN_POSTGRES = (
     'the route queues, cancels or pauses a job, which is a row in the PostgreSQL jobs table, not '
-    'a document in an OpenSearch index; its project scope is proven by tests/jobs and the '
+    'a document; its project scope is proven by tests/jobs and the '
     'row-level security tests, and the job itself writes later in a worker'
 )
 _NEAR_DUP_ROWS_IN_POSTGRES = (
@@ -356,8 +344,8 @@ _NEAR_DUP_ROWS_IN_POSTGRES = (
     'isolation is proven by tests/db/test_near_dup_schema.py and the row-level security tests'
 )
 _NO_SUCH_ROW = (
-    'the sweep has no such row (404); the route reads and writes PostgreSQL, which this '
-    'OpenSearch sweep cannot see (row-level security tests)'
+    'the sweep has no such row (404); the route reads and writes PostgreSQL, '
+    '(row-level security tests)'
 )
 _NO_TRAINER = (
     'refused before any write: the sweep has no live gpu_train consumer (409), the same answer '
@@ -404,9 +392,7 @@ UNSEEDED_WRITES: dict[tuple[str, str], str] = {
     ),
     ('POST', '/train/start'): _NO_TRAINER,
     ('POST', '/train/start_campaign'): _NO_TRAINER,
-    ('PUT', '/models/{model_name}/sharing'): (
-        'writes the model registry row in PostgreSQL, which this OpenSearch sweep cannot see'
-    ),
+    ('PUT', '/models/{model_name}/sharing'): ('writes the model registry row in PostgreSQL'),
     **dict.fromkeys(_CONFIG_STORE_ROUTES, _CONFIG_STORE_IN_POSTGRES),
     ('POST', '/pause'): 'writes projects.paused_at in Postgres; tests/projects/test_pause_pg.py',
     ('POST', '/resume'): 'writes projects.paused_at in Postgres; tests/projects/test_pause_pg.py',

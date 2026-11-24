@@ -5,7 +5,7 @@ Provides liveness/readiness probes, service info, and connection pool
 statistics.
 
 - /live   — process responsive, no dependency probing (livenessProbe)
-- /ready  — the database, the task queue, Triton, its required models, OpenSearch
+- /ready  — the database, the task queue, Triton, its required models
             and free disk space actively probed, one after another (readinessProbe / LB drain)
 - /health — backward-compat alias for /ready
 """
@@ -17,12 +17,11 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict
 from typing import Any
 
-import httpx
 import psutil
 import torch
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
-from opensearchpy import OpenSearchException
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.app.startup_gate import startup_probes
 from src.clients.triton_client_manager import get_async_triton_client, get_client_pool_stats
@@ -55,26 +54,7 @@ router = APIRouter(
 # the probe past a typical k8s readiness-check window.
 _READY_PROBE_TIMEOUT_S = 2.0
 _FACES_OFF = 'disabled (OP_FACES_ENABLED=false)'
-_FACE_STATE_ERRORS = (TimeoutError, OSError, RuntimeError, OpenSearchException)
-
-
-async def _probe_http(url: str) -> tuple[bool, str]:
-    """Issue a single GET against ``url`` and report (ok, detail).
-
-    Treated as ready on any 2xx/3xx response. Network / timeout / 5xx all
-    flip the service to not-ready; the detail string carries the reason
-    so /ready consumers can see *which* dep is down without grepping logs.
-    """
-    try:
-        async with httpx.AsyncClient(timeout=_READY_PROBE_TIMEOUT_S) as client:
-            response = await client.get(url)
-    except httpx.TimeoutException:
-        return False, f'timeout after {_READY_PROBE_TIMEOUT_S}s'
-    except httpx.HTTPError as exc:
-        return False, f'{type(exc).__name__}: {exc}'
-    if response.status_code >= 500:
-        return False, f'HTTP {response.status_code}'
-    return True, f'HTTP {response.status_code}'
+_FACE_STATE_ERRORS = (TimeoutError, OSError, RuntimeError, SQLAlchemyError)
 
 
 async def _bounded_probe(name: str, check: Callable[[], Awaitable[str]]) -> tuple[bool, str]:
@@ -203,35 +183,11 @@ async def _ocr_input_problem(required: list[str]) -> tuple[str, str] | None:
     return None
 
 
-async def _opensearch_free_ratio(url: str) -> float | None:
-    """The smallest free fraction over the OpenSearch nodes (``_cat/allocation``), or ``None``
-    when it cannot be read: the opensearch entry of the report already says it is down."""
-    try:
-        async with httpx.AsyncClient(timeout=_READY_PROBE_TIMEOUT_S) as client:
-            response = await client.get(
-                f'{url.rstrip("/")}/_cat/allocation', params={'format': 'json', 'bytes': 'b'}
-            )
-        response.raise_for_status()
-        rows = response.json()
-        ratios = [
-            int(row['disk.avail']) / int(row['disk.total'])
-            for row in rows
-            if str(row.get('disk.total', '')).isdigit() and str(row.get('disk.avail', '')).isdigit()
-        ]
-    except (httpx.HTTPError, ValueError, TypeError, KeyError, ZeroDivisionError):
-        return None
-    return min(ratios) if ratios else None
-
-
-async def _disk_entry(opensearch_url: str, *, opensearch_up: bool) -> dict[str, Any]:
+async def _disk_entry() -> dict[str, Any]:
     """The ``services.disk`` report: ``ok``, ``low`` (a warning; still ready) or ``critical``
     (not ready). The database volume lives in the Postgres container, which this process
     cannot see; its own healthcheck and the Postgres exporter cover it."""
     volumes = [disk_space.data_volume()]
-    if opensearch_up:
-        ratio = await _opensearch_free_ratio(opensearch_url)
-        if ratio is not None:
-            volumes.append(disk_space.measure('opensearch', ratio))
     level = disk_space.worst(volumes)
     return {
         'ok': level != 'critical',
@@ -276,19 +232,13 @@ async def _readiness_payload() -> tuple[int, dict[str, Any]]:
     database_ok, database_detail = await _probe_dependency('database')
     queue_ok, queue_detail = await _probe_dependency('queue')
     triton_ok, triton_detail = await _probe_triton()
-    opensearch_ok, opensearch_detail = await _probe_http(settings.opensearch_url)
 
     services: dict[str, Any] = {
         'database': {'ok': database_ok, 'detail': database_detail},
         'queue': {'ok': queue_ok, 'detail': queue_detail},
         'triton': {'ok': triton_ok, 'detail': triton_detail, 'url': settings.triton_url},
-        'opensearch': {
-            'ok': opensearch_ok,
-            'detail': opensearch_detail,
-            'url': settings.opensearch_url,
-        },
     }
-    all_ok = database_ok and queue_ok and triton_ok and opensearch_ok
+    all_ok = database_ok and queue_ok and triton_ok
     if triton_ok:
         # Without a reachable Triton the models cannot be judged; the triton
         # entry already fails the probe.
@@ -301,7 +251,7 @@ async def _readiness_payload() -> tuple[int, dict[str, Any]]:
         }
         all_ok = all_ok and models_ok
     services['faces'] = await _faces_entry()
-    services['disk'] = await _disk_entry(settings.opensearch_url, opensearch_up=opensearch_ok)
+    services['disk'] = await _disk_entry()
     all_ok = all_ok and services['disk']['ok']
     payload: dict[str, Any] = {
         'status': 'ready' if all_ok else 'not_ready',
@@ -367,7 +317,7 @@ def live() -> dict[str, str]:
 
     Designed for k8s ``livenessProbe`` and the container HEALTHCHECK: a
     true response here means the event loop is healthy and the process
-    should NOT be restarted. A degraded dependency (Triton / OpenSearch)
+    should NOT be restarted. A degraded dependency (Triton)
     must NOT flap liveness; use /ready for that.
     """
     return {'status': 'alive'}
@@ -375,7 +325,7 @@ def live() -> dict[str, str]:
 
 @router.get('/ready')
 async def ready() -> JSONResponse:
-    """Readiness probe — the database, the queue, Triton, its required models and OpenSearch.
+    """Readiness probe — the database, the queue, Triton, its required models and free disk space.
 
     Returns 200 with ``status='ready'`` when every dep responds; 503
     with per-service detail when at least one is unreachable. Designed

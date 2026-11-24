@@ -6,6 +6,7 @@ from __future__ import annotations
 import dataclasses
 import uuid
 from contextlib import asynccontextmanager
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -134,14 +135,20 @@ def _env() -> Env:
         max_group_size=100,
         same_detector_class=False,
     )
-    return Env(scope=_scope, project_id=PROJECT, profile=None, plan=plan, job_id=None)
+    profile = SimpleNamespace(config_id=uuid.uuid4(), revision=1)
+    return Env(
+        scope=_scope,
+        project_id=PROJECT,
+        profile=profile,  # type: ignore[arg-type]  # only the pair a run records is read
+        plan=plan,
+        job_id=None,
+    )
 
 
 def test_the_run_frame_of_a_project_level_has_no_client_and_no_index() -> None:
     fields = {f.name for f in dataclasses.fields(Env)}
     assert 'client' not in fields
     assert {f.name for f in dataclasses.fields(LevelPlan)} & {'index', 'client'} == set()
-    assert _env().core is None
 
 
 @pytest.mark.asyncio

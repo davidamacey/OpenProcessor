@@ -48,7 +48,6 @@ def _patch_probes(
     monkeypatch: pytest.MonkeyPatch,
     *,
     triton: tuple[bool, str],
-    opensearch: tuple[bool, str],
     models: tuple[bool, str, list[dict[str, str]]] = (True, 'all required models READY', []),
 ) -> None:
     """Replace each per-service probe with a deterministic stub."""
@@ -56,9 +55,6 @@ def _patch_probes(
 
     async def _stub_triton() -> tuple[bool, str]:
         return triton
-
-    async def _stub_http(url: str) -> tuple[bool, str]:
-        return opensearch
 
     async def _stub_models() -> tuple[bool, str, list[dict[str, str]]]:
         return models
@@ -68,7 +64,6 @@ def _patch_probes(
 
     monkeypatch.setattr(health_module, '_probe_dependency', _stub_dependency)
     monkeypatch.setattr(health_module, '_probe_triton', _stub_triton)
-    monkeypatch.setattr(health_module, '_probe_http', _stub_http)
     monkeypatch.setattr(health_module, '_probe_required_models', _stub_models)
 
 
@@ -79,7 +74,6 @@ def test_live_returns_200_even_when_deps_down(
     _patch_probes(
         monkeypatch,
         triton=(False, 'is_server_live timeout after 2.0s'),
-        opensearch=(False, 'timeout after 2.0s'),
     )
     response = client.get('/live')
     assert response.status_code == 200
@@ -92,35 +86,27 @@ def test_ready_returns_200_when_all_deps_up(
     _patch_probes(
         monkeypatch,
         triton=(True, 'is_server_live OK'),
-        opensearch=(True, 'HTTP 200'),
     )
     response = client.get('/ready')
     assert response.status_code == 200
     payload = response.json()
     assert payload['status'] == 'ready'
     assert payload['services']['triton']['ok'] is True
-    assert payload['services']['opensearch']['ok'] is True
 
 
 @pytest.mark.parametrize(
-    ('triton_ok', 'opensearch_ok', 'down_service'),
-    [
-        (False, True, 'triton'),
-        (True, False, 'opensearch'),
-        (False, False, 'triton'),
-    ],
+    ('triton_ok', 'down_service'),
+    [(False, 'triton')],
 )
 def test_ready_returns_503_with_detail_when_a_dep_is_down(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
     triton_ok: bool,
-    opensearch_ok: bool,
     down_service: str,
 ) -> None:
     _patch_probes(
         monkeypatch,
         triton=(triton_ok, 'is_server_live OK' if triton_ok else 'ConnectError: refused'),
-        opensearch=(opensearch_ok, 'HTTP 200' if opensearch_ok else 'timeout after 2.0s'),
     )
     response = client.get('/ready')
     assert response.status_code == 503
@@ -132,11 +118,7 @@ def test_ready_returns_503_with_detail_when_a_dep_is_down(
 
 
 def test_health_is_alias_of_ready(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    _patch_probes(
-        monkeypatch,
-        triton=(True, 'is_server_live OK'),
-        opensearch=(False, 'timeout after 2.0s'),
-    )
+    _patch_probes(monkeypatch, triton=(False, 'ConnectError: refused'))
     ready = client.get('/ready')
     health = client.get('/health')
     assert health.status_code == ready.status_code == 503
@@ -150,7 +132,7 @@ def test_cuda_block_is_named_for_what_it_measures(
     not sit under a ``gpu`` key."""
     from src.routers import health as health_module
 
-    _patch_probes(monkeypatch, triton=(True, 'ok'), opensearch=(True, 'ok'))
+    _patch_probes(monkeypatch, triton=(True, 'ok'))
     monkeypatch.setattr(health_module.torch.cuda, 'is_available', lambda: True)
     monkeypatch.setattr(health_module.torch.cuda, 'memory_allocated', lambda: 3 * 1024 * 1024)
     monkeypatch.setattr(health_module.torch.cuda, 'memory_reserved', lambda: 5 * 1024 * 1024)
@@ -170,7 +152,6 @@ def test_not_ready_and_names_the_model_when_a_required_model_is_not_ready(
     _patch_probes(
         monkeypatch,
         triton=(True, 'is_server_live OK'),
-        opensearch=(True, 'HTTP 200'),
         models=(False, 'not READY: pe_image_encoder', _PE_DOWN),
     )
     response = client.get(path)
@@ -191,7 +172,6 @@ def test_ready_counts_the_required_models_so_a_waiter_can_show_n_of_m(
     _patch_probes(
         monkeypatch,
         triton=(True, 'is_server_live OK'),
-        opensearch=(True, 'HTTP 200'),
         models=(False, 'not READY: a', [{'name': 'a', 'state': 'LOADING', 'reason': ''}]),
     )
     models = client.get('/ready').json()['services']['models']
@@ -205,7 +185,6 @@ def test_live_and_root_stay_200_when_a_model_is_not_ready(
     _patch_probes(
         monkeypatch,
         triton=(True, 'ok'),
-        opensearch=(True, 'ok'),
         models=(False, 'not READY: pe_image_encoder', _PE_DOWN),
     )
     assert client.get('/live').status_code == 200
@@ -219,7 +198,7 @@ def test_models_are_not_checked_when_triton_is_down(
     OpenSearch up, and carry no model verdict the installer could misread."""
     from src.routers import health as health_module
 
-    _patch_probes(monkeypatch, triton=(False, 'ConnectError'), opensearch=(True, 'HTTP 200'))
+    _patch_probes(monkeypatch, triton=(False, 'ConnectError'))
 
     async def _boom() -> tuple[bool, str, list[dict[str, str]]]:
         raise AssertionError('models must not be probed without Triton')
@@ -227,7 +206,6 @@ def test_models_are_not_checked_when_triton_is_down(
     monkeypatch.setattr(health_module, '_probe_required_models', _boom)
     response = client.get('/health')
     assert response.status_code == 503
-    assert '"opensearch":{"ok":true' in response.text.replace(' ', '')
     assert 'models' not in response.json()['services']
 
 
@@ -235,15 +213,7 @@ def _stub_face_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.routers import health as health_module
     from src.services.face_privacy import FaceDataCounts
 
-    counts = FaceDataCounts(
-        face_index_exists=True,
-        face_docs=3,
-        persons=2,
-        named_persons=1,
-        thumbnails=0,
-        people_face_links=0,
-        faiss_files=['faces.index'],
-    )
+    counts = FaceDataCounts(faces=3, persons=2, named_persons=1)
 
     async def _stub() -> FaceDataCounts:
         return counts
@@ -284,15 +254,11 @@ def _patch_infra_only(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _live() -> tuple[bool, str]:
         return True, 'is_server_live OK'
 
-    async def _http(_url: str) -> tuple[bool, str]:
-        return True, 'HTTP 200'
-
     async def _dependency(_name: str) -> tuple[bool, str]:
         return True, 'ok'
 
     monkeypatch.setattr(health_module, '_probe_dependency', _dependency)
     monkeypatch.setattr(health_module, '_probe_triton', _live)
-    monkeypatch.setattr(health_module, '_probe_http', _http)
 
 
 def test_ready_ignores_face_models_and_reports_stored_data_when_faces_off(
@@ -307,7 +273,7 @@ def test_ready_ignores_face_models_and_reports_stored_data_when_faces_off(
     assert response.status_code == 200
     faces = response.json()['services']['faces']
     assert faces['enabled'] is False
-    assert faces['stored']['face_docs'] == 3
+    assert faces['stored']['faces'] == 3
     assert 'faces purge' in faces['detail']
 
 
@@ -323,6 +289,7 @@ def test_ready_names_an_fp32_mobileclip_build_when_mobileclip_is_the_core_encode
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
     _patch_infra_only(monkeypatch)
+    _stub_face_counts(monkeypatch)
     _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_FP32')
     response = client.get('/ready')
     assert response.status_code == 503
@@ -340,6 +307,7 @@ def test_ready_accepts_a_uint8_mobileclip_build(
     monkeypatch.setenv('OP_FACES_ENABLED', 'false')
     monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
     _patch_infra_only(monkeypatch)
+    _stub_face_counts(monkeypatch)
     _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_UINT8')
     _stub_face_counts(monkeypatch)
     assert client.get('/ready').status_code == 200

@@ -53,10 +53,7 @@ class RegionProfileLimits(BaseModel):
         description=(
             "The most boxes one item may hold: max element count of one crop's boxes in a "
             'PUT/batch PUT, or the targets count of one batch_box_state call. '
-            'OP_REGION_MAX_BOXES_PER_WRITE (default 74), lowered to the nested-document bound of '
-            "the project's live box spaces (74, 49 or 37). A write that would take an item to 150 "
-            'nested documents is refused with 422 item_over_nested_limit (OpenSearch k-NN issue '
-            '3623).'
+            'OP_REGION_MAX_BOXES_PER_WRITE (default and ceiling 74).'
         )
     )
 

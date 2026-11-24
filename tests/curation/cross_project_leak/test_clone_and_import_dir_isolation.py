@@ -9,18 +9,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import SCOPED
-from curation.cross_project_leak._seeded_files import fake_index
+from curation.cross_project_leak._row_witness import changed_tables, scoped_tables, snapshot
 from curation.cross_project_leak._seeders import _stored_prompt_pack, _stored_region_profile
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
 pytestmark = pytest.mark.db
 
 
-def test_from_project_clone_reads_source_index_only_under_the_real_guard(
+def test_from_project_clone_only_reads_the_source_and_lands_in_the_target(
     leak_env: LeakEnv,
 ) -> None:
     """Isolation gap (b): the leak sweep's fixed
@@ -28,18 +28,16 @@ def test_from_project_clone_reads_source_index_only_under_the_real_guard(
     regression on either clone route's source bind was invisible to it
     (M1b in the review: dropping `read_only=True` left the whole 151-test
     pack/profile/leak/clone selection green). This drives `from_project`
-    through the real app + real `ProjectGuardedTransport`-backed transport
-    directly, and pins that the source project's `configs` index is only
-    ever read, never written, while the new pack/profile lands only in
-    the target.
+    through the real app and pins that the source project's rows are only
+    read, never written (a snapshot of every project-scoped table, before and
+    after), while the new pack/profile lands only in the target.
     """
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     _stored_prompt_pack(leak_env, 'alpha')
     _stored_region_profile(leak_env, 'alpha')
-    source_indexes = {fake_index('alpha', 'images'), fake_index('alpha', 'items')}
-
-    writes_before = list(leak_env.transport.writes)
-
+    tables = scoped_tables(leak_env.pg_conninfo)
+    alpha_id = leak_env.records['alpha'].id
+    alpha_before = snapshot(leak_env.pg_app_conninfo, tables, alpha_id)
     r = client.post(
         f'{SCOPED.format(project="beta")}/prompt_packs/alpha-model/clone',
         json={'new_name': 'from-alpha-pack', 'from_project': 'alpha'},
@@ -52,10 +50,7 @@ def test_from_project_clone_reads_source_index_only_under_the_real_guard(
     )
     assert r2.status_code == 201, r2.text
 
-    new_writes = leak_env.transport.writes[len(writes_before) :]
-    # the config store is PostgreSQL: a clone writes no OpenSearch document of the source
-    assert not source_indexes & set(new_writes)
-
+    assert changed_tables(alpha_before, snapshot(leak_env.pg_app_conninfo, tables, alpha_id)) == []
     alpha = SCOPED.format(project='alpha')
     beta = SCOPED.format(project='beta')
     for kind, source_name, new_name in (

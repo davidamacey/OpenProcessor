@@ -1,4 +1,4 @@
-"""The query-evaluating fake behind the real curation app, for label-operation tests."""
+"""The real curation app over the record, for label-operation tests."""
 
 from __future__ import annotations
 
@@ -10,10 +10,7 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.clients.occ import OCCFinalConflictError
 from src.config.project_context import current_project_id
-from src.core.error_handlers import occ_final_conflict_response
 
 
 if TYPE_CHECKING:
@@ -22,77 +19,12 @@ if TYPE_CHECKING:
     import pytest
 
 
-def items_index() -> str:
-    return 'items'
-
-
-def proposal(crop_id: str, **extra: Any) -> dict[str, Any]:
-    """An unlabeled detector proposal sitting in a cluster of the serving partition."""
-    return {
-        'crop_id': crop_id,
-        'proposal_name': 'thing',
-        'confidence': 0.4,
-        'class_source': 'detector_proposal',
-        'class_detector': 'detector',
-        'class_validated': False,
-        'cluster_uid': '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11',
-        'cluster_state': 'assigned',
-        'created_at': '2026-02-01T00:00:00+00:00',
-        **extra,
-    }
-
-
-class InstrumentedFake(QueryFakeOpenSearch):
-    """The query fake plus what the undo tests assert on: concurrency, bulk sizes,
-    single-doc updates, and ids whose conditional writes always conflict."""
-
-    def __init__(self, *args: Any, **kw: Any) -> None:
-        super().__init__(*args, **kw)
-        self.in_flight = 0
-        self.max_in_flight = 0
-        self.bulk_sizes: list[int] = []
-        self.update_calls = 0
-        self.conflict_ids: set[str] = set()
-        self.fail_mget_on_call: int | None = None
-
-    async def _tracked(self, coro: Any) -> Any:
-        self.in_flight += 1
-        self.max_in_flight = max(self.max_in_flight, self.in_flight)
-        try:
-            await asyncio.sleep(0)
-            return await coro
-        finally:
-            self.in_flight -= 1
-
-    async def mget(self, **kw: Any) -> Any:
-        if self.fail_mget_on_call is not None and self.mget_calls + 1 == self.fail_mget_on_call:
-            raise RuntimeError('simulated crash')
-        return await self._tracked(super().mget(**kw))
-
-    async def bulk(self, *, body: list[dict[str, Any]], **kw: Any) -> Any:
-        self.bulk_sizes.append(len(body) // 2)
-        if self.conflict_ids:
-            for action in body[0::2]:
-                meta = action.get('update')
-                if meta is not None and meta['_id'] in self.conflict_ids:
-                    meta['if_seq_no'] = -1
-        return await self._tracked(super().bulk(body=body, **kw))
-
-    async def update(self, **kw: Any) -> Any:
-        self.update_calls += 1
-        return await super().update(**kw)
-
-
 @dataclass
 class OpsEnv:
     client: TestClient
-    fake: InstrumentedFake
     registry: InMemoryRegistry
     class_ids: dict[str, int]
     prefix: str
-
-    def docs(self) -> dict[str, dict[str, Any]]:
-        return self.fake.docs(items_index())
 
     def _run_job(self, job_id: str, runner: Any) -> Any:
         """Run a queued job's handler body in this process, as the worker would."""
@@ -124,7 +56,7 @@ class OpsEnv:
     def _written(self, accepted: dict[str, Any]) -> dict[str, Any]:
         from curation.queued_label import written
 
-        return asyncio.run(written(self.fake, accepted))
+        return asyncio.run(written(accepted))
 
     def _answer(self, resp: Any) -> dict[str, Any]:
         body = resp.json()
@@ -198,9 +130,7 @@ class OpsEnv:
         return asyncio.run(count())
 
 
-def build_env(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, docs: dict[str, dict[str, Any]] | None = None
-) -> OpsEnv:
+def build_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> OpsEnv:
     from _curation_app import SCOPED, mount_curation_routers
 
     import src.config.curation_accessors as accessors
@@ -211,8 +141,6 @@ def build_env(
     registry = InMemoryRegistry()
     class_ids = {name: registry.add(name) for name in ('widget', 'gadget', 'gizmo')}
     monkeypatch.setattr(crops_write, 'get_class_registry', lambda: registry)
-    fake = InstrumentedFake({items_index(): docs or {}})
     app = mount_curation_routers(FastAPI(), router)
-    app.exception_handler(OCCFinalConflictError)(occ_final_conflict_response)
     app.dependency_overrides[_common._registry_dep] = lambda: registry
-    return OpsEnv(TestClient(app, raise_server_exceptions=False), fake, registry, class_ids, SCOPED)
+    return OpsEnv(TestClient(app, raise_server_exceptions=False), registry, class_ids, SCOPED)

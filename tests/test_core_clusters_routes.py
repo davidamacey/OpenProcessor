@@ -82,8 +82,8 @@ def test_stats_describe_the_serving_run(
         'empty_clusters': 0,
         'trained_at': '2026-11-23T00:00:00+00:00',
     }
-    assert body['opensearch_clusters'][0] == {'cluster_id': 4, 'count': 30}
-    assert body['total_clusters_in_opensearch'] == 3
+    assert body['clusters'][0] == {'cluster_id': 4, 'count': 30}
+    assert body['total_clusters'] == 3
 
 
 def test_no_run_is_an_error_status_not_a_made_up_number(
@@ -95,7 +95,7 @@ def test_no_run_is_an_error_status_not_a_made_up_number(
     monkeypatch.setattr(core_clusters, 'cluster_stats', none)
     stats = client.get('/clusters/stats/people').json()
     balance = client.get('/clusters/balance/people').json()
-    assert (stats['status'], stats['faiss'], stats['opensearch_clusters']) == ('error', None, [])
+    assert (stats['status'], stats['faiss'], stats['clusters']) == ('error', None, [])
     assert (balance['status'], balance['needs_rebalance']) == ('error', False)
 
 

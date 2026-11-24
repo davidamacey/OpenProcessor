@@ -10,7 +10,7 @@
 # harness code (scripts/curation/bakeoff) and run:
 #   python -m scripts.curation.bakeoff.run --backend ... --dataset /data/...
 # Already present in the trainer image: ultralytics(git), torch, numpy<2,
-# opencv-python-headless, mlflow, pydantic, opensearch-py.
+# opencv-python-headless, mlflow, pydantic.
 
 pycocotools>=2.0.7        # single shared detection metric across all models
 onnxruntime-gpu==1.30.0           # ONNX backends + INT8 static quantization (quantize_static)

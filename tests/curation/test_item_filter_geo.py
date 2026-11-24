@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from typing import Any
 
@@ -13,7 +12,6 @@ from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import Scripted, script_services, scripted_client
 from curation.photo_world import ScriptedImages, images_client, script_images
-from curation.query_fakes import QueryFakeOpenSearch
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
@@ -27,67 +25,12 @@ from src.routers.curation import (
 
 # --- the filter, the join and the routes -------------------------------------------------------
 
-ITEMS = 'items'
-IMAGES = 'images'
 BASE = '/curation/projects/default'
 GROUP = uuid.UUID('11111111-1111-1111-1111-111111111111')
 CLUSTER_A = uuid.UUID('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
 CLUSTER_B = uuid.UUID('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb')
 # img-a and img-b are inside the box; img-c is far away; img-d has no position.
 BOX = '7,46,9,48'
-TRIANGLE = '7.0,46.0;9.0,46.0;8.0,48.0'
-
-
-def _image(n: str, indexed: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'image_id': n,
-        'image_path': f'/data/{n}.jpg',
-        'width': 640,
-        'height': 480,
-        'source': 'disk',
-        'indexed_at': indexed,
-        **extra,
-    }
-
-
-def _item(n: str, image: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'crop_id': n,
-        'image_id': image,
-        'crop_rank_in_image': 1,
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'class_id': 3,
-        'class_name': 'sedan',
-        **extra,
-    }
-
-
-def _world() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'a1': _item('a1', 'img-a', cluster_uid=str(CLUSTER_A)),
-                'b1': _item('b1', 'img-b', cluster_uid=str(CLUSTER_B)),
-                'c1': _item('c1', 'img-c', cluster_uid=str(CLUSTER_B)),
-                'd1': _item('d1', 'img-d', near_dup_group_id=str(GROUP)),
-            },
-            IMAGES: {
-                'img-a': _image(
-                    'img-a', '2026-09-04', **{'capture.location': {'lat': 47.0, 'lon': 8.0}}
-                ),
-                'img-b': _image(
-                    'img-b', '2026-09-03', **{'capture.location': {'lat': 46.5, 'lon': 8.2}}
-                ),
-                'img-c': _image(
-                    'img-c',
-                    '2026-09-02',
-                    near_dup_group_id=str(GROUP),
-                    **{'capture.location': {'lat': 10.0, 'lon': 100.0}},
-                ),
-                'img-d': _image('img-d', '2026-09-01'),
-            },
-        }
-    )
 
 
 def _policy_of(policy: str) -> Any:
@@ -103,7 +46,7 @@ def _policy(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> None:
         monkeypatch.setattr(module, 'get_location_policy', _get)
 
 
-def _client(fake: Any, monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> TestClient:
+def _client(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> TestClient:
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
@@ -135,17 +78,7 @@ def _filter_routes() -> list[tuple[str, str]]:
     )
 
 
-# Route-specific parameters a route needs besides the filter, and the path parameters.
-EXTRA_PARAMS: dict[str, dict[str, Any]] = {
-    '/map/cells': {'zoom': 6},
-    '/crops/locate': {'crop_id': 'a1'},
-    '/images/locate': {'target_image_id': 'img-a'},
-    '/review/{tab}/locate': {'crop_id': 'a1'},
-    '/search/similar': {'crop_id': 'a1'},
-    '/search/text': {'q': 'car'},
-}
-PATH_VALUES = {'tab': 'to_label'}
-# The routes that read the record take wire ids (32 hex digits), not the search index's names.
+# The routes that read the record take wire ids (32 hex digits).
 RECORD_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
     '/map/cells': {'zoom': 6},
     '/crops/locate': {'crop_id': uuid.UUID(int=1).hex},
@@ -176,59 +109,19 @@ JOB_ROUTES = {'/pipeline/auto_label/start'}
 VIZ_ROUTES = {'/viz/projection'}
 
 
-def _sent(fake: QueryFakeOpenSearch) -> str:
-    return json.dumps(getattr(fake, 'sent', []))
-
-
-class _Recording(QueryFakeOpenSearch):
-    def __init__(self, indexes: Any) -> None:
-        super().__init__(indexes)
-        self.sent: list[dict[str, Any]] = []
-
-    async def search(self, **kw: Any) -> dict[str, Any]:
-        self.sent.append(kw.get('body') or {})
-        return await super().search(**kw)
-
-    async def msearch(self, *, body: list[dict[str, Any]], **_: Any) -> dict[str, Any]:
-        self.sent.extend(body[1::2])
-        return {'responses': [{'hits': {'total': {'value': 0}, 'hits': []}} for _ in body[::2]]}
-
-
-def _recording_world() -> _Recording:
-    return _Recording({name: dict(docs) for name, docs in _world().store.items()})
-
-
-@pytest.mark.parametrize(
-    ('method', 'path'),
-    [
-        r
-        for r in _filter_routes()
-        if r[1]
-        not in RECORD_ROUTES
+def test_every_filter_route_is_accounted_for() -> None:
+    """A new route that takes the shared item filter must be listed with the test that proves it hands the
+    filter on; an unlisted one fails here."""
+    listed = (
+        RECORD_ROUTES
         | SEARCH_ROUTES
         | STATS_ROUTES
         | REVIEW_ROUTES
         | CLUSTER_ROUTES
         | JOB_ROUTES
         | VIZ_ROUTES
-    ],
-)
-def test_geo_bbox_narrows_every_filter_route(
-    monkeypatch: pytest.MonkeyPatch, method: str, path: str
-) -> None:
-    fake = _recording_world()
-    url = BASE + path.format(**PATH_VALUES)
-    got = _client(fake, monkeypatch).request(
-        method, url, params={'geo_bbox': BOX, **EXTRA_PARAMS.get(path, {})}
     )
-    # Routes that need the database or an encoder fail after they ran their search.
-    # A refusal names the parameter; a served body may echo it as null.
-    assert got.status_code < 400 or 'geo_bbox' not in got.text, (path, got.text[:300])
-    sent = _sent(fake)
-    asked_images = '"geo_bounding_box"' in sent
-    joined = '"image_id": ["img-a", "img-b"]' in sent
-    assert asked_images or joined, (method, path)
-    assert '"img-c"' not in sent.replace('"img-c": ', ''), (method, path)
+    assert [r for r in _filter_routes() if r[1] not in listed] == []
 
 
 @pytest.mark.usefixtures('reference_region_profile')
@@ -254,7 +147,7 @@ def test_geo_bbox_reaches_every_route_that_reads_the_record(
     maps: list[ItemFilter] = []
     monkeypatch.setattr(map_route.map_cells, 'map_cells', _recording_map(maps))
     monkeypatch.setattr(map_route, 'current_project_id', lambda: uuid.UUID(int=77))
-    client = _client(_world(), monkeypatch)
+    client = _client(monkeypatch)
     asked: dict[str, GeoBox | None] = {}
     for path in sorted(RECORD_ROUTES):
         crops.page_calls.clear()
@@ -352,7 +245,7 @@ def test_the_cluster_list_hands_its_filter_to_the_card_read(
         raise ValueError('stop here')
 
     monkeypatch.setattr('src.routers.curation.clusters.list_cluster_cards', recording)
-    client = _client(_world(), monkeypatch)
+    client = _client(monkeypatch)
     got = client.get(
         BASE + '/clusters',
         params={'geo_bbox': BOX, 'cluster_uid': [str(CLUSTER_A), str(CLUSTER_B)]},

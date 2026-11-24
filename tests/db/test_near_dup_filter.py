@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _item_read_support import seed_items
-from _research_seed import make_profile
+from _research_seed import make_profile, make_project
 from _vector_world import _no_scan_of, _plan_run, new_project, sync_spaces_catalog
 from sqlalchemy import text
 
@@ -404,12 +404,16 @@ def sized(pg: PgDatabase, search_world: World) -> Sized:
         _pair_groups(
             conn, _run(conn, project, 'item', 'current'), 'item_state', 'item_key', project
         )
-        # the history a library keeps: superseded runs far outnumber the current ones
+        # the history a library keeps: superseded runs far outnumber the current ones (another project's, so
+        # the project under test keeps its own row counts)
+        history_project = make_project(conn, f'history-{uuid.uuid4().hex[:8]}')
+        profile = make_profile(conn, history_project, 'near_dup_profile')
         conn.execute(
             'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-            "algorithm_version, finished_at) SELECT NULL, 'core', 'full', 'superseded', '{}'::jsonb, "
-            "'frame', 'v1', now() FROM generate_series(1, %s)",
-            (RUN_HISTORY,),
+            'algorithm_version, profile_config_id, profile_revision, finished_at) '
+            "SELECT %s, 'image', 'full', 'superseded', '{}'::jsonb, 'frame', 'v1', %s, %s, now() "
+            'FROM generate_series(1, %s)',
+            (history_project, *profile, RUN_HISTORY),
         )
         for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members'):
             conn.execute(f'ANALYZE {table}')

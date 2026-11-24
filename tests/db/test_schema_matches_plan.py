@@ -71,7 +71,7 @@ NAMED_CHECKS = {
 }  # fmt: skip
 
 FUNCTIONS = {
-    'op_scope_project', 'op_scope_is_deployment', 'op_scope_is_core', 'op_scope_allows',
+    'op_scope_project', 'op_scope_is_deployment', 'op_scope_allows',
     'op_project_delete_allows', 'op_model_project',
     'jobs_status_transition_guard', 'config_revisions_immutable',
 }  # fmt: skip
@@ -222,6 +222,16 @@ NAMED_CHECKS |= library.NAMED_CHECKS
 POLICIES |= library.POLICIES | library.POLICIES_0019F
 UNPROTECTED |= library.UNPROTECTED
 FOREIGN_KEYS |= library.FOREIGN_KEYS | library.FOREIGN_KEYS_0019F
+# 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
+TABLES |= {'project_data_sizes'}
+FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}
+TRIGGERS |= {
+    (table, f'size_counter_{event}')
+    for table in ('items', 'text_lines')
+    for event in ('insert', 'update', 'delete', 'truncate')
+}
+POLICIES |= {('project_data_sizes', 'p_project_data_sizes_project')}
+FOREIGN_KEYS |= {('project_data_sizes', 'project_id', 'projects', 'c')}
 
 
 @pytest.fixture(scope='module')

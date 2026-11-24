@@ -22,8 +22,7 @@ from alembic.operations import Operations
 from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
 from src.db.base import Base
 from src.db.migrations.schema_0010.record import ANALYSER_KINDS as KINDS_0010
-from src.db.models.near_dup import ImageContent
-from src.db.repos import analysers, image_contents, photos, vectors
+from src.db.repos import analysers, photos, vectors
 from src.db.types import in_list
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
@@ -63,7 +62,9 @@ def test_the_analyser_kinds_are_the_planned_set_with_renditions() -> None:
     )
 
 
-def test_image_contents_keeps_only_the_core_rows_and_the_delete_sees_every_project() -> None:
+def test_revision_0012_keeps_only_the_core_rows_of_image_contents_and_the_delete_sees_every_project() -> (
+    None
+):
     upgrade = _render('upgrade')
     scope = upgrade.index("set_config('op.scope', 'deployment', true)")
     deleted = upgrade.index('DELETE FROM image_contents WHERE project_id IS NOT NULL')
@@ -71,9 +72,6 @@ def test_image_contents_keeps_only_the_core_rows_and_the_delete_sees_every_proje
         'ALTER TABLE image_contents ADD CONSTRAINT ck_image_contents_core_only CHECK (project_id IS NULL)'
     )
     assert scope < deleted < fenced
-    names = {c.name for c in Base.metadata.tables[ImageContent.__tablename__].constraints}
-    assert 'ck_image_contents_core_only' in names
-    assert 'ck_image_contents_core_only' in plan.NAMED_CHECKS_0012
 
 
 def test_the_downgrade_removes_the_renditions_rows_then_restores_the_old_kinds() -> None:
@@ -89,9 +87,7 @@ def test_the_downgrade_removes_the_renditions_rows_then_restores_the_old_kinds()
     assert order == sorted(order)
 
 
-def test_the_imohash_locks_live_in_photos_and_the_core_path_imports_the_same_functions() -> None:
-    assert image_contents.lock_imohash is photos.lock_imohash
-    assert image_contents.lock_imohashes is photos.lock_imohashes
+def test_the_imohash_locks_live_in_photos() -> None:
     session = FakeSession()
     asyncio.run(photos.lock_imohashes(session, PROJECT, ['a' * 32, 'b' * 32]))
     assert len(session.calls) == 1

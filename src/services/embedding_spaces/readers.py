@@ -8,9 +8,8 @@ field names down (``src/clients`` may not import ``src.services``).
 from __future__ import annotations
 
 from src.config.curation_accessors import get_curation_config
-from src.config.nested_limit import max_boxes_per_item
 from src.domain.embedding_spaces import Target
-from src.services.embedding_spaces.resolve import embedding_space, live_spaces
+from src.services.embedding_spaces.resolve import embedding_space
 
 
 async def item_vector_field() -> str:
@@ -18,15 +17,6 @@ async def item_vector_field() -> str:
     return (await embedding_space(Target.ITEM)).vector_field
 
 
-async def box_vector_list_count() -> int:
-    """How many box-vector lists one item of the bound project can carry: its live box spaces
-    (each is a nested list with up to one entry per box), and at least the default one."""
-    return max(1, sum(1 for s in await live_spaces() if s.target is Target.BOX))
-
-
 async def max_boxes_per_write() -> int:
-    """The most boxes one write may carry for the bound project: ``OP_REGION_MAX_BOXES_PER_WRITE``,
-    lowered to the nested-document bound of its live box spaces (``src/domain/nested_limit.py``:
-    74 with one, 49 with two, 37 with three). The exact per-item check is made at write time."""
-    configured = get_curation_config().region_max_boxes_per_write
-    return min(configured, max_boxes_per_item(await box_vector_list_count()))
+    """The most boxes one write may carry: ``OP_REGION_MAX_BOXES_PER_WRITE`` (at most ``MAX_BOXES_PER_ITEM``)."""
+    return get_curation_config().region_max_boxes_per_write

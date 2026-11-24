@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry, serve_class_counts
@@ -35,20 +34,6 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 
 @pytest.fixture
-def fake_opensearch() -> AsyncMock:
-    """Minimal stub for `list_classes`'s aggregation + region-count queries."""
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'aggregations': {}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    from opensearchpy.exceptions import NotFoundError
-
-    fake.get = AsyncMock(side_effect=NotFoundError('not found'))
-    fake.update = AsyncMock(return_value={})
-    fake.index = AsyncMock(return_value={})
-    return fake
-
-
-@pytest.fixture
 def item_counts() -> dict[str, ClassCounts]:
     """What the item summary says per class; tests set ``item_counts['value']``."""
     return {'value': ClassCounts()}
@@ -57,7 +42,6 @@ def item_counts() -> dict[str, ClassCounts]:
 @pytest.fixture
 def app_client(
     registry: InMemoryRegistry,
-    fake_opensearch: AsyncMock,
     item_counts: dict[str, ClassCounts],
     monkeypatch: pytest.MonkeyPatch,
 ):
@@ -191,7 +175,6 @@ def test_list_classes_merged_into_is_null_for_an_unmerged_class(
 def test_region_class_is_marked_kind_region_and_keeps_real_item_counts(
     app_client: TestClient,
     registry: InMemoryRegistry,
-    fake_opensearch: AsyncMock,
     reference_region_profile: None,
 ) -> None:
     """The example license_plate profile is active (region_class_name=
@@ -201,7 +184,6 @@ def test_region_class_is_marked_kind_region_and_keeps_real_item_counts(
     the class aggregation reported (0 here, since no item doc
     has that class_id)."""
     registry.add('license_plate', group='region')
-    fake_opensearch.count = AsyncMock(side_effect=[{'count': 7}, {'count': 3}])
 
     resp = app_client.get('/curation/projects/default/classes')
     assert resp.status_code == 200, resp.text
@@ -214,7 +196,6 @@ def test_region_class_is_marked_kind_region_and_keeps_real_item_counts(
 
 def test_non_region_class_is_marked_kind_item(
     app_client: TestClient,
-    fake_opensearch: AsyncMock,
     reference_region_profile: None,
 ) -> None:
     resp = app_client.get('/curation/projects/default/classes')
@@ -226,7 +207,6 @@ def test_non_region_class_is_marked_kind_item(
 def test_region_class_kind_marking_is_a_noop_without_an_active_profile(
     app_client: TestClient,
     registry: InMemoryRegistry,
-    fake_opensearch: AsyncMock,
 ) -> None:
     """No region profile configured -- a class happening to be named
     'license_plate' must NOT be marked kind='region' (it isn't hardcoded
@@ -244,7 +224,6 @@ def test_region_class_kind_marking_is_a_noop_without_an_active_profile(
 def test_a_region_group_class_stays_region_without_an_active_profile(
     app_client: TestClient,
     registry: InMemoryRegistry,
-    fake_opensearch: AsyncMock,
 ) -> None:
     """The stored group keeps the kind stable across processes and after the
     profile is deactivated."""
@@ -258,7 +237,6 @@ def test_a_region_group_class_stays_region_without_an_active_profile(
 def test_region_class_kind_marking_uses_a_differently_named_profiles_region_class(
     app_client: TestClient,
     registry: InMemoryRegistry,
-    fake_opensearch: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A deployment with a different region_class_name marks THAT class,

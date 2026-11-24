@@ -1,5 +1,4 @@
-"""``op.periodic.near_dup_rescore``, ``op.periodic.near_dup_full_build`` and
-``op.periodic.near_dup_core_group``.
+"""``op.periodic.near_dup_rescore`` and ``op.periodic.near_dup_full_build``.
 
 Writers mark members stale (``enqueue_pending``); the rescore tick turns pending rows into an
 incremental ``near_dup_rescore`` job per project and level, so grouping is never done at request
@@ -8,9 +7,6 @@ The weekly tick starts a full ``near_dup_score`` of the image level (the item le
 bound the drift an incremental path accumulates. Both start jobs of an exclusive group, so a level
 with a job in flight answers ``job_busy`` and is skipped until the next tick; the idempotency key
 carries the time slot, so a message delivered twice starts one job.
-
-The core tick does the rescore tick's work for the core global index, which has no project:
-it starts the single ``near_dup_core_group`` job when core pending rows exist.
 """
 
 from __future__ import annotations
@@ -18,11 +14,11 @@ from __future__ import annotations
 import datetime as dt
 import time
 
-from src.config.advisory_locks import NEAR_DUP_CORE, NEAR_DUP_RESCORE
+from src.config.advisory_locks import NEAR_DUP_RESCORE
 from src.config.projects import CORE_SLUG
 from src.db.repos import near_dup as repo
 from src.db.repos.photos import photo_added_since
-from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.db.session import async_session_factory, project_tx
 from src.domain import near_dup as rules
 from src.services.near_duplicates import profiles
 from src.services.periodic.runner import (
@@ -30,7 +26,6 @@ from src.services.periodic.runner import (
     TickReport,
     for_each_project,
     start_job_or_busy,
-    tick_lock,
 )
 
 
@@ -83,11 +78,7 @@ async def rescore_tick(*, now: float | None = None) -> TickReport:
                     project.id, 'near_dup_score', key, params={'level': 'image'}
                 )
             return
-        due = [
-            level
-            for level, pending in await _built_levels(project, rules.PROJECT_LEVELS)
-            if pending
-        ]
+        due = [level for level, pending in await _built_levels(project, rules.LEVELS) if pending]
         if not due or not await _has_profile(project):
             return
         for level in due:
@@ -107,25 +98,3 @@ async def full_build_tick(*, today: dt.date | None = None) -> TickReport:
         await start_job_or_busy(project.id, 'near_dup_score', key, params={'level': 'image'})
 
     return await for_each_project(NEAR_DUP_RESCORE, one, task='op.periodic.near_dup_full_build')
-
-
-async def core_group_tick(*, now: float | None = None) -> TickReport:
-    """Start ``near_dup_core_group`` when core pending rows exist and no job of its group is live."""
-    slot = int((now if now is not None else time.time()) // RESCORE_SLOT_S)
-    report = TickReport()
-    async with tick_lock(NEAR_DUP_CORE) as held:
-        if not held:
-            report.skipped_busy.append('core')
-            return report
-        async with (
-            async_session_factory()() as session,
-            deployment_tx(session, 'core pending count'),
-        ):
-            pending = await repo.pending_count(session, None, rules.CORE)
-        if pending and not await start_job_or_busy(
-            None, 'near_dup_core_group', f'near_dup_core_group:{slot}'
-        ):
-            report.skipped_busy.append('core')
-            return report
-        report.done.append('core')
-    return report

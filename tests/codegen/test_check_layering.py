@@ -14,8 +14,16 @@ if TYPE_CHECKING:
     from conftest import ScratchRepo
 
 
-_FACTORY = 'src/clients/opensearch/client.py'
-_FACTORY_SOURCE = 'from src.services.projects.guard import g\n'
+_FACTORY = 'src/clients/exempt.py'
+_FACTORY_SOURCE = 'from src.services.thing import g\n'
+_EXCEPTION = f'{_FACTORY} -> src.services.thing'
+
+
+@pytest.fixture(autouse=True)
+def _one_permanent_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+    # the real list is empty; the rule that an exception passes, covers one file and goes stale is
+    # tested on this one
+    monkeypatch.setitem(guard.PERMANENT_EXCEPTIONS, _EXCEPTION, 'a test')
 
 
 def run(repo: ScratchRepo) -> int:
@@ -174,15 +182,13 @@ def test_the_permanent_exception_passes_and_a_second_one_in_the_same_file_fails(
 ) -> None:
     scratch_repo.write(_FACTORY, _FACTORY_SOURCE)
     assert run(scratch_repo) == 0
-    scratch_repo.write(_FACTORY, _FACTORY_SOURCE + 'from src.services.projects.other import o\n')
+    scratch_repo.write(_FACTORY, _FACTORY_SOURCE + 'from src.services.other import o\n')
     assert run(scratch_repo) == 1
 
 
 def test_the_exception_does_not_cover_another_file(scratch_repo: ScratchRepo) -> None:
     scratch_repo.write(_FACTORY, _FACTORY_SOURCE)
-    scratch_repo.write(
-        'src/clients/opensearch/other.py', 'from src.services.projects.guard import g\n'
-    )
+    scratch_repo.write('src/clients/other.py', _FACTORY_SOURCE)
     assert run(scratch_repo) == 1
 
 
@@ -196,7 +202,8 @@ def test_a_syntax_error_in_a_scanned_file_fails_closed(scratch_repo: ScratchRepo
     assert run(scratch_repo) == 1
 
 
-def test_the_real_repo_passes() -> None:
+def test_the_real_repo_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delitem(guard.PERMANENT_EXCEPTIONS, _EXCEPTION)
     assert guard.main([]) == 0
 
 

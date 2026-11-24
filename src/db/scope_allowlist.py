@@ -1,8 +1,7 @@
-"""Which modules may open a deployment-wide or a core transaction.
+"""Which modules may open a deployment-wide transaction.
 
 ``project_tx`` needs no permission: it narrows access. ``deployment_tx`` sees every project's
-rows and ``core_tx`` sees the rows that belong to no project, so only modules that must are
-listed. Entries are ``fnmatch`` patterns on the importing
+rows, so only modules that must are listed. Entries are ``fnmatch`` patterns on the importing
 module's name. A module that needs a new entry adds one line here with its reason; a test module under ``tests/`` is always
 allowed because it is never imported by production code.
 """
@@ -29,18 +28,10 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.config_store',  # resolves a slug to its id; deployment-wide endpoints and profiles
     'src.services.models.model_export_jobs',  # deployment-wide export jobs (no project) and the models they build
     'scripts.db',  # migration runner and db verify
-    'scripts.opensearch',  # the one-shot index migrate reads the projects table
     'scripts.admin',  # admin command-line tools
     'src.services.curation.ops_metrics_refresh',  # the queue gauges read every active project's summaries in one statement
     'src.services.library.places*',  # loads geo_places, deployment reference data
+    'src.services.face_privacy',  # the faces-off report counts the face data of every project
     'src.services.erasure*',  # finds the copies of an erased photo in other projects
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
-)
-
-CORE_TX_MODULES: tuple[str, ...] = (
-    'src.routers.persons',  # core face identities
-    'src.routers.query_duplicates',
-    'src.tasks.near_dup_core',  # the core near-duplicate and person-grouping handlers
-    'src.services.near_duplicates.core*',  # core pending rows, written by core ingest
-    'src.services.near_duplicates.content_key',  # the core exact-content rows (no project)
 )

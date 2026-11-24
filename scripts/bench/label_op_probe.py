@@ -1,6 +1,6 @@
 """Probe for label operations on a seeded throw-away project.
 
-Seed the project with ``cluster_list_probe.py seed`` first (synthetic items, no images or vectors).
+The project must already hold items (ingested through the API).
 
     label_op_probe.py run  --api URL --project SLUG --items 20000 --edits 50 \
         --container NAME --out run.json

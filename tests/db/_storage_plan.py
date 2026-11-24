@@ -436,11 +436,11 @@ ALL_FOREIGN_KEYS = (
 )
 
 # --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---
-# The closed set of analysers.kind gains 'renditions' (the CHECK is dropped and made again), and
-# image_contents keeps only the core API's rows.
+# The closed set of analysers.kind gains 'renditions' (the CHECK is dropped and made again); the
+# fence it put on image_contents went with the table (0019h_drop_core_globals).
 ANALYSER_KINDS_0012 = (
     'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
     'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
     'raw_label_clustering', 'import', 'renditions',
 )  # fmt: skip
-NAMED_CHECKS_0012 = {'ck_analysers_kind', 'ck_image_contents_core_only'}
+NAMED_CHECKS_0012 = {'ck_analysers_kind'}

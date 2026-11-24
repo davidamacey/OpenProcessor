@@ -11,7 +11,6 @@ from typing import Any, cast
 
 import pytest
 from fixtures.job_rows import sql
-from projects.conftest import FakeLifecycleOpenSearch
 
 from src.db.session import async_session_factory
 from src.services.projects import delete as delete_mod, lifecycle
@@ -42,7 +41,7 @@ def worker_app(queue_env):
     return app
 
 
-async def _two_projects(client):
+async def _two_projects():
     await lifecycle.create_project(slug='alpha', display_name='Alpha')
     await lifecycle.create_project(slug='beta', display_name='Beta')
     deleting = await delete_mod.delete_project(slug='alpha', confirm='alpha')
@@ -52,13 +51,9 @@ async def _two_projects(client):
 
 
 def test_the_registered_task_runs_the_finish_once_and_the_slug_is_retired(
-    pg, job_env, producer, wakes, kinds, worker_app, queue_env, monkeypatch
+    pg, job_env, producer, wakes, kinds, worker_app, queue_env
 ) -> None:
-    client = FakeLifecycleOpenSearch()
-    monkeypatch.setattr(
-        'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: client
-    )
-    deleting, started = asyncio.run(_two_projects(client))
+    deleting, started = asyncio.run(_two_projects())
     job_id = started.job.id
     assert deleting.status == 'deleting'
     assert producer.sent() == [str(job_id)]
@@ -85,28 +80,20 @@ def test_the_registered_task_runs_the_finish_once_and_the_slug_is_retired(
         (True,)
     ]
     assert sql(pg, "SELECT 1 FROM projects WHERE slug = 'beta'") == [(1,)]
-    assert client.deleted_indexes == [], 'no project owns an index to remove'
     deleted = sql(pg, "SELECT payload->>'target' FROM events WHERE type = 'project.deleted'")
     assert deleted == [('alpha',)]
 
 
 def test_the_finish_is_idempotent_a_rerun_after_completion_changes_nothing(
-    pg, job_env, producer, wakes, kinds, monkeypatch
+    pg, job_env, producer, wakes, kinds
 ) -> None:
     """A reaper resume (or a second job) finds the slug retired and answers without work."""
     from src.tasks import jobs_c
 
-    client = FakeLifecycleOpenSearch()
-    monkeypatch.setattr(
-        'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: client
-    )
-    asyncio.run(_two_projects(client))
+    asyncio.run(_two_projects())
 
     class Ctx:
         params = {'slug': 'alpha'}
-
-        async def client(self, _name):
-            return client
 
         async def checkpoint(self, _cursor):
             return None
@@ -115,8 +102,6 @@ def test_the_finish_is_idempotent_a_rerun_after_completion_changes_nothing(
             return None
 
     first = asyncio.run(jobs_c.project_delete(cast('Any', Ctx())))
-    removed = list(client.deleted_indexes)
     second = asyncio.run(jobs_c.project_delete(cast('Any', Ctx())))
     assert first['project'] == second['project'] == 'alpha'
-    assert client.deleted_indexes == removed
     assert sql(pg, "SELECT 1 FROM projects WHERE slug = 'alpha'") == []

@@ -11,7 +11,6 @@ import numpy as np
 from PIL import Image
 
 from curation.engine_fakes import DetectionsEngine
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config import DetectionProfile, RegionStatus, get_curation_config
 from src.services.curation.ingest import CurationIngestService
 
@@ -28,14 +27,6 @@ IMPORT = 'import'
 NET = 320
 
 NOW = '2026-11-19T00:00:00+00:00'
-
-
-def items_index() -> str:
-    return 'items'
-
-
-def images_index() -> str:
-    return 'images'
 
 
 def box(
@@ -105,17 +96,6 @@ def item(
     return doc
 
 
-def make_fake(
-    items: list[dict[str, Any]], images: list[dict[str, Any]] | None = None
-) -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            items_index(): {d['crop_id']: d for d in items},
-            images_index(): {d['image_id']: d for d in images or []},
-        }
-    )
-
-
 class WrittenVectors:
     """What the embed pass stored through the record, by wire id (the write itself is a database
     statement, tested under ``tests/db``): ``crops`` and ``frames`` hold a vector each, ``boxes``
@@ -131,83 +111,6 @@ class WrittenVectors:
         for cid, entries in writes.boxes.items():
             self.boxes.setdefault(cid, {}).update({bid: vec for bid, _box, vec in entries})
         self.frames.update(writes.frames)
-
-
-def docs(fake: QueryFakeOpenSearch) -> dict[str, dict[str, Any]]:
-    return fake.docs(items_index())
-
-
-def _as_open_vocab_hit(found: Any, row: dict[str, Any], set_name: str, revision: str) -> None:
-    """The search fields an open-vocabulary hit's document carried (``open_vocab_run._detected``
-    before the record): the set and revision come from the run's ``open_vocab`` analyser."""
-    found.class_source = 'open_vocab_target' if row['class_name'] else 'open_vocab_proposal'
-    found.class_detector, found.class_detector_version = 'sam3', '1'
-    found.extra_fields = {
-        'source_prompt': row['prompt'],
-        'open_vocab_set': set_name,
-        'open_vocab_revision': int(revision),
-    }
-    outline = row['mask_polygon']
-    if outline:
-        found.extra_fields['mask_polygon'] = [
-            list(p) for p in zip(outline[::2], outline[1::2], strict=True)
-        ]
-
-
-def seed_search_from_record(
-    fake: QueryFakeOpenSearch, record: Any, image_id: str, path: str, size: tuple[int, int]
-) -> list[str]:
-    """The search-index documents of a stored photo and of its items, as ingest wrote them.
-
-    Re-detect, open-vocabulary runs and the geometry lock still read the search index until
-    lanes S4b and S8d move them, and ingest now writes only the record: the photo and the items
-    ingest stored there are mirrored here, so those readers find them. Returns the item ids.
-    """
-    from curation.search_docs import search_image_doc, search_item_doc
-    from src.services.curation.item_doc import DetectedItem
-
-    width, height = size
-    fake.docs(images_index())[image_id] = search_image_doc(
-        image_id=image_id,
-        image_path=path,
-        source=record.photos[image_id].source,
-        width=width,
-        height=height,
-        imohash=record.photos[image_id].imohash.hex(),
-        now=NOW,
-    )
-    origin_of = {key: identity for identity, key in record.analysers.items()}
-    ids = record.item_ids_of(image_id)
-    for rank, crop_id in enumerate(ids):
-        # the latest row of the item: a re-run replaces its analyser's detection
-        row = [d for d in record.detections if d['crop_id'] == crop_id][-1]
-        x1, y1, x2, y2 = row['bbox']
-        kind, name, version = origin_of[row['analyser_id']]
-        found = DetectedItem(
-            (x1 * width, y1 * height, x2 * width, y2 * height),
-            row['confidence'],
-            class_id=row['class_id'],
-            class_name=row['class_name'],
-            class_source='primary_model' if row['class_name'] else 'unlabeled_proposal',
-            proposal_name=row['proposal_name'],
-            box_detector=name,
-            box_detector_version=version,
-            class_detector=name if row['class_name'] else None,
-            class_detector_version=version if row['class_name'] else None,
-        )
-        if kind == 'open_vocab':
-            _as_open_vocab_hit(found, row, name, version)
-        fake.docs(items_index())[crop_id] = search_item_doc(
-            crop_id=crop_id,
-            image_id=image_id,
-            image_path=path,
-            source=record.photos[image_id].source,
-            bbox_norm=[x1, y1, x2, y2],
-            item=found,
-            now=NOW,
-            rank=rank,
-        )
-    return ids
 
 
 def servable_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -333,9 +236,7 @@ class FakeRegistry:
         return next((c for c in self.classes if c.class_id == class_id), None)
 
 
-def make_service(
-    fake: QueryFakeOpenSearch, triton: FakeTriton, pe: FakePE | None = None
-) -> CurationIngestService:
+def make_service(triton: FakeTriton, pe: FakePE | None = None) -> CurationIngestService:
     profile = DetectionProfile(
         name='primary',
         detector_model='primary_end2end',
@@ -363,13 +264,8 @@ __all__ = [
     'FakeTriton',
     'RegionStatus',
     'box',
-    'docs',
-    'images_index',
     'item',
-    'items_index',
     'jpeg_bytes',
-    'make_fake',
     'make_service',
-    'seed_search_from_record',
     'servable_root',
 ]

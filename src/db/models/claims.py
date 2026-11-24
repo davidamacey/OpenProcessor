@@ -32,7 +32,7 @@ from src.domain.claim_kinds import ActorKind, SubjectKind
 ACTOR_KINDS = tuple(a.value for a in ActorKind)
 SUBJECT_KINDS = tuple(s.value for s in SubjectKind)
 CARRIED_ACTOR_KIND_CHECK = "carried_actor_kind IS NULL OR (actor_kind = 'combine' AND carried_actor_kind IN ('human', 'import'))"
-ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project', 'identity_text')
+ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project', 'identity_text', 'faces_all', 'text_all')
 ERASURE_STATES = ('running', 'done', 'failed')
 
 

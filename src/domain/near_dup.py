@@ -20,9 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Collection, Iterable, Mapping, Sequence
 
 
-CORE = 'core'
-LEVELS: tuple[str, ...] = ('image', 'item', CORE)
-PROJECT_LEVELS: tuple[str, ...] = ('image', 'item')
+LEVELS: tuple[str, ...] = ('image', 'item')
 PURPOSES: tuple[str, ...] = ('dedup', 'leak')
 PENDING_REASONS: tuple[str, ...] = (
     'added',
@@ -42,9 +40,6 @@ ALGORITHM_VERSION = 'nd-1'
 DEFAULT_IMAGE_DEDUP_COSINE = 0.98
 DEFAULT_ITEM_DEDUP_COSINE = 0.98
 DEFAULT_K = 64
-# The core global index has one cut, in cosine. Its OpenSearch ``cosinesimil`` score is
-# (1 + cosine) / 2, so a cut read off a score is not a cosine.
-DEFAULT_CORE_DEDUP_COSINE = 0.98
 DEFAULT_MAX_GROUP_SIZE = 1000
 MIN_K = 8
 MAX_K = 256

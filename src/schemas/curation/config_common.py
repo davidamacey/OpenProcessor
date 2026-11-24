@@ -94,7 +94,7 @@ ErrorCode = Literal[
     'hotkey_taken',
     # P3F m1: a delete-path directory guard refused because the persisted
     # record's own path pointed outside its expected root -- distinct
-    # from internal_isolation_error (an OpenSearch-guard refusal).
+    # from internal_isolation_error (a project-isolation refusal).
     'path_escape',
     # A bulk label or move recorded as an operation that is unknown, malformed or pruned.
     'label_op_not_found',

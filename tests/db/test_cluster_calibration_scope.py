@@ -1,4 +1,4 @@
-"""The deployment default calibration is readable from every scope and writable from few (review RR-3)."""
+"""A calibration belongs to one project: read and written inside its scope only (review RR-3)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import psycopg
 import pytest
-from _research_seed import bind_scope, make_calibration, make_partition, make_project
+from _research_seed import bind_scope, make_calibration, make_project
 from psycopg import errors
 
 
@@ -29,7 +29,6 @@ def world(pg: PgDatabase):
         return {
             'a': a,
             'b': b,
-            'default': make_calibration(conn, None),
             'own_a': make_calibration(conn, a),
             'own_b': make_calibration(conn, b),
         }
@@ -41,24 +40,21 @@ def _visible(pg, kind: str, project=None) -> set:
         return {r[0] for r in conn.execute('SELECT id FROM cluster_calibrations')}
 
 
-def test_a_project_scope_reads_the_default_and_its_own_calibration_only(pg, world) -> None:
-    assert _visible(pg, 'project', world['a']) == {world['default'], world['own_a']}
-    assert _visible(pg, 'project', world['b']) == {world['default'], world['own_b']}
-
-
-def test_the_core_scope_reads_the_default_but_no_project_row(pg, world) -> None:
-    assert _visible(pg, 'core') == {world['default']}
+def test_a_project_scope_reads_its_own_calibration_only(pg, world) -> None:
+    assert _visible(pg, 'project', world['a']) == {world['own_a']}
+    assert _visible(pg, 'project', world['b']) == {world['own_b']}
 
 
 def test_the_deployment_scope_reads_everything(pg, world) -> None:
-    assert _visible(pg, 'deployment') == {world['default'], world['own_a'], world['own_b']}
+    assert _visible(pg, 'deployment') == {world['own_a'], world['own_b']}
 
 
-def test_a_project_scope_cannot_write_a_default_calibration(pg, world) -> None:
-    with psycopg.connect(pg.conninfo('app')) as conn:
-        bind_scope(conn, 'project', world['a'])
-        with pytest.raises(errors.InsufficientPrivilege, match='row-level security'):
-            conn.execute(_INSERT, (None,))
+def test_a_calibration_without_a_project_is_refused_in_every_scope(pg, world) -> None:
+    for kind in ('deployment', 'project'):
+        with psycopg.connect(pg.conninfo('app')) as conn:
+            bind_scope(conn, kind, world['a'] if kind == 'project' else None)
+            with pytest.raises((errors.NotNullViolation, errors.InsufficientPrivilege)):
+                conn.execute(_INSERT, (None,))
 
 
 def test_a_project_scope_cannot_write_another_projects_calibration(pg, world) -> None:
@@ -71,24 +67,10 @@ def test_a_project_scope_cannot_write_another_projects_calibration(pg, world) ->
         conn.execute(_INSERT, (world['a'],))
 
 
-def test_the_deployment_and_core_scopes_write_a_default(pg, world) -> None:
-    for kind in ('deployment', 'core'):
-        with psycopg.connect(pg.conninfo('app')) as conn:
-            bind_scope(conn, kind)
-            conn.execute(_INSERT, (None,))
-
-
-def test_a_project_scoped_partition_run_can_pin_the_default_calibration(pg, world) -> None:
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        partition = make_partition(conn, world['a'], calibration=world['default'])
+def test_the_deployment_scope_writes_a_project_calibration(pg, world) -> None:
     with psycopg.connect(pg.conninfo('app')) as conn:
-        bind_scope(conn, 'project', world['a'])
-        row = conn.execute(
-            'SELECT p.id, c.id FROM cluster_partitions p JOIN cluster_calibrations c '
-            'ON c.id = p.calibration_id WHERE p.id = %s',
-            (partition,),
-        ).fetchone()
-    assert row == (partition, world['default'])
+        bind_scope(conn, 'deployment')
+        conn.execute(_INSERT, (world['a'],))
 
 
 def test_a_calibration_never_changes(pg, world) -> None:
@@ -100,10 +82,6 @@ def test_a_calibration_never_changes(pg, world) -> None:
                 'UPDATE cluster_calibrations SET body = \'{"x": 1}\' WHERE id = %s',
                 (world['own_a'],),
             )
-        with pytest.raises(
-            errors.IntegrityConstraintViolation, match='cluster_calibration_immutable'
-        ):
-            conn.execute('DELETE FROM cluster_calibrations WHERE id = %s', (world['default'],))
         with pytest.raises(
             errors.IntegrityConstraintViolation, match='cluster_calibration_immutable'
         ):

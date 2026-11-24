@@ -1,6 +1,6 @@
 """Embedding-geometry and neighbour-purity diagnostics for crop vectors (research, CPU only).
 
-Pure numpy and scipy over item-aligned arrays; nothing here touches OpenSearch. The functions
+Pure numpy and scipy over item-aligned arrays; nothing here touches a database. The functions
 are the ones the consolidated clustering note (section 4) was computed with:
 
 * geometry of the space: random-pair cosine, PCA spectrum (effective rank), k-occurrence

@@ -18,9 +18,9 @@ Phases (``--phases``, comma list), merged into one JSON document like ``baseline
     ingest_sweep_suite.py --manifest scripts/datasets/manifests/coco_bench_2000.json \\
         --images data/samples/coco_bench_2000/images --out artifacts_local/bench/w0_sweep.json \\
         --project w0tp --api-url http://127.0.0.1:4703 --triton-url http://127.0.0.1:4700 \\
-        --opensearch-url http://127.0.0.1:4707 --models-dir /path/to/stack/models \\
+        --models-dir /path/to/stack/models \\
         --source-map HOST_DIR=/data/source/coco_bench_2000 --phases env,sweep \\
-        --sweep-points 32x1,32x4,32x16 --skip-cluster --skip-settle
+        --sweep-points 32x1,32x4,32x16 --skip-cluster
 
 Nothing here reads image content into the report; paths and names are not recorded.
 """

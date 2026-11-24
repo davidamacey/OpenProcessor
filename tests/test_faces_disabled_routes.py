@@ -21,10 +21,6 @@ REFUSED = [
     ('PUT', '/persons/p1/name'),
     ('POST', '/persons/merge'),
     ('DELETE', '/persons/p1'),
-    ('POST', '/search/face'),
-    ('POST', '/clusters/train/faces'),
-    ('GET', '/clusters/stats/faces'),
-    ('GET', '/clusters/faces/1'),
 ]
 
 

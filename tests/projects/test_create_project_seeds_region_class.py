@@ -17,8 +17,6 @@ from src.config import DetectionProfile
 from src.services.projects import lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch
-
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
@@ -34,7 +32,7 @@ def _region_profile(monkeypatch):
     )
 
 
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
+def _registry_for() -> ProjectRegistry:
     registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
@@ -45,8 +43,7 @@ def _class_names(record) -> list[str]:
 
 
 def test_create_project_seeds_the_region_class() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
     record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
 
@@ -54,8 +51,7 @@ def test_create_project_seeds_the_region_class() -> None:
 
 
 def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
     source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     # alpha already has 'wheel' seeded by its own create_project call;
@@ -79,8 +75,7 @@ def test_clone_settings_without_classes_axis_still_seeds_region_class() -> None:
 
 
 def test_clone_settings_with_classes_axis_does_not_duplicate_the_region_class() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
     source, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     assert _class_names(source) == ['wheel']

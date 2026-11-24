@@ -8,7 +8,7 @@ photos are brought to the flow.
 :func:`run_ingest_batch` here:
 
 1. **Dedup once, for everyone**: a single query resolves every file's ``imohash`` against
-   ``image_contents`` (only files on a match are compared by SHA-256; every file arrives with its
+   the photos' unique key (only files on a match are compared by SHA-256; every file arrives with its
    :class:`~src.domain.content_ref.ContentRef`, so nothing is hashed here). This resolves against
    what was stored before the request started; byte-identical repeats *within* one request
    collapse onto a single representative (``batch_dup_of``). Copies in *concurrent* requests are

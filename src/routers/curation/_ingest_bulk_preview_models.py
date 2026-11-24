@@ -47,7 +47,6 @@ class PreviewEstimateWire(BaseModel):
     duration_s_min: float
     duration_s_max: float
     vectors: float
-    opensearch_bytes: int
 
 
 class BulkPreview(BaseModel):
@@ -96,5 +95,4 @@ class BulkPreviewConfig(BaseModel):
     header_sample: int
     rates: list[PreviewRateWire]
     embeddings_per_image: PreviewMeasuredWire
-    opensearch_bytes_per_image: PreviewMeasuredWire
     source_document: str

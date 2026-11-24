@@ -11,8 +11,3 @@ from __future__ import annotations
 def clamp_cosine(value: float) -> float:
     """A cosine limited to ``[-1, 1]``."""
     return max(-1.0, min(1.0, float(value)))
-
-
-def clamp_unit_score(value: float) -> float:
-    """An index similarity score limited to ``[0, 1]``."""
-    return max(0.0, min(1.0, float(value)))

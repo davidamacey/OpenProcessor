@@ -1,7 +1,7 @@
 """Tasks of lane 4C: project delete, ingest and the open-vocabulary drain.
 
 Each handler calls the family's existing coroutine with clients from the job context, never from
-a request (stage 4 recipe step 3). The OpenSearch factory is injected here and not in
+a request (stage 4 recipe step 3). Client factories are injected here and not in
 ``src/tasks/runtime/`` (review R-2).
 """
 

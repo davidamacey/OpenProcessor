@@ -19,7 +19,7 @@ function bodies). Contracts:
    the trainer, export, the bake-off) may import it and no other task module, and
    ``src/tasks/runtime/`` itself imports only ``src.db``, ``src.config``, ``src.domain``,
    ``src.utils`` and itself, so the trainer, export and evaluator images can carry it without
-   FastAPI, OpenSearch or torch.
+   FastAPI or torch.
 8. Nothing in ``src``, ``scripts``, ``docker`` or ``export`` imports ``frame_engine``: the engine is
    the Rust build in ``native/frame_engine/`` and the API reaches it over gRPC, through the shared
    wire module ``src/domain/frame_engine_wire.py``. There is no exception.
@@ -48,12 +48,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 # ``path -> module`` : reason. Keep this list to what cannot move.
-PERMANENT_EXCEPTIONS: dict[str, str] = {
-    'src/clients/opensearch/client.py -> src.services.projects.guard': (
-        'the guarded OpenSearch client factory wraps every client in project isolation at '
-        'construction'
-    ),
-}
+PERMANENT_EXCEPTIONS: dict[str, str] = {}
 
 # (applies to a source path prefix, forbidden module prefixes)
 _NO_ROUTERS = ('src.routers',)

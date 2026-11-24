@@ -236,14 +236,9 @@ def _serve_partition(
 
 @pytest.fixture
 def served(world, pg_env):
-    from unittest.mock import AsyncMock
-
-    from src.core.dependencies import get_opensearch
     from src.routers.curation import router as curation_router
 
-    fake = AsyncMock()
     app = mount_curation_routers(FastAPI(), curation_router)
-    app.dependency_overrides[get_opensearch] = lambda: fake
     crops = seed_items(world, SPECS)
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         ids = _seed(conn, world, crops, uuid.uuid4())

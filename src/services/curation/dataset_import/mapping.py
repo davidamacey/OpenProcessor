@@ -44,7 +44,7 @@ def norm_class_name(name: str) -> str:
 class RegistryClassView:
     """The subset of a registry class ``suggest_mapping``/``resolve_mapping``
     need — decoupled from ``RegistryClassEntry`` so this module has no
-    OpenSearch/registry-file import."""
+    registry-file import."""
 
     class_id: int
     class_name: str

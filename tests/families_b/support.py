@@ -1,6 +1,6 @@
 """The real curation routes over a migrated database, for the family-B start/cancel tests.
 
-Only the project binding and the OpenSearch dependency are replaced; ``start_job`` runs for real
+Only the project binding is replaced; ``start_job`` runs for real
 against the ``pg`` database with the fake producer of ``job_fixtures``.
 """
 
@@ -67,7 +67,6 @@ def app(pg, pg_env, job_env, producer, wakes, monkeypatch):
     install_database_error_handlers(application)
     install_project_exception_handlers(application)
     application.state.records = records
-    application.state.opensearch = None
     return application
 
 
@@ -91,14 +90,11 @@ def project(app, pg, slug: str | None = None) -> tuple[str, uuid.UUID]:
     return real, pid
 
 
-def bind_worker_to(monkeypatch, app, opensearch) -> None:
-    """The worker side of a handler: its project registry and its OpenSearch client."""
+def bind_worker_to(monkeypatch, app) -> None:
+    """The worker side of a handler: its project registry."""
 
     class _Registry:
         async def lookup(self, slug):
             return app.state.records[slug]
 
     monkeypatch.setattr('src.services.projects.registry.get_project_registry', _Registry)
-    monkeypatch.setattr(
-        'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: opensearch
-    )

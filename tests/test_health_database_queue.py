@@ -32,16 +32,12 @@ def _down(reason: str) -> Callable[[], None]:
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers import health
 
-    async def up_http(url: str) -> tuple[bool, str]:
-        return True, 'HTTP 200'
-
     async def up_triton() -> tuple[bool, str]:
         return True, 'is_server_live OK'
 
     async def up_models() -> tuple[bool, str, list[dict[str, str]]]:
         return True, 'models READY', []
 
-    monkeypatch.setattr(health, '_probe_http', up_http)
     monkeypatch.setattr(health, '_probe_triton', up_triton)
     monkeypatch.setattr(health, '_probe_required_models', up_models)
     app = FastAPI()

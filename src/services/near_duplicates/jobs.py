@@ -1,9 +1,7 @@
 """The job handlers of the near-duplicate kinds: bind the job's project, then call the service.
 
-Each handler runs inside the Celery job wrapper (``src/tasks/runtime``); the OpenSearch client
-comes from the image's registered factory, never from a request. The project is bound for the
-body of the handler so the OpenSearch guard and the embedding-space resolver see the job's own
-project and no other.
+Each handler runs inside the Celery job wrapper (``src/tasks/runtime``). The project is bound for
+the body of the handler so the embedding-space resolver sees the job's own project and no other.
 """
 
 from __future__ import annotations

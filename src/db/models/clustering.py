@@ -1,7 +1,6 @@
 """Clustering partitions, stable cluster identities, memberships, calibrations and activations.
 
-A NULL ``project_id`` is a core row (faces) or, for calibrations, the deployment default. The
-immutability and project-copy triggers are in revision ``0002_research_seams``.
+Every row has a project (``0019h_drop_core_globals``). The immutability and project-copy triggers are in revision ``0002_research_seams``.
 """
 
 import datetime as dt
@@ -42,7 +41,7 @@ class ClusterCalibration(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     target: Mapped[str]
     level: Mapped[str]
     embedding_field: Mapped[str]
@@ -81,7 +80,7 @@ class ClusterPartition(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     target: Mapped[str]
     level: Mapped[str]
     embedding_field: Mapped[str]
@@ -136,7 +135,7 @@ class ClusterIdentity(Base):
     )
 
     cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     target: Mapped[str]
     level: Mapped[str]
     name: Mapped[str | None]
@@ -181,7 +180,7 @@ class PartitionCluster(Base):
     cluster_uid: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('cluster_identities.cluster_uid', ondelete='CASCADE'), primary_key=True
     )
-    project_id: Mapped[uuid.UUID | None]
+    project_id: Mapped[uuid.UUID]
     display_no: Mapped[int] = mapped_column(Integer)
     parent_uid: Mapped[uuid.UUID | None]
     transition: Mapped[str]
@@ -219,7 +218,7 @@ class ClusterMembership(Base):
     partition_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('cluster_partitions.id', ondelete='CASCADE'), primary_key=True
     )
-    project_id: Mapped[uuid.UUID | None]
+    project_id: Mapped[uuid.UUID]
     subject_key: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     cluster_uid: Mapped[uuid.UUID | None]
     state: Mapped[str]
@@ -243,7 +242,7 @@ class ClusterActivation(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     target: Mapped[str]
     level: Mapped[str]
     embedding_field: Mapped[str]
@@ -263,7 +262,7 @@ class ClusterActivationEvent(Base):
     __table_args__ = (check('reason', in_list('reason', vocab.ACTIVATION_REASONS)),)
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     target: Mapped[str]
     level: Mapped[str]
     embedding_field: Mapped[str]

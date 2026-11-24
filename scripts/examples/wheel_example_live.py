@@ -5,7 +5,7 @@ The offline twin of this walk is ``tests/integration/test_wheel_example_e2e.py``
 same steps, same routes, fakes at the boundary. This script runs it for real,
 so it needs everything the offline test fakes:
 
-* the stack up (API, OpenSearch, Triton with the primary detector loaded,
+* the stack up (API, Triton with the primary detector loaded,
   the segmenter service, the ``curation`` compose profile's detection worker);
 * an activated VLM endpoint for the project (``POST .../vlm/endpoints/{name}/activate``),
   unless you pass ``--no-vlm`` to accept segmenter boxes unverified;

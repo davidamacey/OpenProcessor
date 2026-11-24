@@ -12,16 +12,7 @@ from PIL import Image
 
 from curation.derived_fakes import CuttingDerivedEngine
 from curation.engine_fakes import Engine
-from curation.reprocess_fixtures import (
-    FakeTriton,
-    images_index,
-    jpeg_bytes,
-    make_fake,
-    make_service,
-    seed_search_from_record,
-    servable_root,
-)
-from curation.search_docs import search_image_doc
+from curation.reprocess_fixtures import FakeTriton, jpeg_bytes, make_service, servable_root
 from src.config import curation_accessors
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import decode_open_vocab_set
@@ -33,7 +24,6 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from curation.query_fakes import QueryFakeOpenSearch
     from src.services.curation.ingest import CurationIngestService
 
 BOX = (0.1, 0.2, 0.3, 0.5)
@@ -145,18 +135,12 @@ def make_set(**kw: Any) -> Any:
 
 async def ingested_world(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int] = (400, 300), n: int = 1
-) -> tuple[QueryFakeOpenSearch, CurationIngestService, list[str]]:
-    """``n`` ingested images (no detections, so no items) in a fake project.
-
-    Ingest stores the photo on the record; open-vocabulary runs still read the images document
-    from the search index (lane S8d moves them), which ingest no longer writes, so it is seeded
-    here as ingest wrote it.
-    """
+) -> tuple[CurationIngestService, list[str]]:
+    """``n`` ingested images (no detections, so no items) in a fake project."""
     root = servable_root(tmp_path, monkeypatch)
     monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
     monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
-    fake = make_fake([])
-    service = make_service(fake, FakeTriton([]))
+    service = make_service(FakeTriton([]))
     # ingest stores the engine's whole-frame vector in the record's vector table, which is as wide as
     # the encoder; the engine fake answers 3 values unless told otherwise
     embed_dim = curation_accessors.get_curation_config().encoder_embedding_dim
@@ -167,22 +151,13 @@ async def ingested_world(
         path.write_bytes(jpeg_bytes(size, seed=i))
         res = await service.ingest_one(offline_file(path.read_bytes()), str(path))
         assert res.status == 'success'
-        fake.docs(images_index())[res.image_id] = search_image_doc(
-            image_id=res.image_id,
-            image_path=str(path),
-            source='directory',
-            width=size[0],
-            height=size[1],
-            imohash=f'imohash-{i}',
-            now='2026-11-19T00:00:00+00:00',
-        )
         ids.append(res.image_id)
     engine = Engine('ok', {})
     engine.read_sizes = True
     engine.embed_dim = embed_dim
     service.frame_engine = engine
     install_cutting_engine(tmp_path, monkeypatch)
-    return fake, service, ids
+    return service, ids
 
 
 def install_cutting_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CuttingDerivedEngine:
@@ -197,15 +172,3 @@ def install_cutting_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> C
     monkeypatch.setattr(derived_files, 'call_engine', cutting)
     monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
     return cutting
-
-
-def image_doc(fake: QueryFakeOpenSearch, image_id: str) -> dict[str, Any]:
-    return fake.docs(images_index())[image_id]
-
-
-def mirror_record(fake: QueryFakeOpenSearch, record: Any, image_id: str) -> list[str]:
-    """The image's items on the record mirrored into the search index as ingest wrote them: a run
-    still reads its earlier output and the image's other items there (lane S8d moves that read)."""
-    photo = record.photos[image_id]
-    path = image_doc(fake, image_id)['image_path']
-    return seed_search_from_record(fake, record, image_id, path, (photo.width, photo.height))

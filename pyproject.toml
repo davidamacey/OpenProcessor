@@ -56,7 +56,6 @@ dependencies = [
     "pyyaml==6.0.3",
     "structlog==26.1.0",
     "tenacity==9.2.1",
-    "opensearch-py==3.2.0",
     "transformers==5.22.2",
     "timm==1.0.31",
     "huggingface_hub==2.4.0",
@@ -257,6 +256,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/curation/run_probe.py" = ["E402"]
 "scripts/curation/worker/__main__.py" = ["E402"]
 "scripts/purge_face_data.py" = ["E402"]
+"scripts/purge_text_data.py" = ["E402"]
 "scripts/validation/validate_models.py" = ["E402"]
 # The whitelist is read by vulture, never run: each line is a bare attribute read on purpose.
 "scripts/codegen/vulture_whitelist.py" = ["B018"]
@@ -289,7 +289,7 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 
 # Test files can have additional flexibility
 "tests/**/*.py" = [
-    "A002",    # Argument shadows a builtin: fakes of the OpenSearch/Triton clients keep the real keyword (`id=`)
+    "A002",    # Argument shadows a builtin: fakes of the Triton client keep the real keyword (`id=`)
     "ARG001",  # Unused function argument (fixtures)
     "ARG002",  # Unused method argument: fakes and stubs implement the real collaborator's signature
     "ARG005",  # Unused lambda argument: monkeypatch replacements take the replaced callable's signature
@@ -388,7 +388,7 @@ exempt-modules = [
     "src.routers.curation._item_write_models",
     "src.domain.exclude_reasons",                 # ExcludeReason request field
     "src.schemas.curation.images",               # ItemCreateRequest, GeometryPatchRequest
-    "src.routers.curation._common",              # OpenSearchDep
+    "src.routers.curation._common",              # RegistryDep
     "src.services.curation.vlm_policy",          # VlmScope query parameter
     "src.services.curation.dataset_import.options",
     "src.services.training.job_models",
@@ -565,7 +565,6 @@ module = [
     "onnxruntime.*",
     "tensorrt.*",
     "cv2.*",
-    "opensearchpy.*",
     "transformers.*",
     "timm.*",
 ]

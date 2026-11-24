@@ -155,7 +155,7 @@ def record_edit(
 ) -> list[dict[str, Any]]:
     """The next :data:`EDIT_HISTORY_FIELD` list: ``current``'s ``kind`` state
     appended as one entry. Absent fields are recorded as ``None`` so a
-    restore puts the item back exactly (absent == null in OpenSearch)."""
+    restore puts the item back exactly (absent == null in the stored item)."""
     history = [e for e in (current.get(EDIT_HISTORY_FIELD) or []) if isinstance(e, dict)]
     history.append(
         {

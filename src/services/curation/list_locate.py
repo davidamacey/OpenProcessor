@@ -6,7 +6,7 @@ at the item is the sort values of the item before it, found by reading the same 
 reversed order. Every cursored list that offers a locate (`/crops`, `/review/{tab}`, `/images`)
 goes through :func:`locate_item`.
 
-* search_after: https://docs.opensearch.org/latest/search-plugins/searching-data/paginate/
+* keyset paging: https://www.postgresql.org/docs/current/queries-limit.html (row-value comparison of the sort key)
 """
 
 from __future__ import annotations

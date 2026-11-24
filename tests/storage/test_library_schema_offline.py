@@ -139,11 +139,15 @@ MODEL_LISTS = {
 }
 
 
+# Values a later revision added to a closed list of 0019_library (0019h: the purge subjects).
+LATER_VALUES = {('erasure_jobs', 'ck_erasure_jobs_subject_kind'): ('faces_all', 'text_all')}
+
+
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))
 def test_each_closed_list_is_the_plans_and_the_models(table: str, name: str) -> None:
     expected = plan.CLOSED_LISTS[table, name]
     assert _check_list(upgrade_sql(), table, name) == expected
-    assert MODEL_LISTS[table, name] == expected
+    assert MODEL_LISTS[table, name] == expected + LATER_VALUES.get((table, name), ())
 
 
 TABLE_CHECK_MODEL_VALUES = {

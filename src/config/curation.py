@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.config.box_limit import MAX_BOXES_PER_ITEM
 from src.config.env import (
     env_bool,
     env_float,
@@ -25,7 +26,6 @@ from src.config.env import (
     env_path,
     env_str,
 )
-from src.config.nested_limit import MAX_BOXES_PER_ITEM_DEFAULT_SPACE, NESTED_DOCS_LIMIT
 from src.domain.frame_engine_detectors import MAX_DETECTORS
 
 
@@ -154,15 +154,13 @@ class CurationConfig:
     # ``resource_links``; an explicit URL is served verbatim (reverse proxy).
     grafana_url: str | None = None
     prometheus_url: str | None = None
-    dashboards_url: str | None = None
     # Host ports the services are published on (compose defaults; 0 =
     # disabled). Unset URLs are derived as <request host>:<port>.
     grafana_port: int = 4605
     prometheus_port: int = 4604
-    dashboards_port: int = 4608
     mlflow_port: int = 4609
     # Gateway mode (``OP_GATEWAY_SUBPATHS``): the frontend's nginx serves the
-    # four UIs under /grafana/, /prometheus/, /dashboards/ and /mlflow/ on its
+    # three UIs under /grafana/, /prometheus/ and /mlflow/ on its
     # one published port, so their unset URLs are served path-relative instead
     # of <request host>:<port> (``src.services.resource_links.service_url``).
     gateway_subpaths: bool = False
@@ -192,11 +190,9 @@ class CurationConfig:
 
     # The most boxes one region-box write may carry (PUT .../regions, batch PUT, batch_box_state
     # targets), served on /health and /regions/vocabulary as
-    # region_profile.limits.max_boxes_per_write. It is bounded by the nested-document limit of
-    # one item document (OpenSearch k-NN issue 3623; src/config/nested_limit.py): a value above
-    # the bound is refused at startup. The exact per-item check happens at write time
-    # (src/domain/nested_limit.py) and also counts further box spaces and assist attributes.
-    region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM_DEFAULT_SPACE
+    # region_profile.limits.max_boxes_per_write. It is bounded by MAX_BOXES_PER_ITEM
+    # (src/config/box_limit.py): a value above the bound is refused at startup.
+    region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM
 
     # The most detectors one ingest profile may list (the engine takes at most
     # ``MAX_DETECTORS``, a limit the product setting may lower, never raise). Read by Python only; every detector adds one
@@ -226,13 +222,10 @@ class CurationConfig:
                 f'{MAX_DETECTORS} detectors on a photo'
             )
             raise ValueError(msg)
-        if not 1 <= self.region_max_boxes_per_write <= MAX_BOXES_PER_ITEM_DEFAULT_SPACE:
+        if not 1 <= self.region_max_boxes_per_write <= MAX_BOXES_PER_ITEM:
             msg = (
                 f'OP_REGION_MAX_BOXES_PER_WRITE={self.region_max_boxes_per_write} is outside '
-                f'1..{MAX_BOXES_PER_ITEM_DEFAULT_SPACE}: an item document with '
-                f'{NESTED_DOCS_LIMIT} or more nested documents (each box takes two: the box and '
-                "its vector) is read back with another document's vectors, "
-                'https://github.com/opensearch-project/k-NN/issues/3623'
+                f'1..{MAX_BOXES_PER_ITEM}: one item holds at most that many boxes'
             )
             raise ValueError(msg)
         unset_paths = [
@@ -327,10 +320,8 @@ class CurationConfig:
             mlflow_public_url=_optional_str('MLFLOW_PUBLIC_URL', defaults.mlflow_public_url),
             grafana_url=_optional_str('GRAFANA_URL', defaults.grafana_url),
             prometheus_url=_optional_str('PROMETHEUS_URL', defaults.prometheus_url),
-            dashboards_url=_optional_str('DASHBOARDS_URL', defaults.dashboards_url),
             grafana_port=_int('GRAFANA_PORT', defaults.grafana_port),
             prometheus_port=_int('PROMETHEUS_PORT', defaults.prometheus_port),
-            dashboards_port=_int('DASHBOARDS_PORT', defaults.dashboards_port),
             mlflow_port=_int('MLFLOW_PORT', defaults.mlflow_port),
             gateway_subpaths=_bool('GATEWAY_SUBPATHS', defaults.gateway_subpaths),
             embedding_dim=_int('EMBEDDING_DIM', defaults.embedding_dim),

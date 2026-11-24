@@ -1,6 +1,6 @@
 """Ingest storage-cost arithmetic for detector vocabulary and embedding choices.
 
-Pure arithmetic: no OpenSearch or Triton access. Feed it per-image figures
+Pure arithmetic: no database or Triton access. Feed it per-image figures
 measured on a stack (items per image, bytes per metadata-only item, bytes per
 vector) and it prints the per-1,000-image storage and GPU-call table used in
 docs/PERFORMANCE.md.

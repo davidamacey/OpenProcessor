@@ -196,13 +196,6 @@ def ingest_summary(
     }
 
 
-def storage_summary(*, images: int, store_bytes: int) -> dict[str, float]:
-    return {
-        'store_bytes': store_bytes,
-        'store_bytes_per_image': store_bytes / images if images else 0.0,
-    }
-
-
 def _flatten(node: Any, prefix: str = '') -> dict[str, float]:
     if isinstance(node, dict):
         out: dict[str, float] = {}
@@ -268,9 +261,6 @@ def to_markdown(report: dict[str, Any]) -> str:
         lines += _table(
             ('stage', 'wall s'), [(k, _fmt(float(v.get('wall_s', 0.0)))) for k, v in stages.items()]
         )
-    storage = report.get('storage', {})
-    lines += ['### Storage after settle', '']
-    lines += _table(('measure', 'value'), [(k, _fmt(float(v))) for k, v in storage.items()])
     prep = report.get('frame_engine_stages', {})
     if prep:
         lines += ['### Frame engine stages', '']

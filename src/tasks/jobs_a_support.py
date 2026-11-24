@@ -1,7 +1,7 @@
 """What the lane-4A handlers need around a claimed job: the bound project and the clients.
 
 The wrapper opens a database session and hands the handler a ``JobContext``; it binds no project
-and builds no OpenSearch or Triton client (the runtime never imports them, review R-2). The
+and builds no Triton client (the runtime never imports one, review R-2). The
 handlers do it here, inside the task's own event loop, and the context closes what they built.
 """
 

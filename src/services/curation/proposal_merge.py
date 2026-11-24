@@ -17,7 +17,7 @@ A proposal is paired only with a stored item of the SAME detector (``box_detecto
 ``box_detector_version``); an item or proposal with no origin pairs with any, and an unlocked item
 of a detector the run did not use is never listed as stale.
 
-No I/O, no OpenSearch: the caller supplies :class:`ExistingItem` rows built
+No I/O, no database: the caller supplies :class:`ExistingItem` rows built
 from the image's docs (``locked`` comes from
 :func:`~src.domain.fold_locks.is_locked_item`) and applies the returned plan.
 """

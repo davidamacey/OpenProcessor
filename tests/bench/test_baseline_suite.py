@@ -20,21 +20,6 @@ def test_stage_table_joins_seconds_and_bytes() -> None:
     assert table['embed']['mean_ms'] == 1500.0
 
 
-def test_knn_fields_finds_top_level_and_nested_vectors() -> None:
-    props = {
-        'pe_embedding': {'type': 'knn_vector'},
-        'meta': {'type': 'keyword'},
-        'region_box_embeddings': {
-            'type': 'nested',
-            'properties': {'embedding': {'type': 'knn_vector'}, 'box_id': {'type': 'keyword'}},
-        },
-    }
-    assert suite_ingest._knn_fields(props) == [
-        ('pe_embedding', {'nested': ''}),
-        ('region_box_embeddings.embedding', {'nested': 'region_box_embeddings'}),
-    ]
-
-
 def test_chunks() -> None:
     assert [len(c) for c in suite_probes.chunks(list(range(10)), 4)] == [4, 4, 2]
 
@@ -42,13 +27,13 @@ def test_chunks() -> None:
 def test_skip_flags_default_off_and_parse() -> None:
     base = [
         '--manifest', 'm.json', '--images', 'i', '--out', 'o.json', '--project', 'p',
-        '--api-url', 'a', '--triton-url', 't', '--opensearch-url', 'o',
+        '--api-url', 'a', '--triton-url', 't',
     ]  # fmt: skip
     parser = bs.build_parser()
     off = parser.parse_args(base)
-    assert (off.skip_cluster, off.skip_settle) == (False, False)
-    on = parser.parse_args([*base, '--skip-cluster', '--skip-settle'])
-    assert (on.skip_cluster, on.skip_settle) == (True, True)
+    assert off.skip_cluster is False
+    on = parser.parse_args([*base, '--skip-cluster'])
+    assert on.skip_cluster is True
 
 
 def test_set_embedding_mode_puts_lazy_at_the_current_revision() -> None:
@@ -82,7 +67,7 @@ def _perf_cmd(monkeypatch, tmp_path, extra: list[str]) -> list[str]:
     args = bs.build_parser().parse_args(
         [
             '--manifest', 'm', '--images', 'i', '--out', 'o', '--project', 'p',
-            '--api-url', 'a', '--triton-url', 't', '--opensearch-url', 'os',
+            '--api-url', 'a', '--triton-url', 't',
             '--perf-dir', str(tmp_path), '--perf-models', 'yolo', '--perf-batches', '1',
             *extra,
         ]

@@ -3,7 +3,7 @@
 Regions are always a list per item. N=1 is a list of one — there is no
 separate "single box" code path.
 
-This module is pure (no I/O): every OpenSearch reader/writer routes
+This module is pure (no I/O): every reader/writer routes
 through :func:`read_boxes` / :func:`boxes_write_fields` so the list, the
 item-level summary fields (``region_count``, ``region_revision``, …) and
 the nested query path can never disagree.
@@ -82,7 +82,7 @@ class RegionBox:
     detected_at: str | None = None
 
     def to_doc(self) -> dict[str, Any]:
-        """The nested-list element dict, as written to OpenSearch."""
+        """The nested-list element dict, as stored."""
         doc = {name: getattr(self, name) for name in _BOX_FIELD_NAMES}
         doc['bbox_norm'] = list(doc['bbox_norm'])
         return doc
@@ -101,7 +101,7 @@ _BOX_FIELD_NAME_SET = frozenset(_BOX_FIELD_NAMES)
 
 
 def read_boxes(src: dict[str, Any]) -> list[RegionBox]:
-    """Every OpenSearch reader goes through this. Order as stored."""
+    """Every reader goes through this. Order as stored."""
     raw = src.get('region_boxes') or []
     return [RegionBox.from_doc(d) for d in raw]
 

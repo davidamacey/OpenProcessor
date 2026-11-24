@@ -18,8 +18,6 @@ def _run(images_per_s: float) -> dict[str, Any]:
         'api_cpu_s_per_image': 0.5,
         'triton_cpu_s_per_image': 0.03,
         'cluster_train_wall_s': 100.0,
-        'bytes_per_image': 70000.0,
-        'bytes_per_vector': 8800.0,
     }
     return {
         'flat': flat,
@@ -89,10 +87,6 @@ def test_models_table_gpu_busy_per_image() -> None:
     out = r.triton_models(_doc())
     assert '`pe_image_encoder` | 7.00 (7.00-7.00) | 20.0 (20.0-20.0)' in out
     assert '87.5 (87.5-87.5)' in out  # 250 ms x 700 executions / 2000 images
-
-
-def test_storage_ratio_to_reference() -> None:
-    assert '1.05x' in r.storage(_doc())
 
 
 def test_perf_and_endpoint_tables_render() -> None:

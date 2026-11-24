@@ -463,8 +463,8 @@ def test_clusters_stats_balance_and_members(
         'status',
         'index_name',
         'faiss',
-        'opensearch_clusters',
-        'total_clusters_in_opensearch',
+        'clusters',
+        'total_clusters',
         'error',
     }
     assert set(body['faiss']) == {
@@ -477,7 +477,7 @@ def test_clusters_stats_balance_and_members(
         'empty_clusters',
         'trained_at',
     }
-    assert body['opensearch_clusters'] == [
+    assert body['clusters'] == [
         {'cluster_id': 4, 'count': 30},
         {'cluster_id': 1, 'count': 10},
     ]

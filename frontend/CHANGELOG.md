@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- The health types no longer carry `opensearch` (`GET /curation/health` and `GET /curation/global-status` drop the field with the search service).
 - Delete project dialog: the "index <name> · N docs" lines are gone, and the project delete dry run, the project stats and the health answers carry no `indexes` (no project owns a search index).
 - Combine wizard, step Options: the "Duplicate images" choice is gone (the server always merges byte-identical photos into the first source's copy); the request no longer carries `dedup`.
 - Projects page and create dialog: the shard capacity footer, the "Capacity is unavailable" note and the create-dialog capacity notice are gone, and Create is never disabled by capacity: no per-project index exists, so there is no shard budget (the list no longer carries `capacity`; the create refusal `shard_budget_exceeded` and the warning `shard_budget_high` are gone).

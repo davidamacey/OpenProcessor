@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 import pytest
@@ -9,20 +10,13 @@ from config_store.memory_settings import current
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.settings_fakes import SettingsFakeOpenSearch
-
 
 URL = '/curation/projects/default/vlm/policy'
 INGEST_URL = '/curation/projects/default/ingest/policy'
 
 
 @pytest.fixture
-def fake() -> SettingsFakeOpenSearch:
-    return SettingsFakeOpenSearch()
-
-
-@pytest.fixture
-def client(fake: SettingsFakeOpenSearch, monkeypatch: pytest.MonkeyPatch):
+def client(monkeypatch: pytest.MonkeyPatch):
     from _curation_app import mount_curation_routers
 
     from src.routers.curation import router as curation_router
@@ -45,9 +39,7 @@ def test_get_returns_the_defaults_when_never_written(client: TestClient) -> None
     }
 
 
-def test_put_round_trips_and_bumps_the_revision(
-    client: TestClient, fake: SettingsFakeOpenSearch
-) -> None:
+def test_put_round_trips_and_bumps_the_revision(client: TestClient) -> None:
     put = {'expected_revision': 0, 'scope': 'representatives', 'per_cluster': 3}
     first = client.put(URL, json=put)
     assert first.status_code == 200, first.text
@@ -58,15 +50,13 @@ def test_put_round_trips_and_bumps_the_revision(
     assert current().policies['vlm_policy']['revision'] == 2
 
 
-def test_stale_expected_revision_is_409_and_writes_nothing(
-    client: TestClient, fake: SettingsFakeOpenSearch
-) -> None:
+def test_stale_expected_revision_is_409_and_writes_nothing(client: TestClient) -> None:
     assert client.put(URL, json={'expected_revision': 0, 'scope': 'off'}).status_code == 200
-    writes = fake.write_calls
+    stored_policies = copy.deepcopy(current().policies)
     stale = client.put(URL, json={'expected_revision': 0, 'scope': 'all'})
     assert stale.status_code == 409
     assert stale.json()['detail']['error'] == 'revision_conflict'
-    assert fake.write_calls == writes
+    assert current().policies == stored_policies
     assert client.get(URL).json()['scope'] == 'off'
 
 

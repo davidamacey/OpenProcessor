@@ -1,13 +1,13 @@
 """Exact content keys, near-duplicate runs, groups, members, edges and pending rows.
 
 A member is an integer key (15a section 2.3): ``photos.photo_key`` at the image level,
-``items.item_key`` at the item level, ``image_contents.id`` at the core level. A duplicate verdict is
-a claim, so there is no decisions table since ``0015_near_dup_cutover``.
+``items.item_key`` at the item level. A duplicate verdict is a claim, so there is no decisions table
+since ``0015_near_dup_cutover``.
 
 Research near-duplicates plan (09d section 5.1) with the changes of 02d section 3: groups and
 members carry a denormalized ``project_id`` copied from their run by a trigger (so their policy is
 the direct form, not an ``EXISTS`` per row), and the profile reference is the composite key with
-NO ACTION. A NULL ``project_id`` is the core global index. The policies and the trigger are in
+NO ACTION. Every row has a project (``0019h_drop_core_globals``). The policies and the trigger are in
 revision ``0003_near_duplicates``.
 """
 
@@ -39,48 +39,6 @@ def _project_fk(*, name: str | None = None) -> ForeignKey:
     return ForeignKey('projects.id', ondelete='CASCADE', name=name)
 
 
-class ImageContent(Base):
-    """The exact-duplicate key of one stored image: the sampled ``imohash`` always, the SHA-256
-    only once a second file with that ``imohash`` made it necessary (a confirmation, not the key).
-
-    ``image_path`` is where the stored bytes are read from when that confirmation needs them. Only the
-    core API's global index keeps rows here (``project_id`` is NULL): a project's photos are ``photos``
-    rows since ``0012_ingest_cutover``.
-    """
-
-    __tablename__ = 'image_contents'
-    __table_args__ = (
-        UniqueConstraint(
-            'project_id',
-            'image_id',
-            name='uq_image_contents_image',
-            postgresql_nulls_not_distinct=True,
-        ),
-        Index('ix_image_contents_imohash', 'project_id', 'imohash'),
-        Index(
-            'uq_image_contents_sha256',
-            'project_id',
-            'content_sha256',
-            unique=True,
-            postgresql_where=text('content_sha256 IS NOT NULL'),
-            postgresql_nulls_not_distinct=True,
-        ),
-        check('imohash', "imohash ~ '^[0-9a-f]{32}$'"),
-        check('sha256', "content_sha256 IS NULL OR content_sha256 ~ '^[0-9a-f]{64}$'"),
-        check('size', 'size_bytes >= 0'),
-        check('core_only', 'project_id IS NULL'),
-    )
-
-    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
-    imohash: Mapped[str]
-    content_sha256: Mapped[str | None]
-    image_id: Mapped[str]
-    image_path: Mapped[str]
-    size_bytes: Mapped[int] = mapped_column(BigInteger)
-    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-
-
 class NearDupRun(Base):
     __tablename__ = 'near_dup_runs'
     __table_args__ = (
@@ -93,8 +51,7 @@ class NearDupRun(Base):
         check('level', in_list('level', vocab.LEVELS)),
         check('mode', in_list('mode', vocab.RUN_MODES)),
         check('status', in_list('status', vocab.RUN_STATUSES)),
-        check('core_has_no_project', "(level = 'core') = (project_id IS NULL)"),
-        check('core_has_no_profile', "(level = 'core') = (profile_config_id IS NULL)"),
+        check('has_profile', 'profile_config_id IS NOT NULL'),
         check('profile_pair', '(profile_config_id IS NULL) = (profile_revision IS NULL)'),
         check('building_unfinished', "(status = 'building') = (finished_at IS NULL)"),
         Index(
@@ -117,7 +74,7 @@ class NearDupRun(Base):
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     level: Mapped[str]
     mode: Mapped[str]
     status: Mapped[str]
@@ -163,7 +120,7 @@ class NearDupGroup(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
     run_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('near_dup_runs.id', ondelete='CASCADE'))
-    project_id: Mapped[uuid.UUID | None]
+    project_id: Mapped[uuid.UUID]
     purpose: Mapped[str]
     lineage_id: Mapped[uuid.UUID]
     representative_id: Mapped[int] = mapped_column(BigInteger)
@@ -197,7 +154,7 @@ class NearDupMember(Base):
     )
     purpose: Mapped[str] = mapped_column(primary_key=True)
     member_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    project_id: Mapped[uuid.UUID | None]
+    project_id: Mapped[uuid.UUID]
     group_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('near_dup_groups.id', ondelete='CASCADE')
     )
@@ -225,7 +182,7 @@ class NearDupEdge(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     level: Mapped[str]
     space: Mapped[str]
     a_id: Mapped[int] = mapped_column(BigInteger)
@@ -251,7 +208,7 @@ class NearDupPending(Base):
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
-    project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
+    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
     level: Mapped[str]
     member_id: Mapped[int] = mapped_column(BigInteger)
     reason: Mapped[str]

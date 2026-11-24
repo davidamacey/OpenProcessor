@@ -50,7 +50,7 @@ class FaissStats(BaseModel):
 
 
 class ClusterInfo(BaseModel):
-    """Single cluster info from OpenSearch aggregation."""
+    """Single cluster info from the serving run."""
 
     cluster_id: int = Field(..., description='Cluster ID')
     count: int = Field(..., description='Number of items in cluster')
@@ -62,12 +62,10 @@ class ClusterStatsResponse(BaseModel):
     status: str = Field(..., description="'success' or 'error'")
     index_name: str = Field(..., description='Index name')
     faiss: FaissStats | None = Field(default=None, description='FAISS index statistics')
-    opensearch_clusters: list[ClusterInfo] = Field(
-        default_factory=list, description='Top clusters from OpenSearch'
+    clusters: list[ClusterInfo] = Field(
+        default_factory=list, description='Top clusters of the serving run'
     )
-    total_clusters_in_opensearch: int = Field(
-        default=0, description='Total clusters with documents'
-    )
+    total_clusters: int = Field(default=0, description='Total clusters with documents')
     error: str | None = Field(default=None, description='Error message if failed')
 
 
@@ -133,7 +131,7 @@ async def get_cluster_stats(session: DbSessionDep, index: IndexPath) -> ClusterS
     A cluster of the index is a cluster of the library's serving run that holds at least one item
     of its category. `faiss` describes those clusters (`is_trained` is true while a run serves,
     `trained_at` is when it finished, `empty_clusters` is 0 because a cluster of a run is never
-    empty); `opensearch_clusters` lists the 100 largest. Sizes count the live items of a cluster
+    empty); `clusters` lists the 100 largest. Sizes count the live items of a cluster
     (not excluded, not held out), read from kept summaries. While no run serves the index, or the
     first run's summaries are still being written, the answer has `status` `error` and no clusters.
     """
@@ -156,11 +154,11 @@ async def get_cluster_stats(session: DbSessionDep, index: IndexPath) -> ClusterS
             empty_clusters=0,
             trained_at=None if finished is None else finished.isoformat(),
         ),
-        opensearch_clusters=[
+        clusters=[
             ClusterInfo(cluster_id=no, count=n)
             for no, n in stats.sizes[: core_clusters.TOP_CLUSTERS]
         ],
-        total_clusters_in_opensearch=len(sizes),
+        total_clusters=len(sizes),
     )
 
 

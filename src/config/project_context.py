@@ -37,7 +37,7 @@ class ProjectNotBound(RuntimeError):  # noqa: N818 - name fixed by the projects 
     def __init__(self) -> None:
         super().__init__(
             'no project is bound in this context -- every curation request/task must bind a '
-            'project before accessing project-scoped config or OpenSearch indexes'
+            'project before accessing project-scoped config or data'
         )
 
 

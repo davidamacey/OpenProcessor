@@ -16,12 +16,8 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-
-from src.db.scope_allowlist import CORE_TX_MODULES
-from src.db.session import _caller_is_allowed
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -241,23 +237,3 @@ def test_the_research_script_calls_the_products_merge_and_keeps_no_copy() -> Non
     ]
     assert delegated, 'heldout.merge_average must call src.domain.face_merge.merge_average'
     assert not any(isinstance(n, ast.While | ast.For) for n in ast.walk(wrapper))
-
-
-NEW_MODULES = (
-    'src.services.face_identity.graph',
-    'src.services.face_identity.grouping',
-    'src.services.face_identity.assignment',
-    'src.services.face_identity.persons',
-    'src.db.repos.person_faces',
-    'src.services.periodic.library_person_assign',
-    'src.tasks.library_people',
-)
-
-
-@pytest.mark.parametrize('module', NEW_MODULES)
-def test_no_core_transaction_pattern_admits_the_people_service(module: str) -> None:
-    frame = SimpleNamespace(
-        f_globals={'__name__': module, '__spec__': None},
-        f_code=SimpleNamespace(co_filename=str(ROOT / (module.replace('.', '/') + '.py'))),
-    )
-    assert not _caller_is_allowed(frame, CORE_TX_MODULES)  # type: ignore[arg-type]  # a frame's fields

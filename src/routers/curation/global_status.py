@@ -14,12 +14,12 @@ from typing import Annotated, Any, Literal
 
 from fastapi import Header, Query
 from fastapi.sse import EventSourceResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from src.config import get_settings
-from src.core.dependencies import AsyncTritonDep, get_opensearch
+from src.core.dependencies import AsyncTritonDep
 from src.routers.curation._event_streams import GlobalSubscriptionDep, to_sse
-from src.routers.curation.health import triton_status, vlm_status
+from src.routers.curation.health import database_reachable, triton_status, vlm_status
 from src.routers.curation.projects import global_router
 from src.services.events.sse import event_stream
 from src.services.resource_links import service_url
@@ -32,33 +32,23 @@ class GlobalHealthResponse(BaseModel):
 
     status: Literal['ok', 'degraded', 'down']
     triton: dict[str, Any]
-    opensearch: dict[str, Any] = Field(description='``{reachable, detail?}``; no index facts.')
     vlm: dict[str, Any]
     mlflow_public_url: str | None = None
     version: str
     api_version: str
 
 
-async def _opensearch_reachable() -> dict[str, Any]:
-    status: dict[str, Any] = {'reachable': False}
-    try:
-        status['reachable'] = bool(await (await get_opensearch()).ping())
-    except Exception as exc:
-        status['detail'] = str(exc)
-    return status
-
-
 @global_router.get('/health', response_model=GlobalHealthResponse)
 async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
-    """Deployment health: Triton, OpenSearch reachability, VLM, versions."""
+    """Deployment health: Triton, VLM, versions; ``down`` when the database does not answer."""
     triton = await triton_status(triton_pool)
-    opensearch = await _opensearch_reachable()
+    database_up = await database_reachable()
     vlm = await vlm_status(scoped=False)
 
     overall: Literal['ok', 'degraded', 'down']
-    if triton['reachable'] and opensearch['reachable']:
+    if triton['reachable'] and database_up:
         overall = 'ok' if vlm['reachable'] else 'degraded'
-    elif opensearch['reachable']:
+    elif database_up:
         overall = 'degraded'
     else:
         overall = 'down'
@@ -66,7 +56,6 @@ async def global_health(triton_pool: AsyncTritonDep) -> GlobalHealthResponse:
     return GlobalHealthResponse(
         status=overall,
         triton=triton,
-        opensearch=opensearch,
         vlm=vlm,
         mlflow_public_url=service_url('mlflow'),
         version=get_settings().api_version,

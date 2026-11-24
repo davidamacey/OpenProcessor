@@ -1,5 +1,5 @@
 """Real OpenProcessor exports for the dataset-import tests: the REAL
-exporters run against a query-evaluating in-memory OpenSearch, then the
+exporters run against an in-memory export source, then the
 image files an export would have copied are written next to the labels
 (``copy_images=False`` keeps the exporters off the source-image paths)."""
 

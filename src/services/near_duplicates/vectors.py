@@ -1,9 +1,7 @@
 """Read the vectors a near-duplicate run groups, by member key.
 
-A project level reads its space's vector table on the record (``vector_stream``): a frame by its
-photo key, an item by its item key with the photo it stands on and its detector class. The core
-level reads the core global index (``env.core``): its member key is the image's
-``image_contents.id``, turned into the index's image id at this boundary and back.
+A level reads its space's vector table on the record (``vector_stream``): a frame by its photo
+key, an item by its item key with the photo it stands on and its detector class.
 """
 
 from __future__ import annotations
@@ -13,7 +11,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from src.db.repos import near_dup as repo
 from src.db.repos.vector_stream import (
     read_items_by_keys,
     read_items_of_photos,
@@ -28,9 +25,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
     from src.db.repos.vector_stream import ItemVector
-    from src.services.near_duplicates.runs import CoreSource, Env
+    from src.services.near_duplicates.runs import Env
 
-MGET_CHUNK = 500
 FRAME_BATCH = 20_000
 
 
@@ -45,9 +41,9 @@ class MemberDoc:
 
 
 def project_source(env: Env) -> tuple[uuid.UUID, str, int]:
-    """The project, vector table and dimension a project level reads (fail closed otherwise)."""
-    if env.project_id is None or env.plan.vector_table is None:
-        msg = f'the {env.plan.level} level has no project vector table'
+    """The project, vector table and dimension a level reads (fail closed without a table)."""
+    if env.plan.vector_table is None:
+        msg = f'the {env.plan.level} level has no vector table'
         raise RuntimeError(msg)
     return env.project_id, env.plan.vector_table, env.plan.dim
 
@@ -58,33 +54,11 @@ def _item_member(item: ItemVector) -> MemberDoc:
     )
 
 
-async def _core_members(env: Env, core: CoreSource, keys: list[int]) -> dict[int, MemberDoc]:
-    async with env.scope() as session:
-        image_ids = await repo.core_image_ids(session, keys)
-    key_of = {image_id: key for key, image_id in image_ids.items()}
-    wanted = sorted(key_of)
-    found: dict[int, MemberDoc] = {}
-    for start in range(0, len(wanted), MGET_CHUNK):
-        response = await core.client.mget(
-            index=core.index,
-            body={'ids': wanted[start : start + MGET_CHUNK]},
-            _source_includes=[core.field],
-        )
-        for doc in response.get('docs') or []:
-            raw = (doc.get('_source') or {}).get(core.field) if doc.get('found') else None
-            if raw:
-                key = key_of[doc['_id']]
-                found[key] = MemberDoc(key, unit_rows([raw])[0])
-    return found
-
-
 async def fetch_members(env: Env, keys: Iterable[int]) -> dict[int, MemberDoc]:
     """The members of ``keys`` that exist and carry a vector; the others are simply absent."""
     wanted = sorted(set(keys))
     if not wanted:
         return {}
-    if env.core is not None:
-        return await _core_members(env, env.core, wanted)
     project, table, dim = project_source(env)
     async with env.scope() as session:
         if env.plan.is_item:

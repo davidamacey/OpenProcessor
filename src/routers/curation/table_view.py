@@ -100,4 +100,4 @@ async def table(
     except HTTPException:
         raise
     except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+        raise server_error(503, 'database unavailable', exc) from exc

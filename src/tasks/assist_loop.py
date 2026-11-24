@@ -5,7 +5,7 @@ works nodes until the queue is empty (the job completes), a cancel or a pause is
 node boundary, or the kind's ``slice_s`` has passed with work left (the job yields and is
 dispatched again behind other projects' slices). The loop's own pauses (a failing audit, a
 reached budget, a VLM that does not answer) are requested through the job with their reason.
-The OpenSearch client is injected here, never imported by ``src/tasks/runtime/``.
+Clients are injected here, never imported by ``src/tasks/runtime/``.
 """
 
 from __future__ import annotations

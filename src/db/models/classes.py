@@ -10,7 +10,7 @@ from src.db.base import Base
 from src.db.types import NOW, check, in_list
 
 
-REGISTRY_MIGRATED_FROM = ('class_registry_file', 'opensearch_registry_doc')
+REGISTRY_MIGRATED_FROM = ('class_registry_file',)
 
 
 class ClassRegistry(Base):

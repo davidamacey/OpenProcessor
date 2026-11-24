@@ -2,14 +2,12 @@
 
 A project level reads the record: photos with a frame vector, items with an item vector (member
 keys are ``photos.photo_key`` and ``item_state.item_key``). ``Library`` seeds them under readable
-names and maps keys back to those names. The core level reads the core global index (a fake
-search client) and keys its members by ``image_contents.id``: ``CoreLibrary``.
+names and maps keys back to those names.
 """
 
 from __future__ import annotations
 
 import uuid
-from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -17,30 +15,24 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 
-from src.clients.opensearch.names import IndexName
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
-from src.db.session import async_session_factory, core_tx
 from src.domain.embedding_spaces import Role, Target
 from src.domain.wire_ids import to_wire
 from src.services.near_duplicates import status
-from src.services.near_duplicates.core_group import core_env
 from src.services.near_duplicates.plan import LevelPlan
 from src.services.near_duplicates.profiles import active_profile
 from src.services.near_duplicates.runs import Env
 from src.services.projects.store import run_repo
 
 from .conftest import scope_for
-from .fake_opensearch import FakeNearDupOpenSearch
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
     import pytest
-    from sqlalchemy.ext.asyncio import AsyncSession
 
 CORE_DIM = 32
-GLOBAL = IndexName.GLOBAL.value
 
 
 def basis(count: int, dim: int = CORE_DIM) -> np.ndarray:
@@ -314,61 +306,3 @@ def _snapshot(
         (rep_name,) = names([rep])
         out[names(members)] = (rep_name, lineage)
     return out
-
-
-@asynccontextmanager
-async def core_scope() -> AsyncIterator[AsyncSession]:
-    """A session over the rows that belong to no project (the core level's scope)."""
-    async with async_session_factory()() as session, core_tx(session, 'test'):
-        yield session
-
-
-@dataclass
-class CoreLibrary:
-    """Core images (``image_contents`` rows with no project) and their vectors in the fake core
-    global index, by name."""
-
-    pg: Any
-    client: FakeNearDupOpenSearch
-    keys: dict[str, int] = field(default_factory=dict)
-    image_ids: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def docs(self) -> dict[str, dict[str, Any]]:
-        return self.client.docs[GLOBAL]
-
-    def add(self, vectors: Mapping[str, list[float]]) -> None:
-        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
-            for name, vector in vectors.items():
-                image_id = f'core-{uuid.uuid4().hex}'
-                row = conn.execute(
-                    'INSERT INTO image_contents (project_id, imohash, image_id, image_path, '
-                    'size_bytes) VALUES (NULL, %s, %s, %s, 1) RETURNING id',
-                    (uuid.uuid4().hex, image_id, f'/up/{image_id}.jpg'),
-                ).fetchone()
-                assert row is not None
-                self.keys[name] = row[0]
-                self.image_ids[name] = image_id
-                self.docs[image_id] = {'global_embedding': vector}
-
-    def doc(self, name: str) -> dict[str, Any]:
-        return self.docs[self.image_ids[name]]
-
-    def set_vector(self, name: str, vector: list[float]) -> None:
-        self.doc(name)['global_embedding'] = vector
-
-    def names(self, keys: Iterable[int]) -> frozenset[str]:
-        by_key = {k: n for n, k in self.keys.items()}
-        return frozenset(by_key[k] for k in keys)
-
-    def snapshot(self, run_id: uuid.UUID) -> dict[frozenset[str], tuple[str, uuid.UUID]]:
-        return _snapshot(self.pg, run_id, 'dedup', self.names)
-
-    def env(self) -> Env:
-        return core_env(self.client, scope=core_scope, job_id=make_job(self.pg, None))  # type: ignore[arg-type]
-
-
-def new_core_library(pg: Any, vectors: Mapping[str, list[float]]) -> CoreLibrary:
-    lib = CoreLibrary(pg, FakeNearDupOpenSearch({GLOBAL: {}}))
-    lib.add(vectors)
-    return lib

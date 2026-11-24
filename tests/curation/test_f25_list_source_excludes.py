@@ -23,7 +23,7 @@ def test_a_served_review_page_carries_no_history_or_vector_key(
     from curation.crops_route_fakes import record
     from curation.review_rail_fakes import review_client, serve_review_queue
 
-    client = review_client(monkeypatch)
+    client = review_client()
     serve_review_queue(client.app, monkeypatch, records=[record(1), record(2)])
     r = client.get(f'{P}/review/to_label')
     assert r.status_code == 200, r.text

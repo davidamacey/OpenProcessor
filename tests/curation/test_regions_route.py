@@ -11,8 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.crops_route_fakes import BASE, record
-from curation.paging_fakes import PagingOpenSearch, crops_client
+from curation.crops_route_fakes import BASE, crops_client, record
 from src.db.repos.item_records import BoxRecord
 from src.domain.list_totals import Total
 from src.domain.region_text import box_text_query
@@ -93,7 +92,7 @@ def script(monkeypatch: pytest.MonkeyPatch) -> _Script:
 def client(monkeypatch: pytest.MonkeyPatch, script: _Script) -> TestClient:
     from src.core.db_session import get_db
 
-    client = crops_client(PagingOpenSearch({}), monkeypatch)
+    client = crops_client()
 
     async def no_session() -> Any:
         yield object()

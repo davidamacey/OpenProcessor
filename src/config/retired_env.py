@@ -139,6 +139,23 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} projects own no search index; the old indexes are listed in '
         'docs-site/docs/operations/storage.mdx'
     ),
+    # The search service left the product (chapter 4, stage 3): records, vectors and text live in PostgreSQL.
+    **dict.fromkeys(
+        (
+            'OPENSEARCH_URL',
+            'OPENSEARCH_INDEX',
+            'OPENSEARCH_TIMEOUT',
+            'OPENSEARCH_HEAP',
+            'OPENSEARCH_PORT',
+            'OPENSEARCH_IMAGE',
+            'OPENSEARCH_DASHBOARDS_PORT',
+            'OPENSEARCH_DASHBOARDS_IMAGE',
+            'OP_OPENSEARCH_DATA',
+            'OP_DASHBOARDS_URL',
+            'OP_DASHBOARDS_PORT',
+        ),
+        f'{_REMOVED} the product runs no search service; records, vectors and text are in PostgreSQL',
+    ),
     **dict.fromkeys(
         (
             'OP_REGION_FIELD_PREFIX',

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from PIL import Image
 
-from integration.ingest_fakes import FakeOpenSearch, FakeTritonPool, curation_app
+from integration.ingest_fakes import FakeTritonPool, curation_app
 
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ def served_root(photo_front: Any) -> Path:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, served_root: Path) -> Iterator[TestClient]:
-    with curation_app(FakeOpenSearch(), FakeTritonPool(), monkeypatch) as c:
+    with curation_app(FakeTritonPool(), monkeypatch) as c:
         from src.services.curation import image_serving
 
         monkeypatch.setattr(

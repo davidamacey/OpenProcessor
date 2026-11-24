@@ -192,7 +192,7 @@ cmd_ocr() {
                 ;;
         esac
     done
-    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_ocr_data "${flags[@]}"
+    dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_text_data "${flags[@]}"
 }
 
 cmd_export() {

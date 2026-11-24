@@ -186,7 +186,6 @@ def test_preview_prints_the_counts_and_the_estimate_and_starts_nothing(
                 'duration_s_min': 1.0,
                 'duration_s_max': 2.0,
                 'basis': 'measured',
-                'opensearch_bytes': 1000,
                 'vectors': 12,
             },
             'partial': False,

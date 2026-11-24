@@ -9,13 +9,14 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.app import startup_gate
 from src.app.resources import AppResources
 from src.clients.triton_pool_core import AsyncTritonPool
 from src.config import Settings, get_settings
 from src.config.api_pools import executor_threads, triton_channels, triton_inflight
-from src.core.dependencies import OpenSearchClientFactory, TritonClientFactory
+from src.core.dependencies import TritonClientFactory
 from src.core.logging import get_logger
 from src.db.engine import dispose_engines
 from src.utils.cpu_pool import shutdown_cpu_executor
@@ -89,13 +90,11 @@ async def _report_stored_face_data() -> None:
 
     if faces_enabled():
         return
-    from opensearchpy import OpenSearchException
-
     from src.services.face_privacy import stored_face_counts, stored_summary
 
     try:
         counts = await stored_face_counts()
-    except (TimeoutError, OSError, OpenSearchException) as exc:
+    except (TimeoutError, OSError, SQLAlchemyError) as exc:
         logger.warning('faces_disabled_state_unknown', error_type=type(exc).__name__)
         return
     if counts.is_empty():
@@ -279,7 +278,6 @@ async def _run_shutdown() -> None:
         ('cpu_executor', shutdown_cpu_executor),
         ('shared_executor', _shutdown_shared_executor),
         ('triton_clients', TritonClientFactory.close_all),
-        ('opensearch_clients', OpenSearchClientFactory.close),
         ('database', dispose_engines),
         ('metrics_files', lambda: forget_process(os.getpid())),
     ]
@@ -296,7 +294,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         app: FastAPI application instance (required by API contract, not used in implementation)
 
     Startup:
-    - Refuse to start unless the database, queue, OpenSearch and Triton answer and the
+    - Refuse to start unless the database, queue and Triton answer and the
       database is at this image's schema head
     - Create shared ThreadPoolExecutor for CPU-bound tasks
     - Create AsyncTritonPool for high-throughput inference
@@ -307,7 +305,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     - Close AsyncTritonPool
     - Shutdown shared ThreadPoolExecutor
     - Close all Triton gRPC connections
-    - Close OpenSearch connections
     - Dispose the database pools
     """
     settings = get_settings()
@@ -329,7 +326,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info(
         'service_ready',
         triton_url=settings.triton_url,
-        opensearch_url=settings.opensearch_url,
     )
 
     yield

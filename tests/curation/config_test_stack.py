@@ -25,7 +25,7 @@ from PIL import Image
 
 from curation.conftest import SCOPED, VlmApi, good_probe
 from curation.derived_fakes import FakeDerivedEngine, derived_folder
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.doc_store import DocStore
 from src.db.repos.item_records import BoxRecord, ItemRecord, ItemStateRecord
 from src.services.curation.config_test_crops import StoredCrop
 from src.services.curation.derived_files import DerivedPhoto
@@ -103,7 +103,7 @@ class Upstream:
 @dataclass
 class Stack:
     api: VlmApi
-    items: QueryFakeOpenSearch
+    items: DocStore
     upstream: Upstream
     registry: InMemoryRegistry
     tmp_path: Path
@@ -259,7 +259,7 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(config_test_mod, 'get_class_registry', lambda: registry)
     use_registry(registry)
 
-    items = QueryFakeOpenSearch({ITEMS: {}})
+    items = DocStore({ITEMS: {}})
 
     async def fetch_test_crops(crop_ids: list[str]) -> dict[str, StoredCrop]:
         docs = items.store[ITEMS]

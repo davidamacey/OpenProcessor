@@ -16,7 +16,7 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
+from curation.proposal_docs import proposal_ids_stand_in
 from curation.seen_fakes import seen
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ClassSet, NeedsNewClass
@@ -30,7 +30,6 @@ from src.services.curation.new_class_resolve import (
 )
 
 
-ITEMS = 'items'
 URL = '/curation/projects/default/review/new_class_proposals/resolve'
 
 
@@ -62,7 +61,9 @@ def writes(monkeypatch: pytest.MonkeyPatch) -> Writes:
     return rec
 
 
-def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+def _client(
+    docs: dict[str, dict[str, Any]], registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
@@ -72,7 +73,7 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
-    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
+    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(docs))
     return TestClient(app)
 
 
@@ -100,7 +101,7 @@ def test_resolve_with_class_id_hands_every_matching_pending_item_to_the_write(
     # A different term and an item a person already decided: not selected.
     docs['other'] = _pending_doc('other', 'kayak')
     docs['done'] = _pending_doc('done', 'sidecar', class_validated=True, class_id=99)
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}), registry, monkeypatch)
+    client = _client(docs, registry, monkeypatch)
 
     r = client.post(URL, json={'label': 'sidecar', 'class_id': class_id})
     assert r.status_code == 200, r.text
@@ -129,7 +130,7 @@ def test_resolve_reports_an_item_the_write_skipped(
 ) -> None:
     class_id = registry.load().classes[0].class_id
     docs = {'p1': _pending_doc('p1', 'sidecar'), 'p2': _pending_doc('p2', 'sidecar')}
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}), registry, monkeypatch)
+    client = _client(docs, registry, monkeypatch)
     writes.skip = {'p2'}  # changed between the selection and the write
 
     body = client.post(URL, json={'label': 'sidecar', 'class_id': class_id}).json()
@@ -139,8 +140,8 @@ def test_resolve_reports_an_item_the_write_skipped(
 def test_resolve_unknown_class_id_is_400_and_writes_nothing(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch, writes: Writes
 ) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: {'p1': _pending_doc('p1', 'sidecar')}})
-    r = _client(fake, registry, monkeypatch).post(
+    docs = {'p1': _pending_doc('p1', 'sidecar')}
+    r = _client(docs, registry, monkeypatch).post(
         URL, json={'label': 'sidecar', 'class_id': 999999}
     )
     assert r.status_code == 400, r.text
@@ -156,7 +157,7 @@ def test_resolve_with_create_registers_class_and_writes_items(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch, writes: Writes
 ) -> None:
     docs = {f'p{i}': _pending_doc(f'p{i}', 'sidecar') for i in range(3)}
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}), registry, monkeypatch)
+    client = _client(docs, registry, monkeypatch)
 
     r = client.post(
         URL,
@@ -186,7 +187,7 @@ def test_resolve_with_create_registers_class_and_writes_items(
 def test_resolve_create_with_zero_matches_still_creates_the_class(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}), registry, monkeypatch)
+    client = _client({}, registry, monkeypatch)
     r = client.post(URL, json={'label': 'sidecar', 'create': {'class_name': 'sidecar'}})
     assert r.status_code == 200, r.text
     body = r.json()
@@ -197,8 +198,8 @@ def test_resolve_create_with_zero_matches_still_creates_the_class(
 def test_resolve_create_duplicate_name_is_409_and_writes_nothing(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch, writes: Writes
 ) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: {'p1': _pending_doc('p1', 'sedan')}})
-    r = _client(fake, registry, monkeypatch).post(
+    docs = {'p1': _pending_doc('p1', 'sedan')}
+    r = _client(docs, registry, monkeypatch).post(
         URL, json={'label': 'sedan', 'create': {'class_name': 'sedan'}}
     )
     assert r.status_code == 409, r.text
@@ -209,7 +210,7 @@ def test_resolve_create_duplicate_name_is_409_and_writes_nothing(
 def test_resolve_create_bad_slug_is_422(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}), registry, monkeypatch)
+    client = _client({}, registry, monkeypatch)
     r = client.post(URL, json={'label': 'sidecar', 'create': {'class_name': 'Not A Slug!'}})
     assert r.status_code == 422, r.text
     assert len(registry.load().classes) == 1
@@ -223,7 +224,7 @@ def test_resolve_create_bad_slug_is_422(
 def test_resolve_neither_class_id_nor_create_is_422(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}), registry, monkeypatch)
+    client = _client({}, registry, monkeypatch)
     assert client.post(URL, json={'label': 'sidecar'}).status_code == 422
 
 
@@ -231,7 +232,7 @@ def test_resolve_both_class_id_and_create_is_422(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class_id = registry.load().classes[0].class_id
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}), registry, monkeypatch)
+    client = _client({}, registry, monkeypatch)
     r = client.post(
         URL, json={'label': 'sidecar', 'class_id': class_id, 'create': {'class_name': 'sidecar'}}
     )
@@ -247,7 +248,7 @@ def test_resolve_dry_run_writes_and_creates_nothing(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch, writes: Writes
 ) -> None:
     docs = {f'p{i}': _pending_doc(f'p{i}', 'sidecar') for i in range(5)}
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}), registry, monkeypatch)
+    client = _client(docs, registry, monkeypatch)
 
     r = client.post(
         URL,
@@ -266,9 +267,7 @@ def test_resolve_dry_run_with_class_id_writes_nothing(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch, writes: Writes
 ) -> None:
     class_id = registry.load().classes[0].class_id
-    client = _client(
-        QueryFakeOpenSearch({ITEMS: {'p1': _pending_doc('p1', 'sidecar')}}), registry, monkeypatch
-    )
+    client = _client({'p1': _pending_doc('p1', 'sidecar')}, registry, monkeypatch)
     r = client.post(
         URL, params={'dry_run': 'true'}, json={'label': 'sidecar', 'class_id': class_id}
     )
@@ -355,7 +354,7 @@ def test_the_flag_route_answers_flagged_and_missing_as_errors(
         return FlagResult(['a'], ['gone'])
 
     monkeypatch.setattr(crops_write, 'flag_items', flag)
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}), registry, monkeypatch)
+    client = _client({}, registry, monkeypatch)
     base = '/curation/projects/default/crops/flag_new_class'
 
     r = client.post(base, json={'crop_ids': ['a', 'gone'], 'note': 'boat'})

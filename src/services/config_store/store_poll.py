@@ -27,7 +27,7 @@ async def poll_config_epochs(known: dict[str, int | None]) -> dict[str, int | No
 
     The keys are project slugs and ``'__global__'``. Every project's epoch is reported to the
     embedding-space resolver on each read (``note_config_epoch``), so a flip is seen within one poll.
-    One indexed read of ``projects`` and one of the counter; nothing touches OpenSearch.
+    One indexed read of ``projects`` and one of the counter; nothing else is read.
     """
     from sqlalchemy import select
 

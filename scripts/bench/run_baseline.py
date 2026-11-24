@@ -5,8 +5,7 @@ the manifest through ``POST /curation/projects/{slug}/ingest/batch``, waits for
 the requested later stages, and writes ``<out>.json`` and ``<out>.md``: images/s,
 items/s, bytes moved, per-stage timers (the ``op_pipeline_stage_*`` series plus
 any other ``op_*`` series scraped from the API, worker and Triton metrics
-endpoints), GPU utilization and memory, and storage per image after a
-refresh and force-merge. The report holds aggregate numbers only: no image
+endpoints), and GPU utilization and memory. The report holds aggregate numbers only: no image
 content and no image paths.
 
 The batch route reads files by path inside the API container, so the manifest
@@ -21,7 +20,7 @@ noisy when the 1-minute average at the start was above 16 (repeat it before it d
 
     run_baseline.py MANIFEST --api-url URL --slug-prefix NAME --policy all|selected|lazy \\
         --out PATH_NO_SUFFIX [--stages ingest,embed,region,vlm,cluster] \\
-        [--opensearch-url URL] [--worker-metrics-url URL] [--triton-metrics-url URL] \\
+        [--worker-metrics-url URL] [--triton-metrics-url URL] \\
         [--frame-engine-metrics-url URL] \\
         [--reps N] [--drop-cache] [--gpu-interval 0.5]
     run_baseline.py --compare before.json after.json
@@ -62,7 +61,6 @@ from scripts.bench.baseline_report import (
     metrics_delta,
     parse_nvidia_smi,
     parse_prometheus,
-    storage_summary,
     summarize_gpu,
     to_markdown,
 )
@@ -335,17 +333,6 @@ def _run_cluster(
         sleep(poll)
 
 
-def _settle_store_bytes(client: httpx.Client, os_url: str, slug: str) -> int:
-    names = client.get(_scoped(slug, '')).raise_for_status().json()['resources']['indexes'].values()
-    target = ','.join(sorted(set(names)))
-    client.post(f'{os_url}/{target}/_refresh').raise_for_status()
-    client.post(
-        f'{os_url}/{target}/_forcemerge', params={'max_num_segments': '1'}
-    ).raise_for_status()
-    stats = client.get(f'{os_url}/{target}/_stats/store').raise_for_status().json()
-    return int(stats['_all']['total']['store']['size_in_bytes'])
-
-
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     p.add_argument('manifest', type=Path)
@@ -374,7 +361,6 @@ def build_parser() -> argparse.ArgumentParser:
         '--warmup', type=int, default=100, help='leading images excluded from rates and deltas'
     )
     p.add_argument('--path-map', action='append', default=[], metavar='HOST=CONTAINER')
-    p.add_argument('--opensearch-url', help='enables the settle step and storage per image')
     p.add_argument('--worker-metrics-url')
     p.add_argument('--triton-metrics-url')
     p.add_argument(
@@ -477,13 +463,6 @@ def run(
         extra = watch.stop()
 
         after = {name: _scrape(client, url) for name, (url, _) in sources.items()}
-        total_ok = sum(b.ok for b in batches)
-        storage: dict[str, float] = {}
-        if args.opensearch_url:
-            storage = storage_summary(
-                images=total_ok,
-                store_bytes=_settle_store_bytes(client, args.opensearch_url.rstrip('/'), slug),
-            )
 
     load_end = loadavg()
     measured_bytes = sum(sizes[warm:])
@@ -507,7 +486,6 @@ def run(
         'ingest': ingest_summary(measured, wall_s=ingest_wall, input_bytes=measured_bytes),
         'failed_photos': [f for b in (*batches, *measured) for f in b.failures],
         'stages': stage_wall,
-        'storage': storage,
         'gpu': sampler.summary(),
         'host': {
             'loadavg_start': list(load_start),

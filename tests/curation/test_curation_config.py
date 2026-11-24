@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from src.config import CurationConfig
-from src.config.nested_limit import MAX_BOXES_PER_ITEM_DEFAULT_SPACE
+from src.config.box_limit import MAX_BOXES_PER_ITEM
 
 
 def test_defaults_are_the_default_projects_paths() -> None:
@@ -156,9 +156,9 @@ def test_from_env_probe_actionable_min_confidence_unset_stays_default(
 # =============================================================================
 
 
-def test_region_max_boxes_per_write_default_is_the_nested_limit_bound() -> None:
+def test_region_max_boxes_per_write_default_is_the_box_bound() -> None:
     assert CurationConfig().region_max_boxes_per_write == 74
-    assert CurationConfig().region_max_boxes_per_write == MAX_BOXES_PER_ITEM_DEFAULT_SPACE
+    assert CurationConfig().region_max_boxes_per_write == MAX_BOXES_PER_ITEM
 
 
 def test_from_env_overrides_region_max_boxes_per_write(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -174,12 +174,11 @@ def test_from_env_region_max_boxes_per_write_unset_stays_default(
 
 
 @pytest.mark.parametrize('value', ['75', '500'])
-def test_a_box_limit_above_the_nested_limit_bound_is_refused_at_startup(
+def test_a_box_limit_above_the_box_bound_is_refused_at_startup(
     monkeypatch: pytest.MonkeyPatch, value: str
 ) -> None:
-    """k-NN issue 3623: 75 boxes x 2 nested documents reaches the 150 that corrupts vectors."""
     monkeypatch.setenv('OP_REGION_MAX_BOXES_PER_WRITE', value)
-    with pytest.raises(ValueError, match=r'OP_REGION_MAX_BOXES_PER_WRITE.*74.*issues/3623'):
+    with pytest.raises(ValueError, match=r'OP_REGION_MAX_BOXES_PER_WRITE.*1\.\.74'):
         CurationConfig.from_env()
 
 
@@ -190,7 +189,7 @@ def test_a_box_limit_below_one_is_refused(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_the_direct_constructor_refuses_a_limit_above_the_bound_too() -> None:
-    with pytest.raises(ValueError, match='issues/3623'):
+    with pytest.raises(ValueError, match='OP_REGION_MAX_BOXES_PER_WRITE'):
         CurationConfig(region_max_boxes_per_write=75)
 
 
@@ -246,20 +245,15 @@ def test_prompt_pack_paths_unset_is_empty(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 # =============================================================================
-# OP_GRAFANA_URL / OP_PROMETHEUS_URL / OP_DASHBOARDS_URL (served resource_links)
+# OP_GRAFANA_URL / OP_PROMETHEUS_URL (served resource_links)
 # =============================================================================
 
 
 def test_monitoring_urls_default_to_none_and_read_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ('OP_GRAFANA_URL', 'OP_PROMETHEUS_URL', 'OP_DASHBOARDS_URL'):
+    for name in ('OP_GRAFANA_URL', 'OP_PROMETHEUS_URL'):
         monkeypatch.delenv(name, raising=False)
     cfg = CurationConfig.from_env()
-    assert (cfg.grafana_url, cfg.prometheus_url, cfg.dashboards_url) == (None, None, None)
+    assert (cfg.grafana_url, cfg.prometheus_url) == (None, None)
     monkeypatch.setenv('OP_GRAFANA_URL', ' http://g:1 ')
-    monkeypatch.setenv('OP_DASHBOARDS_URL', 'http://d:2')
     cfg = CurationConfig.from_env()
-    assert (cfg.grafana_url, cfg.prometheus_url, cfg.dashboards_url) == (
-        'http://g:1',
-        None,
-        'http://d:2',
-    )
+    assert (cfg.grafana_url, cfg.prometheus_url) == ('http://g:1', None)

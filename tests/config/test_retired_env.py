@@ -190,3 +190,27 @@ def test_the_other_index_code_variables_are_refused(
     monkeypatch.setenv(name, '1')
     with pytest.raises(RuntimeError, match=name):
         reject_retired_env()
+
+
+@pytest.mark.parametrize(
+    'name',
+    [
+        'OPENSEARCH_URL',
+        'OPENSEARCH_INDEX',
+        'OPENSEARCH_TIMEOUT',
+        'OPENSEARCH_HEAP',
+        'OPENSEARCH_PORT',
+        'OPENSEARCH_IMAGE',
+        'OPENSEARCH_DASHBOARDS_PORT',
+        'OPENSEARCH_DASHBOARDS_IMAGE',
+        'OP_OPENSEARCH_DATA',
+    ],
+)
+def test_a_search_service_variable_is_refused_at_start(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(name, 'x')
+    with pytest.raises(
+        RuntimeError, match=rf'{name} was removed: the product runs no search service'
+    ):
+        reject_retired_env()

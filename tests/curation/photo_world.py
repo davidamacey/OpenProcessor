@@ -8,7 +8,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from curation.paging_fakes import PagingOpenSearch, crops_client
+from curation.crops_route_fakes import crops_client
 from src.schemas.curation.images import ImageCard, ImageCounts, ImageLocate, ImagePage
 from src.schemas.curation.views import HiddenCounts
 from src.services.curation.image_view import SORT_OPTIONS
@@ -116,7 +116,7 @@ def images_client(monkeypatch: pytest.MonkeyPatch, script: ScriptedImages) -> Te
     from src.core.db_session import get_db
 
     script_images(monkeypatch, script)
-    client = crops_client(PagingOpenSearch({}), monkeypatch)
+    client = crops_client()
 
     async def no_session() -> Any:
         yield object()

@@ -113,7 +113,7 @@ async def list_crops(
         if ranked is not None:
             return ranked
     try:
-        sort_id, _clause = parse_crop_sort(CORE_FIRST_SORT if core_first else browse.sort)
+        sort_id = parse_crop_sort(CORE_FIRST_SORT if core_first else browse.sort)
         wanted_filter = await resolved_crop_filter(session, item_filter, browse)
         page = await crop_page(
             session,
@@ -224,7 +224,7 @@ async def locate_crop(
         'reason_message': None,
     }
     try:
-        sort_id, _clause = parse_crop_sort(browse.sort)
+        sort_id = parse_crop_sort(browse.sort)
         wanted_filter = await resolved_crop_filter(session, item_filter, browse)
         wanted = _crop_uuid(crop_id)
         found = await crop_locate(

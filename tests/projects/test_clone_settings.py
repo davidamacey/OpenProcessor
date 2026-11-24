@@ -12,21 +12,18 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import clone as clone_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch
-
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
 
 
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
+def _registry_for() -> ProjectRegistry:
     registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
 
 
 def test_clone_settings_copies_defaults() -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -61,8 +58,7 @@ def test_clone_settings_copies_defaults() -> None:
 
 
 def test_clone_classes_refused_on_non_empty_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -84,8 +80,7 @@ def test_clone_classes_refused_on_non_empty_target(monkeypatch: pytest.MonkeyPat
 def test_clone_source_stays_byte_identical() -> None:
     """The source is read under a read-only bind; a write to it must
     raise, proving clone_settings never mutates the source."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -99,13 +94,6 @@ def test_clone_source_stays_byte_identical() -> None:
             target_record=target, from_slug='source', axes=['settings_defaults']
         )
     )
-
-    from src.config.project_context import bind_project
-    from src.services.projects.guard_errors import ProjectReadOnly
-    from src.services.projects.guard_policy import check_request
-
-    with bind_project(source, read_only=True), pytest.raises(ProjectReadOnly):
-        check_request('PUT', '/visual_search_global/_doc/x', None)
 
 
 def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
@@ -121,17 +109,11 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
     override colliding with a dropped action's now-reinstated default);
     see the review's B2 finding.
 
-    ``FakeLifecycleOpenSearch`` keeps one flat ``docs`` dict keyed only by
-    doc id (ignoring ``index``, see its docstring) -- fine for the
-    project-registry docs it was built for, but it would silently alias
-    two projects' identically-named ``keymap:default`` doc onto the same
-    slot. The keymap read/write calls are stubbed here (per bound
-    project) so this test proves the *clone logic's* per-project
-    validation and all-or-nothing behavior, not the shared fixture's
-    isolation.
+    The keymap read/write calls are stubbed here (per bound project) so
+    this test proves the *clone logic's* per-project validation and
+    all-or-nothing behavior, not the settings store's isolation.
     """
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -198,8 +180,7 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
 ) -> None:
     """The clean counterpart to the all-or-nothing test above: with no
     class conflict, the source's overrides copy to the target verbatim."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -258,8 +239,7 @@ def _clone_keymap(
     from src.services.curation.keymap import KeymapDoc
     from src.services.projects import clone as clone_mod
 
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -324,15 +304,12 @@ def test_clone_keymap_with_an_invalid_source_keymap_writes_nothing_and_says_so(
 
 
 def test_clone_settings_copies_the_ingest_policy_and_leaves_the_source_alone() -> None:
-    from curation.settings_fakes import SettingsFakeOpenSearch
-
     from src.config.project_context import bind_project
     from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicyBody
     from src.services.curation.ingest_policy_store import get_ingest_policy, put_ingest_policy
     from src.services.projects.clone_settings import clone_settings_document
 
-    lifecycle_client = FakeLifecycleOpenSearch()
-    registry = _registry_for(lifecycle_client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -341,7 +318,6 @@ def test_clone_settings_copies_the_ingest_policy_and_leaves_the_source_alone() -
     assert source is not None
     assert target is not None
 
-    SettingsFakeOpenSearch()  # index-aware, unlike the lifecycle fake
     body = IngestPolicyBody(embedding=EmbeddingPolicy(mode='selected', classes=['car']))
     with bind_project(source):
         asyncio.run(put_ingest_policy(body, expected_revision=0))
@@ -356,15 +332,12 @@ def test_clone_settings_copies_the_ingest_policy_and_leaves_the_source_alone() -
 
 
 def test_clone_settings_copies_the_vlm_policy_and_leaves_the_source_alone() -> None:
-    from curation.settings_fakes import SettingsFakeOpenSearch
-
     from src.config.project_context import bind_project
     from src.services.curation.vlm_policy import VlmPolicyBody
     from src.services.curation.vlm_policy_store import get_vlm_policy, put_vlm_policy
     from src.services.projects.clone_settings import clone_settings_document
 
-    lifecycle_client = FakeLifecycleOpenSearch()
-    registry = _registry_for(lifecycle_client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='source', display_name='Source'))
     asyncio.run(lifecycle.create_project(slug='target', display_name='Target'))
     asyncio.run(registry.ensure_fresh())
@@ -373,7 +346,6 @@ def test_clone_settings_copies_the_vlm_policy_and_leaves_the_source_alone() -> N
     assert source is not None
     assert target is not None
 
-    SettingsFakeOpenSearch()
     body = VlmPolicyBody(scope='representatives', per_cluster=2, max_crops_per_day=100)
     with bind_project(source):
         asyncio.run(put_vlm_policy(body, expected_revision=0))

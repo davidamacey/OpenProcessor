@@ -9,7 +9,7 @@ lives in the API; this script is a client, exactly like Cropwright, so the two
 cannot diverge.
 
 Like every curation script it binds ``--project`` through the project registry
-(OpenSearch), so run it inside the ``api`` container or set ``OPENSEARCH_URL``.
+(PostgreSQL), so run it inside the ``api`` container or set ``OP_DB_HOST``.
 
 The API reads the files, so ``--folder`` / ``--manifest`` are paths inside the API
 container, under a configured source root (``OP_SOURCE_ROOT``). A manifest is a
@@ -103,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
         '--preview',
         action='store_true',
         help='Only report what the source holds and what ingesting it would cost (file count, '
-        'bytes, extensions, image sizes, estimated time and index size), then exit',
+        'bytes, extensions, image sizes, estimated time and vector count), then exit',
     )
     parser.add_argument('--source', default='bulk_ingest', help='source tag for ingested images')
     parser.add_argument(
@@ -217,10 +217,7 @@ def print_preview(preview: dict[str, Any], config: dict[str, Any]) -> None:
         f'  estimated ingest time: {_fmt_duration(est["duration_s_min"], est["duration_s_max"])}'
         f' ({est["basis"]})'
     )
-    print(
-        f'  estimated index size: {_fmt_bytes(est["opensearch_bytes"])}, '
-        f'about {est["vectors"]:.0f} vectors'
-    )
+    print(f'  about {est["vectors"]:.0f} vectors')
     print(f'  basis: measured figures in {config["preview"]["source_document"]}, not a promise')
     if preview['partial']:
         print(

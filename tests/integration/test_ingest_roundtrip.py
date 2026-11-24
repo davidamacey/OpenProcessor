@@ -8,7 +8,7 @@ read the record in PostgreSQL, which this offline world has none of: the status 
 ``tests/live/test_live_ingest.py`` and its plan in ``tests/db/test_ingest_reads_plans.py``.
 
 Per this repo's house rule (don't add the repo's first live-stack
-dependency), this fakes the OpenSearch/Triton I/O boundary
+dependency), this fakes the Triton I/O boundary
 rather than standing up a live stack — see
 ``tests/integration/test_ingest_occ.py`` for the same convention.
 """
@@ -20,7 +20,6 @@ from typing import TYPE_CHECKING
 import pytest
 
 from integration.ingest_fakes import (
-    FakeOpenSearch,
     FakeTritonPool,
     curation_app,
     file_engine,
@@ -41,11 +40,6 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def fake_opensearch() -> FakeOpenSearch:
-    return FakeOpenSearch()
-
-
-@pytest.fixture
 def fake_triton() -> FakeTritonPool:
     return FakeTritonPool()
 
@@ -57,19 +51,17 @@ def engine() -> Engine:
 
 @pytest.fixture
 def client(
-    fake_opensearch: FakeOpenSearch,
     fake_triton: FakeTritonPool,
     engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
     photo_front: PhotoFront,
 ) -> Iterator[TestClient]:
-    with curation_app(fake_opensearch, fake_triton, monkeypatch, engine=engine) as c:
+    with curation_app(fake_triton, monkeypatch, engine=engine) as c:
         yield c
 
 
 def test_ingest_batch_then_indexed_docs_and_status(
     client: TestClient,
-    fake_opensearch: FakeOpenSearch,
     fake_triton: FakeTritonPool,
     engine: Engine,
     photo_front: PhotoFront,

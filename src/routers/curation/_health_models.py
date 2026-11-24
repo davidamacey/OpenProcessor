@@ -24,7 +24,6 @@ class HealthResponse(BaseModel):
         'selected project can be recognised and dropped.'
     )
     triton: dict[str, Any]
-    opensearch: dict[str, Any]
     vlm: dict[str, Any]
     registry: dict[str, Any]
     region_profile: ActiveRegionProfileSummary | None = Field(

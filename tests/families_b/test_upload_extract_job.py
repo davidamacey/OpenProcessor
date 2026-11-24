@@ -89,7 +89,7 @@ async def test_the_task_extracts_once_records_the_result_and_removes_the_archive
     from families_b.support import bind_worker_to
 
     slug, _pid = _project(app, pg, tmp_path)
-    bind_worker_to(monkeypatch, app, None)
+    bind_worker_to(monkeypatch, app)
     calls: list[Path] = []
     real = upload.safe_extract
     monkeypatch.setattr(upload, 'safe_extract', lambda a, d: calls.append(a) or real(a, d))  # type: ignore[func-returns-value]
@@ -122,7 +122,7 @@ async def test_an_unsafe_archive_fails_the_job_and_the_row(
     from families_b.support import bind_worker_to
 
     slug, _pid = _project(app, pg, tmp_path)
-    bind_worker_to(monkeypatch, app, None)
+    bind_worker_to(monkeypatch, app)
     reply = (await _upload(client, slug, _zip({'../escape.txt': b'x'}))).json()
 
     await asyncio.to_thread(

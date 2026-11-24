@@ -35,7 +35,6 @@ TASK_MODULES = (
     'src.tasks.clustering',
     'src.tasks.embedding_reindex',
     'src.tasks.near_dup',
-    'src.tasks.near_dup_core',
     'src.tasks.source_backfill',
     'src.tasks.region_text',
     'src.tasks.record_derived',

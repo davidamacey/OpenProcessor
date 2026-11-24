@@ -67,9 +67,7 @@ TRIGGERS = {
     ('embedding_model_versions', 'embedding_model_versions_immutable'),
 }  # fmt: skip
 
-POLICIES = {(t, f'p_{t}_project') for t in TABLES - UNPROTECTED} | {
-    ('cluster_calibrations', 'p_cluster_calibrations_default_read')
-}
+POLICIES = {(t, f'p_{t}_project') for t in TABLES - UNPROTECTED}
 
 # (table, first column, referenced table, ON DELETE) as PostgreSQL stores it: c cascade,
 # n set null, a no action, r restrict. A composite key is listed by its first column.

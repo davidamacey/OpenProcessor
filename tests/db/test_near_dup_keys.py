@@ -9,9 +9,7 @@ runner, the planner left as it is):
 * the vector reads by key (``read_vectors_by_keys``, ``read_items_of_photos``, ``read_items_by_keys``)
   and the batched kNN by key (``knn_by_keys``, item target) never scan the vector table; the items
   by key also walk ``item_state`` by its primary key;
-* the member keys turn into wire ids by the photo and item primary keys (``member_wire_ids``), and
-  the core level's keys and image ids by ``uq_image_contents_image`` and the content primary key
-  (``core_keys``, ``core_image_ids``);
+* the member keys turn into wire ids by the photo and item primary keys (``member_wire_ids``);
 * a group member's facts read ``item_state`` and ``photos`` by their primary keys
   (``member_facts``), and the count of members with no vector probes the vector table by its
   primary key (``count_without_vector``);
@@ -59,7 +57,6 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 GROUPS = 10_000
 OLDER_GROUPS = 90_000
-CORE_IMAGES = 2000
 VERDICTS = 300
 FILLER_CLAIMS = 100_000
 
@@ -365,39 +362,6 @@ def test_the_count_without_vector_probes_the_vector_table_by_its_primary_key(
     assert len(plans) == 2, plans
     for scanned in (table, 'public.item_state', 'public.photos'):
         _no_scan_of(plans, scanned)
-
-
-def _seed_core_images(pg: PgDatabase) -> tuple[list[str], list[int]]:
-    """``CORE_IMAGES`` content rows of the core global index (no project) under a private prefix."""
-    prefix = f'plan-{uuid.uuid4().hex[:8]}-'
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        rows = conn.execute(
-            'INSERT INTO image_contents (project_id, imohash, image_id, image_path, size_bytes) '
-            "SELECT NULL, md5(%s || g::text), %s || g::text, '/up/' || g::text, 1 "
-            'FROM generate_series(1, %s) g RETURNING image_id, id',
-            (prefix, prefix, CORE_IMAGES),
-        ).fetchall()
-        conn.execute('ANALYZE image_contents')
-    return [r[0] for r in rows][:100], [r[1] for r in rows][:100]
-
-
-def test_the_core_keys_walk_the_image_unique_index_and_the_content_primary_key(
-    pg: PgDatabase,
-) -> None:
-    image_ids, keys = _seed_core_images(pg)
-
-    async def call(session: Any) -> Any:
-        by_image = await repo.core_keys(session, image_ids)
-        by_key = await repo.core_image_ids(session, keys)
-        return by_image, by_key
-
-    (by_image, by_key), plans = _plan_run(pg, call)
-    assert sorted(by_image.values()) == sorted(keys)
-    assert sorted(by_key.values()) == sorted(image_ids)
-    assert len(plans) == 2, plans
-    assert 'uq_image_contents_image' in plans[0], plans[0]
-    assert 'pk_image_contents' in plans[1], plans[1]
-    _no_scan_of(plans, 'public.image_contents')
 
 
 def test_the_batched_item_knn_by_key_never_scans_the_vector_table(

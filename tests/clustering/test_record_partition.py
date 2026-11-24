@@ -9,7 +9,7 @@ import pytest
 from _config_fixtures import make_project
 from sqlalchemy import text
 
-from src.db.session import async_session_factory, core_tx, project_tx
+from src.db.session import async_session_factory, project_tx
 from src.services.clustering.partitions import (
     PartitionError,
     PartitionMember,
@@ -127,28 +127,6 @@ async def test_a_bad_member_writes_nothing(pg_env, pg, project) -> None:
         assert conn.execute(
             'SELECT count(*) FROM cluster_partitions WHERE project_id = %s', (project,)
         ).fetchone() == (0,)
-
-
-async def test_a_face_partition_is_core_scoped(pg_env, project) -> None:
-    async with async_session_factory()() as session, core_tx(session, 'test'):
-        uids = await mint_uids(session, 2)
-        partition = await record_partition(
-            session,
-            project=None,
-            target='face',
-            level='identity',
-            space=PartitionSpace('face_embedding', 'arcface@v1', 'arcface'),
-            method='union_find',
-            params={'threshold': 0.6},
-            members=_members(uids, 8),
-        )
-    async with async_session_factory()() as session, project_tx(session, project):
-        seen = (
-            await session.execute(
-                text('SELECT count(*) FROM cluster_partitions WHERE id = :id'), {'id': partition}
-            )
-        ).scalar_one()
-    assert seen == 0  # a project scope never sees a core partition
 
 
 async def test_display_numbers_name_the_serving_partitions_clusters(pg_env, project) -> None:

@@ -15,7 +15,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDERS = ('scripts/curation', 'scripts/db', 'scripts/opensearch')
+FOLDERS = ('scripts/curation', 'scripts/db')
 
 NO_ASYNC_SESSION = {
     'scripts/curation/ingest_upload.py': 'talks to the API over HTTP',
@@ -28,7 +28,7 @@ def _loop_starts() -> list[tuple[str, int, ast.Call]]:
     files = [
         *(p for folder in FOLDERS for p in (ROOT / folder).rglob('*.py')),
         ROOT / 'scripts/purge_face_data.py',
-        ROOT / 'scripts/purge_ocr_data.py',
+        ROOT / 'scripts/purge_text_data.py',
     ]
     return [
         (str(path.relative_to(ROOT)), node.lineno, node)
@@ -52,7 +52,7 @@ def _wrapped(call: ast.Call) -> bool:
 
 
 def test_the_scan_finds_the_entry_points() -> None:
-    assert len(_loop_starts()) >= 20
+    assert len(_loop_starts()) >= 18
 
 
 @pytest.mark.parametrize(
