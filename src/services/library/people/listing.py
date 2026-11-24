@@ -108,8 +108,17 @@ async def require_person(
     return (await require_people(session, project, [person_id]))[0]
 
 
+async def person_page(session: AsyncSession, project: uuid.UUID, person_id: str) -> Person:
+    """One person's page whatever a rule says of it: the answer of a write to the person (the caller
+    named it), never a read route."""
+    async with project_tx(session, project):
+        row = await require_person(session, project, person_id)
+        return await read_person(session, project, row, await view_filter(session, project))
+
+
 async def person_detail(session: AsyncSession, project: uuid.UUID, person_id: str) -> Person:
-    """One person's page; 404 for a person a hide rule names, as the people list leaves it out."""
+    """``GET {L}/people/{person_id}``: the page; 404 for a person a hide rule names, as the people
+    list leaves it out."""
     async with project_tx(session, project):
         row = await require_person(session, project, person_id)
         view = await view_filter(session, project)

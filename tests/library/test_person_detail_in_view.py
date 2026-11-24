@@ -72,6 +72,16 @@ def test_a_person_a_hide_rule_names_is_not_found(monkeypatch: pytest.MonkeyPatch
     assert refused.value.status_code == 404
 
 
+def test_a_write_answers_with_the_page_of_a_person_a_hide_rule_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A merge into, or an edit of, a hidden person is an act on a person the caller named: its
+    answer is the page, not the read route's 404 (which was a 404 after the write was done)."""
+    _install(monkeypatch, ViewFilter(where=('w',), hidden_persons=frozenset({ROW.entity_key})))
+    person = asyncio.run(listing.person_page(None, PROJECT, str(ROW.person_id)))  # type: ignore[arg-type]
+    assert (person.name, person.face_count) == ('Ana', 1)
+
+
 def test_the_face_counts_are_those_on_the_photos_in_view(monkeypatch: pytest.MonkeyPatch) -> None:
     asked = _install(monkeypatch, ViewFilter(where=('w',), params={'v': 1}))
     person = asyncio.run(listing.person_detail(None, PROJECT, str(ROW.person_id)))  # type: ignore[arg-type]
