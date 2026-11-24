@@ -232,6 +232,22 @@ the network. Row-level security in PostgreSQL keeps one project's transaction fr
 another's rows; it protects against a bug in the application, not
 against a caller of the API.
 
+## Calendar connection: the Google token
+
+A connected Google calendar is a refresh token, which lets whoever holds it read that calendar until it
+is revoked. It is stored encrypted (Fernet, `cryptography`) in `calendar_accounts.secret_ciphertext`; the
+key lives in `secrets/library/token_key` (mode 600 in a mode 700 folder, mounted read-only into the API
+and the library worker only, never in the database, an environment value or a log), one Fernet key per
+line, newest first. A database backup holds ciphertext only. A restore without the key file, or a secret
+no listed key opens, sets the account to `needs_reauth`; nothing is decrypted with a guessed key. The
+access token is never stored. The sign-in uses PKCE and a single-use state (ten minutes, in Valkey), asks
+only for the two read-only calendar scopes, and a state belongs to the project that started it. No token,
+code, key or sign-in address is written to a log or echoed in an error, including a 422. Disconnecting
+revokes the grant at Google and deletes the secret. Cropwright's web server may record the redirect
+address, and so the sign-in code, in its access log once; the code is useless without the one-time PKCE
+verifier, which never leaves the API. Treat
+`secrets/library/` like `secrets/postgres/`.
+
 ## Monitoring profile and the container runtime socket
 
 The opt-in `monitoring` profile mounts the container runtime socket

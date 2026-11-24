@@ -116,6 +116,7 @@ export interface CalendarDisconnect {
 
 export interface CalendarDisconnectQuery {
   purge: boolean;
+  dry_run: boolean;
 }
 
 export interface CalendarEventRow {

@@ -43,7 +43,7 @@ _IMPORT_TO_DIST = {
     'PIL': 'Pillow',
     'yaml': 'pyyaml',
     'sklearn': 'scikit-learn',
-    'google': 'protobuf',
+    'google': 'google-auth',
     'faiss': 'faiss-gpu-cu12',
     'cupy': 'cupy-cuda13x',
     'onnxruntime': 'onnxruntime-gpu',

@@ -5346,6 +5346,156 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CalendarAccount": {
+        "additionalProperties": false,
+        "description": "A connected calendar. It never carries a secret, a token or a key.",
+        "examples": [
+          {
+            "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
+            "display_name": "anna@example.org",
+            "last_sync_at": "2026-11-24T06:00:00Z",
+            "provider": "google",
+            "sources_enabled": 2,
+            "status": "active"
+          }
+        ],
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "ics_file",
+              "ics_url",
+              "caldav"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "sources_enabled": {
+            "description": "How many of its calendars are switched on.",
+            "title": "Sources Enabled",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "needs_reauth",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "provider",
+          "display_name",
+          "status",
+          "last_sync_at",
+          "last_error",
+          "sources_enabled"
+        ],
+        "title": "CalendarAccount",
+        "type": "object"
+      },
+      "CalendarAccounts": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "accounts": [
+              {
+                "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
+                "display_name": "anna@example.org",
+                "last_sync_at": "2026-11-24T06:00:00Z",
+                "provider": "google",
+                "sources_enabled": 2,
+                "status": "active"
+              }
+            ],
+            "google_client_configured": true
+          }
+        ],
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "google_client_configured": {
+            "description": "False until the owner has set the Google client; the screen then says so.",
+            "title": "Google Client Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accounts",
+          "google_client_configured"
+        ],
+        "title": "CalendarAccounts",
+        "type": "object"
+      },
+      "CalendarDisconnect": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "n_events_deleted": 0,
+            "n_matches_deleted": 0,
+            "revoked": true
+          }
+        ],
+        "properties": {
+          "n_events_deleted": {
+            "title": "N Events Deleted",
+            "type": "integer"
+          },
+          "n_matches_deleted": {
+            "title": "N Matches Deleted",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked",
+          "n_events_deleted",
+          "n_matches_deleted"
+        ],
+        "title": "CalendarDisconnect",
+        "type": "object"
+      },
       "CameraRow": {
         "additionalProperties": false,
         "description": "One camera found in the library; the serial is shown as its last 4 characters.",
@@ -9025,7 +9175,15 @@
               "audit_precision_low",
               "not_a_queue",
               "project_predates_record",
-              "embedded_track"
+              "embedded_track",
+              "google_client_missing",
+              "calendar_secrets_unavailable",
+              "calendar_state_unavailable",
+              "oauth_state_invalid",
+              "oauth_scope_missing",
+              "oauth_cancelled",
+              "oauth_exchange_failed",
+              "oauth_account_mismatch"
             ],
             "title": "Error",
             "type": "string"
@@ -15818,6 +15976,51 @@
           "api_version"
         ],
         "title": "GlobalHealthResponse",
+        "type": "object"
+      },
+      "GoogleCompleteRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/google/complete``: `400 oauth_state_invalid` or\n`400 oauth_scope_missing` when refused.",
+        "examples": [
+          {
+            "redirected_url": "http://127.0.0.1:41555/?state=b7c1&code=4%2F0A"
+          }
+        ],
+        "properties": {
+          "redirected_url": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Redirected Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirected_url"
+        ],
+        "title": "GoogleCompleteRequest",
+        "type": "object"
+      },
+      "GoogleStartRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/google/start``.",
+        "examples": [
+          {}
+        ],
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set to reconnect that account.",
+            "title": "Account Id"
+          }
+        },
+        "title": "GoogleStartRequest",
         "type": "object"
       },
       "GroupingRunRequest": {
@@ -27780,6 +27983,53 @@
           "name"
         ],
         "title": "NotCoveredClass",
+        "type": "object"
+      },
+      "OAuthStart": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+            "browser_hint": "loopback",
+            "expires_at": "2026-11-24T09:10:00Z",
+            "redirect_uri": "http://127.0.0.1:41555",
+            "state": "b7c1"
+          }
+        ],
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "browser_hint": {
+            "enum": [
+              "loopback",
+              "paste"
+            ],
+            "title": "Browser Hint",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url",
+          "state",
+          "redirect_uri",
+          "expires_at",
+          "browser_hint"
+        ],
+        "title": "OAuthStart",
         "type": "object"
       },
       "ObjectCount": {
@@ -70785,6 +71035,235 @@
         "tags": [
           "Curation",
           "Library albums"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts": {
+      "get": {
+        "description": "The connected calendars with their state, and `google_client_configured`: false until the owner\nhas placed the Google client file, so the screen can say what is missing.",
+        "operationId": "list_calendar_accounts_curation_projects__project__library_calendar_accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccounts"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Calendar Accounts",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/google/complete": {
+      "post": {
+        "description": "Finish the sign-in from the address Google sent the person back to (the loopback redirect, or\nthe address pasted from another browser). `400 oauth_state_invalid` for an unknown, used, expired\nor foreign state, `400 oauth_scope_missing` when a scope was not granted, `400 oauth_cancelled`\nwhen the person cancelled.",
+        "operationId": "complete_google_sign_in_curation_projects__project__library_calendar_accounts_google_complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleCompleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarAccount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Complete Google Sign In",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/google/start": {
+      "post": {
+        "description": "Begin a Google sign-in and answer the consent address; `account_id` reconnects that account.\n`409 google_client_missing` until the owner has set up the client; the state lives ten minutes.",
+        "operationId": "start_google_sign_in_curation_projects__project__library_calendar_accounts_google_start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OAuthStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Google Sign In",
+        "tags": [
+          "Curation",
+          "Library calendar"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/calendar/accounts/{account_id}": {
+      "delete": {
+        "description": "Revoke the account's Google grant and delete its secret. `purge=false` keeps the stored entries\nas a frozen snapshot; `purge=true` also deletes the calendars, entries and matches and answers the\ncounts. `dry_run=true` deletes nothing and answers the counts a purge would delete, for the\nconfirmation dialog. `revoked` is false when Google could not be reached: remove the app in your\nGoogle account then.",
+        "operationId": "disconnect_calendar_account_curation_projects__project__library_calendar_accounts__account_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "title": "Account Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also delete the stored events and matches.",
+            "in": "query",
+            "name": "purge",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Also delete the stored events and matches.",
+              "title": "Purge",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Delete nothing and answer the counts a purge would delete, for the confirmation.",
+            "in": "query",
+            "name": "dry_run",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Delete nothing and answer the counts a purge would delete, for the confirmation.",
+              "title": "Dry Run",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarDisconnect"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disconnect Calendar Account",
+        "tags": [
+          "Curation",
+          "Library calendar"
         ]
       }
     },

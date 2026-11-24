@@ -502,6 +502,53 @@ tests. Ingest the folder like any other (`POST /ingest/upload` or a bulk ingest)
 (`GET /map/cells`, which also serves `n_located_matching` and `n_unlocated_matching` for the
 current filter) shows the real positions.
 
+## Calendars
+
+A photo library can connect a Google calendar, so a trip or a birthday in your calendar can name the
+event your photos make. The connection is read-only: it asks Google for the list of your calendars and
+for their events, and never writes to either.
+
+**Set up once (the owner, in your own Google Cloud project).**
+
+1. Enable the Google Calendar API. On the OAuth consent screen choose user type External, give the app a
+   name, add the two read-only scopes `https://www.googleapis.com/auth/calendar.calendarlist.readonly` and
+   `https://www.googleapis.com/auth/calendar.events.readonly`, and **publish** the app so its status is
+   "In production". A consent screen left in "Testing" makes Google expire the connection after 7 days.
+   An app for personal use does not need Google's verification; you click through the "unverified app"
+   screen once.
+2. Create an OAuth client of type **Desktop app** and download its JSON.
+3. Save it as `google_oauth_client.json` in `secrets/library/` (the folder `./openprocessor start` makes,
+   mode 700; the stack mounts it read-only, `OP_LIBRARY_SECRETS_DIR`). Until the file is there
+   `GET {L}/calendar/accounts` says `google_client_configured: false` and
+   `POST {L}/calendar/accounts/google/start` answers `409 google_client_missing`.
+
+**Connect.** `POST {L}/calendar/accounts/google/start` answers the Google consent address. Google sends the
+browser back to `http://127.0.0.1:<Cropwright port>/` (`OP_CROPWRIGHT_PORT`, default 5184), where Cropwright
+finishes the sign-in with `POST {L}/calendar/accounts/google/complete`. If your browser is on another
+computer than the one that runs OpenProcessor, that address does not load there: the answer says
+`browser_hint: "paste"`, and you paste the address from the browser's address bar into Cropwright. The sign-in
+is good for ten minutes and for one use (`400 oauth_state_invalid` otherwise); leaving a box unticked is
+`400 oauth_scope_missing` and cancelling is `400 oauth_cancelled`. Your calendars are listed, all switched
+off until you pick.
+
+**Reconnect.** When Google ends the connection (you removed the app in your Google account, or it sat
+unused for six months) the account is `needs_reauth`. Call `start` again with that `account_id`: the new
+connection replaces the secret and keeps the calendars and entries. Signing in to a different Google
+account than the one being reconnected is refused (`409 oauth_account_mismatch`).
+
+**What is stored.** Only the refresh token, encrypted (Fernet, AES-128-CBC with an HMAC) under the key in
+`secrets/library/token_key`; the short-lived access token is never stored. The database holds ciphertext,
+so a backup of it is useless without the key file; back the key file up apart from the database. A restore
+without the key file cannot read any account: they all ask to be reconnected. To rotate the key, put a new
+Fernet key on the first line of `token_key` and keep the old lines below it.
+
+**Disconnect.** `DELETE {L}/calendar/accounts/{account_id}` revokes the grant at Google and deletes the
+secret; the stored entries stay as a frozen snapshot. With `purge=true` it also deletes the account's
+calendars, entries and matches and answers how many it deleted. `dry_run=true` deletes nothing and
+answers the counts a purge would delete, for the confirmation. `revoked: false` means Google could not be
+reached: the local secret is gone either way, and you can remove the app in your Google account's
+security page.
+
 ## Export and training
 
 Freeze a holdout, export, run preflight, train, promote, compare in the bake-off.

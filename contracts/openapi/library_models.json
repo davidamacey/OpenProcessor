@@ -828,10 +828,17 @@
         "description": "``DELETE {L}/calendar/accounts/{account_id}``.",
         "examples": [
           {
+            "dry_run": false,
             "purge": false
           }
         ],
         "properties": {
+          "dry_run": {
+            "default": false,
+            "description": "Delete nothing and answer the counts a purge would delete, for the confirmation.",
+            "title": "Dry Run",
+            "type": "boolean"
+          },
           "purge": {
             "default": false,
             "description": "Also delete the stored events and matches.",

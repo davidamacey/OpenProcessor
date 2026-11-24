@@ -344,9 +344,13 @@ class CaldavRequest(LibraryWire):
 class CalendarDisconnectQuery(LibraryWire):
     """``DELETE {L}/calendar/accounts/{account_id}``."""
 
-    model_config = example(purge=False)
+    model_config = example(purge=False, dry_run=False)
 
     purge: bool = Field(default=False, description='Also delete the stored events and matches.')
+    dry_run: bool = Field(
+        default=False,
+        description='Delete nothing and answer the counts a purge would delete, for the confirmation.',
+    )
 
 
 class CalendarDisconnect(LibraryResponse):
