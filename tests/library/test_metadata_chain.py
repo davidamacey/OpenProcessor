@@ -14,6 +14,7 @@ import pytest
 
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library.metadata import chain
+from src.services.library.people import chain as people_chain
 
 
 if TYPE_CHECKING:
@@ -145,6 +146,11 @@ def handler(monkeypatch: pytest.MonkeyPatch, library_record: ProjectRecord) -> A
     )
     monkeypatch.setattr(f'{base}.runner.BulkIngestRun', _Run)
     monkeypatch.setattr(f'{base}.ledger.DbLedger', lambda *_a, **_k: None)
+
+    async def no_people_run(*_a: Any) -> bool:
+        return False
+
+    monkeypatch.setattr(people_chain, 'start_after_run', no_people_run)
     return jobs_c.bulk_ingest_run
 
 
@@ -213,3 +219,44 @@ async def test_a_refused_start_does_not_fail_the_finished_run(
     result = await handler(_ctx())
 
     assert result is not None, 'the photo run is done; the hourly tick starts the scan'
+
+
+@pytest.mark.asyncio
+async def test_a_finished_library_run_starts_the_people_grouping_even_when_the_scan_is_refused(
+    monkeypatch: pytest.MonkeyPatch, handler: Any
+) -> None:
+    from src.core.exceptions import RequestRejectedError
+
+    seen: list[tuple[Any, Any]] = []
+
+    async def refuse(*_a: Any) -> bool:
+        raise RequestRejectedError(503, {'error': 'queue_unavailable'})
+
+    async def start(project_id: Any, run_id: Any) -> bool:
+        seen.append((project_id, run_id))
+        return True
+
+    monkeypatch.setattr(chain, 'start_after_run', refuse)
+    monkeypatch.setattr(people_chain, 'start_after_run', start)
+
+    await handler(_ctx())
+
+    assert seen == [(PROJECT, RUN)]
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_run_starts_no_people_grouping(
+    monkeypatch: pytest.MonkeyPatch, handler: Any
+) -> None:
+    seen: list[Any] = []
+
+    async def start(*args: Any) -> bool:
+        seen.append(args)
+        return True
+
+    monkeypatch.setattr(people_chain, 'start_after_run', start)
+    monkeypatch.setattr(_Run, 'result', {'failed': 0, 'unreadable': 0, 'cancelled': True})
+
+    await handler(_ctx())
+
+    assert seen == []

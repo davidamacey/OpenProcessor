@@ -147,6 +147,20 @@ _OPEN_OF_PHOTOS = text(
     "SELECT photo_key FROM analysis_ledger WHERE project_id = :p AND kind = 'face_grouping' "
     "AND state <> 'done' AND photo_key = ANY(:photos)"
 ).bindparams(bindparam('photos', type_=_KEYS))
+# The newest finished full run's face mark (ix_jobs_project_recent: project, kind, created_at DESC; the
+# first finished row ends the walk). A run before the mark existed counts as mark 0.
+_LAST_FULL_RUN = text(
+    "SELECT COALESCE((result->>'face_key_max')::bigint, 0) AS mark FROM jobs "
+    "WHERE project_id = :p AND kind = :kind AND status IN ('completed', 'completed_with_errors') "
+    'ORDER BY created_at DESC LIMIT 1'
+)
+# Faces newer than a mark that no person holds, counted to :cap (the faces primary key from the mark
+# on, the project's rows by filter; the face_state primary key per candidate).
+_UNHELD_SINCE = text(
+    'SELECT count(*) FROM (SELECT 1 FROM faces f WHERE f.face_key > :mark AND f.project_id = :p '
+    'AND NOT EXISTS (SELECT 1 FROM face_state fs WHERE fs.face_key = f.face_key '
+    'AND fs.person_state = ANY(:states)) ORDER BY f.face_key LIMIT :cap) AS bounded'
+).bindparams(bindparam('states', type_=ARRAY(Text())))
 # A person's faces and their photos (ix_face_state_person_entity_key; faces by primary key).
 _PERSON_FACES = text(
     """SELECT fs.face_key, f.photo_key FROM face_state fs JOIN faces f ON f.face_key = fs.face_key
@@ -181,6 +195,22 @@ async def project_faces(session: AsyncSession, project: uuid.UUID) -> list[FaceR
 async def count_faces(session: AsyncSession, project: uuid.UUID, *, cap: int) -> int:
     """The number of the project's faces, or ``cap`` when it holds at least that many."""
     return int((await session.execute(_COUNT_FACES, {'p': project, 'cap': cap})).scalar_one())
+
+
+async def last_full_run_mark(session: AsyncSession, project: uuid.UUID, kind: str) -> int | None:
+    """The highest face key the newest finished job of ``kind`` read, ``0`` for a run that recorded
+    none, ``None`` when no such job has finished."""
+    row = (await session.execute(_LAST_FULL_RUN, {'p': project, 'kind': kind})).first()
+    return None if row is None else int(row.mark)
+
+
+async def unheld_faces_since(
+    session: AsyncSession, project: uuid.UUID, mark: int, *, cap: int
+) -> int:
+    """How many faces newer than ``mark`` no person holds (``assigned`` or ``confirmed``), up to
+    ``cap``."""
+    params = {'p': project, 'mark': mark, 'states': list(OWNING), 'cap': cap}
+    return int((await session.execute(_UNHELD_SINCE, params)).scalar_one())
 
 
 async def faces_of_photos(

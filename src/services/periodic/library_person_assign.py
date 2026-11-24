@@ -1,4 +1,5 @@
-"""``op.periodic.library_person_assign``: start the assignment of new faces where photos wait.
+"""``op.periodic.library_person_assign``: start the assignment of new faces where photos wait, and
+the full grouping run a library needs (:mod:`src.services.library.people.chain`).
 
 G0b writes a ``pending`` ``face_grouping`` ledger row for every photo a library ingests; this tick
 finds each library project with such a row (one ``LIMIT 1`` probe on ``ix_analysis_ledger_open``)
@@ -18,8 +19,10 @@ from src.config.advisory_locks import LIBRARY_PERSON_ASSIGN
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import person_faces
 from src.db.session import async_session_factory, project_tx
+from src.services.library.people import chain
 from src.services.periodic.runner import (
     PeriodicTickError,
+    TickProject,
     TickReport,
     read_tick_projects,
     start_job_or_busy,
@@ -31,8 +34,15 @@ ASSIGN_SLOT_S = 15
 TASK = 'op.periodic.library_person_assign'
 
 
+async def has_pending(project: TickProject) -> bool:
+    """Whether a photo of the project waits for its faces to be placed (one probe)."""
+    async with async_session_factory()() as session, project_tx(session, project.id):
+        return bool(await person_faces.pending_photos(session, project.id, after=0, limit=1))
+
+
 async def tick(*, now: float | None = None) -> TickReport:
-    slot = int((now if now is not None else time.time()) // ASSIGN_SLOT_S)
+    moment = now if now is not None else time.time()
+    slot = int(moment // ASSIGN_SLOT_S)
     report = TickReport()
     async with tick_lock(LIBRARY_PERSON_ASSIGN, 0) as held:
         if not held:
@@ -41,16 +51,21 @@ async def tick(*, now: float | None = None) -> TickReport:
             if project.record.kind != 'library':
                 continue
             try:
-                async with async_session_factory()() as session, project_tx(session, project.id):
-                    waiting = await person_faces.pending_photos(
-                        session, project.id, after=0, limit=1
-                    )
-                if not waiting:
-                    continue
-                key = f'library_people_assign:{project.id}:{slot}'
-                if await start_job_or_busy(project.id, 'library_people_assign', key):
+                started = False
+                busy = False
+                if await has_pending(project):
+                    key = f'library_people_assign:{project.id}:{slot}'
+                    started = await start_job_or_busy(project.id, 'library_people_assign', key)
+                    busy = not started
+                grouped = await chain.start_on_tick(
+                    project.id,
+                    project.slug,
+                    moment,
+                    count_growth=slot % chain.GROWTH_CHECK_SLOTS == 0,
+                )
+                if started or grouped:
                     report.done.append(project.slug)
-                else:
+                elif busy:
                     report.skipped_busy.append(project.slug)
             except (SQLAlchemyError, RequestRejectedError, OSError) as exc:
                 report.failed[project.slug] = f'{type(exc).__name__}: {exc}'

@@ -17,7 +17,11 @@ then prints counts and every failure as JSON: `{"status", "progress", "failures"
 "elapsed_s", "timed_out", "metadata_scan"}`. A library's run starts job `library_metadata_scan` (the videos, GPX tracks and
 members of its folders) when it ends; `run` waits for that job too and reports it as
 `"metadata_scan": {"job_id", "status", "result", "timed_out"}` with the library's `"library":
-{"videos_total", "tracks_total"}` (`"metadata_scan": null` when no scan was started). `send` picks
+{"videos_total", "tracks_total"}` (`"metadata_scan": null` when no scan was started). A library with
+faces and no full grouping run also gets job `library_people_group` when the run ends; for a library
+`run` waits for that job too and reports it as `"people": {"job_id", "status", "result",
+"timed_out"}` (`null` when none started) with `"people_status"`, the served
+`GET .../library/people/grouping/status` (faces, faces no person holds, last run). `send` picks
 the first N photos of the library's timeline and sends them to an existing project
 (`POST .../library/send_to_project`, gate row 13), or only counts them with `--dry-run`.
 
@@ -28,10 +32,10 @@ in the compose project), written as the container sees it. `--api` defaults to `
 
 Waiting: the project's event stream wakes the loop (a frame arrives when something changes); the run
 itself is the truth and is read again each time. The whole wait is bounded by `--timeout` (default
-3600 s, for the run and again for the metadata scan); one that has not ended by then is reported with
+3600 s, for the run and again for the metadata scan and for the people grouping); one that has not ended by then is reported with
 `timed_out: true` and exit code 3.
 
-Exit codes: 0 loaded with no failure, 1 the run or the metadata scan ended with failures or not
+Exit codes: 0 loaded with no failure, 1 the run, the metadata scan or the people grouping ended with failures or not
 `completed`, 2 a usage or API error, 3 timed out.
 """
 
@@ -57,6 +61,7 @@ DEFAULT_TIMEOUT_S: Final = 3600
 EVENT_WAIT_S: Final = 10.0
 TERMINAL: Final = frozenset({'completed', 'completed_with_errors', 'failed', 'cancelled'})
 METADATA_SCAN_KIND: Final = 'library_metadata_scan'
+PEOPLE_GROUP_KIND: Final = 'library_people_group'
 FAILURE_PAGE: Final = 500
 MAX_FAILURES: Final = 2000
 PHOTO_PAGE: Final = 500
@@ -141,26 +146,25 @@ def wait_for_run(
         api.wait_event(f'{prefix}/events', min(EVENT_WAIT_S, remaining))
 
 
-def metadata_scans(api: LiveApi, prefix: str) -> list[dict[str, Any]]:
-    """The project's newest metadata-scan jobs (newest first)."""
-    items: list[dict[str, Any]] = api.get(f'{prefix}/jobs?kind={METADATA_SCAN_KIND}&limit=50')[
-        'items'
-    ]
+def jobs_of_kind(api: LiveApi, prefix: str, kind: str) -> list[dict[str, Any]]:
+    """The project's newest jobs of `kind` (newest first)."""
+    items: list[dict[str, Any]] = api.get(f'{prefix}/jobs?kind={kind}&limit=50')['items']
     return items
 
 
-def wait_for_metadata_scan(
+def wait_for_job(
     api: LiveApi,
     prefix: str,
+    kind: str,
     known: set[str],
     timeout_s: float,
     clock: Any = time.monotonic,
 ) -> dict[str, Any] | None:
-    """The metadata scan the run started (a job not in `known`) once it has ended, as
+    """The job of `kind` the run started (one not in `known`) once it has ended, as
     `{job_id, status, result, timed_out}`; `None` when the run started none."""
     deadline = clock() + timeout_s
     while True:
-        new = [j for j in metadata_scans(api, prefix) if j['id'] not in known]
+        new = [j for j in jobs_of_kind(api, prefix, kind) if j['id'] not in known]
         if not new:
             return None
         job = new[0]
@@ -204,7 +208,11 @@ def run_folder(
     prefix = row['prefix']
     name = args.name or Path(args.folder).name or 'folder'
     source = ensure_source(api, prefix, name, args.folder, args.extensions)
-    known = {j['id'] for j in metadata_scans(api, prefix)}
+    is_library = row.get('kind') == 'library'
+    known = {j['id'] for j in jobs_of_kind(api, prefix, METADATA_SCAN_KIND)}
+    known_groups = (
+        {j['id'] for j in jobs_of_kind(api, prefix, PEOPLE_GROUP_KIND)} if is_library else set()
+    )
     started = time.monotonic()
     run = api.post(f'{prefix}/ingest/sources/{source["source_id"]}/run')
     final, timed_out = wait_for_run(api, prefix, run['run_id'], args.timeout, clock)
@@ -227,17 +235,25 @@ def run_folder(
     }
     if timed_out:
         return report, 3
-    scan = wait_for_metadata_scan(api, prefix, known, args.timeout, clock)
+    scan = wait_for_job(api, prefix, METADATA_SCAN_KIND, known, args.timeout, clock)
     report['metadata_scan'] = scan
     if scan is not None:
         summary = api.get(f'{prefix}/library')
         report['library'] = {k: summary[k] for k in ('videos_total', 'tracks_total')}
         if scan['timed_out']:
             return report, 3
+    people = None
+    if is_library:
+        people = wait_for_job(api, prefix, PEOPLE_GROUP_KIND, known_groups, args.timeout, clock)
+        report['people'] = people
+        report['people_status'] = api.get(f'{prefix}/library/people/grouping/status')
+        if people is not None and people['timed_out']:
+            return report, 3
     ok = (
         final['status'] == 'completed'
         and not progress['failed']
         and (scan is None or scan['status'] == 'completed')
+        and (people is None or people['status'] == 'completed')
     )
     return report, 0 if ok else 1
 

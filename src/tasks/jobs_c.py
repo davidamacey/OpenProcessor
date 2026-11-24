@@ -134,21 +134,29 @@ async def bulk_ingest_run(ctx: JobContext) -> JobResult:
         finally:
             await sender.aclose()
         if not result['cancelled']:
-            await _start_metadata_scan(ctx)
+            await _start_after_library_run(ctx)
     return JobResult(result, with_errors=result['failed'] > 0 or result['unreadable'] > 0)
 
 
-async def _start_metadata_scan(ctx: JobContext) -> None:
-    """The photo run of a library is done; its videos, GPX files and members are read next. A start
-    that fails does not fail the finished run: the hourly source-scan tick starts the scan."""
+async def _start_after_library_run(ctx: JobContext) -> None:
+    """The photo run of a library is done: its videos, GPX files and members are read next, and a
+    library with faces and no full grouping run gets one. A start that fails does not fail the
+    finished run: the ticks start both again."""
     from src.core.exceptions import RequestRejectedError
-    from src.services.library.metadata import chain
+    from src.services.library.metadata import chain as metadata_chain
+    from src.services.library.people import chain as people_chain
 
     assert ctx.project_id is not None  # a project-scoped kind
-    try:
-        await chain.start_after_run(ctx.project_id, ctx.job_id)
-    except RequestRejectedError as exc:
-        logger.warning('library_metadata_scan_not_started', run=str(ctx.job_id), error=str(exc))
+    for name, start in (
+        ('library_metadata_scan', metadata_chain.start_after_run),
+        ('library_people_group', people_chain.start_after_run),
+    ):
+        try:
+            await start(ctx.project_id, ctx.job_id)
+        except RequestRejectedError as exc:
+            logger.warning(
+                'library_chain_not_started', job=name, run=str(ctx.job_id), error=str(exc)
+            )
 
 
 async def source_poll(ctx: JobContext) -> dict[str, Any]:

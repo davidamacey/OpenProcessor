@@ -80,12 +80,13 @@ class FakeApi:
 
 PREFIX = '/curation/projects/lib'
 PROGRESS = {'discovered': 4, 'failed': 0, 'ingested': 4, 'processed': 4}
+PEOPLE_STATUS = {'faces_total': 9, 'faces_unassigned': 2, 'last_run_at': '2026-11-24T10:00:00Z'}
 
 
 def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, str], Any]:
     return {
         ('GET', '/curation/projects?'): {
-            'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active'}]
+            'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active', 'kind': 'library'}]
         },
         ('GET', f'{PREFIX}/ingest/sources'): {'items': []},
         ('POST', f'{PREFIX}/ingest/sources/s1/run'): {'run_id': 'r1'},
@@ -99,6 +100,8 @@ def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, 
         ),
         ('GET', f'{PREFIX}/ingest/bulk/r1'): statuses,
         ('GET', f'{PREFIX}/jobs?kind=library_metadata_scan'): extra.get('scans', {'items': []}),
+        ('GET', f'{PREFIX}/jobs?kind=library_people_group'): extra.get('groups', {'items': []}),
+        ('GET', f'{PREFIX}/library/people/grouping/status'): extra.get('people', PEOPLE_STATUS),
         ('GET', f'{PREFIX}/library'): {'videos_total': 3, 'tracks_total': 1},
     }
 
@@ -186,6 +189,65 @@ def test_a_failed_metadata_scan_exits_1():
     report, code = load.run_folder(api, args_of())
     assert code == 1
     assert report['metadata_scan']['status'] == 'failed'
+
+
+def _group(status: str, job_id: str = 'g1') -> dict[str, Any]:
+    return {'id': job_id, 'status': status, 'result': {'faces': 9, 'persons': 2}}
+
+
+def test_a_library_run_waits_for_the_people_grouping_it_started_and_reports_the_people_status():
+    done = {'status': 'completed', 'progress': PROGRESS}
+    groups = [
+        {'items': [_group('completed', 'g0')]},
+        {'items': [_group('running'), _group('completed', 'g0')]},
+        {'items': [_group('completed'), _group('completed', 'g0')]},
+    ]
+    api = FakeApi(run_routes([done], groups=groups))
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['people'] == {
+        'job_id': 'g1',
+        'status': 'completed',
+        'result': {'faces': 9, 'persons': 2},
+        'timed_out': False,
+    }
+    assert report['people_status'] == PEOPLE_STATUS
+
+
+def test_a_library_run_that_started_no_grouping_still_reports_the_people_status():
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}]))
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert report['people'] is None
+    assert report['people_status'] == PEOPLE_STATUS
+
+
+def test_a_people_grouping_that_does_not_end_in_time_exits_3():
+    groups = [{'items': []}, {'items': [_group('running')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], groups=groups))
+    ticks = iter([0.0, 0.0, 1.0, 100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0])
+    report, code = load.run_folder(api, args_of(timeout=10.0), clock=lambda: next(ticks))
+    assert code == 3
+    assert report['people']['timed_out'] is True
+
+
+def test_a_failed_people_grouping_exits_1():
+    groups = [{'items': []}, {'items': [_group('failed')]}]
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}], groups=groups))
+    report, code = load.run_folder(api, args_of())
+    assert code == 1
+    assert report['people']['status'] == 'failed'
+
+
+def test_a_workspace_run_reads_no_people_routes():
+    api = FakeApi(run_routes([{'status': 'completed', 'progress': PROGRESS}]))
+    api.routes[('GET', '/curation/projects?')] = {
+        'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active', 'kind': 'workspace'}]
+    }
+    report, code = load.run_folder(api, args_of())
+    assert code == 0
+    assert 'people' not in report
+    assert not [c for c in api.calls if 'people' in c[1] or 'group' in c[1]]
 
 
 def test_a_run_with_failures_lists_each_file_and_its_served_reason_and_exits_1():
