@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
-from src.db.repos import photos
+from src.db.repos import library_hidden, photo_state, photos
 from src.db.session import project_tx
 
 
@@ -31,8 +31,16 @@ async def known_image_paths(session: AsyncSession, identifiers: list[str]) -> di
     A photo's identifier is the ``source_identifier`` its ingest request named (an upload's client
     identifier, an object reference). The record keeps no server path (the wire serves none), so a
     path ingest that named no identifier is not found here; its bytes answer ``duplicate`` when it
-    is sent again.
+    is sent again. A library does not answer the id of a photo it has trashed or hidden: the route
+    would tell a client who knows an identifier which hidden photo it is (an ingest itself still
+    finds the photo by its content).
     """
     project_id = current_project_id()
     async with project_tx(session, project_id):
-        return await photos.known_source_identifiers(session, project_id, identifiers)
+        found = await photos.known_source_identifiers(session, project_id, identifiers)
+        if found and await photo_state.is_library(session, project_id):
+            hidden = await library_hidden.hidden_wire_ids(
+                session, project_id, 'image', found.values()
+            )
+            return {k: v for k, v in found.items() if v not in hidden}
+        return found

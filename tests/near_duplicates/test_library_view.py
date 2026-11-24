@@ -137,8 +137,8 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(service.verdicts, 'page_verdicts', page_verdicts)
     monkeypatch.setattr(service.photo_state, 'is_library', is_library)
     monkeypatch.setattr(service.near_dup_visibility, 'group_visibility', group_visibility)
-    monkeypatch.setattr(service.near_dup_visibility, 'hidden_member_keys', hidden_member_keys)
-    monkeypatch.setattr(service.near_dup_visibility, 'hidden_wire_ids', hidden_wire_ids)
+    monkeypatch.setattr(service.library_hidden, 'hidden_member_keys', hidden_member_keys)
+    monkeypatch.setattr(service.library_hidden, 'hidden_wire_ids', hidden_wire_ids)
     monkeypatch.setattr('src.services.near_duplicates.member_views.project_api_base', lambda: '/p')
     return state
 

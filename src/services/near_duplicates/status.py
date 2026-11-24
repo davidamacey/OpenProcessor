@@ -18,6 +18,7 @@ from src.db.repos import (
     claims,
     duplicate_verdicts as verdicts,
     items,
+    library_hidden,
     near_dup as repo,
     near_dup_visibility,
     photo_locks,
@@ -311,7 +312,7 @@ async def group(
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
         summary, keyed = found
         if await photo_state.is_library(session, project):
-            hidden = await near_dup_visibility.hidden_member_keys(
+            hidden = await library_hidden.hidden_member_keys(
                 session, project, level, [m for m, _r, _c in keyed]
             )
             kept = library_view.shown_members(summary, keyed, hidden)
@@ -382,7 +383,7 @@ async def decisions(
             hidden: set[str] = set()
             for lv in LEVELS:
                 ids = [m for r in scanned if r.level == lv for m in (r.first, r.second)]
-                hidden |= await near_dup_visibility.hidden_wire_ids(session, project, lv, ids)
+                hidden |= await library_hidden.hidden_wire_ids(session, project, lv, ids)
             shown = library_view.shown_decisions(scanned, hidden)
     last = scanned[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
