@@ -62,12 +62,15 @@ def card_of(row: reads.PersonRow) -> PersonCard:
     )
 
 
-async def read_person(session: AsyncSession, project: uuid.UUID, row: reads.PersonRow) -> Person:
-    """The page of a person (the caller holds ``project_tx``): the card, its face counts and the
-    revision a write is checked against."""
-    counts = await reads.face_counts(session, project, row.entity_key)
+async def read_person(
+    session: AsyncSession, project: uuid.UUID, row: reads.PersonRow, view: ViewFilter
+) -> Person:
+    """The page of a person (the caller holds ``project_tx``): the card, its face counts on the
+    photos ``view`` keeps (so ``face_count`` is the faces list's total) and the revision a write is
+    checked against."""
+    counts = await reads.face_counts(session, project, row.entity_key, view.where, view.params)
     owned = sum(counts.get(state, 0) for state in reads.OWNING)
-    (viewed,) = await viewed_rows(session, project, await view_filter(session, project), [row])
+    (viewed,) = await viewed_rows(session, project, view, [row])
     return Person(
         **card_of(viewed).model_dump(),
         face_count=owned,
@@ -106,10 +109,13 @@ async def require_person(
 
 
 async def person_detail(session: AsyncSession, project: uuid.UUID, person_id: str) -> Person:
-    """One person's page."""
+    """One person's page; 404 for a person a hide rule names, as the people list leaves it out."""
     async with project_tx(session, project):
         row = await require_person(session, project, person_id)
-        return await read_person(session, project, row)
+        view = await view_filter(session, project)
+        if row.entity_key in view.hidden_persons:
+            raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
+        return await read_person(session, project, row, view)
 
 
 def _carried(cursor: str | None, sort_id: str) -> Total | None:

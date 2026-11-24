@@ -120,10 +120,6 @@ _OWNED_FACE = text(
 _ALBUMS_NAMING = text(
     'SELECT count(*) FROM smart_albums WHERE project_id = :p AND rule::text LIKE ANY(:patterns)'
 ).bindparams(bindparam('patterns', type_=ARRAY(Text())))
-_FACE_COUNTS = text(
-    """SELECT person_state, count(*) AS n FROM face_state
-WHERE project_id = :p AND person_entity_key = :k GROUP BY person_state"""
-)
 # The faces of the library and the faces no person holds, each counted to :cap (the count stops at
 # :cap rows, uq_faces_face_id with the project first; the unassigned ones by an anti-join on the
 # face_state primary key), so a status read never walks a library's faces.
@@ -368,9 +364,27 @@ async def visible_photo_counts(
     return {int(r.k): int(r.n) for r in rows}
 
 
-async def face_counts(session: AsyncSession, project: uuid.UUID, person_key: int) -> dict[str, int]:
-    """The person's faces by ``face_state.person_state``."""
-    rows = await session.execute(_FACE_COUNTS, {'p': project, 'k': person_key})
+def face_counts_statement(view: Sequence[str] = ()) -> Any:
+    """The person's faces by ``face_state.person_state`` on the photos ``view`` keeps
+    (``ix_face_state_person_entity_key``, then each face's photo by its primary key)."""
+    return text(
+        'SELECT fs.person_state, count(*) AS n FROM face_state fs '  # nosec B608  constant fragments; values are bound
+        f'WHERE fs.project_id = :p AND fs.person_entity_key = :k{on_kept_photo(view)} '
+        'GROUP BY fs.person_state'
+    )
+
+
+async def face_counts(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_key: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> dict[str, int]:
+    """The person's faces by ``face_state.person_state``, on the photos ``view`` keeps."""
+    rows = await session.execute(
+        face_counts_statement(view), {**(view_params or {}), 'p': project, 'k': person_key}
+    )
     return {r.person_state: int(r.n) for r in rows}
 
 

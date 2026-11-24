@@ -64,7 +64,7 @@ CASES: tuple[tuple[str, str, tuple[str, ...], str], ...] = (
     ('merge chains', 'pk_entity_state', ('entity_state',), _psycopg(reads._CHAIN_ENDS)),
     ('person cards', 'pk_entity_state', ('entity_state',), _psycopg(reads._PERSONS)),
     ('face of a person', 'uq_faces_face_id', ('faces',), _psycopg(reads._OWNED_FACE)),
-    ('face counts', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(reads._FACE_COUNTS)),
+    ('face counts', 'ix_face_state_person_entity_key', ('face_state',), _psycopg(reads.face_counts_statement())),
     ('a person faces', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.FACE_SORT, None)),
     ('a person faces after', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.FACE_SORT, [1])),
     ('suggestions', 'ix_face_state_person_entity_key', ('face_state',), _faces(reads.SUGGESTION_SORT, None)),

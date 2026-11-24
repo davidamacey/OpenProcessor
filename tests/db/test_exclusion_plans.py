@@ -146,6 +146,8 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
     ('core face counts of a page of persons in view', 'ix_face_state_person_entity_key',
      _built(str(core_people.face_counts_statement(_VIEW.where)),
             {**_VIEW.params, 'ks': [_PERSON]})),
+    ('library face counts of one person in view', 'ix_face_state_person_entity_key',
+     _built(str(people.face_counts_statement(_VIEW.where)), dict(_VIEW.params))),
     ('core faces of one person in view', 'ix_face_state_person_entity_key',
      _built(str(core_people.person_faces_statement(_VIEW.where)), dict(_VIEW.params))),
     ('a face photo in view (the core face filter)', 'pk_photo_state',

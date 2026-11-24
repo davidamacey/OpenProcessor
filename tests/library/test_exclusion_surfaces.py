@@ -576,13 +576,32 @@ async def test_a_persons_count_cover_and_faces_follow_the_photos_in_view(
     assert (ana.photo_count, ana.cover_url) == (1, None)
     async with async_session_factory()() as session:
         detail = await listing.person_detail(session, project, world['ana'])
-    assert detail.photo_count == 1
+    # the June 1 face is on a hidden photo; the suggestion on June 2 is in view (audit L1)
+    assert (detail.photo_count, detail.face_count, detail.suggested_count) == (1, 1, 1)
     async with async_session_factory()() as session:
         owned = await faces.list_person_faces(session, project, world['ana'], FacesQuery())
     assert ([f.image_id for f in owned.faces], owned.total) == ([ids[keys[3]]], 1)
     async with async_session_factory()() as session:
         asked = await faces.list_suggestions(session, project, world['ana'], FacesQuery())
     assert [f.image_id for f in asked.faces] == [world['ids'][world['keys'][1]]]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_person_a_hide_rule_names_is_not_found_by_id(world: dict[str, Any]) -> None:
+    """Audit L1 (ruled): the person a hide rule names answers 404, as the people list leaves it out;
+    a block rule hides nothing, so the person is served."""
+    project = world['project']
+    rule = await create_person_rule(world, 'block')
+    async with async_session_factory()() as session:
+        assert (await listing.person_detail(session, project, world['ana'])).name == 'Ana'
+    async with async_session_factory()() as session:
+        await exclusions.delete_rule(session, project, rule.rule_id)
+    await create_person_rule(world, 'hide')
+    async with async_session_factory()() as session:
+        with pytest.raises(RequestRejectedError) as refused:
+            await listing.person_detail(session, project, world['ana'])
+    assert refused.value.status_code == 404
 
 
 @pytest.mark.db
