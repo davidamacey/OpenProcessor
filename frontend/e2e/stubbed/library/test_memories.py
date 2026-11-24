@@ -4,6 +4,8 @@ states."""
 
 from __future__ import annotations
 
+import re
+
 from harness.constants import ACTION_TIMEOUT_MS
 from memories_stub import MEMORY_URL, default_memories, serve_memories
 from playwright.sync_api import expect
@@ -56,6 +58,23 @@ def test_the_featured_strip_shows_years_ago_and_opens_the_photo(stub, page, app_
     expect(photos.first).to_have_attribute(
         'href', f'/p/holiday/library/photo/{data.featured[0]["image_id"]}'
     )
+
+
+def test_closing_the_viewer_returns_focus_to_the_featured_photo_that_opened_it(stub, page, app_url):
+    data = serve_memories(stub)
+    stub.on('GET', r'/library/photos/[^/]+(?:/neighbours)?$', (404, {'detail': 'Not served here'}))
+    _open(page, app_url, ready='featured-strip')
+    opener = page.get_by_test_id('featured-photo').nth(1)
+    opener.click()
+    expect(page).to_have_url(re.compile(r'/photo/'))
+    page.get_by_test_id('viewer-close').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.keyboard.press('Escape')
+    expect(page).to_have_url(re.compile(r'/memories$'))
+    expect(
+        page.locator(
+            f'[data-testid="featured-photo"][data-image-id="{data.featured[1]["image_id"]}"]'
+        )
+    ).to_be_focused(timeout=ACTION_TIMEOUT_MS)
 
 
 def test_a_day_with_no_featured_photos_has_no_strip(stub, page, app_url):

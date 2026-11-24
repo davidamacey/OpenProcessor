@@ -31,6 +31,7 @@
               class="block overflow-hidden rounded-card focus-visible:outline-offset-2"
               title={photo.alt}
               data-testid="chapter-photo"
+              data-image-id={photo.image_id}
             >
               <img
                 src={resolveApiUrl(photo.thumbnail_url)}

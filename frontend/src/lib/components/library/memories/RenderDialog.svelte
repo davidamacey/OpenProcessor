@@ -105,14 +105,18 @@
       </div>
     </div>
   {:else}
-    <fieldset class="mb-3 flex flex-col gap-1" disabled={following}>
+    <fieldset class="mb-3 flex flex-col gap-1">
       <legend class="mb-1 text-meta text-fg-2">Shape</legend>
       {#each Object.entries(PRESETS) as [id, p] (id)}
         <label
           class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
+          title={following
+            ? 'The shape cannot change while the video is made'
+            : undefined}
         >
           <input
             type="radio"
+            disabled={following}
             {name}
             value={id}
             bind:group={chosen}

@@ -26,6 +26,7 @@
           )}
           class="flex flex-col gap-1 rounded-card focus-visible:outline-offset-2"
           data-testid="featured-photo"
+          data-image-id={p.image_id}
         >
           <img
             src={resolveApiUrl(p.thumbnail_url)}

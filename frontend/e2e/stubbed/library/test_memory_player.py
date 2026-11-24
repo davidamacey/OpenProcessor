@@ -290,6 +290,18 @@ def test_a_render_is_followed_to_the_finished_video_in_the_player(stub, page, ap
     expect(dialog).to_have_count(0)
 
 
+def test_the_shape_cannot_change_while_the_video_is_made(stub, page, app_url):
+    data = serve_memories(stub)
+    data.render_script = ['running']
+    _open(page, app_url)
+    page.get_by_test_id('memory-render').click()
+    dialog = page.get_by_role('dialog', name='Make a video')
+    dialog.get_by_test_id('render-start').click()
+    expect(dialog.get_by_test_id('render-status')).to_have_text('Making the video')
+    expect(dialog.get_by_test_id('render-preset').first).to_be_disabled()
+    expect(dialog.get_by_test_id('render-start')).to_be_disabled()
+
+
 def test_a_stale_render_is_shown_as_unavailable_and_can_be_made_again(stub, page, app_url):
     data = serve_memories(stub)
     data.render_script = ['running', 'stale']
