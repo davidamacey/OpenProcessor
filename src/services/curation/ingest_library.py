@@ -42,7 +42,7 @@ from src.services.engine_inference import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -227,6 +227,26 @@ def library_rows(photos: Sequence[LibraryPhoto], analysers: LibraryAnalysers) ->
         ledger.append(LedgerEntry(photo.photo_key, 'face_detector', analysers.face, status, reason))
         ledger.append(LedgerEntry(photo.photo_key, 'face_grouping', analysers.grouping, 'pending'))
     return LibraryRows(faces, vectors, text, ledger)
+
+
+async def pending_face_work(session: AsyncSession, photo_keys: Iterable[int]) -> list[LedgerEntry]:
+    """Both face ledger rows ``pending`` for photos new to the bound library.
+
+    Every path that adds a photo to a library writes them in its transaction (INTERFACE section 7,
+    through :func:`~src.services.curation.ingest_index.store_new_photos`), so the hidden set of a
+    person rule finds each photo not yet checked for faces through ``ix_analysis_ledger_open`` and
+    never reads the library for a row that is not there. :func:`store_library` then records the
+    face branch's answer over the first row; a photo the engine gave no library answer keeps both
+    ``pending``.
+    """
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
+    kinds = (
+        ('face_detector', await face_detector_analyser(session, face_spec(FACE_CONFIDENCE))),
+        ('face_grouping', await face_grouping_analyser(session)),
+    )
+    return [LedgerEntry(key, kind, analyser, 'pending') for key in keys for kind, analyser in kinds]
 
 
 async def store_library(

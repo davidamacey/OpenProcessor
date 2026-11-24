@@ -127,6 +127,41 @@ def make_world(pg: Any) -> dict[str, Any]:
     return {'project': project, 'keys': keys, 'ids': ids, 'ana': ana_id, 'bo': bo_id, 'pg': pg}
 
 
+async def add_june_photo(world: dict[str, Any], day: int) -> int:
+    """One more photo of June 2019 (``day``), added the way every library write path adds one
+    (``store_new_photos``: its two face ledger rows ``pending``, INTERFACE section 7), so it is not yet
+    checked for faces. Its wire id joins ``world['ids']``."""
+    import os
+
+    from src.config.project_context import bind_project
+    from src.db.repos.photos import NewPhoto
+    from src.services.curation.ingest_index import store_new_photos
+    from src.services.projects.records import record_from_row
+    from src.services.projects.store import get_row
+
+    pg, project = world['pg'], world['project']
+    ((slug,),) = _sql(pg, 'SELECT slug FROM projects WHERE id = %s', project)
+    record = record_from_row(await get_row(slug))
+    image_id = uuid.uuid4().hex
+    photo = NewPhoto(image_id, os.urandom(16), os.urandom(32), f'p/june-{day}.jpg', 10, 4, 3, 1, 'gpu', 'upload')  # fmt: skip
+    with bind_project(record):
+        async with async_session_factory()() as session, project_tx(session, project):
+            answer = await store_new_photos(session, project, record.lock_key or 0, [photo])
+    key = answer.stored[image_id]
+    taken = dt.datetime.combine(dt.date(2019, 6, day), dt.time(12))
+    _sql(
+        pg,
+        'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, taken_local, '
+        "taken_utc, offset_minutes, has_location, lat, lon) VALUES (%s, %s, %s, 'ok', %s, %s, 0, "
+        'true, 38.7, -9.1)',
+        key, project, _analyser(pg, 'capture_parser'), taken, taken,
+    )  # fmt: skip
+    await _refold(project, [key])
+    await rebuild_tallies(async_session_factory(), project, kinds=(KIND_TIMELINE,))
+    world['ids'][key] = image_id
+    return key
+
+
 async def create_person_rule(world: dict[str, Any], level: str, person: str = 'ana') -> Any:
     request = ExclusionRuleCreate.model_validate(
         {'subject_kind': 'person', 'subject': {'person_id': world[person]}, 'level': level}

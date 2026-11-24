@@ -409,20 +409,11 @@ _OPEN_FACE_WORK: Final = (
     'SELECT xl.photo_key FROM analysis_ledger xl WHERE xl.project_id = {project} '
     "AND xl.kind IN ('face_detector', 'face_grouping') AND xl.state <> 'done'"
 )
-"""The photos whose faces are not yet detected or grouped (``ix_analysis_ledger_open``): the library
-ingest writes a photo's ``face_detector`` row and a ``face_grouping`` row ``pending`` beside it in its
-transaction (chapter 4 INTERFACE 3.4)."""
-
-_MISSING_FACE_WORK: Final = (
-    'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project} '
-    'AND (SELECT count(*) FROM analysis_ledger xl WHERE xl.photo_key = s.photo_key '
-    "AND xl.kind IN ('face_detector', 'face_grouping')) < 2"
-)
-"""The photos missing a ``face_detector`` or a ``face_grouping`` row (a photo a path other than the
-library ingest wrote): :data:`_UNPROCESSED` covers them and :data:`_OPEN_FACE_WORK` cannot name
-them, since no index holds a row that is not there. One probe of the primary key of
-``analysis_ledger`` per photo of the library (``ix_photo_state_added``): the one read of the hidden
-set whose cost follows the library, made only while a person rule hides (audit M7, ruled)."""
+"""The photos whose faces are not yet detected or grouped (``ix_analysis_ledger_open``). It names every
+photo :data:`_UNPROCESSED` covers because every path that adds a photo to a library writes both
+rows, ``pending``, in the photo's transaction (INTERFACE section 7, the M7 ruling;
+``store_new_photos``, its callers pinned by ``tests/library/test_library_photo_writers.py``), so no
+library photo lacks a row and the hidden set never reads the library for one."""
 
 
 def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:
@@ -556,15 +547,14 @@ def hidden_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) 
     rule's subject read through its own index (:func:`_rule_keys`), the photos forced under a saved
     rule (``ix_photo_exclusions_rule``), the candidates of a saved person rule (the unique index of
     ``exclusion_candidates``, led by ``rule_key``) and, while a person rule hides, the photos whose
-    faces are not yet processed (:data:`_OPEN_FACE_WORK`, :data:`_MISSING_FACE_WORK`). A superset:
-    the caller keeps the photos the view clauses leave out, so a released decision frees a photo
-    there. Its cost follows the photos the rules cover, not the library, but for the one ledger probe
-    per photo a person rule adds (:data:`_MISSING_FACE_WORK`)."""
+    faces are not yet processed (:data:`_OPEN_FACE_WORK`). A superset: the caller keeps the photos
+    the view clauses leave out, so a released decision frees a photo there. Its cost follows the
+    photos the rules cover, not the library."""
     hiding = [r for r in rules if r.level in VIEW_LEVELS]
     project = _project_of(scope, b)
     reads = _covering_reads(hiding, scope, project, b)
     if any(r.subject_kind == PERSON_RULE for r in hiding):
-        reads.extend(_face_work_reads(project))
+        reads.append(_OPEN_FACE_WORK.format(project=project))
     return _union(reads)
 
 
@@ -596,10 +586,6 @@ def _covering_reads(
     return reads
 
 
-def _face_work_reads(project: str) -> list[str]:
-    return [_OPEN_FACE_WORK.format(project=project), _MISSING_FACE_WORK.format(project=project)]
-
-
 def _union(reads: Sequence[str]) -> str:
     return ' UNION '.join(f'({r})' for r in reads) if reads else 'SELECT NULL::bigint WHERE FALSE'
 
@@ -619,7 +605,11 @@ def rule_counts_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) 
         for i, r in enumerate(rules)
     ]
     if any(r.subject_kind == PERSON_RULE for r in rules):
-        waiting = hidden_count_sql(_union(_face_work_reads(project)), (*base, sql.unprocessed()))
+        # a photo with both rows open is one photo
+        open_work = (
+            f'SELECT DISTINCT xw.photo_key FROM ({_OPEN_FACE_WORK.format(project=project)}) xw'  # nosec B608  constant fragments
+        )
+        waiting = hidden_count_sql(open_work, (*base, sql.unprocessed()))
         columns.append(f'({waiting}) AS waiting')
     else:
         columns.append('0 AS waiting')

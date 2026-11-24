@@ -1,8 +1,8 @@
 """The photos a view of hide rules takes out of a stored summary (audit M7, ruled): the hidden set is
 a superset of what the view clauses leave out, so the summary less the hidden photos is the grouped
-count. A photo with no face ledger row at all (written by a path other than the library ingest) is
-not yet checked for faces, so it is in the hidden set while a person rule hides, and the undated
-count never goes below zero.
+count. A photo not yet checked for faces is in the hidden set while a person rule hides, read through
+the open rows of the ledger (every path that adds a photo to a library writes both face rows), and
+the undated count never goes below zero.
 
 The DB property case is ``test_exclusion_surfaces.py::test_the_hidden_set_holds_every_photo_the_view_leaves_out``.
 """
@@ -31,15 +31,17 @@ def _reads(*rules: ActiveRule) -> list[str]:
     return hidden_keys_sql(rules, SCOPE, Binder(prefix='hx')).split(' UNION ')
 
 
-def test_a_person_rule_holds_the_photos_with_no_face_ledger_row() -> None:
-    missing = [r for r in _reads(PERSON) if 'FROM photo_state s' in r]
-    assert len(missing) == 1
-    assert 'analysis_ledger' in missing[0]
-    assert "'face_detector', 'face_grouping'" in missing[0]
-    assert '< 2' in missing[0]
+def test_a_person_rule_reads_the_open_face_work_and_never_the_whole_library() -> None:
+    """Every write path gives a library photo both face ledger rows (INTERFACE section 7, pinned by
+    ``test_library_photo_writers.py``), so the open rows name every photo not yet checked."""
+    reads = _reads(PERSON)
+    work = [r for r in reads if 'analysis_ledger' in r]
+    assert len(work) == 1
+    assert "xl.state <> 'done'" in work[0]
+    assert not [r for r in reads if 'FROM photo_state' in r]
 
 
-def test_no_other_rule_reads_the_library_for_missing_ledger_rows() -> None:
+def test_no_other_rule_reads_the_face_work() -> None:
     assert not [r for r in _reads(DATES) if 'analysis_ledger' in r]
 
 

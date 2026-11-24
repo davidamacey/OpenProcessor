@@ -66,6 +66,7 @@ from _exclusion_worlds import (
     _june_first,
     _listed,
     _sql,
+    add_june_photo,
     create_person_rule,
 )
 from _library_gf_seed import builder_for, library_project
@@ -301,11 +302,14 @@ async def _left_out_and_excluded(project: uuid.UUID) -> tuple[int, int]:
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_the_hidden_set_holds_every_photo_the_view_leaves_out(world: dict[str, Any]) -> None:
-    """Audit M7 (ruled): for each rule kind, and a person rule over a photo with no face ledger row
-    at all, the hidden set holds every photo the view clauses leave out, and the summary less it is
-    the grouped count (the month count, the page total and the library's total)."""
+    """Audit M7 (ruled): for each rule kind, and a person rule over a photo a write path just added
+    (its face ledger rows pending), the hidden set holds every photo the view clauses leave out, and
+    the summary less it is the grouped count (the month count, the page total and the library's
+    total)."""
     project, keys, ids = world['project'], world['keys'], world['ids']
     _kinds_world(world)
+    await add_june_photo(world, PHOTOS + 1)
+    every = PHOTOS + 1
     made = await albums.create_album(project, AlbumCreate(title='Kept apart'))
     await album_members.change_members(
         project,
@@ -313,16 +317,16 @@ async def test_the_hidden_set_holds_every_photo_the_view_leaves_out(world: dict[
         'add',
         TrashRequest(selection=LibrarySelection(image_ids=[ids[keys[4]]])),
     )
-    _sql(world['pg'], 'DELETE FROM analysis_ledger WHERE photo_key = %s', keys[6])
     cases = (
-        ('date_range', {'from': '2019-06-01', 'to': '2019-06-01'}, PHOTOS - 1),
-        ('annual_date', {'month': 6, 'day': 2}, PHOTOS - 1),
-        ('place', {'country_code': 'PT', 'admin1': '14'}, PHOTOS - 1),
+        ('date_range', {'from': '2019-06-01', 'to': '2019-06-01'}, every - 1),
+        ('annual_date', {'month': 6, 'day': 2}, every - 1),
+        ('place', {'country_code': 'PT', 'admin1': '14'}, every - 1),
         ('place', {'bbox': [-10.0, 38.0, -9.0, 39.0]}, 0),
-        ('text', {'text': 'invoice'}, PHOTOS - 1),
-        ('album', {'album_id': made.album_id}, PHOTOS - 1),
-        ('class', {'class_name': 'kayak'}, PHOTOS - 1),
-        ('person', {'person_id': world['ana']}, PHOTOS - 3),
+        ('text', {'text': 'invoice'}, every - 1),
+        ('album', {'album_id': made.album_id}, every - 1),
+        ('class', {'class_name': 'kayak'}, every - 1),
+        # Ana's two photos and the new photo not yet checked for faces
+        ('person', {'person_id': world['ana']}, every - 3),
     )
     seen = []
     for kind, subject, _ in cases:
@@ -332,7 +336,7 @@ async def test_the_hidden_set_holds_every_photo_the_view_leaves_out(world: dict[
         seen.append((kind, left, excluded, len(shown), total, months))
         async with async_session_factory()() as session:
             await exclusions.delete_rule(session, project, rule.rule_id)
-    assert seen == [(k, PHOTOS - n, PHOTOS - n, n, n, n) for k, _s, n in cases]
+    assert seen == [(k, every - n, every - n, n, n, n) for k, _s, n in cases]
 
 
 @pytest.mark.db
