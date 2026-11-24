@@ -497,7 +497,7 @@ def test_failed_job_undo_opens_the_delete_dry_run(stub, page, app_url):
             return (
                 200,
                 {
-                    'dirs': [],
+                    'dirs': [{'path': '/data/projects/merged/images', 'bytes': 2048}],
                     'promoted_models': [],
                     'mlflow_experiment': None,
                     'running_jobs': [],
@@ -520,7 +520,7 @@ def test_failed_job_undo_opens_the_delete_dry_run(stub, page, app_url):
         'Undo combine', timeout=ACTION_TIMEOUT_MS
     )
     expect(page.get_by_test_id('delete-project-report')).to_contain_text(
-        'op_merged_items', timeout=ACTION_TIMEOUT_MS
+        '/data/projects/merged/images', timeout=ACTION_TIMEOUT_MS
     )
     assert dry_runs == ['merged']
 
