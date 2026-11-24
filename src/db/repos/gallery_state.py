@@ -33,7 +33,7 @@ from src.db.models.gallery import Entity, EntityState, FaceState, MembershipStat
 from src.db.repos.claims import load_entity_claims, load_face_claims, load_member_claims
 from src.db.repos.entities import EntityRef, entity_keys_by_id, lock_entities
 from src.db.repos.faces import face_refs, lock_faces
-from src.db.repos.library_advanced_state import load_generator_covers
+from src.db.repos.library_advanced_state import load_generator_covers, store_memory_timelines
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
 from src.domain.claim_kinds import ClaimKind
@@ -355,6 +355,9 @@ async def _store_entities(
             'merge_changed': "new.kind = 'person' AND old.merged_into IS DISTINCT FROM new.merged_into",
         },
         no_compare=('updated_at',),
+    )
+    await store_memory_timelines(
+        session, project, {k: claims[k] for k, v in views.items() if v.kind == MEMORY}
     )
     done |= set(folded)
     await _refresh_keyword_photos(session, [r.k for r in written if r.renamed])

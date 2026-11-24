@@ -17,9 +17,20 @@ from typing import TYPE_CHECKING
 from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
-from src.db.models.library_advanced import ExclusionRule, MemberDetail, PhotoExclusion
+from src.db.models.library_advanced import (
+    ExclusionRule,
+    MemberDetail,
+    MemoryTimeline,
+    PhotoExclusion,
+)
 from src.db.repos.upserts import any_of, upsert_distinct
-from src.domain.fold_library_advanced import EXCLUSION_KINDS, exclusion_rule_ids, fold_exclusions
+from src.domain.claim_kinds import ClaimKind
+from src.domain.fold_library_advanced import (
+    EXCLUSION_KINDS,
+    exclusion_rule_ids,
+    fold_exclusions,
+    fold_memory_timeline,
+)
 
 
 if TYPE_CHECKING:
@@ -32,6 +43,15 @@ if TYPE_CHECKING:
 
 COVER_ROLE = 'cover'
 _KEYS = ARRAY(BigInteger())
+# The timelines of the memories that no longer have one (the primary key is the entity).
+_DELETE_STALE_TIMELINES = text(
+    """DELETE FROM memory_timelines
+WHERE project_id = :p AND entity_key = ANY(:entities) AND entity_key <> ALL(:keep)"""
+).bindparams(
+    bindparam('p', type_=UUID(as_uuid=True)),
+    bindparam('entities', type_=_KEYS),
+    bindparam('keep', type_=_KEYS),
+)
 # The exclusion decisions of the photos that are no longer decided (the primary key leads with the photo).
 _DELETE_STALE_EXCLUSIONS = text(
     """DELETE FROM photo_exclusions p
@@ -112,3 +132,32 @@ async def load_generator_covers(
         .group_by(MemberDetail.entity_key)
     )
     return {r.entity_key: r.photo_key for r in rows}
+
+
+async def store_memory_timelines(
+    session: AsyncSession, project: uuid.UUID, claims: Mapping[int, Sequence[Claim]]
+) -> int:
+    """Refold the timelines of the memories in ``claims`` (their field claims, withdraws included, as
+    :func:`src.db.repos.claims.load_entity_claims` loads them) and make ``memory_timelines`` match: the
+    newest live timeline is written where it differs, and the row of a memory whose timeline claims are
+    all withdrawn is deleted. Only entities holding a ``memory_timeline_set`` claim can have a row, so
+    the others are skipped. The rows written and deleted."""
+    touched = {
+        k: c
+        for k, c in claims.items()
+        if any(claim.kind is ClaimKind.MEMORY_TIMELINE_SET for claim in c)
+    }
+    if not touched:
+        return 0
+    folded = {k: fold_memory_timeline(c) for k, c in sorted(touched.items())}
+    rows = [
+        {'entity_key': k, 'project_id': project, 'timeline': r.timeline, 'revision': r.revision}
+        for k, r in folded.items()
+        if r is not None
+    ]
+    deleted = await session.execute(
+        _DELETE_STALE_TIMELINES,
+        {'p': project, 'entities': sorted(touched), 'keep': [r['entity_key'] for r in rows]},
+    )
+    written = await upsert_distinct(session, MemoryTimeline, rows, key=('entity_key',))
+    return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
