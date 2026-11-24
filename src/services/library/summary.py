@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Final
 
 from src.db.queries.library_filter.exclusions import rules_of
 from src.db.repos import library_photo_reads as reads
+from src.db.repos.library_track_reads import track_total, video_total
 from src.domain.library_filter import UNDATED, LibraryFilterSpec
 from src.domain.library_visibility import has_view
 from src.schemas.curation.library_organise import CoverageCount, LibrarySummary
@@ -74,12 +75,23 @@ async def _shown(session: AsyncSession, scope: FilterScope) -> reads.ShownPhotoC
     )
 
 
+async def _videos_and_tracks(session: AsyncSession, scope: FilterScope) -> tuple[int, int]:
+    """The videos and tracks the video and track lists show: the two index-only counts, or while an
+    exclusion rule leaves some out the counts of the two lists (capped)."""
+    view = view_filter_of(scope)
+    if not (view.videos or view.tracks):
+        return await reads.count_videos_and_tracks(session, _project(scope))
+    videos = await video_total(session, _project(scope), view.videos, view.params)
+    tracks = await track_total(session, _project(scope), None, None, view.tracks, view.params)
+    return videos.n, tracks.n
+
+
 async def library_summary(session: AsyncSession, scope: FilterScope) -> LibrarySummary:
     """The summary of the bound library (the session is inside its ``project_tx``)."""
     project = _project(scope)
     shown = await _shown(session, scope)
     stored = await reads.stored_photo_total(session, project)
-    videos, tracks = await reads.count_videos_and_tracks(session, project)
+    videos, tracks = await _videos_and_tracks(session, scope)
     open_rows = await reads.open_ledger_counts(session, project, sorted(COVERAGE_KINDS.values()))
     coverage: dict[str, CoverageCount] = {}
     for key, kind in COVERAGE_KINDS.items():

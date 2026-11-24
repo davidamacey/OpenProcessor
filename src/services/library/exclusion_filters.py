@@ -27,6 +27,7 @@ from src.db.queries.library_filter.exclusions import (
     hidden_photos_sql,
     rules_of,
     subset_sql,
+    track_view_clauses,
     video_view_clauses,
 )
 from src.domain.library_visibility import (
@@ -68,6 +69,9 @@ class ViewFilter:
     hidden_persons: frozenset[int] = frozenset()
     videos: tuple[str, ...] = ()
     left_out: str = ''
+    tracks: tuple[str, ...] = ()
+    """The conjuncts over ``media_tracks t`` (its video ``library_videos v`` left joined) that drop
+    a track card whole (``exclusions.track_view_clauses``)."""
 
     @property
     def applies(self) -> bool:
@@ -99,12 +103,13 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         if r.subject_kind == PERSON_RULE and r.level in VIEW_LEVELS and r.person_key is not None
     )
     videos = tuple(video_view_clauses(rules, b))
+    tracks = tuple(track_view_clauses(rules, scope, b))
     project = b.bind(scope.project_id, cast='uuid')
     left_out = hidden_photos_sql(
         hidden_keys_sql(rules, scope, b),
         (f's.project_id = {project}', f'NOT ({" AND ".join(where)})'),
     )
-    return ViewFilter(where, b.params, persons, videos, left_out)
+    return ViewFilter(where, b.params, persons, videos, left_out, tracks)
 
 
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:

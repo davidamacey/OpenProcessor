@@ -328,6 +328,93 @@ def video_view_clauses(rules: Sequence[ActiveRule], b: Binder) -> list[str]:
     return [f'NOT COALESCE(({" OR ".join(tests)}), false)'] if tests else []
 
 
+_ZONE_MARGIN: Final = "interval '14 hours'"
+"""The widest UTC offset: a track's UTC span meets a local date when it meets that date's day widened
+by this on both sides (fail closed: a track near midnight is dropped rather than shown)."""
+_TOWN_REACH_DEG: Final = 1.0
+"""How far from a town a position can be and still be resolved to it, in degrees of latitude: the
+places job resolves a position to its nearest town within 100 km (``places.MAX_KM``), and a degree of
+latitude is 111 km. A longitude degree shrinks with ``cos(latitude)``."""
+_BOX_SLACK_DEG: Final = 0.01
+"""A box rule widened by about a kilometre, the rounding of ``store_coarse``."""
+
+
+def _track_box() -> str:
+    """The track's box widened by :data:`_TOWN_REACH_DEG` (a ``box`` over ``media_tracks t``)."""
+    r = _TOWN_REACH_DEG
+    lon = f'{r} / cos(radians(least(85.0, greatest(abs(t.min_lat), abs(t.max_lat)) + {r})))'
+    return (
+        f'box(point(t.min_lon - {lon}, t.min_lat - {r}), point(t.max_lon + {lon}, t.max_lat + {r}))'
+    )
+
+
+def _track_in_place(subject: Mapping[str, Any], b: Binder) -> str:
+    """A track's box meets the place: a box rule's box, or the reach of a town of the named country,
+    region or locality (``geo_places`` through ``ix_geo_places_point``, one probe per track)."""
+    bbox = subject.get('bbox')
+    if bbox is not None:
+        w, s, e, n = (b.bind(float(v), cast='double precision') for v in bbox)
+        d = _BOX_SLACK_DEG
+        return (
+            f'(t.min_lon <= {e} + {d} AND t.max_lon >= {w} - {d} '
+            f'AND t.min_lat <= {n} + {d} AND t.max_lat >= {s} - {d})'
+        )
+    key = parse_place_key(_place_key(subject))
+    if key.level == 'country':
+        town = f'g.country_code = {b.bind(key.country)}'
+    elif key.level == 'admin1':
+        town = f'g.country_code = {b.bind(key.country)} AND g.admin1_code = {b.bind(key.admin1)}'
+    else:
+        town = f'g.geonames_id = {b.bind(key.geonames_id, cast="integer")}'
+    return f'EXISTS (SELECT 1 FROM geo_places g WHERE point(g.lon, g.lat) <@ {_track_box()} AND {town})'  # nosec B608  constant fragments; values are bound
+
+
+def _track_in_dates(rule: ActiveRule, b: Binder) -> str | None:
+    """A track's UTC span meets the local days of a date rule (``None`` for the other kinds)."""
+    subject = rule.subject
+    if rule.subject_kind == 'date_range':
+        first = f"(CAST({b.bind(subject['from'])} AS timestamp) AT TIME ZONE 'UTC')"
+        last = f"(CAST({b.bind(subject['to'])} AS timestamp) AT TIME ZONE 'UTC')"
+        return (
+            f'(t.end_utc >= {first} - {_ZONE_MARGIN} '
+            f"AND t.start_utc < {last} + interval '1 day' + {_ZONE_MARGIN})"
+        )
+    if rule.subject_kind == 'annual_date':
+        days = annual_days(
+            int(subject['month']), int(subject['day']), int(subject.get('span_days', 0))
+        )
+        month_days = [f'{d // 100:02d}-{d % 100:02d}' for d in days]
+        span = (
+            f"generate_series(date_trunc('day', (t.start_utc AT TIME ZONE 'UTC') - {_ZONE_MARGIN}), "
+            f"(t.end_utc AT TIME ZONE 'UTC') + {_ZONE_MARGIN}, interval '1 day') xd(d)"
+        )
+        return (
+            f"EXISTS (SELECT 1 FROM {span} WHERE to_char(xd.d, 'MM-DD') = "  # nosec B608  constant fragments; values are bound
+            f'ANY({b.bind(month_days, cast="text[]")}))'
+        )
+    return None
+
+
+def track_view_clauses(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) -> list[str]:
+    """The conjuncts that keep a track card out of every track surface under hide-level rules (over
+    ``media_tracks t`` with its video ``library_videos v`` left joined): the track whole, never
+    clipped, when its span meets a hidden date, its box meets a hidden place, or its video is one the
+    video view hides. A person, class, text or album rule has no row on a track and never covers one.
+    Under the location policy ``drop`` no place is stored and no place rule may be enabled."""
+    tests: list[str] = []
+    for rule in rules:
+        if rule.level not in VIEW_LEVELS:
+            continue
+        if rule.subject_kind == 'place':
+            if (scope.location_policy or DEFAULT_LOCATION_POLICY) != 'drop':
+                tests.append(_track_in_place(rule.subject, b))
+        elif (dates := _track_in_dates(rule, b)) is not None:
+            tests.append(dates)
+            if (video := _video_excluded(rule, b)) is not None:
+                tests.append(f'(t.video_key IS NOT NULL AND {video})')
+    return [f'NOT COALESCE(({" OR ".join(tests)}), false)'] if tests else []
+
+
 _OPEN_FACE_WORK: Final = (
     'SELECT xl.photo_key FROM analysis_ledger xl WHERE xl.project_id = {project} '
     "AND xl.kind IN ('face_detector', 'face_grouping') AND xl.state <> 'done'"

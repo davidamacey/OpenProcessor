@@ -42,6 +42,7 @@ from src.db.repos import (
     core_reads,
     library_people_reads as people,
     library_search_reads as suggest,
+    library_track_reads as tracks,
     near_dup,
 )
 from src.domain.library_filter import LibraryFilterSpec
@@ -385,3 +386,37 @@ def test_the_duplicate_totals_in_view_cost_what_the_rule_hides(pg, planner) -> N
     for plan in plans:
         for table in ('photo_state', 'near_dup_members', 'near_dup_groups'):
             assert f'Seq Scan on {table}' not in plan, plan
+
+
+_GEO_BASE, _GEO_PLACES, _TRACKS = 800_000_000, 200_000, 2_000
+
+
+def test_a_track_page_under_a_place_rule_probes_the_towns_by_position(planner) -> None:
+    """A page of track cards under a country rule tests each track's widened box against the towns
+    of the country through ``ix_geo_places_point`` (200,000 towns on a world grid, 2,000 tracks),
+    never a scan of ``geo_places``."""
+    conn, base = planner
+    conn.execute(
+        'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, lat, lon, '
+        "dataset_version) SELECT %s + g, 'town', 'town', 'ZY', -85 + (g %% 425) * 0.4, "
+        "-179.8 + ((g / 425) %% 900) * 0.4, '1' FROM generate_series(1, %s) AS g "
+        'ON CONFLICT (geonames_id) DO NOTHING',
+        (_GEO_BASE, _GEO_PLACES),
+    )
+    conn.execute(
+        'INSERT INTO media_tracks (project_id, source_kind, file_name, start_utc, end_utc, n_points, '
+        'min_lon, min_lat, max_lon, max_lat, simplified, policy_applied) '
+        "SELECT %s, 'gpx_upload', 'w.gpx', now() - g * interval '1 day', "
+        "now() - g * interval '1 day' + interval '1 hour', 2, -9.2 + g %% 50, 38.7, "
+        "-9.1 + g %% 50, 38.8, '{}'::jsonb, 'store' FROM generate_series(1, %s) AS g",
+        (base['p'], _TRACKS),
+    )
+    conn.execute('ANALYZE geo_places')
+    conn.execute('ANALYZE media_tracks')
+    rule = ActiveRule(_RULE_KEYS[1], 'place', 'hide', {'country_code': 'ZY'})
+    scope = LibraryScope(project_id=_PROJECT, location_policy='store', exclusion_rules=(rule,))
+    view = view_filter_of(scope)
+    statement, bound = _built(tracks.tracks_page_sql('', '', view.tracks), view.params)
+    plan, _cost = _plan(conn, base, (statement, bound))
+    assert 'ix_geo_places_point' in plan, plan
+    assert 'Seq Scan on geo_places' not in plan, plan

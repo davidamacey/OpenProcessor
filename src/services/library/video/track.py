@@ -267,8 +267,9 @@ async def read_track_videos(
     the track's start; ``None`` for a track this library does not hold. The first page counts (capped,
     inside a time budget), later pages carry the total in their cursor. Raises
     :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor. The session is inside
-    ``project_tx``."""
-    track = await track_by_id(session, project_id, track_id)
+    ``project_tx``. A track an exclusion rule covers is ``None`` too."""
+    view = await view_filter(session, project_id)
+    track = await track_by_id(session, project_id, track_id, view.tracks, view.params)
     if track is None:
         return None
     start, end = track['start_utc'], track['end_utc']
@@ -278,7 +279,6 @@ async def read_track_videos(
         if query.cursor is None
         else cursor_carry(query.cursor, sort_id=reads.ALONG_SORT.sort_id)
     )
-    view = await view_filter(session, project_id)
     total = (
         Total(carried['total'], carried['total_capped'], carried['total_unknown'])
         if carried
