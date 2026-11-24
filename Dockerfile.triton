@@ -37,8 +37,12 @@ LABEL org.opencontainers.image.title="OpenProcessor Inference Server" \
 # libnvinfer-bin), so they are removed first, in this RUN, and their rewritten copies never
 # exist. The base layer still holds the old files.
 ARG TRT_VERSION=11.4.0.106
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-RUN apt-get update \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update \
     && apt-get remove -y --purge \
          tensorrt-dev \
          libnvinfer-win-builder-resource11 \

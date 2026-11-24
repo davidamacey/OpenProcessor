@@ -36,9 +36,13 @@ FROM python:3.14-slim-trixie@sha256:9aaa474097d094040649f2162a627c0049b408f52138
 
 WORKDIR /build
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # git is needed to install Ultralytics from a pinned commit; libpq-dev is what the C build of
 # psycopg (psycopg[c], like the api image) compiles against.
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
     build-essential \
     gcc \
@@ -81,8 +85,12 @@ LABEL org.opencontainers.image.title="OpenProcessor Curation Trainer" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # Runtime-only system packages: cv2/Pillow image libs, curl+jq for probes, libpq5 for psycopg.
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
     curl \
     jq \

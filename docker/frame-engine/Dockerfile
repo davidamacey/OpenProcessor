@@ -99,9 +99,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # -- Stage 3: runtime ---------------------------------------------------------------------------
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # Debian point-release security fixes, and libheif with the plugin that decodes HEIC's HEVC pictures
 # (the engine binary is linked to libheif.so.1 by `libheif-rs` in native/frame_engine).
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libheif1 libheif-plugin-libde265 \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \

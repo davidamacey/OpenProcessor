@@ -25,8 +25,12 @@ FROM nvcr.io/nvidia/tritonserver:${TRITON_TAG}@${TRITON_DIGEST}
 
 COPY docker/hardened/triton/requirements-security.txt /tmp/requirements-security.txt
 
+# Cache key for the OS package upgrade below: pass a new value with
+# `docker build --build-arg OS_PACKAGES_REFRESH=<value>` to re-run it despite a warm build cache.
+ARG OS_PACKAGES_REFRESH=initial
 # hadolint ignore=DL3008,DL3009,DL4006
 RUN set -eux; \
+    echo "OS packages refresh: ${OS_PACKAGES_REFRESH}"; \
     export DEBIAN_FRONTEND=noninteractive; \
     # Disable NVIDIA/CUDA apt repos so `upgrade` patches ONLY Ubuntu OS packages.
     # NVIDIA's CUDA/TensorRT libs are pinned to this Triton release and must not

@@ -23,6 +23,14 @@
 #   scripts/release/build_and_publish.sh --push
 #   scripts/release/build_and_publish.sh --push --only api,triton
 #   scripts/release/build_and_publish.sh --dry-run --allow-dirty   (local dev/test only)
+#   scripts/release/build_and_publish.sh --push --os-refresh 2026-11-24T1500   (pin the OS refresh)
+#
+# Warm cache, fresh OS packages: every Dockerfile that runs an OS package upgrade declares
+# `ARG OS_PACKAGES_REFRESH` before that RUN. A RUN's cache key includes the ARG values declared
+# before it, so a new value re-runs the upgrade (and the layers after it) while the layers above
+# stay cached. This script passes the UTC date by default, so a security fix published since the
+# last build reaches the next release build without --no-cache; --os-refresh pins a value (a
+# reproducible rebuild, or a second refresh on the same day).
 #
 # Every image is built from a clean export of the committed tree (--rev, default HEAD),
 # never from the working directory, so untracked local files cannot reach an image.
@@ -88,12 +96,13 @@ LOCAL_TAG_SUFFIX=""
 BUILD_REV="HEAD"
 SCAN_SEVERITY="CRITICAL"   # the gate
 REPORT_DIR=""
+OS_REFRESH=""      # value of the OS_PACKAGES_REFRESH build arg; default: today (UTC)
 
 usage() {
     cat >&2 <<'EOF'
 Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.Y.Z]
                              [--namespace NAME] [--allow-dirty] [--local-tag-suffix SUF] [--rev REV]
-                             [--scan-severity LIST] [--report-dir DIR]
+                             [--scan-severity LIST] [--report-dir DIR] [--os-refresh VALUE]
 
   --dry-run           build + scan every selected image, never push
   --push              build + scan + push, resolve third-party digests, write images.lock
@@ -104,6 +113,8 @@ Usage: build_and_publish.sh (--dry-run|--push) [--only svc1,svc2] [--version vX.
   --rev REV           committed revision to build from (default HEAD); never the working tree
   --local-tag-suffix  append -SUF to every local tag, for a throwaway proof build
   --scan-severity L   Trivy severities whose fixable findings fail the gate (default CRITICAL; --push needs CRITICAL)
+  --os-refresh VALUE  value of the OS_PACKAGES_REFRESH build arg (default: today's UTC date); a new value
+                      re-runs the OS package upgrade in every image despite a warm build cache
   --report-dir DIR    also write a CRITICAL,HIGH Trivy JSON report per image (never gates)
 EOF
 }
@@ -122,12 +133,14 @@ while (( $# > 0 )); do
         --local-tag-suffix) LOCAL_TAG_SUFFIX="$2"; shift 2 ;;
         --scan-severity) SCAN_SEVERITY="$2"; shift 2 ;;
         --report-dir) REPORT_DIR="$2"; shift 2 ;;
+        --os-refresh) OS_REFRESH="${2-}"; [[ -n "$OS_REFRESH" ]] || { err "--os-refresh needs a non-empty value"; exit "$EXIT_MISUSE"; }; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) err "unknown option: $1"; usage; exit "$EXIT_MISUSE" ;;
     esac
 done
 
 [[ -n "$MODE" ]] || { err "one of --dry-run or --push is required"; exit "$EXIT_MISUSE"; }
+OS_REFRESH="${OS_REFRESH:-$(date -u +%Y-%m-%d)}"
 # --scan-severity may widen the gate for a push, never drop CRITICAL from it.
 if [[ "$MODE" == push && ",${SCAN_SEVERITY}," != *",CRITICAL,"* ]]; then
     err "--push needs CRITICAL in --scan-severity (got '$SCAN_SEVERITY')"
@@ -189,6 +202,7 @@ fi
 REVISION="${BUILD_COMMIT:0:7}"
 
 log "version=$VERSION namespace=$OP_IMAGE_NAMESPACE mode=$MODE services=${SERVICES[*]}"
+log "OS_PACKAGES_REFRESH=$OS_REFRESH (a new value re-runs each image's OS package upgrade)"
 
 command -v "$DOCKER_BIN" >/dev/null 2>&1 || { err "$DOCKER_BIN not found"; exit "$EXIT_PRECONDITION"; }
 
@@ -245,6 +259,7 @@ build_image() {
     # other Dockerfiles take OP_BUILD_SHA.
     local -a build_args=(--build-arg "OP_BUILD_SHA=${REVISION}")
     [[ "$svc" == cropwright ]] && build_args=(--build-arg "VERSION=${VERSION}" --build-arg "REVISION=${REVISION}")
+    build_args+=(--build-arg "OS_PACKAGES_REFRESH=${OS_REFRESH}")
 
     local -a target_args=()
     [[ -n "$target" ]] && target_args=(--target "$target")

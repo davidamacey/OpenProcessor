@@ -71,11 +71,15 @@ LABEL org.opencontainers.image.title="OpenProcessor Segmenter" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # libgl1/libglib: OpenCV runtime. gcc/g++: torch.compile's inductor
 # backend builds C extensions on the first call, so SEGMENTER_COMPILE=1
 # fails with "Failed to find C compiler" without them.
 # hadolint ignore=DL3008
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
     gcc \
     g++ \

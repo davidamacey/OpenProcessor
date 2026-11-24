@@ -14,6 +14,7 @@ import os
 import shutil
 import stat
 import subprocess
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -631,3 +632,44 @@ def test_push_accepts_a_wider_gate_that_keeps_critical(
     )
     assert result.returncode == 0, result.stderr
     assert '--severity HIGH,CRITICAL' in log.read_text()
+
+
+# --- OS package refresh: a warm build cache must not replay an old `apt-get upgrade` ----------
+
+
+def _refresh_values(fake_bin: Path) -> list[str]:
+    values = []
+    for build in _builds(fake_bin):
+        words = build.split()
+        pairs = [w.split('=', 1)[1] for w in words if w.startswith('OS_PACKAGES_REFRESH=')]
+        assert len(pairs) == 1, f'build without exactly one OS_PACKAGES_REFRESH: {build}'
+        assert words[words.index(f'OS_PACKAGES_REFRESH={pairs[0]}') - 1] == '--build-arg'
+        values.append(pairs[0])
+    return values
+
+
+def test_every_build_gets_todays_utc_date_as_the_os_refresh_arg(
+    sandbox: Path, fake_bin: Path
+) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run'])
+    assert result.returncode == 0, result.stderr
+    today = datetime.now(UTC).strftime('%Y-%m-%d')
+    yesterday = (datetime.now(UTC) - timedelta(days=1)).strftime('%Y-%m-%d')
+    values = _refresh_values(fake_bin)
+    assert len(values) == 10  # every image the script builds
+    assert set(values) <= {today, yesterday}  # tolerates a midnight rollover during the run
+    assert len(set(values)) == 1
+    assert f'OS_PACKAGES_REFRESH={values[0]}' in result.stderr
+
+
+def test_os_refresh_can_be_pinned_for_a_reproducible_rebuild(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--only', 'api,triton', '--os-refresh', 'pin-7'])
+    assert result.returncode == 0, result.stderr
+    assert _refresh_values(fake_bin) == ['pin-7', 'pin-7']
+    assert 'OS_PACKAGES_REFRESH=pin-7' in result.stderr
+
+
+def test_an_empty_os_refresh_value_is_misuse(sandbox: Path, fake_bin: Path) -> None:
+    result = _run(sandbox, fake_bin, ['--dry-run', '--os-refresh', ''])
+    assert result.returncode == 2
+    assert not (fake_bin.parent / 'docker_calls.log').exists()  # nothing was built

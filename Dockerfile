@@ -32,6 +32,9 @@
 # -----------------------------------------------------------------------------
 FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS base
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # Runtime-only system packages (no build tools); upgrade first for Debian point-release
 # security fixes.
 # procps -> pgrep, used by the curation worker services' healthchecks
@@ -41,7 +44,8 @@ FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d981
 # (src/clients/exiftool_client.py; https://exiftool.org/). The capture read is the Rust front's.
 # util-linux -> setpriv, which arms the parent-death signal of each ExifTool process without a
 # preexec_fn (src/clients/exiftool_client.py); Debian installs it already, named so it stays
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
     curl \
     jq \
@@ -109,9 +113,13 @@ FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d981
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 WORKDIR /build
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # Build dependencies (isolated to this stage). apt-get upgrade pulls Debian point-release
 # security fixes the base tag may lag behind.
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends \
     build-essential \
     gcc \

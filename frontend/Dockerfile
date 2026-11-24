@@ -24,9 +24,13 @@ RUN npm run build
 FROM nginxinc/nginx-unprivileged:1.31.2-alpine3.23@sha256:6320020c7da8714feab524e02c08c5a1958675c4e68700e93a2fd8970b065786
 
 USER root
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # curl is dropped: it was the source of most base-image CVEs and is
 # unused — the HEALTHCHECK below uses busybox wget, already on the base.
-RUN apk upgrade --no-cache && apk del --no-cache curl && rm -rf /usr/share/nginx/html/*
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apk upgrade --no-cache && apk del --no-cache curl && rm -rf /usr/share/nginx/html/*
 # The runtime-config script rewrites placeholders in the bundle and in default.conf with
 # `sed -i` at container start, as uid 101 (group 0, group-writable). Ownership and mode are set
 # on COPY (--chown/--chmod) so no file is rewritten into a second layer; the directories
