@@ -61,6 +61,23 @@ async def test_a_batch_of_a_good_a_foreign_and_a_missing_path_is_one_fingerprint
 
 
 @pytest.mark.asyncio
+async def test_a_file_erased_from_its_source_folder_stays_a_duplicate_and_is_not_ingested(
+    world: Any, record_rows: Any
+) -> None:
+    from src.domain.content_ref import ContentRef
+
+    data = _jpeg_bytes(seed=5)
+    path = world.front.put('erased.jpg', data)
+    record_rows.erased_shas.add(ContentRef.of_bytes(data).sha256)
+    answer = await route.curation_ingest_batch(
+        route.IngestBatchRequest(items=[route.IngestBatchItem(path=path)]), world.registry
+    )
+    [only] = answer.results
+    assert (only.image_path, only.status) == (path, 'duplicate')
+    assert record_rows.photos == {}
+
+
+@pytest.mark.asyncio
 async def test_a_single_image_that_cannot_be_read_is_a_404_naming_the_path(world: Any) -> None:
     missing = str(world.front.root / 'gone.jpg')
     with pytest.raises(HTTPException) as caught:
