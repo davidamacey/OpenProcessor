@@ -68,6 +68,12 @@ RULES_SQL = _RULE_ROWS + ' ORDER BY r.rule_key'
 RULE_SQL = _RULE_ROWS + ' AND r.rule_id = CAST(:rule_id AS uuid)'
 """One rule by its wire id (``uq_exclusion_rules_rule_id``)."""
 RULE_COUNT_SQL = 'SELECT count(*) FROM exclusion_rules WHERE project_id = :project'
+VIEW_REVISIONS_SQL = (
+    'SELECT rule_id, revision FROM exclusion_rules WHERE project_id = :project AND enabled '
+    'AND level = ANY(CAST(:levels AS text[])) ORDER BY rule_id'
+)
+"""The id and revision of each enabled rule of the view levels, in id order (at most 200 rows;
+``uq_exclusion_rules_rule_id``)."""
 INSERT_RULE_SQL = (
     'INSERT INTO exclusion_rules (project_id, rule_id, subject_kind, subject, level, enabled, note, '
     'revision) VALUES (:project, COALESCE(CAST(:rule_id AS uuid), uuidv7()), :subject_kind, '

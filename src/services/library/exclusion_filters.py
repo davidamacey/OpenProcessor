@@ -12,6 +12,7 @@ checked for faces while any person rule exists). Every read is inside the caller
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,7 @@ from sqlalchemy import text
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
+    VIEW_REVISIONS_SQL,
     ExclusionSql,
     rules_of,
     subset_sql,
@@ -95,6 +97,21 @@ async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
     return view_filter_of(await query.library_scope(session, project, positions=False))
 
 
+NO_VIEW = ''
+"""The digest of a library with no enabled hide-level rule."""
+
+
+async def view_digest(session: AsyncSession, project: uuid.UUID) -> str:
+    """The digest of the library's enabled hide-level rules, each rule's id and revision (a stored
+    result computed under the view keeps it: a different digest means the view changed since);
+    :data:`NO_VIEW` while there is none."""
+    found = await session.execute(
+        text(VIEW_REVISIONS_SQL), {'project': project, 'levels': sorted(VIEW_LEVELS)}
+    )
+    parts = [f'{r.rule_id}:{r.revision}' for r in found]
+    return hashlib.sha256(';'.join(parts).encode()).hexdigest() if parts else NO_VIEW
+
+
 async def _kept(
     session: AsyncSession, photo_keys: Sequence[int], where: Sequence[str], params: dict[str, Any]
 ) -> list[int]:
@@ -134,10 +151,12 @@ async def created_photo_keys(
 
 
 __all__ = [
+    'NO_VIEW',
     'VIEW_PREFIX',
     'ViewFilter',
     'created_photo_keys',
     'keys_kept_by',
+    'view_digest',
     'view_filter',
     'view_filter_of',
     'visible_photo_keys',
