@@ -126,6 +126,25 @@ def test_the_unprocessed_test_reads_the_two_ledger_rows() -> None:
     assert "xl.kind = 'face_grouping' AND xl.state = 'done'" in found
 
 
+@pytest.mark.parametrize(
+    ('kind', 'subject'), [('class', {'class_name': 'car'}), ('text', {'text': 'invoice'})]
+)
+def test_a_class_or_text_rule_never_asks_for_the_ledger_test(
+    kind: str, subject: dict[str, Any]
+) -> None:
+    """Audit L7, ruled: a photo's objects, whole-photo text and search copy are written in the ingest
+    transaction that stores the photo, so only the face rules have a photo "not yet processed"."""
+    from src.domain.library_visibility import created_clauses
+
+    rule = ActiveRule(rule_key=7, subject_kind=kind, level='hide', subject=subject)
+    for clauses in (view_clauses, created_clauses):
+        (clause,) = clauses([rule], ExclusionSql(SCOPE, Binder()))
+        assert 'analysis_ledger' not in clause
+    person = ActiveRule(rule_key=8, subject_kind='person', level='hide', person_key=5)
+    (clause,) = view_clauses([rule, person], ExclusionSql(SCOPE, Binder()))
+    assert 'analysis_ledger' in clause
+
+
 def test_a_yearly_date_covers_its_span_in_leap_and_common_years() -> None:
     assert annual_days(12, 24, 0) == [1224]
     assert annual_days(12, 30, 3) == sorted([1230, 1231, 101, 102])
