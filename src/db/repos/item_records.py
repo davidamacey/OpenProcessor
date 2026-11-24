@@ -21,12 +21,14 @@ from sqlalchemy import and_, any_, column, literal, null, select, table
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.types import BigInteger
 
+from src.config.identity_text import effective_mode
 from src.db.models.boxes import BoxText, TextLine
 from src.db.models.item_state import BoxStateRow
 from src.db.models.items import ClassOpinion, Detection, ItemNote, ItemRegionResult
 from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.repos.claims import combine_origin_claims_statement
+from src.db.repos.identity_text_policies import read_policy
 from src.db.repos.item_provenance import ItemProvenance, read_provenance
 from src.db.repos.near_dup import item_groups
 from src.db.repos.photo_provenance import item_wire_provenance_statement
@@ -40,6 +42,7 @@ if TYPE_CHECKING:
     from _typeshed import DataclassInstance
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.config.identity_text import IdentityTextMode
     from src.db.base import Base
     from src.db.repos.near_dup import PhotoGroup
 
@@ -189,6 +192,14 @@ class BoxRecord:
     text_fold: str | None
     ordinal: int
     detected_at: dt.datetime | None
+    text_frame: str | None = None
+    text_tier: str | None = None
+    text_reader: str | None = None
+    text_reader_version: str | None = None
+    text_conf_char_min: float | None = None
+    text_frames: int | None = None
+    text_frames_agree: int | None = None
+    text_vote_id: uuid.UUID | None = None
     texts: tuple[BoxTextRecord, ...] = ()
 
 
@@ -306,6 +317,9 @@ class ItemRecord:
     provenance: ItemProvenance = field(default_factory=ItemProvenance)
     """The analysers, class claim, flag note, audit draw and serving cluster the wire names
     (:mod:`src.db.repos.item_provenance`)."""
+    text_mode: IdentityTextMode = 'off'
+    """The effective mode of text on an object in the item's project, read with the record: ``off``
+    until it is read, so a record built by hand never serves a reading by default."""
 
 
 _STATE_COLUMNS = tuple(f.name for f in fields(ItemStateRecord))
@@ -574,7 +588,17 @@ async def load_item_records(
         _record(states[key], fam, groups, sources, combined) for key in keys if key in states
     ]
     provenance: dict[int, ItemProvenance] = {}
+    modes: dict[uuid.UUID, IdentityTextMode] = {}
     for project in {r['project_id'] for r in states.values()}:
         mine = [r for r in records if states[r.item_key]['project_id'] == project]
         provenance.update(await read_provenance(session, project, mine))
-    return [replace(r, provenance=provenance[r.item_key]) for r in records]
+        policy = await read_policy(session, project)
+        modes[project] = effective_mode(None if policy is None else policy.mode)
+    return [
+        replace(
+            r,
+            provenance=provenance[r.item_key],
+            text_mode=modes[states[r.item_key]['project_id']],
+        )
+        for r in records
+    ]

@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import contextlib
 import os
-from collections import defaultdict
+from collections import Counter, defaultdict
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
@@ -32,6 +33,7 @@ from src.db.repos.region_results import (
     current_statuses,
     prepare_region_write,
 )
+from src.db.repos.region_text import finish_run, open_run
 from src.db.repos.results import ResultWrite
 from src.db.repos.text_search import replace_item_lines
 from src.db.repos.vectors import box_keys_of_items, replace_box_vectors
@@ -39,9 +41,18 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.item_text import ITEM_TEXT_LINES_FIELD
 from src.domain.region_boxes import RegionBox, derive_status
+from src.domain.region_text import TEXT_TIERS, text_tier
 from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
+from src.services.curation.identity_text_mode import (
+    admitted_readings,
+    marks_identity_text,
+    project_mode,
+    text_admitted,
+)
 from src.services.curation.vlm_rows import assist_analyser_key, vlm_analyser_key
 from src.services.curation.wire import region_event_payload
+from src.services.detection.profile_registry import get_active_region_profile
+from src.services.detection.region_text import ocr_reader
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.near_duplicates import pending as near_dup_pending
 from src.services.record.apply import apply
@@ -55,6 +66,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from scripts.curation.worker.state import _ItemTask
+    from src.config.detection_profile import DetectionProfile
+    from src.config.identity_text import IdentityTextMode
 
 
 logger = get_logger('curation_worker')
@@ -122,10 +135,11 @@ async def _bulk_update(tasks: list[_ItemTask]) -> tuple[int, int]:
     return n_written, n_skipped
 
 
-def _box_texts(box: RegionBox, task: _ItemTask) -> list[dict[str, Any]]:
+def _box_texts(box: RegionBox, task: _ItemTask, run_id: uuid.UUID | None) -> list[dict[str, Any]]:
     """The readings of a box as ``box_texts`` rows without ``analyser_id`` (``analyser`` names it): one
-    per reader that answered, the OCR reader's and the VLM's. The chosen text, its source and the choice
-    are the fold's, not stored here."""
+    per reader that answered, the OCR reader's and the VLM's, each with its confidence tier and the
+    ``region_pass`` run that read it. The chosen text, its source and the choice are the fold's, not
+    stored here."""
     chosen = {
         'text_raw': box.text_raw,
         'text_frame': box.text_frame,
@@ -144,6 +158,8 @@ def _box_texts(box: RegionBox, task: _ItemTask) -> list[dict[str, Any]]:
                 'text': ocr_text,
                 'invalid': None,
                 **mine,
+                'tier': _tier(box, ocr_text, chosen=box.text_source == TEXT_SOURCE_OCR),
+                'run_id': run_id,
                 'analyser': (
                     'text_reader',
                     box.text_reader or 'ocr',
@@ -160,6 +176,8 @@ def _box_texts(box: RegionBox, task: _ItemTask) -> list[dict[str, Any]]:
                 'text': vlm_text,
                 'invalid': box.text_vlm_invalid,
                 **mine,
+                'tier': _tier(box, vlm_text, chosen=box.text_source == TEXT_SOURCE_VLM),
+                'run_id': run_id,
                 'analyser': (
                     'vlm',
                     model or box.text_reader or 'vlm',
@@ -168,6 +186,15 @@ def _box_texts(box: RegionBox, task: _ItemTask) -> list[dict[str, Any]]:
             }
         )
     return rows
+
+
+def _tier(box: RegionBox, text: str | None, *, chosen: bool) -> str:
+    """The tier of one stored reading: the box's own for the reading the box shows (the stage set it
+    from the profile's cut), and for the other reader's, which has no per-character probability, a
+    reading that is partial or none."""
+    if chosen and box.text_tier is not None:
+        return box.text_tier
+    return text_tier(text, box.text_conf_char_min if chosen else None, 0.0)
 
 
 def _final_boxes(task: _ItemTask) -> list[RegionBox]:
@@ -190,6 +217,58 @@ def _timestamp(value: Any) -> datetime | None:
         return None
     parsed = datetime.fromisoformat(value) if isinstance(value, str) else value
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class _TextGate:
+    """What may be stored of the readings of one write: none while the library's effective mode is
+    ``off`` for a profile that marks its regions as identity text, and the ``region_pass`` run the
+    readings of this write belong to."""
+
+    mode: IdentityTextMode
+    marked: bool
+    run_id: uuid.UUID | None = None
+
+    def admit(self, readings: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return admitted_readings(self.mode, readings, marked=self.marked)
+
+
+def _pass_counts(boxes: Sequence[RegionBox]) -> dict[str, int]:
+    """Codes and counts of the readings of a pass; never a reading."""
+    by_tier = Counter(b.text_tier for b in boxes if b.text_tier is not None)
+    return {'boxes_read': sum(by_tier.values()), **{t: by_tier[t] for t in TEXT_TIERS}}
+
+
+async def _record_pass(
+    project: uuid.UUID, profile: DetectionProfile, counts: Mapping[str, int]
+) -> uuid.UUID:
+    """One finished ``region_pass`` run for this write, in a transaction of its own: the run is open
+    only for the moment it takes to record it, so a second worker of the project never waits on the
+    unique open pass while this one writes."""
+    reader = ocr_reader(profile)
+    async with async_session_factory()() as session, project_tx(session, project):
+        run_id = await open_run(
+            session,
+            project,
+            trigger='region_pass',
+            reader=reader.name,
+            reader_version=reader.version,
+            created_by='curation-detection-worker',
+        )
+        await finish_run(session, project, run_id, counts)
+    return run_id
+
+
+async def _text_gate(
+    session: AsyncSession, project: uuid.UUID, boxes: Sequence[RegionBox]
+) -> _TextGate:
+    profile = get_active_region_profile()
+    gate = _TextGate(await project_mode(session, project), marks_identity_text(profile))
+    counts = _pass_counts(boxes)
+    admitted = text_admitted(gate.mode, marked=gate.marked)
+    if profile is None or not counts['boxes_read'] or not admitted:
+        return gate
+    return replace(gate, run_id=await _record_pass(project, profile, counts))
 
 
 class _Analysers:
@@ -251,6 +330,7 @@ async def _item_result(
     region_analyser: int,
     boxes: Sequence[RegionBox],
     pack_stamp: str | None,
+    gate: _TextGate,
 ) -> tuple[RegionItemResult | None, list[ResultWrite]]:
     """What one task writes: its boxes and results (``RegionItemResult``) when it decided a box list,
     else only the item-level rows (a status-only write replaces no box)."""
@@ -290,7 +370,7 @@ async def _item_result(
     new_boxes = []
     for box in boxes:
         texts = []
-        for reading in _box_texts(box, task):
+        for reading in gate.admit(_box_texts(box, task, gate.run_id)):
             analyser = await analysers.get(reading.pop('analyser'))
             texts.append({'analyser_id': analyser, **reading})
         new_boxes.append(
@@ -427,10 +507,12 @@ async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
         items: list[RegionItemResult] = []
         loose: list[ResultWrite] = []
         boxes: dict[int, list[RegionBox]] = {}
+        finals = {key: _final_boxes(task) for key, task in live.items()}
+        gate = await _text_gate(session, project, [b for kept in finals.values() for b in kept])
         for key, task in live.items():
-            kept = _final_boxes(task)
+            kept = finals[key]
             item, results = await _item_result(
-                task, key, analysers, region_analyser, kept, pack_stamp
+                task, key, analysers, region_analyser, kept, pack_stamp, gate
             )
             loose += results
             if item is not None:

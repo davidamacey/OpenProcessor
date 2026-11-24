@@ -10,6 +10,7 @@ import type {
   IdentityTextGroups,
   IdentityTextPolicy,
   IdentityTextPolicyUpdate,
+  IdentityTextWords,
 } from '$contracts/ts/libraryWire';
 import type { Crop, CropFilter } from '$lib/types';
 import type { CursorPage } from '$lib/types_cursor';
@@ -32,7 +33,13 @@ export function putIdentityTextPolicy(
   });
 }
 
-/** `GET {P}/identity_text/groups`: a page of groups, largest first. */
+/** `GET {P}/identity_text/words`: the label and help line of every mode, match kind and tier, and
+ *  the two sentences of an empty screen. */
+export function getIdentityTextWords(signal?: AbortSignal): Promise<IdentityTextWords> {
+  return apiFetch<IdentityTextWords>(`${scoped()}/identity_text/words`, {}, signal);
+}
+
+/** `GET {P}/identity_text/groups`: a page of groups, in folded-text order. */
 export function listIdentityTextGroups(
   cursor: string | null,
   limit: number,

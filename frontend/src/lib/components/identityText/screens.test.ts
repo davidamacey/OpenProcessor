@@ -9,6 +9,8 @@ import { ApiError } from '$lib/api_errors';
 import { testProject } from '$lib/test/fixtures/projects';
 import { mountUi, snip } from '$lib/test/mountUi';
 import { projectsStore } from '$stores/projects.svelte';
+import { identityTextWords } from '$lib/identityText/wordsStore.svelte';
+import { WORDS_FIXTURE } from '$lib/identityText/wordsFixture';
 import type {
   IdentityTextGroup,
   IdentityTextGroups,
@@ -16,6 +18,7 @@ import type {
 } from '$contracts/ts/libraryWire';
 
 const api = vi.hoisted(() => ({
+  getIdentityTextWords: vi.fn(),
   getIdentityTextPolicy: vi.fn(),
   putIdentityTextPolicy: vi.fn(),
   listIdentityTextGroups: vi.fn(),
@@ -63,6 +66,8 @@ const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim(
 
 beforeEach(() => {
   vi.resetAllMocks();
+  identityTextWords.reset();
+  api.getIdentityTextWords.mockResolvedValue(WORDS_FIXTURE);
   setScopedPrefix('/curation/projects/shop');
   projectsStore.current = testProject({ slug: 'shop', prefix: API_PREFIX });
 });
@@ -204,7 +209,7 @@ describe('the mode gate', () => {
     );
   });
 
-  it('says text is not stored, and draws no content, while the effective mode is off', async () => {
+  it('says text is switched off, and draws no content, while the effective mode is off', async () => {
     api.getIdentityTextPolicy.mockResolvedValue({
       ...POLICY,
       ceiling: 'off',
@@ -214,7 +219,7 @@ describe('the mode gate', () => {
     await vi.waitFor(() =>
       expect(el.querySelector('[data-testid=empty-state]')).not.toBeNull(),
     );
-    expect(words(el)).toContain('Text on objects is not stored');
+    expect(words(el)).toContain('Text on objects is switched off');
     expect(el.querySelector('[data-testid=inside]')).toBeNull();
     expect(
       el.querySelector('[data-testid=identity-text-open-privacy]')!.getAttribute('href'),
@@ -237,7 +242,7 @@ describe('the groups', () => {
     expect(href).toBe('/p/shop/identity_text/group?same_text_as=c1%3Ab2');
     expect(href).not.toContain('AB0112');
     expect(words(el.querySelector('[data-testid=groups-total]')!)).toBe(
-      '1 group, largest first',
+      '1 group, in text order',
     );
   });
 
@@ -303,7 +308,9 @@ describe('the groups', () => {
       page({ effective_mode: 'off', groups: [], total: 0 }),
     );
     const el = mountUi(GroupsList);
-    await vi.waitFor(() => expect(words(el)).toContain('Text on objects is not stored'));
+    await vi.waitFor(() =>
+      expect(words(el)).toContain('Text on objects is switched off'),
+    );
     expect(el.querySelector('[data-testid=group-card]')).toBeNull();
   });
 
@@ -325,6 +332,35 @@ describe('the groups', () => {
   });
 });
 
+describe('the served words', () => {
+  it('say why they did not load, instead of a screen with no words', async () => {
+    api.getIdentityTextWords.mockRejectedValue(
+      new ApiError(500, '/x', { detail: 'No words.' }),
+    );
+    api.getIdentityTextPolicy.mockResolvedValue({
+      ...POLICY,
+      ceiling: 'off',
+      effective_mode: 'off',
+    });
+    const el = mountUi(ModeGate, { children: snip('<div data-testid="inside"></div>') });
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid=error-state]')).not.toBeNull(),
+    );
+    expect(words(el)).toContain('No words.');
+  });
+
+  it('label the match kinds and the modes the screens offer', async () => {
+    api.getIdentityTextPolicy.mockResolvedValue(POLICY);
+    const search = mountUi(TextSearch);
+    await vi.waitFor(() => expect(search.querySelector('[role=radio]')).not.toBeNull());
+    expect([...search.querySelectorAll('[role=radio]')].map((r) => words(r))).toEqual([
+      'Exact',
+      'Close',
+      'Contains',
+    ]);
+  });
+});
+
 describe('the search', () => {
   const photos = {
     items: [],
@@ -337,6 +373,9 @@ describe('the search', () => {
   it('cannot search an empty text and sends the text with the match kind', async () => {
     api.listPhotosOfText.mockResolvedValue(photos);
     const el = mountUi(TextSearch);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid=text-search-submit]')).not.toBeNull(),
+    );
     const submit = el.querySelector<HTMLButtonElement>(
       '[data-testid=text-search-submit]',
     )!;
@@ -346,7 +385,7 @@ describe('the search', () => {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     flushSync();
     [...el.querySelectorAll<HTMLButtonElement>('[role=radio]')]
-      .find((r) => words(r) === 'Part of the text')!
+      .find((r) => words(r) === 'Contains')!
       .click();
     flushSync();
     submit.click();
@@ -390,6 +429,17 @@ describe('the photos of a text', () => {
       'n2',
       60,
     ]);
+  });
+
+  it('says the served sentence of an empty search when the list names none', async () => {
+    api.listPhotosOfText.mockResolvedValue({
+      items: [],
+      next_cursor: null,
+      total: 0,
+      limit: 60,
+    });
+    const el = mountUi(TextPhotos, { query: { text: 'X' } });
+    await vi.waitFor(() => expect(words(el)).toContain(WORDS_FIXTURE.no_photos_sentence));
   });
 
   it('says the served sentence when no photo is found', async () => {

@@ -173,6 +173,24 @@ Every item holds its regions as one list, `region_boxes`. Edit routes, states, a
 box-level browse and clustering:
 [Multi-box regions](../docs-site/docs/guides/multi-box-regions.mdx).
 
+## Text on objects
+
+A region profile with `identity_text` set marks its regions as text on an object (a registration
+mark, a serial number). The project's mode then decides what happens to a reading: `off` reads,
+stores, shows, searches and exports no text, and `raw` stores it as text. A project gets the lower
+of its own setting and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE` (default `raw`; a value
+other than `off` or `raw` refuses startup), and a project with no setting of its own gets `off`. A
+profile that does not set `identity_text` is not affected.
+
+Each stored reading carries a tier: `confident` (only when the profile's `text_confident_char_min`
+is above 0 and the weakest character reaches it), `partial`, or `none`. The shipped example profile
+sets the cut to 0, so a reading is `partial` or `none`. `GET /curation/projects/{project}/identity_text/groups`
+lists the folded texts of `partial` and `confident` readings in folded-text order; a group opens in
+the crops list with its `same_text_as`. While the mode is `off` the groups answer holds no group, a
+box carries no `text*` field, and the crops list answers `400 identity_text_off` to `region_text` and
+`same_text_as`. `GET /curation/projects/{project}/identity_text/words` serves the labels, help lines
+and empty-screen sentences the screens show for the modes, match kinds and tiers.
+
 ## Prompt packs
 
 The VLM prompts and vocabulary the labeler uses.

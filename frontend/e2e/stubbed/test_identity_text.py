@@ -136,7 +136,7 @@ def test_groups_open_one_group_and_back(stub, page, app_url):
     )
     cards = page.get_by_test_id('group-card')
     expect(cards).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
-    expect(page.get_by_test_id('groups-total')).to_have_text('2 groups, largest first')
+    expect(page.get_by_test_id('groups-total')).to_have_text('2 groups, in text order')
     expect(cards.first).to_contain_text(READING)
     expect(cards.first).to_contain_text('14 photos')
     shot(page, 'identity-text-groups', widths=(1440, 430))

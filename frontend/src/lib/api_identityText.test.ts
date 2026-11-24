@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setScopedPrefix } from '$lib/api';
 import {
   getIdentityTextPolicy,
+  getIdentityTextWords,
   listIdentityTextGroups,
   listPhotosOfText,
   putIdentityTextPolicy,
@@ -23,6 +24,13 @@ beforeEach(() => {
   fetchMock.mockImplementation(() => Promise.resolve(json({})));
   vi.stubGlobal('fetch', fetchMock);
   setScopedPrefix('/curation/projects/shop');
+});
+
+describe('the words route', () => {
+  it('reads the served words from the project scope', async () => {
+    await getIdentityTextWords();
+    expect(call().url.pathname).toBe('/curation/projects/shop/identity_text/words');
+  });
 });
 
 describe('the privacy policy routes', () => {

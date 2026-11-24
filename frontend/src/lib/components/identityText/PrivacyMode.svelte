@@ -13,12 +13,13 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import SaveBar from '$components/ui/SaveBar.svelte';
   import { createPolicyController } from '$lib/identityText/policyController.svelte';
-  import { modeWords } from '$lib/identityText/words';
+  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
   const policy = createPolicyController();
   onMount(() => {
     void policy.load();
+    void words.ensure();
     return () => policy.dispose();
   });
 
@@ -31,10 +32,10 @@
             served.modes_offered.indexOf(served.ceiling);
           return {
             value: m,
-            label: modeWords(m).label,
+            label: words.mode(m).label,
             disabled: aboveCeiling,
             title: aboveCeiling
-              ? `This deployment allows at most: ${modeWords(served.ceiling).label}`
+              ? `This deployment allows at most: ${words.mode(served.ceiling).label}`
               : undefined,
           };
         })
@@ -45,7 +46,7 @@
   async function save(): Promise<void> {
     if (await policy.save())
       toastStore.success(
-        `Text on objects is now: ${modeWords(policy.policy?.effective_mode ?? policy.mode).label}`,
+        `Text on objects is now: ${words.mode(policy.policy?.effective_mode ?? policy.mode).label}`,
       );
   }
 </script>
@@ -56,7 +57,13 @@
     message={policy.error}
     onretry={() => void policy.load()}
   />
-{:else if !served}
+{:else if words.error}
+  <ErrorState
+    title="The words did not load"
+    message={words.error}
+    onretry={() => void words.ensure()}
+  />
+{:else if !served || !words.ready}
   <div data-testid="privacy-loading"><Skeleton block class="h-40" /></div>
 {:else}
   <Section
@@ -72,18 +79,18 @@
         onchange={(m) => (policy.mode = m)}
       />
       <p class="text-meta text-fg-2" data-testid="privacy-mode-help">
-        {modeWords(policy.mode).help}
+        {words.mode(policy.mode).help}
       </p>
       <div class="flex flex-wrap items-center gap-2 text-meta text-fg-2">
         <span>In effect now</span>
         <Chip tone={served.effective_mode === 'off' ? 'neutral' : 'accent'}>
           <span data-testid="privacy-effective"
-            >{modeWords(served.effective_mode).label}</span
+            >{words.mode(served.effective_mode).label}</span
           >
         </Chip>
         <span>The deployment allows at most</span>
         <Chip
-          ><span data-testid="privacy-ceiling">{modeWords(served.ceiling).label}</span
+          ><span data-testid="privacy-ceiling">{words.mode(served.ceiling).label}</span
           ></Chip
         >
       </div>

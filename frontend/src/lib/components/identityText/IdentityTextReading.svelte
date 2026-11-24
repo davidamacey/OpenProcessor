@@ -4,11 +4,13 @@
    * confidence tier, how many frames agree, and the vote's id behind an info button (UX rule 3.2).
    * Nothing is drawn for a box without a tier or frames, which is every box while text is off.
    */
+  import { onMount } from 'svelte';
   import CopyId from '$components/ui/CopyId.svelte';
-  import { humanizeId } from '$lib/humanizeId';
+  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
   import type { SlotBox } from '$lib/annotations/types';
 
   let { box }: { box: SlotBox } = $props();
+  onMount(() => void words.ensure());
 
   const frames = $derived(
     box.textFrames != null && box.textFramesAgree != null
@@ -29,7 +31,8 @@
   >
     {#if box.textTier}
       <span
-        >Reading confidence: <span class="text-fg-1">{humanizeId(box.textTier)}</span
+        >Reading confidence: <span class="text-fg-1"
+          >{words.tier(box.textTier).label}</span
         ></span
       >
     {/if}

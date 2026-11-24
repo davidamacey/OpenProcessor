@@ -11,7 +11,7 @@ from src.db.session import async_session_factory
 from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.services.curation.crop_listing import crop_records_by_ids
 from src.services.curation.image_serving import derived_photo, find_photo
-from src.services.curation.wire_record import record_box
+from src.services.curation.wire_record import record_box, text_shown
 
 
 if TYPE_CHECKING:
@@ -33,7 +33,8 @@ def stored_source(record: ItemRecord) -> dict[str, Any]:
     """The fields of the item the test runs reason over (its class, its box and its region list),
     under the names the box-pass and verify planners read."""
     s = record.state
-    boxes = [record_box(b) for b in record.boxes]
+    shown = text_shown(record)
+    boxes = [record_box(b, text_shown=shown) for b in record.boxes]
     box_numbers = [int(b.box_id[1:]) for b in boxes if b.box_id[1:].isdigit()]
     return {
         'crop_id': to_wire(record.crop_id),

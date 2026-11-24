@@ -44,6 +44,11 @@ def _preflight() -> None:
 
     faces_enabled()
 
+    # Likewise a malformed OP_IDENTITY_TEXT_MAX_MODE: an unreadable ceiling must not read as `raw`.
+    from src.config.identity_text import identity_text_ceiling
+
+    identity_text_ceiling()
+
     # The lifespan runs unbound; steps that touch project data bind each
     # project in turn (src.services.projects.bootstrap). Resolve the region
     # profile before serving: a bad profile file fails startup up front.

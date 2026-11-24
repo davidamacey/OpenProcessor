@@ -511,6 +511,41 @@ def identity_text_off(**over: Any) -> dict[str, Any]:
     )
 
 
+def identity_text_words(**over: Any) -> dict[str, Any]:
+    """``GET {P}/identity_text/words``: the label and help of every mode, match kind and tier."""
+
+    def word(label: str, help_line: str) -> dict[str, str]:
+        return {'label': label, 'help': help_line}
+
+    return library_model(
+        'IdentityTextWords',
+        **{
+            'modes': {
+                'off': word('Off', 'No text is read, stored, shown, searched or exported.'),
+                'raw': word(
+                    'Store the text',
+                    'Text is read and stored as written. It can be shown, searched and grouped.',
+                ),
+            },
+            'matches': {
+                'exact': word('Exact', 'The whole text is the same.'),
+                'fuzzy': word('Close', 'The text is nearly the same, one or two characters off.'),
+                'fragment': word('Part of the text', 'The text contains what you typed.'),
+            },
+            'tiers': {
+                'confident': word('Confident', 'Every character was read with high certainty.'),
+                'partial': word(
+                    'Partial', 'The text was read, but not every character is certain.'
+                ),
+                'none': word('None', 'No text could be read.'),
+            },
+            'off_sentence': 'Text on objects is not stored',
+            'no_photos_sentence': 'No photo has this text.',
+            **over,
+        },
+    )
+
+
 def identity_text_group(
     text: str | None, n_items: int, crop_id: str, **over: Any
 ) -> dict[str, Any]:

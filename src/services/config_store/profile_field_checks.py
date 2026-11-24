@@ -40,6 +40,7 @@ PROFILE_FIELD_RANGES: dict[str, tuple[float, float]] = {
     'gate_hit_window': (1, 1000),
     'gate_hit_miss_threshold': (1, 1000),
     'gate_hit_sample_floor': (0.0, 1.0),
+    'text_confident_char_min': (0.0, 1.0),
 }
 _MULTIPLE_OF_32_FIELDS = ('input_size',)
 
@@ -61,6 +62,7 @@ _DEFAULT_TEXT_FIELDS = (
     'text_placeholders',
     'text_reject_sequences',
     'text_confusables',
+    'text_confident_char_min',
 )
 
 

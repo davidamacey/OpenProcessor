@@ -16526,6 +16526,263 @@
         "title": "HoldoutStats",
         "type": "object"
       },
+      "IdentityTextGroup": {
+        "additionalProperties": false,
+        "description": "The items whose boxes carry one folded text (readings of tier partial or confident).",
+        "examples": [
+          {
+            "first_indexed_at": "2026-06-02T08:14:00Z",
+            "last_indexed_at": "2026-06-02T08:16:30Z",
+            "n_items": 14,
+            "representative": {
+              "bbox_norm": [
+                0.42,
+                0.55,
+                0.61,
+                0.63
+              ],
+              "box_id": "b2",
+              "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+              "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+              "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+            },
+            "text": "AB0112XYZ987"
+          }
+        ],
+        "properties": {
+          "first_indexed_at": {
+            "title": "First Indexed At",
+            "type": "string"
+          },
+          "last_indexed_at": {
+            "title": "Last Indexed At",
+            "type": "string"
+          },
+          "n_items": {
+            "description": "Items with a box of this text.",
+            "title": "N Items",
+            "type": "integer"
+          },
+          "representative": {
+            "$ref": "#/components/schemas/RepresentativeBox"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folded text; null unless the effective mode is `raw`.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "text",
+          "n_items",
+          "first_indexed_at",
+          "last_indexed_at",
+          "representative"
+        ],
+        "title": "IdentityTextGroup",
+        "type": "object"
+      },
+      "IdentityTextGroups": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/groups``: a page of groups in folded-text order; the page query is ``PageQuery``.",
+        "examples": [
+          {
+            "effective_mode": "raw",
+            "groups": [
+              {
+                "first_indexed_at": "2026-06-02T08:14:00Z",
+                "last_indexed_at": "2026-06-02T08:16:30Z",
+                "n_items": 14,
+                "representative": {
+                  "bbox_norm": [
+                    0.42,
+                    0.55,
+                    0.61,
+                    0.63
+                  ],
+                  "box_id": "b2",
+                  "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+                  "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+                  "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+                },
+                "text": "AB0112XYZ987"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "effective_mode": {
+            "description": "The mode the page was read under; `off` answers no group.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Groups in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "effective_mode",
+          "groups"
+        ],
+        "title": "IdentityTextGroups",
+        "type": "object"
+      },
+      "IdentityTextWord": {
+        "additionalProperties": false,
+        "description": "The words of one id: what a button or a chip says, and the one line under it.",
+        "examples": [
+          {
+            "help": "The whole text is the same.",
+            "label": "Exact"
+          }
+        ],
+        "properties": {
+          "help": {
+            "description": "One line of help; empty when the id needs none.",
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "description": "Sentence case, no full stop.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "help"
+        ],
+        "title": "IdentityTextWord",
+        "type": "object"
+      },
+      "IdentityTextWords": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/words``: every word a text-on-an-object screen shows for an id of the\nwire, and the two sentences of an empty screen. A screen renders these and holds no word of its\nown; an id this answer lacks is shown as its humanised id.",
+        "examples": [
+          {
+            "matches": {
+              "exact": {
+                "help": "The whole text is the same.",
+                "label": "Exact"
+              }
+            },
+            "modes": {
+              "off": {
+                "help": "No text is read.",
+                "label": "Off"
+              },
+              "raw": {
+                "help": "Text is stored.",
+                "label": "Store the text"
+              }
+            },
+            "no_photos_sentence": "No photo has this text.",
+            "off_sentence": "Text on objects is not stored",
+            "tiers": {
+              "partial": {
+                "help": "Not every character.",
+                "label": "Partial"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "matches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By match id (`exact`, `fuzzy`, `fragment`): how a search matches.",
+            "title": "Matches",
+            "type": "object"
+          },
+          "modes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By `IdentityTextMode` id (`off`, `raw`): the privacy mode picker.",
+            "title": "Modes",
+            "type": "object"
+          },
+          "no_photos_sentence": {
+            "description": "What a text search says when no photo has the text.",
+            "title": "No Photos Sentence",
+            "type": "string"
+          },
+          "off_sentence": {
+            "description": "The title of a screen that shows nothing because the mode is `off`.",
+            "title": "Off Sentence",
+            "type": "string"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By tier id (`confident`, `partial`, `none`): how sure a reading is.",
+            "title": "Tiers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "modes",
+          "matches",
+          "tiers",
+          "off_sentence",
+          "no_photos_sentence"
+        ],
+        "title": "IdentityTextWords",
+        "type": "object"
+      },
       "ImageCard": {
         "properties": {
           "boxes": {
@@ -36049,6 +36306,11 @@
             "title": "Human Detector Version",
             "type": "string"
           },
+          "identity_text": {
+            "default": false,
+            "title": "Identity Text",
+            "type": "boolean"
+          },
           "input_size": {
             "default": 640,
             "title": "Input Size",
@@ -36129,6 +36391,11 @@
             "default": "",
             "title": "Text Charset",
             "type": "string"
+          },
+          "text_confident_char_min": {
+            "default": 0.0,
+            "title": "Text Confident Char Min",
+            "type": "number"
           },
           "text_confusables": {
             "additionalProperties": {
@@ -39777,6 +40044,63 @@
           "status"
         ],
         "title": "ReloadPromotedResponse",
+        "type": "object"
+      },
+      "RepresentativeBox": {
+        "additionalProperties": false,
+        "description": "One box that stands for a group: where to draw it and how to open the group.",
+        "examples": [
+          {
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "box_id": "b2",
+            "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+            "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+            "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+          }
+        ],
+        "properties": {
+          "bbox_norm": {
+            "description": "[x1, y1, x2, y2], normalised 0..1 in the source image.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "crop_id": {
+            "description": "The item the box belongs to.",
+            "title": "Crop Id",
+            "type": "string"
+          },
+          "same_text_as": {
+            "description": "`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.",
+            "title": "Same Text As",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "crop_id",
+          "box_id",
+          "bbox_norm",
+          "thumbnail_url",
+          "same_text_as"
+        ],
+        "title": "RepresentativeBox",
         "type": "object"
       },
       "ReprocessFilter": {
@@ -60473,7 +60797,7 @@
             }
           },
           {
-            "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+            "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "region_text",
             "required": false,
@@ -60487,7 +60811,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+              "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Region Text"
             }
           },
@@ -60509,7 +60833,7 @@
             }
           },
           {
-            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "same_text_as",
             "required": false,
@@ -60522,7 +60846,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Same Text As"
             }
           },
@@ -61897,7 +62221,7 @@
             }
           },
           {
-            "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+            "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "region_text",
             "required": false,
@@ -61911,7 +62235,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+              "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Region Text"
             }
           },
@@ -61933,7 +62257,7 @@
             }
           },
           {
-            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "same_text_as",
             "required": false,
@@ -61946,7 +62270,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Same Text As"
             }
           },
@@ -66250,6 +66574,124 @@
         "summary": "Curation Health",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/identity_text/groups": {
+      "get": {
+        "description": "The groups of one folded text each, in folded-text order, holding readings of tier partial\nor confident. A group opens through the crops list with its representative's `same_text_as`.\nNo group while the effective mode is `off`.",
+        "operationId": "list_identity_text_groups_curation_projects__project__identity_text_groups_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextGroups"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Identity Text Groups",
+        "tags": [
+          "Curation",
+          "Text on objects"
+        ]
+      }
+    },
+    "/curation/projects/{project}/identity_text/words": {
+      "get": {
+        "description": "The label and help line of every mode, match kind and tier, and the two sentences of an\nempty text screen.",
+        "operationId": "get_identity_text_words_curation_projects__project__identity_text_words_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextWords"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Identity Text Words",
+        "tags": [
+          "Curation",
+          "Text on objects"
         ]
       }
     },
