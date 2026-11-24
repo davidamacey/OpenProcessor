@@ -193,7 +193,7 @@ def small_bars(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         ev, 'FALSE_EXCLUSION', dataclasses.replace(ev.FALSE_EXCLUSION, min_photos=20)
     )
-    monkeypatch.setattr(ev, 'SWEEP_POLL_SECONDS', 0.0)
+    monkeypatch.setattr(ea, 'JOB_POLL_SECONDS', 0.0)
 
 
 def test_scoring_counts_each_surface_and_passes_a_perfect_product(small_bars: None) -> None:
@@ -242,5 +242,5 @@ def test_a_sweep_that_never_finishes_stops_the_run() -> None:
         def get(self, path: str, **params: Any) -> Any:
             return {'status': 'running'} if path.startswith('/jobs/') else super().get(path)
 
-    with pytest.raises(SystemExit, match='sweep job'):
-        ev.wait_sweep(Stuck([]), 'job', 0.01)
+    with pytest.raises(SystemExit, match='job did not finish'):
+        ea.wait_job(Stuck([]), 'job', 0.01)

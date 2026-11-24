@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx
 
 from scripts.bench._eval_stats import rate
 
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
 EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
+JOB_POLL_SECONDS = 2.0
+TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
 
 
 @dataclass(frozen=True)
@@ -73,3 +80,34 @@ def exit_code(rows: list[dict[str, Any]]) -> int:
     if 'fail' in verdicts:
         return EXIT_BARS_MISSED
     return EXIT_TOO_FEW if 'too_few' in verdicts else 0
+
+
+def write_exif_time(path: Path, taken: str) -> None:
+    """Write ``EXIF:DateTimeOriginal`` (``YYYY:MM:DD HH:MM:SS``) into the file at ``path`` (PyExifTool ``set_tags``)."""
+    from exiftool import ExifToolHelper
+
+    with ExifToolHelper() as et:
+        et.set_tags(
+            str(path), {'EXIF:DateTimeOriginal': taken}, params=['-overwrite_original', '-n']
+        )
+
+
+def ingest(api: Api, photos: list[dict[str, Any]], root: str, source: str) -> None:
+    """Ingest every photo with no ``image_id`` from ``root`` (a path the API can read); sets ``image_id``."""
+    for p in photos:
+        if not p.get('image_id'):
+            body = api.post('/ingest/image', {'path': f'{root}/{p["file"]}', 'source': source})
+            if body.get('status') != 'success':
+                raise SystemExit(f'ingest of a photo failed: status {body.get("status")}')
+            p['image_id'] = body['image_id']
+
+
+def wait_job(api: Api, job_id: str, timeout: float) -> str:
+    """Poll ``/jobs/{job_id}`` until it is terminal; a job that outlives ``timeout`` stops the run."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status = api.get(f'/jobs/{job_id}')['status']
+        if status in TERMINAL:
+            return str(status)
+        time.sleep(JOB_POLL_SECONDS)
+    raise SystemExit(f'job did not finish within {timeout:.0f} s')
