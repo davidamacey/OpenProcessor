@@ -51,6 +51,12 @@
   const failed = new SvelteSet<string>();
   const dayOf = (iso: string): string =>
     new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' });
+  /** One day when the group was found on one day, else the first and last day. */
+  const whenOf = (g: IdentityTextGroup): string => {
+    const first = dayOf(g.first_indexed_at);
+    const last = dayOf(g.last_indexed_at);
+    return first === last ? first : `${first} to ${last}`;
+  };
 </script>
 
 {#if pager.loading}
@@ -108,9 +114,7 @@
             <span class="block text-meta text-fg-2 tabular-nums"
               >{plural(group.n_items, 'photo')}</span
             >
-            <span class="block text-meta text-fg-3"
-              >{dayOf(group.first_indexed_at)} to {dayOf(group.last_indexed_at)}</span
-            >
+            <span class="block text-meta text-fg-3">{whenOf(group)}</span>
           </span>
         </a>
       </li>

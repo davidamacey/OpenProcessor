@@ -60,7 +60,7 @@
   <div data-testid="privacy-loading"><Skeleton block class="h-40" /></div>
 {:else}
   <Section
-    title="Privacy"
+    title="Privacy mode"
     description="Choose whether the text on your objects is read and kept. Removing text that is already stored is a command-line action."
   >
     <div class="flex flex-col gap-3" data-testid="privacy-mode">

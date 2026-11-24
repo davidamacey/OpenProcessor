@@ -26,6 +26,7 @@ vi.mock('$lib/api_identityText', () => api);
 import GroupsList from './GroupsList.svelte';
 import ModeGate from './ModeGate.svelte';
 import PrivacyMode from './PrivacyMode.svelte';
+import TextPhotos from './TextPhotos.svelte';
 import TextSearch from './TextSearch.svelte';
 
 const POLICY: IdentityTextPolicy = {
@@ -61,7 +62,7 @@ const page = (over: Partial<IdentityTextGroups> = {}): IdentityTextGroups => ({
 const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   setScopedPrefix('/curation/projects/shop');
   projectsStore.current = testProject({ slug: 'shop', prefix: API_PREFIX });
 });
@@ -240,6 +241,29 @@ describe('the groups', () => {
     );
   });
 
+  it('says one day for a group found on one day, and a span for a group found over several', async () => {
+    api.listIdentityTextGroups.mockResolvedValue(
+      page({
+        groups: [
+          GROUP,
+          {
+            ...GROUP,
+            representative: { ...GROUP.representative, same_text_as: 'c9:b1' },
+            last_indexed_at: '2026-06-09T08:16:30Z',
+          },
+        ],
+        total: 2,
+      }),
+    );
+    const el = mountUi(GroupsList);
+    await vi.waitFor(() =>
+      expect(el.querySelectorAll('[data-testid=group-card]')).toHaveLength(2),
+    );
+    const [one, span] = [...el.querySelectorAll('[data-testid=group-card]')].map(words);
+    expect(one).not.toContain(' to ');
+    expect(span).toContain(' to ');
+  });
+
   it('says a capped total as "10,000+"', async () => {
     api.listIdentityTextGroups.mockResolvedValue(
       page({ total: 10000, total_capped: true, next_cursor: 'c2' }),
@@ -252,6 +276,26 @@ describe('the groups', () => {
       '10,000+ groups',
     );
     expect(el.querySelector('[data-testid=groups-more]')).not.toBeNull();
+  });
+
+  it('adds the next page when Show more groups is pressed, once, and drops a repeated group', async () => {
+    const second = { ...GROUP, text: 'ZX9988QWE123' };
+    second.representative = { ...GROUP.representative, same_text_as: 'c7:b2' };
+    api.listIdentityTextGroups
+      .mockResolvedValueOnce(page({ next_cursor: 'c2', total: 3 }))
+      .mockResolvedValueOnce(
+        page({ groups: [GROUP, second], next_cursor: null, total: 3 }),
+      );
+    const el = mountUi(GroupsList);
+    await vi.waitFor(() =>
+      expect(el.querySelector('[data-testid=groups-more]')).not.toBeNull(),
+    );
+    el.querySelector<HTMLButtonElement>('[data-testid=groups-more]')!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelectorAll('[data-testid=group-card]')).toHaveLength(2),
+    );
+    expect(api.listIdentityTextGroups).toHaveBeenLastCalledWith('c2', 40);
+    expect(el.querySelector('[data-testid=groups-more]')).toBeNull();
   });
 
   it('shows that nothing is stored, not an empty list, when the mode is off', async () => {
@@ -311,5 +355,50 @@ describe('the search', () => {
       text: 'AB01',
       match: 'fragment',
     });
+  });
+});
+
+describe('the photos of a text', () => {
+  const crop = (id: string) => ({ id, class_name: id === 'k2' ? null : 'widget' });
+  const served = (ids: string[], next: string | null) => ({
+    items: ids.map(crop),
+    total: 3,
+    next_cursor: next,
+    limit: 60,
+  });
+
+  it('draws a tile per photo that opens the item in the Workspace, and pages by the served cursor', async () => {
+    api.listPhotosOfText
+      .mockResolvedValueOnce(served(['k1', 'k2'], 'n2'))
+      .mockResolvedValueOnce(served(['k3'], null));
+    const el = mountUi(TextPhotos, { query: { sameTextAs: 'c1:b2' } });
+    await vi.waitFor(() =>
+      expect(el.querySelectorAll('[data-testid=photo-tile]')).toHaveLength(2),
+    );
+    const tiles = [...el.querySelectorAll('[data-testid=photo-tile]')];
+    expect(tiles[0]!.getAttribute('href')).toBe(
+      '/p/shop/workspace?view=gallery&focus=item%3Ak1',
+    );
+    expect(words(tiles[1]!)).toContain('No class yet');
+    expect(words(el.querySelector('[data-testid=photos-total]')!)).toBe('3 photos');
+    el.querySelector<HTMLButtonElement>('[data-testid=photos-more]')!.click();
+    await vi.waitFor(() =>
+      expect(el.querySelectorAll('[data-testid=photo-tile]')).toHaveLength(3),
+    );
+    expect(api.listPhotosOfText.mock.calls[1]).toEqual([
+      { sameTextAs: 'c1:b2' },
+      'n2',
+      60,
+    ]);
+  });
+
+  it('says the served sentence when no photo is found', async () => {
+    api.listPhotosOfText.mockResolvedValue({
+      ...served([], null),
+      total: 0,
+      empty_message: 'Nothing here.',
+    });
+    const el = mountUi(TextPhotos, { query: { text: 'X' } });
+    await vi.waitFor(() => expect(words(el)).toContain('Nothing here.'));
   });
 });
