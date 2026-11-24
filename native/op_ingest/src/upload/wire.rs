@@ -145,6 +145,24 @@ pub struct BatchSummary {
     /// Detections the project's filter dropped.
     #[serde(default)]
     pub n_filtered: u64,
+    /// Core library only (zero elsewhere): photos with a frame vector.
+    #[serde(default)]
+    pub indexed_global: u64,
+    /// Core library only: vehicles.
+    #[serde(default)]
+    pub indexed_vehicles: u64,
+    /// Core library only: people.
+    #[serde(default)]
+    pub indexed_people: u64,
+    /// Core library only: faces.
+    #[serde(default)]
+    pub indexed_faces: u64,
+    /// Core library only: photos with text.
+    #[serde(default)]
+    pub indexed_ocr: u64,
+    /// Core library only: photos with near-duplicate candidates.
+    #[serde(default)]
+    pub near_duplicates: u64,
 }
 
 /// How the whole request ended.
@@ -202,6 +220,12 @@ pub fn merge(early: Vec<IngestImageResponse>, batch: Option<SinkBatch>) -> Batch
         summary.n_not_embedded += b.n_not_embedded;
         summary.n_embed_failed += b.n_embed_failed;
         summary.n_filtered += b.n_filtered;
+        summary.indexed_global += b.indexed_global;
+        summary.indexed_vehicles += b.indexed_vehicles;
+        summary.indexed_people += b.indexed_people;
+        summary.indexed_faces += b.indexed_faces;
+        summary.indexed_ocr += b.indexed_ocr;
+        summary.near_duplicates += b.near_duplicates;
         results.extend(batch.results);
     }
     let status = if summary.failed == 0 {
