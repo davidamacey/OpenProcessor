@@ -861,6 +861,7 @@ services:
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=file:///data/store
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -935,6 +936,7 @@ services:
         required: false
     environment:
       - OP_STORAGE_URL=file:///data/store
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # Derived files: a miss fingerprints the photo through the front.
       - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
@@ -995,6 +997,7 @@ services:
         required: false
     environment:
       - OP_STORAGE_URL=file:///data/store
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1051,6 +1054,7 @@ services:
         required: false
     environment:
       - OP_STORAGE_URL=file:///data/store
+      - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # The front's internal listener (never published): the metadata scan, source scan, sidecar
       # export, send and erasure jobs call it for photo paths.
       - OP_PHOTO_PATH_URL=http://api:8001

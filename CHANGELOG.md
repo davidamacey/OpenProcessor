@@ -13,6 +13,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **The library metadata scan reads the photo folders on an install.** `library-worker`, `periodic-worker`, `cluster-worker` and `open-vocab-worker` mount the source root at `/data/source` but did not set `OP_SOURCE_ROOT`, so the scan failed every run (`is not under a configured photo root`) and no video, GPS track or RAW member reached a library. A test now checks that every Python service that mounts the source root sets it.
 - **`openprocessor faces purge` and `ocr purge` run on an installed product.** The API image did not carry the two purge scripts, so both commands failed with `ModuleNotFoundError`; the image now copies them, and a test checks that every `python -m scripts.x` the command line runs is in its service's image.
 
 ### Added
