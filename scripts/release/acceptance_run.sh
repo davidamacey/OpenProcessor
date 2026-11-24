@@ -70,6 +70,7 @@ HTTP_TIMEOUT=120
 REPORT="acceptance-report.json"
 ONLY=""
 SKIP=""
+NO_INSTALLER_PHASES=0
 STRICT=0
 WITH_LIBRARY=0
 VLM_SWITCH_ID=""
@@ -109,6 +110,9 @@ Options:
   --phase-timeout S      seconds for other long polls (default 900)
   --only a,b             run only these phases (they are then all required)
   --skip a,b             skip these phases
+  --no-installer-phases  keep --install-dir (the evaluator and the other phases that use the CLI) but never
+                         run installer_rerun, installer_repair, installer_upgrade or installer_uninstall:
+                         for a gate against an install that must not be re-run or repaired
   --installer-args "A.." extra arguments for the installer_rerun/repair/upgrade phases, e.g. for a stack
                          installed from a local bundle: "--release-dir DIR --image-tag TAG"
                          (without them the installer re-downloads the published release over the install).
@@ -162,6 +166,7 @@ while (($#)); do
         --phase-timeout) PHASE_TIMEOUT="${2:?}"; shift 2 ;;
         --only) ONLY="${2:?}"; shift 2 ;;
         --skip) SKIP="${2:?}"; shift 2 ;;
+        --no-installer-phases) NO_INSTALLER_PHASES=1; shift ;;
         --vlm-switch-id) VLM_SWITCH_ID="${2:?}"; shift 2 ;;
         --vlm-switch-force) VLM_SWITCH_FORCE=1; shift ;;
         --upgrade-version) UPGRADE_VERSION="${2:?}"; shift 2 ;;
@@ -203,6 +208,7 @@ PHASES_JSONL="$WORKDIR/phases.jsonl"
 STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 START_EPOCH="$(date +%s)"
 read -r -a INSTALLER_ARGS_ARR <<< "${INSTALLER_ARGS}"
+((NO_INSTALLER_PHASES)) && SKIP="${SKIP:+${SKIP},}installer_rerun,installer_repair,installer_upgrade,installer_uninstall"
 PROJECT_API="${API_PREFIX}/projects/${SLUG}"
 
 _ACC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
