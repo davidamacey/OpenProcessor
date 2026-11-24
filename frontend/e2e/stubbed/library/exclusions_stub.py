@@ -513,4 +513,8 @@ def serve_excluded_viewer(stub: Any, excluded_by: list[dict[str, Any]]) -> Viewe
         return {**viewer.detail(match.group(1)), 'excluded_by': excluded_by}
 
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
+    # the notice and the info section read the served words once, away from the rules list
+    stub.on(
+        'GET', r'/library/exclusions$', lambda _request, _match: {'rules': [], 'options': OPTIONS}
+    )
     return viewer
