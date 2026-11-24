@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Text on objects (a workspace project; on stub data until the backend lands): a Data page with three tabs. Groups lists the items whose boxes carry one text, largest first, with a picture, the text, the photo count and the dates; a group opens its photos, each opening the item in the Workspace. Search finds photos by reading, with exact, close or part-of-the-text matching, asked of the server; the text is never put in the address. Privacy shows the modes the server offers, the deployment ceiling and what is in effect, and saves the chosen mode and how many days stored text is kept against the revision on screen, with the server's sentence when it is refused. While the effective mode is off, every tab says that no text is stored and shows no reading.
+- Text on an object, in a box's panel: a reading that a vote over the frames of one object decided shows its confidence tier and how many frames agree, with the vote id behind an info button. Nothing shows for a box nobody voted over, or while text is off.
 - Library: the generated wire types carry the models of exclusions, stacks and assisted culling (no screen uses them yet).
 - Library: the generated photo types carry `stack_size`, the `stack` badge and `excluded_by` (no screen shows them yet).
 - Library: the generated library filter type has `collapse_stacks` and `quality` (not sent by any screen yet).
