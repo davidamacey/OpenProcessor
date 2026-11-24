@@ -340,4 +340,104 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
         'the playback plan routes and the cache eviction (lanes L-V3b, L-V3a-2)',
         'chapter 4',
     ),
+    'calendar_accounts': (
+        'the Google and calendar-file connectors (lanes L-C2a, L-C2b)',
+        'the calendar routes and the sync (lanes L-C2a, L-C2b)',
+        'chapter 5',
+    ),
+    'calendar_events': (
+        'the calendar sync (lanes L-C2a, L-C2b)',
+        'the window reads of the calendar routes and the event matching (lanes L-C2a, L-C2b)',
+        'chapter 5',
+    ),
+    'calendar_matches': (
+        'the event matching job (lane L-C2b)',
+        'the calendar routes and the memory titles (lanes L-C2b, L-C3a)',
+        'chapter 5',
+    ),
+    'calendar_sources': (
+        'the calendar sync (lanes L-C2a, L-C2b)',
+        'the calendar routes and the sync (lanes L-C2a, L-C2b)',
+        'chapter 5',
+    ),
+    'event_details': (
+        'the event segmenter (lane L-C1)',
+        'the events routes, the calendar matching and the memory candidates (lanes L-C1, L-C2b, L-C3a)',
+        'chapter 5',
+    ),
+    'event_meanings': (
+        'the meanings build (lane L-C7b)',
+        'the event and memory detail answers (lanes L-C7a, L-C3a, L-C3b)',
+        'chapter 5',
+    ),
+    'exclusion_audit': (
+        'the exclusion sweep (lane L-B2)',
+        'the coverage route of the rules (lane L-B1)',
+        'chapter 5',
+    ),
+    'exclusion_candidates': (
+        'the exclusion sweep and the body link (lanes L-B2, L-B5)',
+        'the review list and the person predicate of the library filter (lanes L-B2, L-B1)',
+        'chapter 5',
+    ),
+    'exclusion_rules': (
+        'the rules routes (lane L-B1)',
+        'the view and created-output clauses of the library filter (lane L-B1)',
+        'chapter 5',
+    ),
+    'featured_log': (
+        'the featured photos job (lane L-C3c)',
+        'the featured photos selection (lane L-C3c)',
+        'chapter 5',
+    ),
+    'identity_text_policies': (
+        'the policy routes (lane PT3a)',
+        'the read-side gate of text on an object (lane PT1)',
+        'chapter 5',
+    ),
+    'meaning_details': (
+        'the meanings build (lane L-C7b)',
+        'the meanings routes and the utility rule (lane L-C7a)',
+        'chapter 5',
+    ),
+    'memory_chapters': (
+        'the memory generator (lane L-C3a)',
+        'the memory detail route (lane L-C3a)',
+        'chapter 5',
+    ),
+    'memory_details': (
+        'the memory generator (lane L-C3a)',
+        'the memories routes (lane L-C3a)',
+        'chapter 5',
+    ),
+    'memory_member_details': (
+        'the memory generator (lane L-C3a)',
+        'the memory detail route and the entity fold (lanes L-C3a, B0b)',
+        'chapter 5',
+    ),
+    'memory_timelines': (
+        'the entity fold of memory_timeline_set claims (lane B0b)',
+        'the timeline route (lane L-C4a)',
+        'chapter 5',
+    ),
+    'music_tracks': (
+        'the music routes and the starter set (lane L-C4b)',
+        'the track picker and the renderer (lane L-C4b)',
+        'chapter 5',
+    ),
+    'photo_exclusions': (
+        'the photo fold of exclusion_forced and exclusion_released claims (lane B0b)',
+        'the person and class predicates of the library filter (lane L-B1)',
+        'chapter 5',
+    ),
+    'render_members': (
+        'the render job (lane L-C4b)',
+        'the render file route and the render sweep (lane L-C4b)',
+        'chapter 5',
+    ),
+    'renders': (
+        'the render job (lane L-C4b)',
+        'the render routes and the render sweep (lane L-C4b)',
+        'chapter 5',
+    ),
 }

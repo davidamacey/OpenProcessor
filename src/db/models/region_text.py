@@ -1,37 +1,24 @@
-"""Region text: reader runs, consensus groups and their members (research plate text plan 09h 5.2).
+"""Region text: reader runs (research plate text plan 09h 5.2).
 
-The tables hold codes, run bookkeeping and group membership only; the readable text lives in the
-region boxes of the record store (owner decision D-79). ``jurisdiction`` is the issuing jurisdiction of a
-consensus reading (D-81), nullable with its own confidence. Every table has a non-null
-``project_id``; groups and members repeat it in a composite key so a row cannot name a parent of
-another project. The policies are in revision ``0007_region_text``.
+The table holds codes and run bookkeeping only; a reading, and the vote over the frames of one
+vehicle, are ``box_texts`` rows (``src.db.models.boxes``). The run carries a non-null ``project_id``
+and repeats it in a unique key so a row cannot name a parent of another project. The policy is in
+revision ``0007_region_text``; revision ``0020_library_advanced`` dropped the group tables.
 """
 
 import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import (
-    Boolean,
-    ForeignKey,
-    ForeignKeyConstraint,
-    Index,
-    Integer,
-    UniqueConstraint,
-    text,
-)
+from sqlalchemy import ForeignKey, ForeignKeyConstraint, Index, Integer, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
-from sqlalchemy.types import REAL
 
 from src.db.base import Base
 from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
-RUN_TRIGGERS = ('region_pass', 'reread', 'consensus')
-CONSENSUS_BASES = ('near_dup', 'capture_window', 'human')
-CONSENSUS_METHODS = ('best_frame', 'position_vote', 'aligned_vote')
-CONSENSUS_TIERS = ('confident', 'partial', 'none')
+RUN_TRIGGERS = ('region_pass', 'reread', 'vote')
 
 
 def _project_fk() -> ForeignKey:
@@ -78,61 +65,3 @@ class RegionTextRun(Base):
     started_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     finished_at: Mapped[dt.datetime | None]
     created_by: Mapped[str]
-
-
-class RegionTextConsensusGroup(Base):
-    """One observation group: a burst of one vehicle read as one plate."""
-
-    __tablename__ = 'region_text_consensus_groups'
-    __table_args__ = (
-        UniqueConstraint('id', 'project_id', name='uq_region_text_consensus_groups_id_project_id'),
-        ForeignKeyConstraint(
-            ['run_id', 'project_id'],
-            ['region_text_runs.id', 'region_text_runs.project_id'],
-            ondelete='CASCADE',
-            name='fk_region_text_consensus_groups_run_project',
-        ),
-        check('basis', in_list('basis', CONSENSUS_BASES)),
-        check('method', in_list('method', CONSENSUS_METHODS)),
-        check('tier', in_list('tier', CONSENSUS_TIERS)),
-        check('n_frames', 'n_frames >= 1'),
-        check('n_agree', 'n_agree BETWEEN 0 AND n_frames'),
-        check('jurisdiction_conf', 'jurisdiction_conf BETWEEN 0 AND 1'),
-        Index('ix_region_text_consensus_groups_run', 'run_id', 'project_id'),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
-    run_id: Mapped[uuid.UUID]
-    basis: Mapped[str]
-    method: Mapped[str]
-    n_frames: Mapped[int] = mapped_column(Integer)
-    n_agree: Mapped[int] = mapped_column(Integer)
-    confidence: Mapped[float | None] = mapped_column(REAL)
-    tier: Mapped[str]
-    jurisdiction: Mapped[str | None]
-    jurisdiction_conf: Mapped[float | None] = mapped_column(REAL)
-    created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-
-
-class RegionTextConsensusMember(Base):
-    __tablename__ = 'region_text_consensus_members'
-    __table_args__ = (
-        # a box is in at most one current group
-        UniqueConstraint(
-            'project_id', 'item_id', 'box_id', name='uq_region_text_consensus_members_box'
-        ),
-        ForeignKeyConstraint(
-            ['group_id', 'project_id'],
-            ['region_text_consensus_groups.id', 'region_text_consensus_groups.project_id'],
-            ondelete='CASCADE',
-            name='fk_region_text_consensus_members_group_project',
-        ),
-    )
-
-    group_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
-    item_id: Mapped[str] = mapped_column(primary_key=True)
-    box_id: Mapped[str] = mapped_column(primary_key=True)
-    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
-    weight: Mapped[float] = mapped_column(REAL)
-    agrees: Mapped[bool] = mapped_column(Boolean)

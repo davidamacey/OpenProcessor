@@ -32,7 +32,7 @@ from src.db.models.storage_common import fk_index, project_column
 from src.db.types import NOW, UUIDV7, check, in_list
 
 
-ENTITY_KINDS = ('person', 'place', 'event', 'trip', 'album', 'keyword', 'memory')
+ENTITY_KINDS = ('person', 'place', 'event', 'trip', 'album', 'keyword', 'memory', 'meaning')
 EDGE_SUBJECT_KINDS = ('photo', 'face', 'item')
 ALBUM_SORTS = ('position', 'taken_asc', 'taken_desc')
 MEMBERSHIP_SOURCES = ('machine', 'human')
@@ -177,6 +177,14 @@ Index(
     MembershipState.subject_key,
     postgresql_where=text("subject_kind = 'photo'"),
 )
+# L-C7a: the best-scoring photos of one meaning, for search
+Index(
+    'ix_membership_state_weight',
+    MembershipState.entity_key,
+    MembershipState.weight.desc(),
+    MembershipState.subject_key,
+    postgresql_where=text("subject_kind = 'photo'"),
+)
 
 
 class FaceState(Base):
@@ -296,15 +304,22 @@ class PhotoDerivative(Base):
 
 class PhotoSignal(Base):
     __tablename__ = 'photo_signals'
-    __table_args__ = (fk_index('photo_signals', 'project_id'),)
+    __table_args__ = (
+        fk_index('photo_signals', 'project_id'),
+        # L-B3: the culling suggestions, photos below the blur limit
+        Index(
+            'ix_photo_signals_blur',
+            'project_id',
+            'sharpness',
+            postgresql_where=text('sharpness IS NOT NULL'),
+        ),
+    )
 
     photo_key: Mapped[int] = _photo_key()
     project_id: Mapped[uuid.UUID] = project_column()
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
     sharpness: Mapped[float | None] = mapped_column(REAL)
     exposure: Mapped[float | None] = mapped_column(REAL)
-    aesthetic: Mapped[float | None] = mapped_column(REAL)
-    utility_class: Mapped[str | None]
 
 
 class PhotoPlace(Base):

@@ -47,7 +47,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-_SIGNALS: Final = ('sharpness', 'exposure', 'aesthetic', 'utility_class')
+_SIGNALS: Final = ('sharpness', 'exposure')
 _PERSON_STATES: Final = frozenset({'assigned', 'confirmed'})
 _SERIAL_SUFFIX: Final = 4
 _FORWARD_SLASHES: Final = str.maketrans('\\', '/')

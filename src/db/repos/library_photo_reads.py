@@ -97,8 +97,7 @@ COLLECTIONS_SQL = text(
     'ORDER BY es.kind, es.path, es.name, e.entity_id'
 )
 SIGNALS_SQL = text(
-    'SELECT analyser_id, sharpness, exposure, aesthetic, utility_class '
-    'FROM photo_signals WHERE photo_key = :key'
+    'SELECT analyser_id, sharpness, exposure FROM photo_signals WHERE photo_key = :key'
 )
 TRACK_SQL = text(
     'SELECT t.track_id FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '

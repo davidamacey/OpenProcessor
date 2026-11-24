@@ -3,7 +3,16 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Integer, SmallInteger, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    SmallInteger,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
@@ -13,7 +22,8 @@ from src.db.types import NOW, check, in_list
 from src.domain.region_boxes import BOX_STATES
 
 
-READERS = ('ocr', 'vlm')
+READERS = ('ocr', 'vlm', 'vote')
+TEXT_TIERS = ('confident', 'partial', 'none')
 
 
 class RegionBox(Base):
@@ -51,12 +61,22 @@ class RegionBox(Base):
 
 
 class BoxText(Base):
-    """One reading per box and reader."""
+    """One reading per box and reader; a vote over the frames of one vehicle is one row per member
+    box with reader ``vote``.
+
+    ``ix_box_texts_vote`` serves the members of one vote."""
 
     __tablename__ = 'box_texts'
     __table_args__ = (
         fk_index('box_texts', 'project_id'),
+        Index(
+            'ix_box_texts_vote',
+            'project_id',
+            'vote_id',
+            postgresql_where=text('vote_id IS NOT NULL'),
+        ),
         check('reader', in_list('reader', READERS)),
+        check('tier', 'tier IS NULL OR ' + in_list('tier', TEXT_TIERS)),
     )
 
     box_key: Mapped[int] = mapped_column(
@@ -73,6 +93,11 @@ class BoxText(Base):
     conf_char_min: Mapped[float | None] = mapped_column(REAL)
     jurisdiction: Mapped[str | None]
     jurisdiction_conf: Mapped[float | None] = mapped_column(REAL)
+    tier: Mapped[str | None]
+    run_id: Mapped[uuid.UUID | None]
+    vote_id: Mapped[uuid.UUID | None]
+    n_frames: Mapped[int | None] = mapped_column(SmallInteger)
+    n_agree: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 class TextLine(Base):

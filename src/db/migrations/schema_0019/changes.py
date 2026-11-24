@@ -1,13 +1,13 @@
 """What revision 0019 changes in tables that exist: columns, closed lists, one primary key, the month view.
 
-The closed lists are read from the model constants, so the check and the model cannot differ; the
+The closed lists are read from the model constants, so the check and the model cannot differ (the
+analyser kinds and the erasure subjects are frozen here: later revisions widen the model's); the
 ``PREVIOUS_*`` lists are what the revision before it left, for the downgrade.
 """
 
 from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
-from src.db.models.analysis import ANALYSER_KINDS
 from src.db.models.embeddings import SPACE_TARGETS
 from src.db.models.ops import PURGE_KINDS
 from src.db.models.projects import PROJECT_KINDS
@@ -17,6 +17,12 @@ PREVIOUS_ANALYSER_KINDS = (
     'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
     'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
     'raw_label_clustering', 'import', 'renditions',
+)  # fmt: skip
+# the list 0019 itself sets; later revisions widen the model's, so it is not the model's
+ANALYSER_KINDS_0019 = (
+    'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
+    'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
+    'raw_label_clustering', 'import', 'renditions', 'face_grouping', 'geocoder',
 )  # fmt: skip
 PREVIOUS_PURGE_KINDS = ('faces', 'ocr')
 PREVIOUS_ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project')
@@ -55,7 +61,7 @@ _CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...
         'analysers',
         'kind',
         'kind',
-        ANALYSER_KINDS,
+        ANALYSER_KINDS_0019,
         PREVIOUS_ANALYSER_KINDS,
     ),
     ('privacy_purges', 'kind', 'kind', PURGE_KINDS, PREVIOUS_PURGE_KINDS),

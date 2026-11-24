@@ -33,6 +33,9 @@ CONFIG_KINDS = (
     'cluster_profile',
     'assist_loop_preset',
     'near_dup_profile',
+    'culling_profile',
+    'memories_profile',
+    'meaning_set',
 )
 # Documents of these kinds are deployment-wide; every other kind belongs to a project.
 DEPLOYMENT_CONFIG_KINDS = ('vlm_endpoint', 'serving_profile')
@@ -55,7 +58,7 @@ PROJECT_STATE_KEYS = (
     'region_dependency_health',
     'vlm_external_ack',
     'open_vocab_gate',
-    'region_text_consensus_marker',
+    'region_text_vote_marker',
 )
 
 
@@ -220,6 +223,7 @@ class ProjectSettings(Base):
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_by: Mapped[str]
+    library: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
 
 
 class ProjectKeymap(Base):

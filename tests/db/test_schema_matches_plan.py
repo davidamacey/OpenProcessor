@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import _library_advanced_plan as advanced
 import _library_plan as library
 import _near_dup_plan as near_dup
 import _region_text_plan as region_text
@@ -222,6 +223,16 @@ NAMED_CHECKS |= library.NAMED_CHECKS
 POLICIES |= library.POLICIES | library.POLICIES_0019F
 UNPROTECTED |= library.UNPROTECTED
 FOREIGN_KEYS |= library.FOREIGN_KEYS | library.FOREIGN_KEYS_0019F
+# 0020: chapter 5's tables (the two vote tables of 0007 are gone from _region_text_plan)
+TABLES |= advanced.TABLES
+UNIQUE_CONSTRAINTS |= advanced.UNIQUE_CONSTRAINTS
+PARTIAL_INDEXES |= advanced.PARTIAL_INDEXES
+PLAIN_INDEXES |= advanced.PLAIN_INDEXES
+NULLS_NOT_DISTINCT |= advanced.NULLS_NOT_DISTINCT
+NAMED_CHECKS |= advanced.NAMED_CHECKS
+POLICIES |= advanced.POLICIES
+UNPROTECTED |= advanced.UNPROTECTED
+FOREIGN_KEYS |= advanced.FOREIGN_KEYS
 # 0019g: the kept data sizes (ruling M16): one project-scoped counter table, four triggers on each counted table
 TABLES |= {'project_data_sizes'}
 FUNCTIONS |= {'project_data_sizes_apply', 'project_data_sizes_truncate'}

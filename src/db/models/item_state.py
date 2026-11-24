@@ -23,6 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
+from src.db.models.boxes import TEXT_TIERS
 from src.db.models.storage_common import RealArray, fk_index, project_column
 from src.db.types import check, in_list
 
@@ -239,6 +240,7 @@ class BoxStateRow(Base):
         UniqueConstraint('item_key', 'box_id', name='uq_box_state_item_box'),
         fk_index('box_state', 'project_id'),
         fk_index('box_state', 'box_key', partial=True),
+        check('text_tier', 'text_tier IS NULL OR ' + in_list('text_tier', TEXT_TIERS)),
         {'postgresql_with': AUTOVACUUM},
     )
 
@@ -267,6 +269,14 @@ class BoxStateRow(Base):
     text_fold: Mapped[str | None]
     ordinal: Mapped[int] = mapped_column(SmallInteger)
     detected_at: Mapped[dt.datetime | None]
+    text_frame: Mapped[str | None]
+    text_tier: Mapped[str | None]
+    text_reader: Mapped[str | None]
+    text_reader_version: Mapped[str | None]
+    text_conf_char_min: Mapped[float | None] = mapped_column(REAL)
+    text_frames: Mapped[int | None] = mapped_column(SmallInteger)
+    text_frames_agree: Mapped[int | None] = mapped_column(SmallInteger)
+    text_vote_id: Mapped[uuid.UUID | None]
 
 
 # X6, X26, X27, X33

@@ -16,12 +16,6 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from src.db.models.region_text import (
-    CONSENSUS_BASES,
-    CONSENSUS_METHODS,
-    CONSENSUS_TIERS,
-    RUN_TRIGGERS,
-)
 from src.db.types import in_list
 
 
@@ -30,6 +24,12 @@ down_revision = '0006_model_sharing_revision'
 branch_labels = None
 depends_on = None
 
+# The closed lists this revision wrote, frozen here: a later revision renames the trigger and drops the
+# vote tables, and this one must keep rendering the SQL it always did.
+RUN_TRIGGERS_0007 = ('region_pass', 'reread', 'consensus')
+CONSENSUS_BASES = ('near_dup', 'capture_window', 'human')
+CONSENSUS_METHODS = ('best_frame', 'position_vote', 'aligned_vote')
+CONSENSUS_TIERS = ('confident', 'partial', 'none')
 TABLES = ('region_text_runs', 'region_text_consensus_groups', 'region_text_consensus_members')
 _MARKER = 'region_text_consensus_marker'
 _KEYS_OLD = (
@@ -73,7 +73,7 @@ def _create_runs() -> None:
         sa.Column('finished_at', sa.DateTime(timezone=True), nullable=True),
         sa.Column('created_by', sa.Text(), nullable=False),
         sa.CheckConstraint(
-            in_list('trigger', RUN_TRIGGERS), name=op.f('ck_region_text_runs_trigger')
+            in_list('trigger', RUN_TRIGGERS_0007), name=op.f('ck_region_text_runs_trigger')
         ),
         sa.CheckConstraint(
             '(profile_config_id IS NULL) = (profile_revision IS NULL)',
