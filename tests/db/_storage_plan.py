@@ -332,6 +332,7 @@ COLUMNS_NOW = {
     **COLUMNS_0016B,
     **COLUMNS_0017A,
     **{t: (*c, *library.COLUMNS_0019F.get(t, ())) for t, c in library.COLUMNS.items()},
+    **library.COLUMNS_ERASED_ORIGINALS,
 }
 TABLES_NOW = (
     TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A | library.TABLES | library.TABLES_0019F
