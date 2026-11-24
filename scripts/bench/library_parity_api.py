@@ -3,8 +3,10 @@
 The harness compares files on disk (relative to ``--root``) with what the product serves. This module
 finds each file's media id itself: photos through the timeline buckets and the photo detail
 (``folder`` and ``file_name``), videos through the tracks list (``video_id``) and the video detail.
-A served file is matched to a local one by the end of its path (``folder/file_name``); a name that
-matches two local files, or none, stops the run with the names, never a guess.
+A photo is matched through its storage key (``source/<root name>/<relative path>``): the key's root
+name maps to a host folder (:class:`SourceHosts`), and the file is scored when that path lies under
+``--root``. A video detail serves only a file name, so a video is matched to a local file by the end
+of its path; a name that matches two local files, or none, stops the run with the names, never a guess.
 
 Served dump per relative path: ``{"read", "effective"}`` for a photo (``GET {L}/media/{id}/metadata``)
 and ``{"read": {"taken_utc"}, "track": [...]}`` for a video (``GET {L}/videos/{id}`` serves the UTC of
@@ -13,14 +15,19 @@ media time 0, ``GET {L}/tracks/{id}`` the points).
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
 from scripts.curation._project_worker_utils import curation_api_prefix
 from scripts.validation.ch4_live_api import LiveApi
+from src.config.storage import SOURCE_ROOT_NAME
+from src.domain.storage_keys import parse_key
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+
+SOURCE_KEY_ROOT: Final = 'source'
 
 PAGE: Final = 500
 MAX_PAGES: Final = 10_000
@@ -34,6 +41,48 @@ class ApiParityError(RuntimeError):
 
 class NotUnderRootError(ApiParityError):
     """A served file has no counterpart under --root (the library holds photos from other folders)."""
+
+
+class SourceHosts:
+    """The host folder of each ``source`` key root name: ``source_root`` is the host source root
+    (``OP_SOURCE_ROOT_HOST``, mounted in the stack as the source root), each alias a ``--source-alias``."""
+
+    def __init__(self, source_root: Path, aliases: Mapping[str, Path]) -> None:
+        self._hosts = {**aliases, SOURCE_ROOT_NAME: source_root}
+
+    @staticmethod
+    def parse_aliases(entries: Sequence[str]) -> dict[str, Path]:
+        out: dict[str, Path] = {}
+        for entry in entries:
+            name, sep, folder = entry.partition('=')
+            if not sep or not name or not folder:
+                raise ApiParityError(f'--source-alias {entry!r} must be NAME=DIR')
+            out[name] = Path(folder)
+        return out
+
+    def relative(self, folder_key: str, root: Path) -> str:
+        """The path of the file with key ``folder_key`` relative to ``root`` on the host.
+
+        Raises :class:`NotUnderRootError` for a name that is no ``source`` key or a file outside ``root``,
+        and :class:`ApiParityError` for an alias that has no host folder.
+        """
+        try:
+            parsed = parse_key(folder_key)
+        except ValueError as exc:
+            raise NotUnderRootError(f'{folder_key!r} is no storage key: {exc}') from exc
+        if parsed.root != SOURCE_KEY_ROOT or len(parsed.parts) < 2:
+            raise NotUnderRootError(f'{folder_key!r} is not a photo under a source root')
+        name, *rest = parsed.parts
+        if name not in self._hosts:
+            raise ApiParityError(
+                f'the library serves a photo under the source alias {name!r} that has no host folder: '
+                f'pass --source-alias {name}=DIR'
+            )
+        host = self._hosts[name].joinpath(*rest)
+        try:
+            return host.relative_to(root).as_posix()
+        except ValueError as exc:
+            raise NotUnderRootError(f'{host} is not under {root}') from exc
 
 
 def match_local(local: Iterable[str], folder: str, file_name: str) -> str:
@@ -64,15 +113,21 @@ def _pages(
 class ApiSource:
     """Build the served dump from the routes of the library ``project``."""
 
-    def __init__(self, api: LiveApi, project: str, local: Iterable[str]) -> None:
+    def __init__(
+        self, api: LiveApi, project: str, local: Iterable[str], hosts: SourceHosts, root: Path
+    ) -> None:
         self._api = api
+        self._hosts = hosts
+        self._root = root
         self._lib = f'{curation_api_prefix()}/projects/{project}/library'
         self._local = sorted(local)
         self.left_out = 0  # served files with no file under --root: not scored, counted
 
     @classmethod
-    def connect(cls, base: str, project: str, local: Iterable[str]) -> ApiSource:
-        return cls(LiveApi(base), project, local)
+    def connect(
+        cls, base: str, project: str, local: Iterable[str], hosts: SourceHosts, root: Path
+    ) -> ApiSource:
+        return cls(LiveApi(base), project, local, hosts, root)
 
     def _get(self, path: str) -> dict[str, Any]:
         answer: dict[str, Any] = self._api.get(path)
@@ -97,7 +152,7 @@ class ApiSource:
         for image_id in self.photo_ids():
             detail = self._get(f'{self._lib}/photos/{image_id}')
             try:
-                rel = match_local(self._local, detail['folder'], detail['file_name'])
+                rel = self._hosts.relative(f'{detail["folder"]}/{detail["file_name"]}', self._root)
             except NotUnderRootError:
                 self.left_out += 1
                 continue

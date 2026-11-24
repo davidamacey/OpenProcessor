@@ -12,7 +12,13 @@ from typing import Any
 import pytest
 
 from scripts.bench import library_metadata_parity as par
-from scripts.bench.library_parity_api import ApiParityError, ApiSource, match_local
+from scripts.bench.library_parity_api import (
+    ApiParityError,
+    ApiSource,
+    NotUnderRootError,
+    SourceHosts,
+    match_local,
+)
 
 
 REPO = Path(__file__).resolve().parents[2]
@@ -46,20 +52,24 @@ def _photo_api() -> FakeApi:
                 'photos': [{'image_id': 'b'}],
                 'next_cursor': None,
             },
-            f'{LIB}/photos/a': {'folder': 'd1', 'file_name': 'x.jpg'},
-            f'{LIB}/photos/b': {'folder': '', 'file_name': 'y.jpg'},
+            f'{LIB}/photos/a': {'folder': 'source/source_root/testset/d1', 'file_name': 'x.jpg'},
+            f'{LIB}/photos/b': {'folder': 'source/source_root/other', 'file_name': 'y.jpg'},
             f'{LIB}/media/a/metadata': meta,
             f'{LIB}/media/b/metadata': meta,
         }
     )
 
 
+HOSTS = SourceHosts(Path('/host/data'), {'archive': Path('/host/archive')})
+ROOT = Path('/host/data/testset')
+
+
 def test_photo_media_ids_are_found_through_the_timeline_and_matched_by_path() -> None:
     api = _photo_api()
-    source = ApiSource(api, 'lib', ['d1/x.jpg', 'y.jpg'])  # type: ignore[arg-type]
+    source = ApiSource(api, 'lib', [], HOSTS, Path('/host/data'))  # type: ignore[arg-type]
     served = source.photos()
-    assert sorted(served) == ['d1/x.jpg', 'y.jpg']
-    assert served['y.jpg']['read'] == {'camera_model': 'X'}
+    assert sorted(served) == ['other/y.jpg', 'testset/d1/x.jpg']
+    assert served['other/y.jpg']['read'] == {'camera_model': 'X'}
 
 
 def test_a_name_that_matches_two_files_or_none_stops_the_run() -> None:
@@ -91,7 +101,7 @@ def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page()
             },
         }
     )
-    served = ApiSource(api, 'lib', ['sub/clip.mp4']).videos()  # type: ignore[arg-type]
+    served = ApiSource(api, 'lib', ['sub/clip.mp4'], HOSTS, ROOT).videos()  # type: ignore[arg-type]
     assert served['sub/clip.mp4']['read'] == {'taken_utc': '2019-11-18T23:42:08Z'}
     assert [p['t_utc'] for p in served['sub/clip.mp4']['track']] == ['a', 'b']
 
@@ -124,15 +134,35 @@ def test_the_script_runs_with_isolated_python_from_any_directory(tmp_path: Path)
 
 
 def test_a_served_photo_outside_root_is_left_out_and_counted() -> None:
-    api = _photo_api()  # serves d1/x.jpg and y.jpg; only d1/x.jpg is under --root
-    source = ApiSource(api, 'lib', ['d1/x.jpg'])  # type: ignore[arg-type]
+    api = _photo_api()  # serves testset/d1/x.jpg and other/y.jpg; only the first is under --root
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
     served = source.photos()
     assert sorted(served) == ['d1/x.jpg']
     assert source.left_out == 1
     assert [p for p in api.asked if p.endswith('/media/b/metadata')] == []
 
 
-def test_a_name_that_matches_two_files_still_stops_the_run_when_photos_are_read() -> None:
-    source = ApiSource(_photo_api(), 'lib', ['d1/x.jpg', 'a/y.jpg', 'b/y.jpg'])  # type: ignore[arg-type]
-    with pytest.raises(ApiParityError, match='matches 2'):
-        source.photos()
+def test_a_key_of_a_named_alias_maps_through_the_alias_folder() -> None:
+    hosts = SourceHosts(Path('/host/data'), {'archive': Path('/host/archive')})
+    assert hosts.relative('source/archive/2019/a.jpg', Path('/host/archive')) == '2019/a.jpg'
+
+
+def test_an_alias_with_no_host_folder_stops_the_run_with_its_name() -> None:
+    with pytest.raises(ApiParityError, match=r"alias 'nightly'.*--source-alias"):
+        HOSTS.relative('source/nightly/a.jpg', ROOT)
+
+
+def test_a_key_outside_the_source_roots_is_left_out_not_matched() -> None:
+    with pytest.raises(NotUnderRootError):
+        HOSTS.relative('store/projects/1/originals/ab/' + 'c' * 64, ROOT)
+    with pytest.raises(NotUnderRootError):
+        HOSTS.relative('client-id-17/x.jpg', ROOT)
+
+
+def test_alias_arguments_parse_as_name_equals_folder() -> None:
+    assert SourceHosts.parse_aliases(['archive=/a', 'n=/b']) == {
+        'archive': Path('/a'),
+        'n': Path('/b'),
+    }
+    with pytest.raises(ApiParityError, match='NAME=DIR'):
+        SourceHosts.parse_aliases(['archive'])

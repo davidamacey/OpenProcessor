@@ -20,6 +20,8 @@ A run below its minimum sample prints the bars and then "INSUFFICIENT SAMPLE" an
 scores. Served values come from a ``--served`` JSON dump (``{relative path: {"read": {...},
 "effective": {...}, "track": [{"t_utc", "lat", "lon"}, ...]}}``) or from the API with ``--api-base``
 and ``--project`` (see :class:`~scripts.bench.library_parity_api.ApiSource`, which finds each file's media id itself).
+With ``--api-base`` the host folder behind the stack's source root is ``--source-root`` (default
+``$OP_SOURCE_ROOT_HOST``); a named alias root needs ``--source-alias NAME=DIR``.
 
 Precision: ExifTool's ``DateTimeOriginal`` has whole seconds and the product serves a sub-second part
 when the file has one, so capture times (local and UTC) are compared at whole seconds; coordinates
@@ -42,6 +44,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import shutil
 import subprocess  # nosec B404  fixed argv, no shell
@@ -58,7 +61,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTHONPATH on the path
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.bench.library_parity_api import ApiParityError, ApiSource
+from scripts.bench.library_parity_api import ApiParityError, ApiSource, SourceHosts
 from scripts.validation.ch4_live_api import ApiError
 
 
@@ -110,8 +113,6 @@ def run_exiftool(args: list[str], *, env_tz_utc: bool = False) -> str:
     """Run ``exiftool`` with a fixed argv and a bounded wait; raise :class:`ParityError` on failure."""
     env = None
     if env_tz_utc:
-        import os
-
         env = {**os.environ, 'TZ': 'UTC'}
     try:
         proc = subprocess.run(  # nosec B603 B607  fixed argv, no shell
@@ -430,7 +431,12 @@ def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[st
     if args.api_base and args.project:
         root = args.root.resolve()
         local = [p.relative_to(root).as_posix() for p in list_files(root, videos)]
-        source = ApiSource.connect(args.api_base, args.project, local)
+        if not args.source_root:
+            raise ParityError(
+                'give --source-root (or set OP_SOURCE_ROOT_HOST): the host folder of the stack'
+            )
+        hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
+        source = ApiSource.connect(args.api_base, args.project, local, hosts, root)
         served = source.videos() if videos else source.photos()
         print(
             f'served files under --root: {len(served)}; left out (outside --root): {source.left_out}'
@@ -480,6 +486,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--served', type=Path)
     p.add_argument('--api-base')
     p.add_argument('--project')
+    p.add_argument(
+        '--source-root',
+        type=Path,
+        default=Path(os.environ['OP_SOURCE_ROOT_HOST'])
+        if os.environ.get('OP_SOURCE_ROOT_HOST')
+        else None,
+        help='with --api-base: the host folder the stack mounts as its source root (default $OP_SOURCE_ROOT_HOST)',
+    )
+    p.add_argument(
+        '--source-alias',
+        action='append',
+        default=[],
+        metavar='NAME=DIR',
+        help='with --api-base: the host folder of a named source root alias (repeatable)',
+    )
     p.add_argument('--cases', type=Path, help='geotag: JSON [{"file", "gpx", "geosync_s"?}]')
     p.add_argument('--before', type=Path)
     p.add_argument('--after', type=Path)

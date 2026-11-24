@@ -1,0 +1,2 @@
+# Lane FX-HARN3 (chapter 4 gate fixes): a test of the harness's old matching rule.
+tests/scripts/test_library_parity_api.py::test_a_name_that_matches_two_files_still_stops_the_run_when_photos_are_read	gone: a photo is matched through its storage key (SourceHosts.relative), not by the end of its path, so two files can no longer match one photo; the same refusal for videos is test_a_name_that_matches_two_files_or_none_stops_the_run
