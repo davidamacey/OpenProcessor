@@ -398,6 +398,7 @@ services:
       # writable-checkout mount for hot-reload editing.
     environment:
       - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       - OP_STORAGE_URL=file:///data/store
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -1051,6 +1052,7 @@ services:
         required: false
     environment:
       - OP_STORAGE_URL=file:///data/store
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1437,6 +1439,7 @@ services:
       # with a writable-checkout mount.
     environment:
       - OP_STORAGE_URL=file:///data/store
+      - OP_IDENTITY_TEXT_MAX_MODE=${OP_IDENTITY_TEXT_MAX_MODE:-}
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
       # Control plane (Postgres + Valkey): host and names default to the in-network services;
