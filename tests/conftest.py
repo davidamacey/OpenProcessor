@@ -114,17 +114,17 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The lifespan finds the built-in ``core`` library already made (it makes it in the database,
-    which the Docker-free suite has none of). A ``db`` test runs the real step; a test about the
-    step in the lifespan replaces this name again with its own."""
+    """The API finds the built-in ``core`` library complete (``db-migrate`` makes it in the
+    database, which the Docker-free suite has none of). A ``db`` test runs the real code; a test
+    about the check in the lifespan or in ``/ready`` replaces this name again with its own."""
     if request.node.get_closest_marker('db') is not None:
         return
     from src.services import core_library
 
-    async def ready() -> None:
+    async def complete() -> None:
         return None
 
-    monkeypatch.setattr(core_library, 'ensure_core_library', ready)
+    monkeypatch.setattr(core_library, 'core_library_problem', complete)
 
 
 @pytest.fixture(autouse=True)

@@ -137,7 +137,7 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
-The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the API start until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. Curation and the gallery always use PE.
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the start (`db-migrate` stops and the stack does not come up) until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. Curation and the gallery always use PE.
 
 Consent variables for unattended runs:
 
@@ -183,7 +183,7 @@ Since 0.7.0 the stack has a control plane. Every service requires PostgreSQL and
 | `postgres` | PostgreSQL 18: projects, classes, configs, jobs, events, spaces, partitions, and the record of the photos, items, vectors and text. Internal only (no published port) |
 | `valkey` | The Celery broker and event wake-ups. Internal only, password required |
 | `volumes-init` | One-shot: creates the folders in the state and store volumes before any service mounts them (a fresh install's parallel first mounts raced on the copy into an empty volume); every service that mounts either volume waits for it |
-| `db-migrate` | One-shot: applies the Alembic revisions; the API and the workers wait for it and exit at another schema revision |
+| `db-migrate` | One-shot: applies the Alembic revisions, then makes the built-in `core` library and its vector tables; the API and the workers wait for it and exit at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Celery workers and the beat scheduler (one beat replica) |
 | `cluster-worker` and the stream and auto-label workers | profile `curation` |
 | `flower` | Celery monitor on port 4613 (profile `monitoring`, bound to `OP_BIND_ADDRESS`) |

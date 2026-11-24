@@ -30,6 +30,7 @@ from src.config.faces import faces_enabled
 from src.core import disk_space
 from src.core.metrics import render_metrics
 from src.db.schema_check import ProbeFailed
+from src.services import core_library
 from src.services.core_encoder import core_encoder
 from src.services.face_privacy import FaceDataCounts, stored_face_counts, stored_summary
 from src.services.models.model_readiness import (
@@ -88,6 +89,21 @@ async def _probe_dependency(name: str) -> tuple[bool, str]:
         return 'ok'
 
     return await _bounded_probe(name, check)
+
+
+async def _probe_core_library() -> tuple[bool, str]:
+    """The built-in ``core`` library exists and follows ``OP_CORE_ENCODER`` (read only: the
+    ``db-migrate`` step makes it). Not ready names what is missing; ``/live`` is unaffected."""
+
+    async def check() -> str:
+        problem = await asyncio.wait_for(
+            core_library.core_library_problem(), timeout=_READY_PROBE_TIMEOUT_S
+        )
+        if problem is not None:
+            raise ProbeFailed(problem)
+        return 'ok'
+
+    return await _bounded_probe('core_library', check)
 
 
 async def _probe_triton() -> tuple[bool, str]:
@@ -239,6 +255,10 @@ async def _readiness_payload() -> tuple[int, dict[str, Any]]:
         'triton': {'ok': triton_ok, 'detail': triton_detail, 'url': settings.triton_url},
     }
     all_ok = database_ok and queue_ok and triton_ok
+    if database_ok:
+        core_ok, core_detail = await _probe_core_library()
+        services['core_library'] = {'ok': core_ok, 'detail': core_detail}
+        all_ok = all_ok and core_ok
     if triton_ok:
         # Without a reachable Triton the models cannot be judged; the triton
         # entry already fails the probe.

@@ -6,17 +6,25 @@ reserved project: created here at start, never listed, never deleted, never crea
 Its frame, item and box spaces follow ``OP_CORE_ENCODER`` (``core_encoder()``), not the curation
 PE defaults.
 
-A server process starts by calling :func:`ensure_core_library`. Thirty of them start together:
-the slug claim of the create transaction decides who creates the row (the loser reads the
-winner's), and one advisory lock serialises the space check and the vector-table check.
+:func:`ensure_core_library` runs in the ``db-migrate`` one-shot, before any server starts: that is
+the one service that holds the ``op_vector`` secret the space tables are created with (least
+privilege: the API holds ``op_app`` only). Two runners that start together are safe: the slug claim of
+the create transaction decides who creates the row (the loser reads the winner's), and one advisory
+lock serialises the space check and the vector-table check.
+
+A server process only looks: :func:`core_library_problem` reads as ``op_app``, never creates or
+changes, and names what is missing, so the API serves it on ``/ready`` (503) while ``/live`` stays 200.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sqlalchemy import text
+
 from src.config.projects import CORE_SLUG
 from src.core.logging import get_logger
+from src.db import vector_ddl
 from src.db.repos import (
     core_library as core_repo,
     embedding_spaces as spaces_repo,
@@ -218,3 +226,61 @@ async def ensure_core_library() -> ProjectRecord:
         # tables also repair a crash between the row commit and their creation
         await create_space_tables(record.lock_key, live)
     return record
+
+
+def _unaligned_message(encoder: CoreEncoder, target: Target, found: str | None, wanted: str) -> str:
+    return (
+        f"the library '{CORE_SLUG}' has {found or 'no primary space'} as its {target.value} space, "
+        f'not {wanted}, which OP_CORE_ENCODER={encoder.key} needs: the db-migrate step aligns it '
+        'at every start (./openprocessor start)'
+    )
+
+
+async def _vector_table_missing(session: AsyncSession, row: repo.ProjectRow) -> str | None:
+    """The qualified name of the first live space of ``row`` that has no vector table."""
+    for space in await spaces_repo.list_spaces(session, row.id, live_only=True):
+        table = vector_ddl.qualified_of(row.lock_key, space)
+        found = await session.execute(
+            text('SELECT to_regclass(:name) IS NOT NULL'), {'name': table}
+        )
+        if not found.scalar_one():
+            return table
+    return None
+
+
+async def core_library_problem() -> str | None:
+    """Why ``core`` cannot serve yet, or ``None`` when it is made and follows ``OP_CORE_ENCODER``.
+
+    Read only, as the application role: it creates nothing (the ``db-migrate`` step does), so it
+    never opens the vector role. The answer names the missing part and the step that makes it.
+    """
+    encoder = core_encoder()
+    async with (
+        async_session_factory()() as session,
+        deployment_tx(session, 'check the core library'),
+    ):
+        row = await repo.get_by_slug(session, CORE_SLUG)
+        if row is None:
+            return (
+                f"the library '{CORE_SLUG}' does not exist yet: the db-migrate step creates it "
+                'at every start (./openprocessor start)'
+            )
+        if not row.reserved:
+            return (
+                f"the project '{CORE_SLUG}' was made by a person and is not the built-in library: "
+                'delete or rename it (export what you need first) and restart'
+            )
+        uses = {'frame': encoder.frame, 'crop': encoder.crop}
+        for target, name in _TARGET_USE.items():
+            primary = await spaces_repo.get_primary_space(session, row.id, target)
+            if primary is None or primary.space_key != uses[name].space:
+                return _unaligned_message(
+                    encoder, target, primary.space_key if primary else None, uses[name].space
+                )
+        table = await _vector_table_missing(session, row)
+        if table is not None:
+            return (
+                f"the library '{CORE_SLUG}' has no vector table {table}: the db-migrate step "
+                'creates it at every start (./openprocessor start)'
+            )
+    return None

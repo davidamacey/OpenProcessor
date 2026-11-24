@@ -87,6 +87,17 @@ x-process-env: &process-env
   OP_JOB_FENCE_MARGIN_S: '10'
   OP_REAPER_INTERVAL_S: '10'
 
+# The mounts of a process that runs the api image with the app role and the queue secret only.
+# A service that needs another secret writes its own list (a YAML list cannot extend an anchor).
+x-api-volumes: &api-volumes
+  - ../../src:/app/src:ro
+  - ../../scripts:/app/scripts:ro
+  - ../../VERSION:/app/VERSION:ro
+  - ./region_profile.json:/region_profile.json:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+  - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+
 services:
   # Docker creates a missing bind-mount source as root:root, which the
   # non-root app user (uid 1000) then cannot write to (PermissionError on
@@ -104,7 +115,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey /verify-data/secrets/vlm
         for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
@@ -271,7 +282,7 @@ services:
       dockerfile: Dockerfile
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
     # NOTE: no `env_file: ./.env` — the harness is hermetic on purpose.
-    volumes: &api-volumes
+    volumes:
       - ../../src:/app/src:ro
       - ../../scripts:/app/scripts:ro
       - ../../VERSION:/app/VERSION:ro
@@ -283,6 +294,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment:
       <<: *process-env
       # Only the API sets this: it sizes the API pool (src/config/api_pools.py). The workers and
@@ -375,6 +387,7 @@ services:
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/vector_password:/run/secrets/op_pg/vector_password:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment:
       <<: *process-env
       OP_DB_VECTOR_PASSWORD_FILE: /run/secrets/op_pg/vector_password
@@ -415,8 +428,18 @@ services:
 
   periodic-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
-    environment: *process-env
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+    environment:
+      <<: *process-env
+      OP_DB_OWNER_PASSWORD_FILE: /run/secrets/op_pg/owner_password
     command: celery -A src.tasks.app worker -Q periodic -c 1 -l INFO --hostname periodic@%h -E
     healthcheck:
       # The image's default HEALTHCHECK probes the API port; a worker probes its own pool.
@@ -456,7 +479,15 @@ services:
   # same indexes, registry and rows.
   assist-loop-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment: *process-env
     command: celery -A src.tasks.app worker -Q assist_loop -c 1 --hostname assist_loop@%h -E
     depends_on: *worker-deps
@@ -597,7 +628,13 @@ services:
 
   autolabel-worker:
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *fake-volumes
+    volumes:
+      - ./fake_consumers.py:/opt/fake_consumers/fake_consumers.py:ro
+      - ../../src:/app/src:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment: *fake-env
     command: celery -A fake_consumers:app worker -Q autolabel --pool=prefork --concurrency=1 --hostname autolabel@%h -E
     depends_on: *worker-deps
@@ -635,7 +672,15 @@ services:
   detection-worker:
     profiles: ["region-worker"]
     image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    volumes: *api-volumes
+    volumes:
+      - ../../src:/app/src:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../VERSION:/app/VERSION:ro
+      - ./region_profile.json:/region_profile.json:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/secrets/vlm:/run/secrets/op_vlm:ro
     environment:
       <<: *process-env
       OP_EVENT_API_URL: http://api:8000

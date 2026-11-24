@@ -51,6 +51,14 @@ def _sync_step(world: World, name: str, result: Any = None):
     return _run
 
 
+async def _api_never_creates_core(*_a: Any, **_k: Any) -> None:
+    raise AssertionError('the API lifespan must not create the core library (db-migrate does)')
+
+
+def _api_never_opens_the_vector_role(*_a: Any, **_k: Any) -> None:
+    raise AssertionError('the API holds op_app only: it must never open the op_vector pool')
+
+
 async def _forever() -> None:
     await asyncio.sleep(3600)
 
@@ -130,7 +138,13 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:  # type: ignore[misc]
             _async_step(w, 'config_store_shutdown'),
         ),
         ('src.app.lifespan', 'AsyncTritonPool', FakePool),
-        ('src.services.core_library', 'ensure_core_library', _async_step(w, 'core_library')),
+        ('src.services.core_library', 'core_library_problem', _async_step(w, 'core_library')),
+        ('src.services.core_library', 'ensure_core_library', _api_never_creates_core),
+        (
+            'src.services.embedding_spaces.ddl',
+            'new_vector_async_engine',
+            _api_never_opens_the_vector_role,
+        ),
         ('src.app.lifespan', 'TritonClientFactory', FakeTritonFactory),
         ('src.app.lifespan', 'shutdown_cpu_executor', _sync_step(w, 'cpu_executor_shutdown')),
     ]
@@ -210,6 +224,29 @@ def test_startup_then_shutdown_run_every_step_in_order(world: World) -> None:
     assert AppResources.event_bus_started is False
     assert AppResources.async_triton_pool is None
     assert AppResources.shared_executor is None
+
+
+def test_an_incomplete_core_library_is_logged_and_does_not_stop_the_start(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``/ready`` serves the reason (503) while ``/live`` stays 200: a restart loop would not make
+    the library, and the API has no secret that could."""
+    reason = "the library 'core' does not exist yet"
+
+    async def missing() -> str:
+        world.step('core_library')
+        return reason
+
+    monkeypatch.setattr(
+        importlib.import_module('src.services.core_library'), 'core_library_problem', missing
+    )
+    logged: list[tuple[str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        lifespan_module.logger, 'error', lambda event, **kw: logged.append((event, kw))
+    )
+    _run_lifespan()
+    assert _normalized(world.events)[: len(EXPECTED_STARTUP)] == EXPECTED_STARTUP
+    assert ('core_library_not_ready', {'reason': reason}) in logged
 
 
 def test_a_failing_event_listener_start_is_skipped_and_its_stop_is_not_attempted(
