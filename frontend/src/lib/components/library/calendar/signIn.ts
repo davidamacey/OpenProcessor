@@ -1,6 +1,6 @@
 /**
  * The return from Google's sign-in. Google sends the browser to the root page with `code` and
- * `state`; the server made the state as `<library slug>.<random>`, so the library comes from the
+ * `state` (or `error` and `state` when the person cancelled); the server made the state as `<library slug>.<random>`, so the library comes from the
  * state itself and nothing is kept between leaving and coming back. The whole address is posted
  * to the library that the state names, and the person lands on its Calendars page.
  */
@@ -15,10 +15,13 @@ export interface SignInReturn {
   redirectedUrl: string;
 }
 
-/** The sign-in return an address carries, or null for any other visit to the root page. */
+/** The sign-in return an address carries, or null for any other visit to the root page. Google
+ *  sends `code` and `state`, or `error` (a cancel is `access_denied`) and `state`; the server
+ *  words the refusal of a cancel. */
 export function signInReturnOf(url: URL): SignInReturn | null {
   const state = url.searchParams.get('state');
-  if (!url.searchParams.get('code') || !state) return null;
+  const answered = url.searchParams.get('code') || url.searchParams.get('error');
+  if (!answered || !state) return null;
   const slug = state.slice(0, Math.max(state.indexOf('.'), 0));
   return slug ? { slug, redirectedUrl: url.href } : null;
 }

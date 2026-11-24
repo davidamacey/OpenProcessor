@@ -81,14 +81,36 @@ describe('/ and the legacy bare paths', () => {
     ]);
   });
 
-  it('a return naming a project that is not a library is an ordinary visit to /', async () => {
-    const fetchMock = vi.fn();
-    vi.stubGlobal('fetch', fetchMock);
-    const r = await outcome(() =>
-      call(rootLoad, { url: new URL('http://x/?state=alpha.Zr9k&code=1') }),
+  it.each([
+    ['a code', 'state=alpha.Zr9k&code=1'],
+    ['a cancel', 'error=access_denied&state=alpha.Zr9k'],
+    ['an unknown library', 'state=nowhere.Zr9k&code=1'],
+  ])(
+    'a return that no library can finish (%s) goes to the dashboard without the sign-in query',
+    async (_why, query) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const r = await outcome(() =>
+        call(rootLoad, { url: new URL(`http://x/?${query}`) }),
+      );
+      expect(r).toEqual({ location: '/p/default/dashboard', status: 307 });
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a cancel at Google finishes in the library the state names and opens its calendars', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string) =>
+        new Response(
+          '{"detail":{"error":"oauth_cancelled","message":"Cancelled; nothing was connected"}}',
+          { status: 400, headers: { 'content-type': 'application/json' } },
+        ),
     );
-    expect(r.location).toBe('/p/default/dashboard?state=alpha.Zr9k&code=1');
-    expect(fetchMock).not.toHaveBeenCalled();
+    vi.stubGlobal('fetch', fetchMock);
+    const address = 'http://x/?error=access_denied&state=holiday.Zr9k';
+    const r = await outcome(() => call(rootLoad, { url: new URL(address) }));
+    expect(r).toEqual({ location: '/p/holiday/library/calendars', status: 307 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('a bare section path keeps its sub-path and query', async () => {
