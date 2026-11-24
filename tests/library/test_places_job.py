@@ -38,6 +38,26 @@ TOWNS = (
 )
 
 
+ANTARCTICA = 6697173
+SPAIN = 2510769
+RING = '(({x0},{y0}),({x1},{y0}),({x1},{y1}),({x0},{y1}))'
+
+
+def _ring(lon0: float, lon1: float, lat0: float, lat1: float) -> str:
+    return RING.format(x0=lon0, x1=lon1, y0=lat0, y1=lat1)
+
+
+SHAPES = (
+    # country id, code, part, ring (0 outer, 1 hole), outline
+    # Antarctica: a block with a lake in it and an island in the lake, far from every town
+    (ANTARCTICA, 'AQ', 0, 0, _ring(100, 120, -80, -60)),
+    (ANTARCTICA, 'AQ', 0, 1, _ring(105, 110, -75, -65)),
+    (ANTARCTICA, 'AQ', 1, 0, _ring(106, 108, -72, -70)),
+    # a wrong country over Lisbon: the town 3 km away must still name the photo
+    (SPAIN, 'ES', 0, 0, _ring(-10, -8, 38, 40)),
+)
+
+
 @pytest.fixture
 def w(pg, bound_async_engine) -> PeopleWorld:
     world = new_people_world(pg)
@@ -48,6 +68,13 @@ def w(pg, bound_async_engine) -> PeopleWorld:
             'admin1_name, admin2_name, lat, lon, population, dataset_version) '
             'VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 1000, %s)',
             gid, name, name, cc, a1, a1n, a2n, lat, lon, VERSION,
+        )  # fmt: skip
+    world.sql('DELETE FROM geo_country_shapes')
+    for country, code, part, ring, outline in SHAPES:
+        world.sql(
+            'INSERT INTO geo_country_shapes (country_geonames_id, country_code, part, ring, '
+            'outline, dataset_version) VALUES (%s, %s, %s, %s, %s::polygon, %s)',
+            country, code, part, ring, outline, VERSION,
         )  # fmt: skip
     return world
 
@@ -131,6 +158,45 @@ def test_a_position_far_from_every_town_has_no_place(w: PeopleWorld) -> None:
     assert (_place(w, sea), _ledger(w, sea)) == (None, 'done')
 
 
+def test_a_position_far_from_every_town_is_named_by_its_country_and_no_town(
+    w: PeopleWorld,
+) -> None:
+    ice = _located(w, 1, -62.0, 115.0)
+    assert _run_batch(w, [ice], 'store') == {'placed': 1, 'cleared': 0}
+    assert _place(w, ice) == (None, 'AQ', None, None, None)
+    assert _ledger(w, ice) == 'done'
+
+
+def test_a_lake_in_a_country_is_not_the_country_and_an_island_in_the_lake_is(
+    w: PeopleWorld,
+) -> None:
+    lake, island = _located(w, 1, -67.0, 107.0), _located(w, 2, -71.0, 107.0)
+    assert _run_batch(w, [lake, island], 'store') == {'placed': 1, 'cleared': 0}
+    assert (_place(w, lake), _place(w, island)) == (None, (None, 'AQ', None, None, None))
+
+
+def test_a_town_within_reach_wins_over_the_country_shape_it_lies_in(w: PeopleWorld) -> None:
+    key = _located(w, 1, 38.7, -9.1)
+    _run_batch(w, [key], 'store')
+    assert _place(w, key) == (1, 'PT', '14', 'Lisboa', 'Lisboa')
+
+
+def test_a_country_shape_is_kept_under_store_coarse_and_dropped_under_drop(
+    w: PeopleWorld,
+) -> None:
+    ice = _located(w, 1, -62.0, 115.0)
+    _run_batch(w, [ice], 'store_coarse')
+    assert _place(w, ice) == (None, 'AQ', None, None, None)
+    assert _run_batch(w, [ice], 'drop') == {'placed': 0, 'cleared': 1}
+    assert _place(w, ice) is None
+
+
+def test_the_data_set_is_the_towns_and_the_outlines_of_one_version(w: PeopleWorld) -> None:
+    assert w.run(lambda s: repo.dataset_version(s)) == VERSION
+    w.sql('DELETE FROM geo_country_shapes')
+    assert w.run(lambda s: repo.dataset_version(s)) is None
+
+
 def test_store_coarse_keeps_the_admin_levels_and_no_town(w: PeopleWorld) -> None:
     key = _located(w, 1, 38.7, -9.1)
     _run_batch(w, [key], 'store_coarse')
@@ -196,13 +262,44 @@ def test_a_filter_narrows_the_counts_and_a_wrong_parent_is_refused(w: PeopleWorl
         _list(w, level='admin1', parent='admin1:PT.14')
 
 
-def _data_set(directory: Path, rows: list[str]) -> None:
+_SPAIN_GEOJSON = json.dumps(
+    {
+        'type': 'MultiPolygon',
+        'coordinates': [
+            [
+                [[-9, 36], [-3, 36], [-3, 43], [-9, 43], [-9, 36]],
+                [[-7, 38], [-5, 38], [-5, 40], [-7, 40], [-7, 38]],
+            ],
+            [[[-18, 27], [-16, 27], [-16, 29], [-18, 29], [-18, 27]]],
+        ],
+    },
+    separators=(',', ':'),
+)
+SHAPE_LINES = ('geoNameId\tgeoJSON', f'{SPAIN}\t{_SPAIN_GEOJSON}')
+
+
+def _country_info(*pairs: tuple[str, int]) -> str:
+    """``countryInfo.txt``: ISO code in column 0, the country's geonameid in column 16."""
+    rows = []
+    for iso, gid in pairs:
+        columns = [''] * 19
+        columns[0], columns[4], columns[16] = iso, f'Country {iso}', str(gid)
+        rows.append('\t'.join(columns))
+    return '# comment\n#ISO\tISO3\n' + '\n'.join(rows) + '\n'
+
+
+def _data_set(directory: Path, rows: list[str], shapes: tuple[str, ...] = SHAPE_LINES) -> None:
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as archive:
         archive.writestr('cities500.txt', '\n'.join(rows) + '\n')
     (directory / 'cities500.zip').write_bytes(buffer.getvalue())
     (directory / 'admin1CodesASCII.txt').write_text('ES.07\tMadrid\tMadrid\t3117732\n', 'utf-8')
     (directory / 'admin2Codes.txt').write_text('ES.07.M\tMadrid\tMadrid\t6355233\n', 'utf-8')
+    (directory / 'countryInfo.txt').write_text(_country_info(('ES', SPAIN)), 'utf-8')
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        archive.writestr('shapes_all_low.txt', '\n'.join(shapes) + '\n')
+    (directory / 'shapes_all_low.zip').write_bytes(buffer.getvalue())
     (directory / 'manifest.json').write_text(json.dumps({'dataset_version': 'test-2'}), 'utf-8')
 
 
@@ -220,11 +317,34 @@ def test_the_loader_replaces_the_data_set_and_reopens_done_work(
     _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')])
     done = asyncio.run(places_load.load(tmp_path))
     assert (done['version'], done['loaded'], done['removed']) == ('test-2', 1, len(TOWNS))
+    assert done['rings'] == 3
     assert int(done['opened']) >= 1
+    assert w.sql(
+        'SELECT country_geonames_id, country_code, part, ring, dataset_version '
+        'FROM geo_country_shapes ORDER BY part, ring'
+    ) == [
+        (SPAIN, 'ES', 0, 0, 'test-2'),
+        (SPAIN, 'ES', 0, 1, 'test-2'),
+        (SPAIN, 'ES', 1, 0, 'test-2'),
+    ]
+    assert w.sql(
+        'SELECT outline @> point(-8, 37), outline @> point(-6, 39) FROM geo_country_shapes '
+        'WHERE part = 0 AND ring = 0'
+    ) == [(True, True)]
     assert w.sql('SELECT geonames_id, admin1_name, admin2_name FROM geo_places') == [
         (10, 'Madrid', 'Madrid')
     ]
     assert _ledger(w, key) == 'pending'
+
+
+def test_a_malformed_shape_file_is_refused_before_anything_is_written(
+    w: PeopleWorld, tmp_path: Path
+) -> None:
+    _data_set(tmp_path, [_city(10, 'Madrid', '40.4165', '-3.7026')], ('geoNameId\tgeoJSON', '1\tx'))
+    with pytest.raises(places_load.PlaceDataError, match='shapes_all_low'):
+        asyncio.run(places_load.load(tmp_path))
+    assert w.sql('SELECT count(*) FROM geo_places') == [(len(TOWNS),)]
+    assert w.sql('SELECT count(*) FROM geo_country_shapes') == [(len(SHAPES),)]
 
 
 def test_a_malformed_data_file_is_refused_before_anything_is_written(
@@ -241,6 +361,6 @@ def test_the_bench_lookup_names_the_country_the_job_would(w: PeopleWorld) -> Non
 
     from scripts.bench import library_eval_places as bench
 
-    labels = [(38.7, -9.1, 'PT'), (48.9, 2.4, 'FR'), (30.0, -40.0, 'PT')]
+    labels = [(38.7, -9.1, 'PT'), (48.9, 2.4, 'FR'), (30.0, -40.0, 'PT'), (-62.0, 115.0, 'AQ')]
     with psycopg.connect(w.pg.conninfo('super'), autocommit=True) as conn:
-        assert bench.lookup(conn, labels) == ['PT', 'FR', None]
+        assert bench.lookup(conn, labels) == ['PT', 'FR', None, 'AQ']

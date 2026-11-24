@@ -182,13 +182,14 @@ async def face_grouping_analyser(session: AsyncSession) -> int:
 
 
 GEOCODER = 'geonames_nearest'
-GEOCODER_VERSION = '1'
+GEOCODER_VERSION = '2'
 
 
 async def geocoder_analyser(session: AsyncSession, dataset_version: str | None = None) -> int:
     """The analyser of the place job (the ``geocoder`` ledger row, ``photo_places.analyser_id``).
 
-    The algorithm (the nearest town of the GeoNames data set within a bound) is the version; the
+    The algorithm (the nearest town of the GeoNames data set within a bound; version 2: else the
+    country outline the position lies in) is the version; the
     data set version is the parameter, so a re-loaded data set is a new row and its work list is the
     usual "analyser is not the current one". ``None`` names the row of a photo whose place has not
     been computed yet (the row the position writer leaves pending)."""

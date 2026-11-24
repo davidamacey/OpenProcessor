@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from typing import Any, cast
 
@@ -269,6 +270,98 @@ def test_drop_a_missing_or_distant_town_leaves_no_row() -> None:
     assert jobs.place_row(7, 9, None, 'store') is None
     far = repo.NearestPlace(1, 'x', 'PT', None, None, jobs.MAX_KM + 1)
     assert jobs.place_row(7, 9, far, 'store') is None
+
+
+@pytest.mark.parametrize('policy', ['store', 'store_coarse'])
+@pytest.mark.parametrize('found_town', [None, repo.NearestPlace(1, 'x', 'PT', '14', 'y', 101.0)])
+def test_a_position_with_no_town_in_reach_takes_the_country_of_its_outline_and_no_town(
+    policy: str, found_town: repo.NearestPlace | None
+) -> None:
+    row = jobs.place_row(7, 9, found_town, policy, country='AQ')
+    assert row == {
+        'photo_key': 7,
+        'analyser_id': 9,
+        'geonames_id': None,
+        'country_code': 'AQ',
+        'admin1': None,
+        'admin2': None,
+        'locality': None,
+    }
+
+
+def test_the_town_in_reach_names_the_photo_even_when_an_outline_is_given() -> None:
+    row = jobs.place_row(7, 9, _FOUND, 'store', country='ES')
+    assert row is not None
+    assert (row['country_code'], row['locality']) == ('PT', 'Lisboa')
+
+
+def test_drop_keeps_no_country_either() -> None:
+    assert jobs.place_row(7, 9, None, 'drop', country='AQ') is None
+
+
+def _ring(*points: tuple[float, float]) -> list[list[float]]:
+    return [[x, y] for x, y in points]
+
+
+_SQUARE = _ring((0, 0), (4, 0), (4, 4), (0, 4), (0, 0))
+_HOLE = _ring((1, 1), (2, 1), (2, 2), (1, 2), (1, 1))
+
+
+def _shape_line(gid: int, geometry: dict[str, Any]) -> str:
+    return f'{gid}\t{json.dumps(geometry)}'
+
+
+def test_a_country_info_line_maps_the_geoname_id_to_its_iso_code() -> None:
+    columns = [''] * 19
+    columns[0], columns[16] = 'GL', '3425505'
+    other = [''] * 19
+    other[0] = 'XX'  # no geonameid: not a country with a shape
+    text = '# header\n#ISO\n' + '\t'.join(columns) + '\n' + '\t'.join(other) + '\n'
+    assert load.parse_country_ids(text) == {3425505: 'GL'}
+    with pytest.raises(load.PlaceDataError, match='countryInfo'):
+        load.parse_country_ids('AD\tAND\n')
+
+
+def test_a_polygon_and_a_multipolygon_become_one_row_per_ring_without_the_closing_vertex() -> None:
+    lines = [
+        'geoNameId\tgeoJSON',
+        _shape_line(5, {'type': 'Polygon', 'coordinates': [_SQUARE, _HOLE]}),
+        _shape_line(6, {'type': 'MultiPolygon', 'coordinates': [[_SQUARE], [_HOLE]]}),
+    ]
+    rows = list(load.parse_shapes(iter(lines), {5: 'AA', 6: 'BB'}, 'v1'))
+    assert rows == [
+        (5, 'AA', 0, 0, '((0,0),(4,0),(4,4),(0,4))', 'v1'),
+        (5, 'AA', 0, 1, '((1,1),(2,1),(2,2),(1,2))', 'v1'),
+        (6, 'BB', 0, 0, '((0,0),(4,0),(4,4),(0,4))', 'v1'),
+        (6, 'BB', 1, 0, '((1,1),(2,1),(2,2),(1,2))', 'v1'),
+    ]
+
+
+def test_a_ring_with_fewer_than_three_distinct_points_has_no_area_and_is_not_stored() -> None:
+    sliver = _ring((0, 0), (0.0004, 0), (0, 0))
+    lines = ['geoNameId\tgeoJSON', _shape_line(5, {'type': 'Polygon', 'coordinates': [sliver]})]
+    assert list(load.parse_shapes(iter(lines), {5: 'AA'}, 'v1')) == []
+
+
+@pytest.mark.parametrize(
+    ('line', 'message'),
+    [
+        ('5', 'shapes_all_low line 2'),
+        ('x\t{}', 'shapes_all_low line 2'),
+        ('9\t{"type":"Polygon","coordinates":[]}', 'no country'),
+        ('5\t{"type":"Point","coordinates":[1,2]}', 'Point'),
+        ('5\t{"type":"Polygon","coordinates":[[[0,0],[1,95],[2,0],[0,0]]]}', 'position'),
+        ('5\tnot json', 'shapes_all_low line 2'),
+    ],
+)
+def test_a_bad_shape_line_raises_and_names_the_line(line: str, message: str) -> None:
+    with pytest.raises(load.PlaceDataError, match=message):
+        list(load.parse_shapes(iter(['geoNameId\tgeoJSON', line]), {5: 'AA'}, 'v'))
+
+
+def test_a_shape_file_with_another_header_is_not_the_geonames_file() -> None:
+    with pytest.raises(load.PlaceDataError, match='header'):
+        list(load.parse_shapes(iter(['id\tshape', '5\t{}']), {5: 'AA'}, 'v'))
 
 
 def test_the_place_job_is_a_library_job_with_its_task_route_and_tick() -> None:
