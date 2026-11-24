@@ -38,6 +38,10 @@ export function choiceList(
       return vocab.text_reader_modes.map((e) => e.choice);
     case 'ocr_rec_models':
       return vocab.ocr.rec_models.map((e) => e.choice);
+    case 'ocr_line_reader_models':
+      return vocab.ocr.line_reader_models.map((e) => e.choice);
+    case 'text_recognizers':
+      return vocab.text_recognizers.map((e) => e.choice);
     default:
       return null;
   }

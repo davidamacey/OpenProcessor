@@ -89,6 +89,9 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'HUMAN_DETECTOR_VERSION': '4',
         'OCR_REC_MODEL': 'env_ocr_rec',
         'OCR_REC_VERSION': '6',
+        'TEXT_RECOGNIZER': 'line_reader',
+        'TEXT_LINE_READER_MODEL': 'env_line_reader',
+        'TEXT_LINE_READER_VERSION': '7',
         'TEXT_READER': 'both',
         'TEXT_CROP_MARGIN': '0.02',
         'TEXT_CROP_MIN_HEIGHT': '72',
@@ -148,6 +151,11 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.text_hint_enabled is False
     assert profile.text_hint_require_letters_and_digits is True
     assert profile.parent_classes == frozenset({'car', 'Bus'})
+    assert profile.text_recognizer == 'line_reader'
+    assert (profile.text_line_reader_model, profile.text_line_reader_version) == (
+        'env_line_reader',
+        '7',
+    )
     assert (profile.gate_hit_rate, profile.gate_hit_window) == (True, 30)
     assert (profile.gate_hit_miss_threshold, profile.gate_hit_sample_floor) == (25, 0.2)
     assert profile.auto_confirm_aspect == (0.25, 4.5)

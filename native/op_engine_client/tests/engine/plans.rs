@@ -5,7 +5,10 @@
 use std::collections::BTreeSet;
 
 use op_engine_client::plan::pyjson::float_repr;
-use op_engine_client::{Branch, CropVectors, DetectorSpec, EncoderModels, EnginePlan, IngestPlan};
+use op_engine_client::{
+    Branch, CropVectors, DetectorSpec, EncoderModels, EnginePlan, IngestPlan, LineReaderSpec,
+    OcrSpec,
+};
 use serde_json::Value;
 
 use crate::support::repo_json;
@@ -159,4 +162,31 @@ fn encoder_settings_come_from_the_environment_with_the_python_defaults() {
     let bad = Env::from_pairs([("PE_CROP_SIZE", "300")]);
     let error = EncoderModels::from_env(&bad).unwrap_err().to_string();
     assert!(error.contains("PE_CROP_SIZE"), "{error}");
+}
+
+#[test]
+fn a_caller_builds_the_line_reader_of_an_ocr_spec() {
+    let reader = LineReaderSpec {
+        model: "reader".into(),
+        height: 64,
+        width: 128,
+        alphabet: "AB_".into(),
+        pad_char: '_',
+    };
+    let text = serde_json::json!({
+        "detector": "det", "recogniser": "rec", "batch": 16, "max_lines": 128, "det_side": 960,
+        "line_reader": reader,
+    });
+    let spec: OcrSpec = serde_json::from_value(text).unwrap();
+    assert_eq!(spec.line_reader, Some(reader));
+    let plain: OcrSpec = serde_json::from_value(serde_json::json!({
+        "detector": "det", "recogniser": "rec", "batch": 16, "max_lines": 128, "det_side": 960,
+    }))
+    .unwrap();
+    assert_eq!(plain.line_reader, None);
+    assert!(
+        !serde_json::to_string(&plain)
+            .unwrap()
+            .contains("line_reader")
+    );
 }

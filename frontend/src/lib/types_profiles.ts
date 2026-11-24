@@ -103,6 +103,8 @@ export type ChoicesFrom =
   | 'detectors'
   | 'segmenters'
   | 'ocr_rec_models'
+  | 'ocr_line_reader_models'
+  | 'text_recognizers'
   | 'registry_classes'
   | 'text_reader_modes'
   | 'vlm_catalog'
@@ -254,6 +256,13 @@ export interface VocabTextReaderMode {
   needs_ocr: boolean;
 }
 
+export interface VocabTextRecognizer {
+  id: string;
+  choice: Choice;
+  label: string;
+  needs_line_reader_model: boolean;
+}
+
 export interface VocabRegistryClass {
   class_id: number;
   class_name: string;
@@ -288,10 +297,12 @@ export interface ConfigVocabulary {
     available: boolean;
     det_models: VocabModel[];
     rec_models: VocabModel[];
+    line_reader_models: VocabModel[];
   };
   /** Rendered on `/settings/models`. */
   model_choices: ModelChoice[];
   text_reader_modes: VocabTextReaderMode[];
+  text_recognizers: VocabTextRecognizer[];
   registry_classes: VocabRegistryClass[];
   prompt_pack_calls?: Choice[];
   reprocess: ReprocessVocabulary;

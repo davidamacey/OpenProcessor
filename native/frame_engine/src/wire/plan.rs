@@ -17,6 +17,10 @@ use serde::Serialize;
 use super::contract::contract;
 use super::json::{Json, parse};
 
+mod line_reader;
+
+pub use self::line_reader::LineReaderSpec;
+
 /// The fault names of the contract (`plan.faults`).
 pub mod fault {
     /// The plan text is not JSON.
@@ -179,7 +183,8 @@ pub struct FaceSpec {
     pub overlap: u32,
 }
 
-/// The `ocr` branch: a text detector and a recogniser.
+/// The `ocr` branch: a text detector and a recogniser, or with `line_reader` one reader of the
+/// whole picture (the detector and the recogniser are then not called).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct OcrSpec {
     /// Text detector model name.
@@ -206,6 +211,9 @@ pub struct OcrSpec {
     pub unclip_ratio: f64,
     /// Samples per axis per recogniser pixel at most; 1 reads the pixel centre.
     pub taps: u32,
+    /// The one-line reader that replaces the detector and the recogniser, when present.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_reader: Option<LineReaderSpec>,
 }
 
 /// One stored rendition of the photo.
@@ -599,7 +607,7 @@ fn faces(raw: &Json) -> Parsed<FaceSpec> {
     })
 }
 
-const OCR_FIELDS: [&str; 12] = [
+const OCR_FIELDS: [&str; 13] = [
     "detector",
     "recogniser",
     "batch",
@@ -612,6 +620,7 @@ const OCR_FIELDS: [&str; 12] = [
     "box_thresh",
     "unclip_ratio",
     "taps",
+    "line_reader",
 ];
 
 fn ocr(raw: &Json) -> Parsed<OcrSpec> {
@@ -674,6 +683,7 @@ fn ocr(raw: &Json) -> Parsed<OcrSpec> {
             10.0,
         )?,
         taps: int(or(o, "taps", &one), "ocr.taps", 1, 8)?,
+        line_reader: get(o, "line_reader").map(line_reader::parse).transpose()?,
     })
 }
 

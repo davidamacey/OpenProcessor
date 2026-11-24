@@ -152,6 +152,12 @@ async def face_detector_analyser(session: AsyncSession, spec: FaceSpec) -> int:
     )
 
 
+def photo_text_params(spec: OcrSpec) -> dict[str, Any]:
+    """The parameters of the whole-photo text analyser: every field of ``spec``, but an unused line
+    reader, so a plan that does not use it keeps the analyser it had before the field existed."""
+    return {k: v for k, v in dataclasses.asdict(spec).items() if k != 'line_reader' or v}
+
+
 async def photo_text_analyser(session: AsyncSession, spec: OcrSpec) -> int:
     """The analyser of the engine's ``ocr`` branch on a whole photo (``text_lines.analyser_id`` of a
     line with no item): the models and thresholds of ``spec`` are the parameters."""
@@ -160,7 +166,7 @@ async def photo_text_analyser(session: AsyncSession, spec: OcrSpec) -> int:
         kind='text_reader',
         name='frame_engine_photo_text',
         version=str(PROTOCOL_VERSION),
-        params=dataclasses.asdict(spec),
+        params=photo_text_params(spec),
     )
 
 

@@ -181,6 +181,90 @@ async fn a_failed_text_model_fails_ocr_alone_and_answers_no_text_tensor() {
     }
 }
 
+/// The text plan with a line reader of `16 x 32` named `treader`, classes `_AB` (class 0 is the pad).
+fn line_reader_plan() -> String {
+    text_plan(10, "").replace(
+        r#""det_limit": "max"}"#,
+        r#""det_limit": "max", "line_reader": {"model": "treader", "height": 16, "width": 32, "alphabet": "_AB", "pad_char": "_"}}"#,
+    )
+}
+
+#[tokio::test]
+async fn a_line_reader_plan_makes_one_reader_call_and_no_detector_call() {
+    let b = bed();
+    // bars the detector would find: with a line reader nothing looks at them
+    b.fake.set(|s| s.text_bars = BARS.to_vec());
+    let answer = b
+        .flow
+        .process(photo(&line_reader_plan()))
+        .await
+        .expect("answer");
+    assert_eq!(answer.branches["ocr"], BranchState::Ok);
+    assert!(calls_to(&b, "tdet").is_empty(), "no detector call");
+    assert!(calls_to(&b, "trec").is_empty(), "no recogniser call");
+    assert_eq!(calls_to(&b, "treader"), [[1, 3, 16, 32]], "one reader call");
+    let events = b.fake.events();
+    assert_eq!(
+        events[0],
+        Event::Decode {
+            bytes: vec![3 * 16 * 32],
+            fills: vec![None]
+        },
+        "the reader input is written by the decode job"
+    );
+    assert!(
+        !events.iter().any(|e| matches!(e, Event::Warps(_))),
+        "no line is warped"
+    );
+    // the fake's reader answers class 1 then two pad slots: "A", at probability 0.875
+    assert_eq!(texts(&answer), ["A"]);
+    assert_eq!(
+        output(&answer, "ocr_quads"),
+        Some(&Tensor::Fp32 {
+            shape: vec![1, 8],
+            data: vec![0.0, 0.0, 1000.0, 0.0, 1000.0, 750.0, 0.0, 750.0]
+        }),
+        "the picture's corners"
+    );
+    for (name, want) in [
+        ("ocr_scores", 0.875),
+        ("ocr_char_min", 0.875),
+        ("ocr_det_scores", 1.0),
+    ] {
+        assert_eq!(
+            output(&answer, name),
+            Some(&Tensor::Fp32 {
+                shape: vec![1],
+                data: vec![want]
+            }),
+            "{name}"
+        );
+    }
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_failed_line_reader_fails_ocr_alone_and_answers_no_text_tensor() {
+    let b = bed();
+    b.fake.set(|s| {
+        s.fail.insert(
+            "treader".into(),
+            CallError::Model {
+                code: "INVALID_ARGUMENT".into(),
+                message: "bad".into(),
+            },
+        );
+    });
+    let answer = b
+        .flow
+        .process(photo(&line_reader_plan()))
+        .await
+        .expect("answer");
+    assert_eq!(answer.branches["ocr"], BranchState::Error(MODEL_ERROR));
+    assert!(answer.outputs.iter().all(|(n, _)| !n.starts_with("ocr_")));
+    assert_released(&b).await;
+}
+
 pub(super) const RENDITIONS: &str = r#", "derivatives": [{"name": "thumb", "side": 256, "quality": 80}, {"name": "full", "side": 4000, "quality": 90}]"#;
 
 #[tokio::test]

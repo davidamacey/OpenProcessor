@@ -67,6 +67,8 @@ const CHOICES_FROM = [
   'detectors',
   'segmenters',
   'ocr_rec_models',
+  'ocr_line_reader_models',
+  'text_recognizers',
   'registry_classes',
   'text_reader_modes',
   'vlm_catalog',

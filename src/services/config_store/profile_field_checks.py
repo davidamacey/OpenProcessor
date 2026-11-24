@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from src.config.box_limit import MAX_BOXES_PER_ITEM
+from src.config.detection_profile import TEXT_RECOGNIZERS
 from src.config.env import env_str
 from src.domain.region_text import confusables_issue
 from src.domain.text_consensus import TEXT_READER_MODES
@@ -174,6 +175,45 @@ def _check_ranges(profile: DetectionProfile) -> list[ValidationIssue]:
     return issues
 
 
+def _check_recogniser(profile: DetectionProfile) -> list[ValidationIssue]:
+    """``text_recognizer`` is a known value and the line reader's model and version go with it."""
+    if profile.text_recognizer not in TEXT_RECOGNIZERS:
+        return [
+            _issue(
+                'profile_field_range',
+                'error',
+                f'{profile.text_recognizer!r} is not one of {sorted(TEXT_RECOGNIZERS)}',
+                field='text_recognizer',
+                detail={'allowed': sorted(TEXT_RECOGNIZERS), 'value': profile.text_recognizer},
+            )
+        ]
+    named = [
+        f for f in ('text_line_reader_model', 'text_line_reader_version') if getattr(profile, f)
+    ]
+    if profile.text_recognizer == 'line_reader':
+        return [
+            _issue(
+                'profile_field_range',
+                'error',
+                f'text_recognizer is line_reader, so {f} is required',
+                field=f,
+                detail={'value': ''},
+            )
+            for f in ('text_line_reader_model', 'text_line_reader_version')
+            if f not in named
+        ]
+    if named:
+        return [
+            _issue(
+                'text_fields_ignored',
+                'warning',
+                'text_recognizer is ocr; the line reader fields have no effect',
+                detail={'fields': named},
+            )
+        ]
+    return []
+
+
 def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
     issues: list[ValidationIssue] = []
     if profile.text_reader not in TEXT_READER_MODES:
@@ -186,6 +226,7 @@ def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
             )
         )
         return issues
+    issues += _check_recogniser(profile)
     for field in ('text_charset', 'text_format', 'text_pattern'):
         value = getattr(profile, field)
         if not value:

@@ -523,6 +523,7 @@ export function vocabularyFixture(): ConfigVocabulary {
       available: true,
       det_models: [model('ocr_det_v1', { configured: true }), model('ocr_det_v2')],
       rec_models: [model('ocr_rec_v1', { configured: true })],
+      line_reader_models: [model('identity_text_reader', { configured: true })],
     },
     model_choices: [],
     text_reader_modes: [
@@ -541,6 +542,20 @@ export function vocabularyFixture(): ConfigVocabulary {
         reads_text: true,
         needs_vlm: false,
         needs_ocr: true,
+      },
+    ],
+    text_recognizers: [
+      {
+        id: 'ocr',
+        choice: { id: 'ocr', label: 'Text detector and recogniser' },
+        label: 'Text detector and recogniser',
+        needs_line_reader_model: false,
+      },
+      {
+        id: 'line_reader',
+        choice: { id: 'line_reader', label: 'Line reader (the whole cut is one line)' },
+        label: 'Line reader (the whole cut is one line)',
+        needs_line_reader_model: true,
       },
     ],
     registry_classes: [

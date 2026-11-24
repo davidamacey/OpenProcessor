@@ -9421,6 +9421,13 @@
             "title": "Text Reader Modes",
             "type": "array"
           },
+          "text_recognizers": {
+            "items": {
+              "$ref": "#/components/schemas/TextRecognizerEntry"
+            },
+            "title": "Text Recognizers",
+            "type": "array"
+          },
           "vlm": {
             "$ref": "#/components/schemas/VlmBlock"
           }
@@ -9431,6 +9438,7 @@
           "vlm",
           "ocr",
           "text_reader_modes",
+          "text_recognizers",
           "registry_classes",
           "prompt_pack_calls",
           "reprocess"
@@ -27907,6 +27915,13 @@
             "title": "Det Models",
             "type": "array"
           },
+          "line_reader_models": {
+            "items": {
+              "$ref": "#/components/schemas/OcrModelEntry"
+            },
+            "title": "Line Reader Models",
+            "type": "array"
+          },
           "rec_models": {
             "items": {
               "$ref": "#/components/schemas/OcrModelEntry"
@@ -27918,7 +27933,8 @@
         "required": [
           "available",
           "det_models",
-          "rec_models"
+          "rec_models",
+          "line_reader_models"
         ],
         "title": "OcrBlock",
         "type": "object"
@@ -35446,6 +35462,16 @@
             "title": "Text Len Min",
             "type": "integer"
           },
+          "text_line_reader_model": {
+            "default": "",
+            "title": "Text Line Reader Model",
+            "type": "string"
+          },
+          "text_line_reader_version": {
+            "default": "",
+            "title": "Text Line Reader Version",
+            "type": "string"
+          },
           "text_min_confidence": {
             "default": 0.0,
             "title": "Text Min Confidence",
@@ -35471,6 +35497,11 @@
           "text_reader": {
             "default": "vlm_then_ocr",
             "title": "Text Reader",
+            "type": "string"
+          },
+          "text_recognizer": {
+            "default": "ocr",
+            "title": "Text Recognizer",
             "type": "string"
           },
           "text_reject_sequences": {
@@ -35804,6 +35835,8 @@
                   "detectors",
                   "segmenters",
                   "ocr_rec_models",
+                  "ocr_line_reader_models",
+                  "text_recognizers",
                   "registry_classes",
                   "text_reader_modes"
                 ],
@@ -46956,6 +46989,33 @@
           "needs_ocr"
         ],
         "title": "TextReaderModeEntry",
+        "type": "object"
+      },
+      "TextRecognizerEntry": {
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/VocabularyChoice"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "needs_line_reader_model": {
+            "title": "Needs Line Reader Model",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "choice",
+          "label",
+          "needs_line_reader_model"
+        ],
+        "title": "TextRecognizerEntry",
         "type": "object"
       },
       "TextRequest": {

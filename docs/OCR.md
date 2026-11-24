@@ -14,8 +14,9 @@ Complete guide for deploying and using PP-OCRv6 text detection and recognition o
 6. [API Usage](#api-usage)
 7. [Performance Tuning](#performance-tuning)
 8. [The frame engine's `ocr` branch](#the-frame-engines-ocr-branch)
-9. [Troubleshooting](#troubleshooting)
-10. [File Reference](#file-reference)
+9. [The opt-in line reader](#the-opt-in-line-reader)
+10. [Troubleshooting](#troubleshooting)
+11. [File Reference](#file-reference)
 
 ---
 
@@ -345,6 +346,20 @@ A 20 MP photo is read at 1920 x 1280 by default. On synthetic labels pasted onto
 (recall 0.98); text 12 pixels high is found 79% of the time at 1920 and 100% of the time with tiles of 1920 pixels at native resolution (about 9 detector calls per photo);
 today's 960 size finds 10% of the 12-pixel text and 44% of the 16-pixel text. Tiling is not part of the branch.
 
+## The opt-in line reader
+
+A region profile can read each region cut with one dedicated model instead of the detector and the recogniser above. The model reads the whole cut as one line of at most 10 characters (`identity_text_reader`: `cct-s-v2-global-model` of `fast-plate-ocr` 1.1.0, whose code is MIT; its weights' training data are not stated by the publisher, see [ATTRIBUTION.md](../ATTRIBUTION.md)). It is off by default and installed on request:
+
+```bash
+./openprocessor models install --only identity_text
+```
+
+The profile picks it with `text_recognizer: line_reader`, `text_line_reader_model` and `text_line_reader_version` (all three are served by `GET /config/vocabulary` and checked on validation: the model must be in the Triton repository and READY on activation). A profile with `text_recognizer: ocr`, the default, reads as described above.
+
+In the engine the plan carries `ocr.line_reader` (model, input height and width, the characters of the model's classes and the pad character). With it the `ocr` branch makes no detector call: the whole frame is stretched to the reader's input by the same resampler, the reader answers the best class and its probability for each of its character slots, and the answer is one row of the same six `ocr_*` tensors. Empty slots (the pad class) are dropped wherever they are; `ocr_scores` is the mean and `ocr_char_min` the lowest probability of the kept slots; the box is the whole picture and `ocr_det_scores` is 1.0, because no detector scored it. A picture whose slots are all empty has no row. The model is built by `export/export_identity_text_reader.py` (uint8 input, the arg-max over the classes in the graph) and its tracked `models/identity_text_reader/config.pbtxt` batches concurrent calls (`max_batch_size: 32`).
+
+---
+
 ## Troubleshooting
 
 ### Common Errors
@@ -434,9 +449,10 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 ```
 models/
 ├── paddleocr_det_trt_uint8/      # the engine's detector (config.pbtxt, built plan)
-└── paddleocr_rec_trt_uint8/      # the engine's recogniser
-    ├── config.pbtxt, built plan
-    └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
+├── paddleocr_rec_trt_uint8/      # the engine's recogniser
+│   ├── config.pbtxt, built plan
+│   └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
+└── identity_text_reader/         # the opt-in line reader (config.pbtxt, built plan)
 ```
 
 ### Source Files

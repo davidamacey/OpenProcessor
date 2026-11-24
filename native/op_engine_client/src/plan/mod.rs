@@ -21,7 +21,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub use self::build::{CropVectors, EncoderModels, IngestPlan};
 pub use self::spec::{
     CROP_FILL, CropEmbedSpec, CropRecipe, DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec,
-    EmbedSpec, FaceSpec, FrameRecipe, OCR_MAX_DET_SIDE, OcrSpec, RenditionFormat, RenditionSpec,
+    EmbedSpec, FaceSpec, FrameRecipe, LineReaderSpec, OCR_MAX_DET_SIDE, OcrSpec, RenditionFormat,
+    RenditionSpec,
 };
 
 /// The protocol version a plan names: `1`, written and read as the integer.

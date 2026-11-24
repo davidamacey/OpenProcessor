@@ -14,6 +14,9 @@
 //!    every line back in reading order.
 //!
 //! A photo with no text costs the detector call and nothing else.
+//!
+//! With a line reader (`OcrSpec::line_reader`, [`slots`]) none of this runs: the picture is one
+//! line, read in one call, and [`slots::settle_line`] makes the one line the other steps would.
 
 pub mod contours;
 pub mod ctc;
@@ -22,6 +25,7 @@ pub mod fill;
 pub mod lines;
 pub mod min_rect;
 pub mod offset;
+pub mod slots;
 pub mod warp;
 
 use bytes::Bytes;
@@ -30,6 +34,7 @@ use gpu_frame::OutputTensor;
 use self::ctc::CtcDecoder;
 use self::db::{DbParams, TextBox, boxes_from_map, sort_reading_order};
 use self::lines::{REC_HEIGHT, det_size, line_map, plan_batches, rec_ratio, resized_width};
+use self::slots::LineRead;
 use super::{InputSpec, fp32_output, int32_output};
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
@@ -98,6 +103,8 @@ pub struct Settled {
     pub boxes: Vec<TextBox>,
     /// Lines dropped past `max_lines` (`ocr_overflow`).
     pub overflow: i32,
+    /// The reading of the one line a [`slots`] reader answered; `boxes` then holds that line.
+    pub read: Option<LineRead>,
 }
 
 /// `Ocr.settle`: the boxes of the detector's answer for a frame of `w x h`.
@@ -143,7 +150,11 @@ pub fn settle(answer: &[OutputTensor], spec: &OcrSpec, w: u32, h: u32) -> Result
         .into_iter()
         .map(|i| boxes[i])
         .collect();
-    Ok(Settled { boxes, overflow })
+    Ok(Settled {
+        boxes,
+        overflow,
+        read: None,
+    })
 }
 
 /// What the warp kernel writes for one recogniser call (`LineWarp.warp_into`'s arguments): one
@@ -237,6 +248,11 @@ pub fn outputs(
     let mut texts = vec![Bytes::new(); n];
     let mut conf = vec![0f32; n];
     let mut low = vec![0f32; n];
+    if let (Some(read), Some(first)) = (&settled.read, texts.first_mut()) {
+        *first = Bytes::from(read.text.clone().into_bytes());
+        conf[0] = read.mean;
+        low[0] = read.lowest;
+    }
     for (indices, answer) in batches {
         let (shape, idx) = int32_output(answer, REC_INDICES)?;
         let (_, scores) = fp32_output(answer, REC_SCORES)?;

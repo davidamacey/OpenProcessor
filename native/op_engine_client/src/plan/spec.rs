@@ -145,6 +145,24 @@ pub struct FaceSpec {
     pub overlap: u32,
 }
 
+/// A one-line reader of the `ocr` branch (`OcrSpec::line_reader`): the whole picture is one line,
+/// stretched to `width x height` and read in one call of `model`; slot `i` of its answer is
+/// `alphabet[indices[i]]` and `pad_char` marks an empty slot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LineReaderSpec {
+    /// The model server's name of the reader.
+    pub model: String,
+    /// The input's height in pixels.
+    pub height: u32,
+    /// The input's width in pixels.
+    pub width: u32,
+    /// The characters the slots' classes index, each once.
+    pub alphabet: String,
+    /// The alphabet character that marks an empty slot.
+    pub pad_char: char,
+}
+
 /// The `ocr` branch. A plan read from text takes the parser's defaults for the fields after
 /// `det_side` (`_ocr` of the wire module); the Python dataclass has none, so a plan built here
 /// names every field.
@@ -182,6 +200,9 @@ pub struct OcrSpec {
     /// Samples per recogniser pixel, each way.
     #[serde(default = "one")]
     pub taps: u32,
+    /// The one-line reader that replaces the detector and the recogniser, when present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line_reader: Option<LineReaderSpec>,
 }
 
 fn det_max_side() -> u32 {

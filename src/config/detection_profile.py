@@ -28,6 +28,12 @@ from src.config.env import (
 )
 
 
+#: The ``text_recognizer`` values: ``ocr`` is the text detector plus recogniser of the engine's
+#: ``ocr`` branch (today's reader); ``line_reader`` reads the whole region cut as one line with the
+#: model ``text_line_reader_model``.
+TEXT_RECOGNIZERS: tuple[str, ...] = ('ocr', 'line_reader')
+
+
 @dataclass(frozen=True)
 class DetectionProfile:
     """Aspect/area heuristics and Triton model identity for one region type.
@@ -86,6 +92,11 @@ class DetectionProfile:
     # OCR wiring.
     ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
+    # Which recogniser reads a region cut (``TEXT_RECOGNIZERS``). ``line_reader`` needs a model and
+    # a version below; both stay empty otherwise.
+    text_recognizer: str = 'ocr'
+    text_line_reader_model: str = ''
+    text_line_reader_version: str = ''
     # Region-text reader (src/services/detection/region_text.py). Which
     # reader fills ``region_text``: 'vlm' (the verify call's reading),
     # 'ocr' (the OCR pipeline on the region crop), 'vlm_then_ocr' (OCR

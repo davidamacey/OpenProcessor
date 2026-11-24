@@ -44,6 +44,7 @@ declare -gA EXPORT_TIMES=(
     ["mobileclip2_s2_text_encoder"]="5"
     ["paddleocr_det_trt_uint8"]="10"
     ["paddleocr_rec_trt_uint8"]="15"
+    ["identity_text_reader"]="3"
     # G-07: pe_image_encoder is now in docker-compose.yml's default
     # --load-model list (required, not curation-only -- see
     # docs/CURATION.md "Models you must supply"), so it must be built
