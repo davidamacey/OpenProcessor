@@ -82,32 +82,101 @@ def test_files_the_library_does_not_serve_are_counted_apart_and_still_fail_the_b
     assert res['parity'] < 1.0  # the bar counts every file the reference reads
 
 
-GPX = """<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/0"><trk><trkseg>
-<trkpt lat="1.0" lon="2.0"><ele>3</ele><time>2024-05-01T08:20:30Z</time></trkpt>
-<trkpt lat="1.5" lon="2.5"><ele>3</ele><time>2024-05-01T08:20:31Z</time></trkpt>
-</trkseg></trk></gpx>"""
+# `exiftool -j -n -G3:4 -ee3 -a` of a GoPro clip: two one-second samples of two fixes each. A
+# sample's GPSDateTime is the time of its first fix; a tag's last value in a sample has no copy number.
+GPMF_JSON = json.dumps(
+    [
+        {
+            'SourceFile': f'{ROOT}/v.mp4',
+            'Doc1:SampleDuration': 1.0,
+            'Doc1:GPSDateTime': '2024:05:01 08:20:30.000',
+            'Doc1:Copy1:GPSLatitude': 1.0,
+            'Doc1:GPSLatitude': 1.2,
+            'Doc1:Copy1:GPSLongitude': 2.0,
+            'Doc1:GPSLongitude': 2.2,
+            'Doc2:Copy1:SampleDuration': 1.0,
+            'Doc2:Copy1:GPSDateTime': '2024:05:01 08:20:31.000',
+            'Doc2:Copy2:GPSLatitude': 1.4,
+            'Doc2:Copy3:GPSLatitude': 1.6,
+            'Doc2:Copy2:GPSLongitude': 2.4,
+            'Doc2:Copy3:GPSLongitude': 2.6,
+        }
+    ]
+)
+
+
+def _fix_times(points: list[dict[str, Any]]) -> list[tuple[str, float]]:
+    return [(p['t_utc'], p['lat']) for p in points]
+
+
+def test_the_reference_track_keeps_every_recorded_fix_with_its_own_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+
+    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: GPMF_JSON)
+    # ExifTool's gpx.fmt would give one point per sample: the sample's start time with the position
+    # of its LAST fix (1.2, 1.6) and, first of all, an untimed point from the file's own atoms.
+    assert _fix_times(par.stored_points(par.reference_fixes(Path(ROOT) / 'v.mp4'))) == [
+        ('2024-05-01T08:20:30', 1.0),
+        ('2024-05-01T08:20:31', 1.4),
+        ('2024-05-01T08:20:31.500000', 1.6),
+    ]
+
+
+def test_a_sample_with_no_position_is_no_fix(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    unlocked = json.dumps(
+        [
+            {
+                'SourceFile': f'{ROOT}/v.mp4',
+                'Doc1:SampleDuration': 1.0,
+                'Doc1:GPSDateTime': '2024:05:01 08:20:30.000',
+                'Doc1:GPSLatitude': 0,
+                'Doc1:GPSLongitude': 0,
+            }
+        ]
+    )
+    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: unlocked)
+    assert par.reference_fixes(Path(ROOT) / 'v.mp4') == []
 
 
 def test_tracks_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     from pathlib import Path
 
-    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: GPX)
+    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: GPMF_JSON)
     served: dict[str, Any] = {
         'v.mp4': {
-            'read': {'taken_utc': '2024-05-01T08:20:30'},
+            'read': {'taken_utc': '2024-05-01T08:20:30Z'},
             'track': [
-                {'t_utc': '2024-05-01T08:20:30', 'lat': 1.0, 'lon': 2.0},
-                {'t_utc': '2024-05-01T08:20:31', 'lat': 1.5, 'lon': 2.5},
+                {'t_utc': '2024-05-01T08:20:30.000000Z', 'lat': 1.0, 'lon': 2.0},
+                {'t_utc': '2024-05-01T08:20:31.000000Z', 'lat': 1.4, 'lon': 2.4},
+                {'t_utc': '2024-05-01T08:20:31.500000Z', 'lat': 1.6, 'lon': 2.6},
             ],
         }
     }
-    res = par.score_tracks([Path(ROOT) / 'v.mp4'], Path(ROOT), served, Path('gpx.fmt'))
+    res = par.score_tracks([Path(ROOT) / 'v.mp4'], Path(ROOT), served)
     assert res == {'videos_with_track': 1, 'failed': 0, 'failures': []}
     served['v.mp4']['track'].pop()
-    served['v.mp4']['read'] = {'taken_utc': '2024-05-01T09:20:30'}
-    res = par.score_tracks([Path(ROOT) / 'v.mp4'], Path(ROOT), served, Path('gpx.fmt'))
+    served['v.mp4']['read'] = {'taken_utc': '2024-05-01T09:20:30Z'}
+    res = par.score_tracks([Path(ROOT) / 'v.mp4'], Path(ROOT), served)
     assert res['failed'] == 1
-    assert len(res['failures'][0]['problems']) == 2  # count and capture time
+    assert len(res['failures'][0]['problems']) == 3  # count, last fix, capture time
+
+
+def test_a_served_point_that_is_no_recorded_fix_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pathlib import Path
+
+    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: GPMF_JSON)
+    track = [
+        {'t_utc': '2024-05-01T08:20:30.000000Z', 'lat': 1.0, 'lon': 2.0},
+        {'t_utc': '2024-05-01T08:20:31.000000Z', 'lat': 1.45, 'lon': 2.4},
+        {'t_utc': '2024-05-01T08:20:31.500000Z', 'lat': 1.6, 'lon': 2.6},
+    ]
+    served = {'v.mp4': {'read': {'taken_utc': '2024-05-01T08:20:30Z'}, 'track': track}}
+    res = par.score_tracks([Path(ROOT) / 'v.mp4'], Path(ROOT), served)
+    assert res['failures'] == [{'file': 'v.mp4', 'problems': ['point 1 is no recorded fix']}]
 
 
 def test_geotag_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -186,17 +255,10 @@ def test_fetch_helpers_and_licence_refusal(tmp_path: Path) -> None:
     assert [r['path'] for r in merged['files']] == ['a/x.jpg', 'b/y.jpg']
 
 
-def test_the_video_time_is_compared_with_the_first_fix_that_has_a_time() -> None:
-    # A GoPro track often starts with points written before the GPS clock was set.
-    entry = {'read': {'taken_utc': '2020-01-01T10:00:00'}}
-    ref = [
-        {'t_utc': '', 'lat': 1.0, 'lon': 2.0},
-        {'t_utc': '2020-01-01T10:00:00.400', 'lat': 1.0, 'lon': 2.0},
-    ]
+def test_the_video_time_is_compared_with_the_first_fix() -> None:
+    entry = {'read': {'taken_utc': '2020-01-01T10:00:00Z'}}
+    ref = [{'t_utc': '2020-01-01T10:00:00.400000', 'lat': 1.0, 'lon': 2.0}]
     assert par.video_time_problem(entry, ref) is None
-
-
-def test_a_reference_track_with_no_time_is_named_not_crashed() -> None:
-    entry = {'read': {'taken_utc': '2020-01-01T10:00:00'}}
-    ref = [{'t_utc': '', 'lat': 1.0, 'lon': 2.0}]
-    assert par.video_time_problem(entry, ref) == 'the reference track has no timed fix'
+    late = [{'t_utc': '2020-01-01T10:00:01.500000', 'lat': 1.0, 'lon': 2.0}]
+    assert par.video_time_problem(entry, late) == 'capture time 1.5 s from its first fix'
+    assert par.video_time_problem({'read': {}}, ref) == 'no served UTC capture time'
