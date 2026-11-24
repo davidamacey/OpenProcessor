@@ -45,6 +45,30 @@ def test_every_app_origin_request_is_fulfilled_by_the_harness(stub, page, app_ur
     assert missed == [], f'app-origin requests loaded by the browser itself: {missed}'
 
 
+def test_a_request_with_a_doubled_content_type_is_refused(stub, page, app_url):
+    """A name sent twice in another case reaches the server as one joined value, and FastAPI
+    then does not parse the JSON body. The stub answers 415 and records it."""
+    stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+    stub.on('GET', r'/models/status(\?|$)', {'models': []})
+    stub.on('POST', r'/probe(\?|$)', {'ok': True})
+    page.goto(f'{app_url}/p/default/models')
+    page.get_by_role('heading', name='Models').wait_for(timeout=ACTION_TIMEOUT_MS)
+
+    send = (
+        "async ([url, headers]) => (await fetch(url, {method: 'POST', headers, body: '{}'})).status"
+    )
+    url = f'{API_PREFIX}/probe'
+    single = [['content-type', 'application/json']]
+    doubled = [['content-type', 'application/json'], ['Content-Type', 'application/json']]
+
+    assert page.evaluate(send, [url, single]) == 200
+    assert stub.bad_content_types == []
+    assert page.evaluate(send, [url, doubled]) == 415
+    assert len(stub.bad_content_types) == 1
+    assert 'application/json, application/json' in stub.bad_content_types[0]
+    stub.bad_content_types.clear()
+
+
 class _FlakyRoute:
     """Stands in for a Playwright route whose first `fail` fetches raise."""
 
