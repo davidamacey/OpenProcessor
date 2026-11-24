@@ -40,7 +40,6 @@ def crop(i: int, uid: str) -> dict:
             'state': 'assigned',
             'score': 0.9,
             'margin': 0.1,
-            'assigned_by': 'run',
         },
         label_validated=False,
         label_source='model_suggestion',
