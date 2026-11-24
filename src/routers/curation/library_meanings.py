@@ -2,8 +2,9 @@
 
 ``GET {L}/meanings/status`` says whether things are on and why not, ``GET {L}/meanings`` lists them with
 their counts, ``GET {L}/meanings/{meaning_id}`` is one of them (its label titles its page),
-``GET {L}/meanings/{meaning_id}/photos`` lists its photos and ``GET {L}/photos/{photo_id}/meanings``
-lists what one photo was recognised as. Thin adapters over
+``GET {L}/meanings/{meaning_id}/photos`` lists its photos, ``GET {L}/photos/{photo_id}/meanings``
+lists what one photo was recognised as and ``DELETE {L}/meanings/{meaning_id}/photos/{photo_id}`` takes a
+wrong match away as one operation the library's undo takes back. Thin adapters over
 :mod:`src.services.library.meanings`; every route needs a library project (409
 ``project_not_library``).
 """
@@ -28,9 +29,9 @@ from src.schemas.curation.library_create import (
     PhotoMeanings,
     PhotoMeaningsQuery,
 )
-from src.schemas.curation.library_organise import TimelinePhotos
+from src.schemas.curation.library_organise import LibraryOpResponse, TimelinePhotos
 from src.services.curation.list_cursor import CursorError
-from src.services.library.meanings import browse, status
+from src.services.library.meanings import browse, remove, status
 from src.services.library.scope import require_library
 
 
@@ -99,3 +100,15 @@ async def get_photo_meanings(
 ) -> PhotoMeanings:
     """What one photo was recognised as, best score first; every kind unless `kind` is given."""
     return await browse.meanings_of_photo(session, current_project_id(), photo_id, q.kind)
+
+
+@router.delete(
+    '/library/meanings/{meaning_id}/photos/{photo_id}',
+    response_model=LibraryOpResponse,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def remove_meaning_photo(meaning_id: str, photo_id: str) -> LibraryOpResponse:
+    """ "Not this": take a wrong match away, as one operation `keyword_tag` that undo brings back. The
+    removal stays after every re-run. 404 when the photo is not a match of the thing."""
+    return await remove.remove_match(current_project_id(), meaning_id, photo_id)

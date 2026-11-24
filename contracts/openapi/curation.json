@@ -72678,6 +72678,68 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/meanings/{meaning_id}/photos/{photo_id}": {
+      "delete": {
+        "description": "\"Not this\": take a wrong match away, as one operation `keyword_tag` that undo brings back. The\nremoval stays after every re-run. 404 when the photo is not a match of the thing.",
+        "operationId": "remove_meaning_photo_curation_projects__project__library_meanings__meaning_id__photos__photo_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meaning_id",
+            "required": true,
+            "schema": {
+              "title": "Meaning Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Meaning Photo",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/media/capture_time": {
       "post": {
         "description": "Shift the capture time, set the UTC offset, or set the time of the selected photos. The\nfile's time stays; a correction is a claim over it. `dry_run` shows a sample before and after;\nmore than 200 photos run as a job (`job_id`).",

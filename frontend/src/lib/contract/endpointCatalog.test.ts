@@ -622,7 +622,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/holidays',
   'GET /library/settings',
   'PATCH /library/settings',
-  'DELETE /library/meanings/*/photos/*',
   'POST /library/calendar/accounts/google/complete',
   'GET /library/calendar/accounts',
   'POST /library/calendar/accounts/google/start',

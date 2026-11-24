@@ -109,6 +109,10 @@ WHERE em.entity_key = ANY(:keys) AND d.active AND es.state = 'active'
 ORDER BY em.entity_key, em.score DESC, em.meaning_entity_key"""
 ).bindparams(bindparam('keys', type_=_KEYS))
 
+_MEMBERS = text(
+    """SELECT subject_key FROM membership_state
+WHERE entity_key = :meaning AND subject_kind = 'photo' AND subject_key = ANY(:keys)"""
+).bindparams(bindparam('keys', type_=_KEYS))
 _LANGUAGE = text("SELECT library ->> 'language' FROM project_settings WHERE project_id = :project")
 _LAST_WRITE = text('SELECT max(updated_at) FROM meaning_details WHERE project_id = :project')
 
@@ -299,6 +303,17 @@ async def meanings_of_events(
     return result
 
 
+async def members_among(
+    session: AsyncSession, meaning_key: int, photo_keys: Sequence[int]
+) -> set[int]:
+    """The photos among ``photo_keys`` that are stored matches of the meaning (its primary key)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return set()
+    found = await session.execute(_MEMBERS, {'meaning': meaning_key, 'keys': wanted})
+    return {int(r.subject_key) for r in found}
+
+
 async def library_language(session: AsyncSession, project: uuid.UUID) -> str | None:
     """The library's ``language`` setting (``project_settings.library``), ``None`` when unset."""
     return (await session.execute(_LANGUAGE, {'project': project})).scalar_one_or_none()
@@ -323,6 +338,7 @@ __all__ = [
     'meaning_row',
     'meanings_of_events',
     'meanings_of_photos',
+    'members_among',
     'utility_photo_keys',
     'utility_photo_page',
 ]
