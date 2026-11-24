@@ -3016,3 +3016,32 @@ and points and its prepared playback files (the video cache job removes the fold
 The original of a source-folder photo, video or GPX file leaves a tombstone (its SHA-256 and size, nothing else): the folder walk and the source
 scan skip it, so an erased item does not return by itself, and an upload of the same file clears it. A photo keeps the position a geotag from an
 erased track gave it.
+
+## Create-phase wire models (lane W-C, chapter 5)
+
+`src/schemas/curation/library_create.py` holds the request and answer models of events, the library settings, calendar accounts,
+holidays, memories and their slideshow timeline, featured photos, music, renders and things (meanings). They are exported with the other
+library models to `contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`; no route serves them yet.
+
+| Routes | Request model | Answer model |
+|---|---|---|
+| `GET {L}/events`, `GET {L}/events/{event_id}`, `POST {L}/events/rebuild` | `EventsQuery`, `EventsRebuildRequest` | `Events`, `Event` (carries `meanings`, at most 10), `JobRefWire` |
+| `GET`, `PATCH {L}/settings` | `LibrarySettingsPatch` (`expected_revision`) | `LibrarySettings` (`language`, read-only `language_options` and `home_place_suggestion`) |
+| `GET {L}/holidays` | `HolidaysQuery` | `Holidays` |
+| `GET {L}/calendar/accounts`, `POST .../google/start`, `.../google/complete`, `.../{account_id}/reconnect` | `GoogleStartRequest`, `GoogleCompleteRequest` | `CalendarAccounts`, `OAuthStart`, `CalendarAccount` |
+| `POST {L}/calendar/accounts/ics`, `.../caldav` | `IcsUrlRequest` (or a file), `CaldavRequest` | `CalendarAccount` |
+| `DELETE {L}/calendar/accounts/{account_id}`, `GET`, `PATCH .../sources` | `CalendarDisconnectQuery`, `CalendarSourcesPatch` | `CalendarDisconnect`, `CalendarSources` |
+| `GET {L}/calendar/events`, `GET {L}/calendar/matches`, `POST .../matches/{match_id}/accept`, `/reject` | `CalendarEventsQuery` (`from`, `to`), `CalendarMatchesQuery` | `CalendarEvents`, `CalendarMatches`, `CalendarMatchResult` |
+| `GET {L}/memories`, `GET`, `PATCH {L}/memories/{memory_id}`, `POST .../photos/remove` | `MemoriesQuery`, `MemoryPatch`, `MemoryPhotosRemoveRequest` | `Memories`, `Memory` (`mood`, `meanings`, `revision`) |
+| `POST {L}/memories/build`, `POST {L}/memories/from_prompt` | `MemoriesBuildRequest`, `MemoryFromPromptRequest` | `JobRefWire` |
+| `GET`, `PUT {L}/memories/{memory_id}/timeline` | `MemoryTimelineWrite` | `MemoryTimeline` |
+| `GET {L}/featured` | | `Featured` |
+| `GET`, `POST {L}/music`, `GET {L}/memories/{memory_id}/music/suggested` | `MusicTrackUpload` (form fields) | `MusicTracks`, `MusicTrack`, `MusicSuggested` |
+| `POST {L}/memories/{memory_id}/renders`, `GET {L}/renders/{render_id}` | `RenderRequest` | `RenderStarted`, `Render` (state `stale`); `410 render_stale` carries `RenderStaleDetail` |
+| `GET {L}/meanings`, `GET {L}/meanings/status` | `MeaningsQuery` | `MeaningPage`, `MeaningStatus` |
+| `GET {L}/photos/{photo_id}/meanings` | `PhotoMeaningsQuery` | `PhotoMeanings` |
+| `GET {L}/meanings/{meaning_id}/photos`, `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` | `MeaningPhotosQuery` | `TimelinePhotos` (`bucket=''`), `LibraryOpResponse` |
+| `POST {L}/meanings/build` | `MeaningsBuildRequest` (`photo_ids`, up to 1,000) | `JobRefWire` |
+
+A calendar account answer never carries a secret or a token; a CalDAV password is a write-only `SecretStr`. The timeline document
+(`memory_timeline/1`) is one model for the `PUT` and the answer; its pan and zoom keys are `from` and `to`.

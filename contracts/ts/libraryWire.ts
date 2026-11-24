@@ -65,6 +65,114 @@ export interface ByContentResponse {
   present: boolean;
 }
 
+export interface CaldavRequest {
+  server_url: string;
+  username: string;
+  password: string;
+}
+
+export interface CalendarAccount {
+  account_id: string;
+  provider: string;
+  display_name: string;
+  status: string;
+  last_sync_at: string | null;
+  last_error: string | null;
+  sources_enabled: number;
+}
+
+export interface CalendarAccounts {
+  accounts: CalendarAccount[];
+  google_client_configured: boolean;
+}
+
+export interface CalendarDisconnect {
+  revoked: boolean;
+  n_events_deleted: number;
+  n_matches_deleted: number;
+}
+
+export interface CalendarDisconnectQuery {
+  purge: boolean;
+}
+
+export interface CalendarEventRow {
+  calendar_event_id: string;
+  summary: string;
+  start: string;
+  end: string | null;
+  all_day: boolean;
+  event_type: string;
+  source_title: string;
+}
+
+export interface CalendarEvents {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  events: CalendarEventRow[];
+}
+
+export interface CalendarEventsQuery {
+  cursor: string | null;
+  limit: number;
+  from: string;
+  to: string;
+}
+
+export interface CalendarMatch {
+  match_id: string;
+  calendar_event: CalendarEventRow;
+  library_event: EventCard;
+  score: number;
+  reasons: ReasonItem[];
+}
+
+export interface CalendarMatchRef {
+  summary: string;
+  state: string;
+}
+
+export interface CalendarMatchResult {
+  state: string;
+}
+
+export interface CalendarMatches {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  matches: CalendarMatch[];
+}
+
+export interface CalendarMatchesQuery {
+  cursor: string | null;
+  limit: number;
+  state: string;
+}
+
+export interface CalendarSource {
+  source_id: string;
+  title: string;
+  enabled: boolean;
+  time_zone: string;
+  last_synced_at: string | null;
+}
+
+export interface CalendarSourceToggle {
+  source_id: string;
+  enabled: boolean;
+}
+
+export interface CalendarSources {
+  sources: CalendarSource[];
+}
+
+export interface CalendarSourcesPatch {
+  sources: CalendarSourceToggle[];
+}
+
 export interface CameraRow {
   make: string | null;
   model: string | null;
@@ -125,6 +233,84 @@ export interface CoverageCount {
   done: number;
   pending: number;
   failed: number;
+}
+
+export interface Event {
+  event_id: string;
+  kind: string;
+  title: string;
+  start_local: string;
+  end_local: string;
+  photo_count: number;
+  cover_url: string | null;
+  place_label: string | null;
+  calendar_match: CalendarMatchRef | null;
+  chapters: EventChapter[];
+  meanings: EventMeaning[];
+}
+
+export interface EventCard {
+  event_id: string;
+  kind: string;
+  title: string;
+  start_local: string;
+  end_local: string;
+  photo_count: number;
+  cover_url: string | null;
+  place_label: string | null;
+  calendar_match: CalendarMatchRef | null;
+}
+
+export interface EventChapter {
+  start_local: string;
+  end_local: string;
+  photo_count: number;
+}
+
+export interface EventMeaning {
+  meaning_id: string;
+  name: string;
+  label: string;
+  kind: string;
+  score: number;
+  share: number | null;
+}
+
+export interface Events {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  events: EventCard[];
+}
+
+export interface EventsQuery {
+  cursor: string | null;
+  limit: number;
+  taken_from: string | null;
+  taken_to: string | null;
+  on_this_day: boolean | null;
+  class_name: string[] | null;
+  place: string[] | null;
+  geo_bbox: number[] | null;
+  camera_model: string[] | null;
+  lens_model: string[] | null;
+  keyword: string[] | null;
+  favourite: boolean | null;
+  pick: string | null;
+  album: string | null;
+  not_in_album: boolean | null;
+  has_location: boolean | null;
+  text: string | null;
+  smart_album: string | null;
+  person: string[] | null;
+  person_any: string[] | null;
+  visibility: string;
+  kind: string | null;
+}
+
+export interface EventsRebuildRequest {
+  scope: string;
 }
 
 export interface ExistingProjectTarget {
@@ -196,6 +382,23 @@ export interface FacetsQuery {
   limit: number;
 }
 
+export interface Featured {
+  photos: FeaturedPhoto[];
+}
+
+export interface FeaturedPhoto {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  years_ago: number;
+}
+
 export interface ForgetRequest {
   dry_run: boolean;
   confirm_count: number | null;
@@ -217,6 +420,14 @@ export interface GeotagRequest {
   dry_run: boolean;
 }
 
+export interface GoogleCompleteRequest {
+  redirected_url: string;
+}
+
+export interface GoogleStartRequest {
+  account_id: string | null;
+}
+
 export interface GroupingRunRequest {
   mode: string;
 }
@@ -230,6 +441,25 @@ export interface GroupingStatus {
   faces_unassigned_unknown: boolean;
   thresholds: Record<string, number>;
   model: string;
+}
+
+export interface Holiday {
+  date: string;
+  name: string;
+}
+
+export interface Holidays {
+  country: string | null;
+  subdivision: string | null;
+  holidays: Holiday[];
+}
+
+export interface HolidaysQuery {
+  year: number;
+}
+
+export interface IcsUrlRequest {
+  url: string;
 }
 
 export interface JobRefWire {
@@ -349,6 +579,34 @@ export interface LibrarySelection {
   buckets: string[] | null;
 }
 
+export interface LibrarySettings {
+  language: string;
+  language_options: string[];
+  home_place: PlaceRef | null;
+  home_place_suggestion: PlaceRef | null;
+  holiday_country: string | null;
+  holiday_subdivision: string | null;
+  memories_enabled: boolean;
+  vlm_titles: string;
+  calendar_store_descriptions: boolean;
+  hide_low_quality: boolean;
+  body_link: boolean;
+  revision: number;
+}
+
+export interface LibrarySettingsPatch {
+  language: string | null;
+  home_place: string | null;
+  holiday_country: string | null;
+  holiday_subdivision: string | null;
+  memories_enabled: boolean | null;
+  vlm_titles: string | null;
+  calendar_store_descriptions: boolean | null;
+  hide_low_quality: boolean | null;
+  body_link: boolean | null;
+  expected_revision: number;
+}
+
 export interface LibrarySummary {
   photos_total: number;
   videos_total: number;
@@ -366,6 +624,51 @@ export interface LocationRequest {
   lon: number;
   altitude_m: number | null;
   dry_run: boolean;
+}
+
+export interface MeaningGroup {
+  group: string;
+  label: string;
+}
+
+export interface MeaningItem {
+  meaning_id: string;
+  name: string;
+  label: string;
+  kind: string;
+  group: string;
+  count: number;
+  count_capped: boolean;
+}
+
+export interface MeaningPage {
+  items: MeaningItem[];
+  groups: MeaningGroup[];
+  next_cursor: string | null;
+}
+
+export interface MeaningPhotosQuery {
+  cursor: string | null;
+  limit: number;
+}
+
+export interface MeaningStatus {
+  state: string;
+  reason: string;
+  model: string | null;
+  n_meanings: number;
+  n_not_measured: number;
+  last_run_at: string | null;
+}
+
+export interface MeaningsBuildRequest {
+  photo_ids: string[] | null;
+}
+
+export interface MeaningsQuery {
+  cursor: string | null;
+  limit: number;
+  kind: string[] | null;
 }
 
 export interface MediaFilter {
@@ -404,6 +707,108 @@ export interface MediaTrashResponse {
   op_id: string | null;
 }
 
+export interface Memories {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  memories: MemoryCard[];
+}
+
+export interface MemoriesBuildRequest {
+  kinds: string[] | null;
+}
+
+export interface MemoriesQuery {
+  cursor: string | null;
+  limit: number;
+  state: string | null;
+  kind: string | null;
+}
+
+export interface Memory {
+  memory_id: string;
+  kind: string;
+  title: string;
+  subtitle: string | null;
+  cover_url: string;
+  period_start: string;
+  period_end: string;
+  photo_count: number;
+  state: string;
+  is_new: boolean;
+  mood: string | null;
+  chapters: MemoryChapter[];
+  title_source: string;
+  reasons: ReasonItem[];
+  meanings: EventMeaning[];
+  revision: number;
+}
+
+export interface MemoryCard {
+  memory_id: string;
+  kind: string;
+  title: string;
+  subtitle: string | null;
+  cover_url: string;
+  period_start: string;
+  period_end: string;
+  photo_count: number;
+  state: string;
+  is_new: boolean;
+  mood: string | null;
+}
+
+export interface MemoryChapter {
+  idx: number;
+  title: string;
+  caption: string | null;
+  photos: MemoryPhoto[];
+}
+
+export interface MemoryFromPromptRequest {
+  prompt: string;
+  length: string;
+}
+
+export interface MemoryPatch {
+  title: string | null;
+  subtitle: string | null;
+  state: string | null;
+  expected_revision: number;
+}
+
+export interface MemoryPhoto {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  role: string;
+  caption: string | null;
+  reasons: ReasonItem[];
+}
+
+export interface MemoryPhotosRemoveRequest {
+  image_ids: string[];
+}
+
+export interface MemoryTimeline {
+  timeline: TimelineDocument;
+  beats: number[];
+  preview_urls: Record<string, string>;
+  revision: number;
+}
+
+export interface MemoryTimelineWrite {
+  timeline: TimelineDocument;
+  expected_revision: number;
+}
+
 export interface MetadataErrorDetail {
   error: string;
   message: string;
@@ -428,6 +833,34 @@ export interface MetadataReport {
   offset_labels: Record<string, string>;
   computed_at: string | null;
   refreshing: boolean;
+}
+
+export interface MusicSuggested {
+  track: MusicTrack | null;
+}
+
+export interface MusicTrack {
+  track_id: string;
+  title: string;
+  artist: string;
+  licence: string;
+  duration_s: number;
+  bpm: number | null;
+  analysed: boolean;
+  mood: string | null;
+}
+
+export interface MusicTrackUpload {
+  title: string;
+  artist: string;
+  licence: string;
+  licence_url: string;
+  attribution: string | null;
+  mood: string | null;
+}
+
+export interface MusicTracks {
+  tracks: MusicTrack[];
 }
 
 export interface NeighboursQuery {
@@ -460,6 +893,14 @@ export interface NewProject {
 
 export interface NewProjectTarget {
   new: NewProject;
+}
+
+export interface OAuthStart {
+  authorization_url: string;
+  state: string;
+  redirect_uri: string;
+  expires_at: string;
+  browser_hint: string;
 }
 
 export interface ObjectCount {
@@ -626,6 +1067,22 @@ export interface PhotoFileWire {
   path: string;
 }
 
+export interface PhotoMeaning {
+  meaning_id: string;
+  name: string;
+  label: string;
+  kind: string;
+  score: number;
+}
+
+export interface PhotoMeanings {
+  meanings: PhotoMeaning[];
+}
+
+export interface PhotoMeaningsQuery {
+  kind: string[] | null;
+}
+
 export interface PhotoNeighbours {
   previous_image_id: string | null;
   next_image_id: string | null;
@@ -759,6 +1216,35 @@ export interface ProbeVideo {
   bitrate: number;
   framerate: number;
   transfer_function: string | null;
+}
+
+export interface ReasonItem {
+  label: string;
+  value: string;
+}
+
+export interface Render {
+  render_id: string;
+  status: string;
+  duration_s: number | null;
+  size_bytes: number | null;
+  file_url: string | null;
+  created_at: string;
+}
+
+export interface RenderRequest {
+  preset: string;
+  length: string | null;
+}
+
+export interface RenderStaleDetail {
+  error: string;
+  message: string;
+}
+
+export interface RenderStarted {
+  render_id: string;
+  job_id: string;
 }
 
 export interface RuleCondition {
@@ -968,6 +1454,21 @@ export interface TimelineBucketsQuery {
   granularity: string;
 }
 
+export interface TimelineDocument {
+  version: number;
+  preset: string;
+  fps: number;
+  music: TimelineMusic | null;
+  title_card: TimelineTitleCard | null;
+  items: TimelineShot[];
+  end_card: TimelineEndCard | null;
+}
+
+export interface TimelineEndCard {
+  lines: string[];
+  duration_s: number;
+}
+
 export interface TimelineLocate {
   bucket: string;
   index: number;
@@ -996,6 +1497,19 @@ export interface TimelineLocateQuery {
   date: string | null;
   image_id: string | null;
   granularity: string;
+}
+
+export interface TimelineMotion {
+  from: number[];
+  to: number[];
+}
+
+export interface TimelineMusic {
+  track_id: string;
+  start_s: number;
+  gain_db: number;
+  fade_in_s: number;
+  fade_out_s: number;
 }
 
 export interface TimelinePhotos {
@@ -1031,6 +1545,23 @@ export interface TimelinePhotosQuery {
   visibility: string;
   bucket: string;
   order: string;
+}
+
+export interface TimelineShot {
+  image_id: string;
+  start_s: number;
+  duration_s: number;
+  transition: string;
+  transition_s: number;
+  motion: TimelineMotion;
+  chapter_title: string | null;
+  caption: string | null;
+}
+
+export interface TimelineTitleCard {
+  title: string;
+  subtitle: string | null;
+  duration_s: number;
 }
 
 export interface Track {
