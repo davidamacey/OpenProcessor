@@ -90,6 +90,7 @@ import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import LocateFixed from '@lucide/svelte/icons/locate-fixed';
 import Play from '@lucide/svelte/icons/play';
 import Video from '@lucide/svelte/icons/video';
+import Shapes from '@lucide/svelte/icons/shapes';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -185,6 +186,8 @@ export const ICONS = {
   play: Play,
   video: Video,
   follow: LocateFixed,
+  // The things a photo was recognised as (pets, places, scenes).
+  things: Shapes,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

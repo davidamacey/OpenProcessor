@@ -28,6 +28,7 @@ import exclusions_views
 import export_views
 import identity_text_views
 import project_views
+import things_views
 import trash_views
 import video_views
 
@@ -1413,6 +1414,7 @@ def all_views() -> list[View]:
         + trash_views.build()
         + identity_text_views.build()
         + exclusions_views.build()
+        + things_views.build()
     )
 
 

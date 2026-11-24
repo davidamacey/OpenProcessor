@@ -15,11 +15,10 @@
   import FilterChip from '$components/library/FilterChip.svelte';
   import FilterClearAll from '$components/library/FilterClearAll.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
+  import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
   import { clearPadding } from '$lib/library/barClearance.svelte';
-  import PhotoTile from '$components/library/PhotoTile.svelte';
   import FacetPanel from '$components/library/search/FacetPanel.svelte';
   import SearchBar from '$components/library/search/SearchBar.svelte';
-  import SearchGrid from '$components/library/search/SearchGrid.svelte';
   import Button from '$components/ui/Button.svelte';
   import Drawer from '$components/ui/Drawer.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -39,20 +38,16 @@
   } from '$lib/library/facets';
   import { NO_FILTER } from '$lib/library/timelineStore.svelte';
   import { FacetsStore } from '$lib/library/facetsStore.svelte';
-  import { runAct, type Act } from '$lib/library/libraryActs';
+  import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { LibrarySelection } from '$lib/library/librarySelection.svelte';
   import { searchHref, searchStateOf, type SearchState } from '$lib/library/searchUrl';
   import { SuggestStore } from '$lib/library/suggestStore.svelte';
   import { createPager } from '$lib/pager.svelte';
-  import { keyboardStore } from '$stores/keyboard.svelte';
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
 
   /** Photos read per page of results. */
   const PAGE_SIZE = 100;
-  /** The month a searched photo is selected under (the selection keys photos by month). */
-  const SCOPE = 'search';
   /** The facet field that names the values of a suggestion's filter term. */
   const NAMED_BY: Record<'place' | 'person', string> = {
     place: 'place_country',
@@ -111,8 +106,11 @@
       : 'Done',
   );
 
-  const selection = new LibrarySelection({ buckets: [], photosOf: () => null });
-  let busy = $state<string | null>(null);
+  const list = new FlatPhotoList(
+    'search',
+    () => search.filter,
+    () => void results.loadFirst(),
+  );
   let filtersOpen = $state(false);
 
   // Only the address starts a read; what the reads themselves touch must not restart them.
@@ -120,7 +118,7 @@
     const state = search;
     const run = searching;
     untrack(() => {
-      selection.clear();
+      list.selection.clear();
       void facets.show(state.filter);
       if (run) void results.loadFirst();
     });
@@ -149,56 +147,7 @@
     go(withFilter(toggleFacet(search.filter, field, value)));
   }
 
-  function open(photo: SearchTile): void {
-    void goto(
-      resolve(libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/'),
-    );
-  }
-
-  function press(photo: SearchTile, e: MouseEvent): void {
-    const ref = { id: photo.image_id, month: SCOPE };
-    if (e.shiftKey || e.ctrlKey || e.metaKey || !selection.empty) selection.toggle(ref);
-    else open(photo);
-  }
-
-  function focusedPhoto(): { id: string; month: string } | null {
-    const el = document.activeElement?.closest<HTMLElement>('[data-image-id]');
-    return el ? { id: el.dataset.imageId!, month: SCOPE } : null;
-  }
-
-  async function act(id: string, chosen: Act): Promise<void> {
-    if (busy || selection.empty) return;
-    busy = id;
-    const ok = await runAct(chosen, selection.parts(search.filter), () => {
-      void results.loadFirst();
-    });
-    busy = null;
-    if (ok) selection.clear();
-  }
-
-  $effect(() => {
-    keyboardStore.setScope('library');
-    const offs = [
-      keyboardStore.registerAction(
-        'library.toggle_select',
-        () => {
-          const focused = focusedPhoto();
-          if (!focused) return false;
-          selection.toggle(focused);
-        },
-        'library',
-      ),
-      keyboardStore.registerAction(
-        'library.escape',
-        () => {
-          if (selection.empty) return false;
-          selection.clear();
-        },
-        'library',
-      ),
-    ];
-    return () => offs.forEach((off) => off());
-  });
+  $effect(() => list.listen());
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="search-screen">
@@ -222,10 +171,10 @@
     </PageHeader>
     <div class="md:pointer-events-none md:absolute md:inset-0">
       <LibraryBulkBar
-        {selection}
-        {busy}
-        onact={(id, chosen) => void act(id, chosen)}
-        parts={() => selection.parts(search.filter)}
+        selection={list.selection}
+        busy={list.busy}
+        onact={(id, chosen) => void list.act(id, chosen)}
+        parts={() => list.parts()}
       />
     </div>
   </PageShell>
@@ -291,19 +240,7 @@
             Showing photos for {echo}
           </p>
         {/if}
-        <SearchGrid photos={results.items}>
-          {#snippet tile(photo, box)}
-            <PhotoTile
-              {photo}
-              {box}
-              month={SCOPE}
-              selected={selection.has({ id: photo.image_id, month: SCOPE })}
-              selecting={!selection.empty}
-              onpress={(e) => press(photo, e)}
-              oncheck={() => selection.toggle({ id: photo.image_id, month: SCOPE })}
-            />
-          {/snippet}
-        </SearchGrid>
+        <FlatPhotoGrid photos={results.items} {list} />
         {#if results.hasMore}
           <div class="flex justify-center py-4">
             <Button

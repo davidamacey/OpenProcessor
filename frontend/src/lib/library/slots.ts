@@ -11,6 +11,7 @@ import {
   excludeClassItems,
   excludePersonItems,
 } from '$components/library/exclusions/excludeMenu';
+import ThingsInPhoto from '$components/library/things/ThingsInPhoto.svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -43,7 +44,7 @@ export const SLOTS: LibrarySlots = {
   'list.filterbar': [],
   'class.chip.menu': [excludeClassItems],
   'viewer.banner': [ExcludedBanner],
-  'info.panel': [ExcludedInfo],
+  'info.panel': [ExcludedInfo, ThingsInPhoto],
   files: [MemberFiles],
   actions: [],
   'person.menu': [excludePersonItems],

@@ -87,6 +87,7 @@ const SCANNED_FILES = [
   'lib/api_libraryVideo.ts',
   'lib/api_identityText.ts',
   'lib/api_libraryExclusions.ts',
+  'lib/api_libraryThings.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -616,6 +617,11 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/holidays',
   'GET /library/settings',
   'PATCH /library/settings',
+  'GET /library/meanings',
+  'GET /library/meanings/status',
+  'GET /library/meanings/*/photos',
+  'GET /library/photos/*/meanings',
+  'DELETE /library/meanings/*/photos/*',
 ]);
 
 function describeCalls(
