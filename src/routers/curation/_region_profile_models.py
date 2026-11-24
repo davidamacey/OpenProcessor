@@ -88,6 +88,8 @@ class RegionProfileBody(BaseModel):
     text_placeholders: list[str] = Field(default_factory=list)
     text_reject_sequences: bool = False
     text_confusables: dict[str, str] = Field(default_factory=dict)
+    identity_text: bool = False
+    text_confident_char_min: float = 0.0
     segmenter_text_prompt: str = ''
     secondary_shape_groups: list[str] = Field(default_factory=list)
     parent_classes: list[str] = Field(default_factory=list)

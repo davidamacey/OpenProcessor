@@ -35309,6 +35309,11 @@
             "title": "Human Detector Version",
             "type": "string"
           },
+          "identity_text": {
+            "default": false,
+            "title": "Identity Text",
+            "type": "boolean"
+          },
           "input_size": {
             "default": 640,
             "title": "Input Size",
@@ -35389,6 +35394,11 @@
             "default": "",
             "title": "Text Charset",
             "type": "string"
+          },
+          "text_confident_char_min": {
+            "default": 0.0,
+            "title": "Text Confident Char Min",
+            "type": "number"
           },
           "text_confusables": {
             "additionalProperties": {

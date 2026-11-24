@@ -37,6 +37,9 @@
   "text_min_confidence": 0.6,
   "text_reject_sequences": true,
   "text_placeholders": ["NO PLATE", "NOPLATE"],
+  "_identity_text_comment": "The boxes of this profile carry text on an object, so the library's text mode (off or raw) applies to them. A confident tier is not shown: the measured tier did not reach its bar on the public set (docs/research/identity_text_eval.md), so the cut is 0 and a reading is partial or none.",
+  "identity_text": true,
+  "text_confident_char_min": 0.0,
   "text_stopwords": [
     "USA", "ALABAMA", "ALASKA", "ARIZONA", "ARKANSAS", "CALIFORNIA", "COLORADO",
     "CONNECTICUT", "DELAWARE", "FLORIDA", "GEORGIA", "HAWAII", "IDAHO", "ILLINOIS",
