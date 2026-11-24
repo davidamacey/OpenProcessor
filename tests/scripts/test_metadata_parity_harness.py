@@ -224,6 +224,112 @@ def test_a_served_point_that_is_no_recorded_fix_is_named(monkeypatch: pytest.Mon
     assert res['failures'] == [{'file': 'v.mp4', 'problems': ['point 1 is no recorded fix']}]
 
 
+HOST_DATA = '/srv/media'
+STACK_DATA = '/data/source'
+
+
+def _in_stack() -> par.ExifToolRunner:
+    return par.ExifToolRunner.parse(
+        'docker exec -i op-c4-api-1 exiftool', [f'{HOST_DATA}={STACK_DATA}']
+    )
+
+
+def test_the_default_reference_is_the_exiftool_of_the_host() -> None:
+    assert par.ExifToolRunner.parse(None, []).command(['-ver']) == ['exiftool', '-ver']
+    assert par.ExifToolRunner().command(['-ver']) == ['exiftool', '-ver']
+
+
+def test_the_reference_command_is_the_prefix_and_the_host_paths_become_the_stacks() -> None:
+    video = f'{HOST_DATA}/video_testset/gpmf/hero6.mp4'
+    got = _in_stack().command(
+        ['-j', '-n', video, f'-geotag={HOST_DATA}/x.gpx', HOST_DATA, '/tmp/gpx.fmt']
+    )
+    assert got == [
+        *('docker', 'exec', '-i', 'op-c4-api-1', 'exiftool'),
+        *('-j', '-n', f'{STACK_DATA}/video_testset/gpmf/hero6.mp4'),
+        f'-geotag={STACK_DATA}/x.gpx',
+        STACK_DATA,
+        '/tmp/gpx.fmt',  # outside the map: left as it is
+    ]
+
+
+def test_a_path_that_only_starts_with_the_host_folders_name_is_not_mapped() -> None:
+    other = f'{HOST_DATA}-other/a.mp4'
+    assert _in_stack().command([other])[-1] == other
+    assert _in_stack().to_host(f'{STACK_DATA}/a/b.mp4') == f'{HOST_DATA}/a/b.mp4'
+    assert _in_stack().to_host(f'{STACK_DATA}x/b.mp4') == f'{STACK_DATA}x/b.mp4'
+
+
+def test_a_path_map_without_both_sides_is_refused() -> None:
+    for bad in ('no-equals', '=/data', '/mnt/x='):
+        with pytest.raises(par.ParityError, match='HOST=CONTAINER'):
+            par.ExifToolRunner.parse(None, [bad])
+
+
+def test_run_exiftool_runs_the_configured_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    import subprocess
+
+    seen: list[list[str]] = []
+
+    def fake_run(argv: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout='13.25\n', stderr='')
+
+    monkeypatch.setattr(par.subprocess, 'run', fake_run)
+    monkeypatch.setattr(par, '_runner', _in_stack())
+    assert par.run_exiftool(['-ver']) == '13.25\n'
+    assert seen == [['docker', 'exec', '-i', 'op-c4-api-1', 'exiftool', '-ver']]
+    assert par.exiftool_version() == '13.25'
+
+
+def test_reference_json_is_keyed_by_the_host_path_of_each_file(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+
+    rows = json.dumps([{'SourceFile': f'{STACK_DATA}/a.jpg', 'IFD0:Model': 'M'}])
+    monkeypatch.setattr(par, '_runner', _in_stack())
+    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: rows)
+    assert list(par.reference_json([Path(f'{HOST_DATA}/a.jpg')])) == [f'{HOST_DATA}/a.jpg']
+
+
+def test_geotag_reference_needs_the_host_exiftool_when_paths_are_mapped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(par, '_runner', _in_stack())
+    photo = tmp_path / 'a.jpg'
+    photo.write_bytes(b'x')
+    with pytest.raises(par.ParityError, match='temporary host copy'):
+        par.reference_geotag(photo, tmp_path / 'x.gpx', 0)
+
+
+def test_the_result_names_the_exiftool_it_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / 'v.mp4').write_bytes(b'x')
+    served = tmp_path / 'served.json'
+    served.write_text(json.dumps({'v.mp4': {'read': {}, 'track': []}}))
+    out = tmp_path / 'out.json'
+    monkeypatch.setattr(par, '_runner', par.ExifToolRunner())
+    monkeypatch.setattr(
+        par, 'run_exiftool', lambda args, **kw: '13.25\n' if args == ['-ver'] else GPMF_JSON
+    )
+
+    code = par.main(
+        [
+            *('tracks', '--root', str(tmp_path), '--served', str(served), '--out', str(out)),
+            *('--exiftool', 'docker exec -i op-c4-api-1 exiftool'),
+            *('--exiftool-path-map', f'{tmp_path}={STACK_DATA}'),
+        ]
+    )
+
+    assert code == 2  # one video is below the registered minimum
+    assert json.loads(out.read_text())['exiftool_version'] == '13.25'
+    assert 'exiftool 13.25' in capsys.readouterr().out
+    assert par._runner.argv == ('docker', 'exec', '-i', 'op-c4-api-1', 'exiftool')
+    assert par._runner.path_map == ((str(tmp_path), STACK_DATA),)
+
+
 def test_geotag_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / 'a.jpg').write_bytes(b'x')
     monkeypatch.setattr(par, 'reference_geotag', lambda *a: {'lat': 10.0, 'lon': 20.0})
