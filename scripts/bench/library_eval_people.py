@@ -31,7 +31,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from scipy.stats import beta
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -39,13 +38,13 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import scripts.research.face_grouping.heldout as ho
+from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
 
 
 PRECISION_BAR = 0.99  # accepted assignments, point estimate
 PRECISION_LOWER_BAR = 0.985  # one-sided 95 % Clopper-Pearson lower bound
 MIN_ACCEPTED = 2000  # accepted assignments on held-out identities; fewer stops the run (exit 3)
-CONFIDENCE = 0.95
 AUTO_GRID = ho.GRID  # cosines the accept threshold is fitted over
 REVIEW = ho.REVIEW  # lower edge of the question band
 REFERENCE_LIMIT = ho.FIT_LIMIT  # reference faces kept per person
@@ -62,34 +61,6 @@ MIN_BIN_SAMPLE = 100  # eligible faces a side bin needs before its recall counts
 EXIT_BARS_MISSED = 1
 EXIT_NO_FIT = 2
 EXIT_TOO_FEW = 3
-
-
-# ------------------------------------------------------------------ statistics
-
-
-def clopper_pearson(k: int, n: int, confidence: float = CONFIDENCE) -> tuple[float, float]:
-    """One-sided ``confidence`` bounds ``(lower, upper)`` of a rate of ``k`` successes in ``n`` trials.
-
-    Each bound is a one-sided exact bound, so (lower, upper) together cover 90 % when ``confidence`` is 0.95.
-    """
-    if n == 0:
-        return (0.0, 1.0)
-    alpha = 1.0 - confidence
-    lower = 0.0 if k == 0 else float(beta.ppf(alpha, k, n - k + 1))
-    upper = 1.0 if k == n else float(beta.ppf(confidence, k + 1, n - k))
-    return (lower, upper)
-
-
-def rate(k: int, n: int) -> dict[str, Any]:
-    """A rate with its counts and Clopper-Pearson bounds."""
-    lower, upper = clopper_pearson(k, n)
-    return {
-        'k': int(k),
-        'n': int(n),
-        'rate': k / n if n else None,
-        'lower95': lower,
-        'upper95': upper,
-    }
 
 
 # ------------------------------------------------------------------ loading
