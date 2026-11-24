@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import text
 
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
@@ -279,6 +280,59 @@ async def test_the_counts_under_a_rule_of_each_kind_are_the_photos_in_view(
         async with async_session_factory()() as session:
             await exclusions.delete_rule(session, project, rule.rule_id)
     assert seen == [(k, s, n, n, n, n) for k, s, n in cases]
+
+
+async def _left_out_and_excluded(project: uuid.UUID) -> tuple[int, int]:
+    """The photos of the hidden set the view leaves out (``ViewFilter.left_out``, read through each
+    rule kind's index), and the photos the view clauses leave out of the whole library."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        view = await exclusion_filters.view_filter(session, project)
+        left = await session.execute(text(f'SELECT count(*) FROM ({view.left_out}) h'), view.params)
+        excluded = await session.execute(
+            text(
+                'SELECT count(*) FROM photo_state s WHERE s.project_id = CAST(:whole AS uuid) '
+                f'AND NOT ({" AND ".join(view.where)})'
+            ),
+            {**view.params, 'whole': project},
+        )
+        return int(left.scalar_one()), int(excluded.scalar_one())
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_hidden_set_holds_every_photo_the_view_leaves_out(world: dict[str, Any]) -> None:
+    """Audit M7 (ruled): for each rule kind, and a person rule over a photo with no face ledger row
+    at all, the hidden set holds every photo the view clauses leave out, and the summary less it is
+    the grouped count (the month count, the page total and the library's total)."""
+    project, keys, ids = world['project'], world['keys'], world['ids']
+    _kinds_world(world)
+    made = await albums.create_album(project, AlbumCreate(title='Kept apart'))
+    await album_members.change_members(
+        project,
+        made.album_id,
+        'add',
+        TrashRequest(selection=LibrarySelection(image_ids=[ids[keys[4]]])),
+    )
+    _sql(world['pg'], 'DELETE FROM analysis_ledger WHERE photo_key = %s', keys[6])
+    cases = (
+        ('date_range', {'from': '2019-06-01', 'to': '2019-06-01'}, PHOTOS - 1),
+        ('annual_date', {'month': 6, 'day': 2}, PHOTOS - 1),
+        ('place', {'country_code': 'PT', 'admin1': '14'}, PHOTOS - 1),
+        ('place', {'bbox': [-10.0, 38.0, -9.0, 39.0]}, 0),
+        ('text', {'text': 'invoice'}, PHOTOS - 1),
+        ('album', {'album_id': made.album_id}, PHOTOS - 1),
+        ('class', {'class_name': 'kayak'}, PHOTOS - 1),
+        ('person', {'person_id': world['ana']}, PHOTOS - 3),
+    )
+    seen = []
+    for kind, subject, _ in cases:
+        rule = await _hide(project, kind, subject)
+        left, excluded = await _left_out_and_excluded(project)
+        shown, total, months = await _timeline(world)
+        seen.append((kind, left, excluded, len(shown), total, months))
+        async with async_session_factory()() as session:
+            await exclusions.delete_rule(session, project, rule.rule_id)
+    assert seen == [(k, PHOTOS - n, PHOTOS - n, n, n, n) for k, _s, n in cases]
 
 
 @pytest.mark.db

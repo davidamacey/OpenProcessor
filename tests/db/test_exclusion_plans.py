@@ -113,6 +113,8 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
      _built(hidden_months_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
     ('total under a hide rule', 'ix_face_state_person_entity_key',
      _built(hidden_count_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
+    ('photos with no face ledger row under a person rule', 'pk_analysis_ledger',
+     _built(hidden_count_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
     ('visible photo keys of 200', 'pk_photo_state',
      _built(subset_sql(_VIEW.where), {**_VIEW.params})),
     ('rule tallies', 'ix_photo_exclusions_rule', _built(RULE_TALLIES_SQL, {'keys': _RULE_KEYS})),

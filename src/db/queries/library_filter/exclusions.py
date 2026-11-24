@@ -419,10 +419,20 @@ _OPEN_FACE_WORK: Final = (
     'SELECT xl.photo_key FROM analysis_ledger xl WHERE xl.project_id = {project} '
     "AND xl.kind IN ('face_detector', 'face_grouping') AND xl.state <> 'done'"
 )
-"""The photos whose faces are not yet detected or grouped (``ix_analysis_ledger_open``): every photo
-of a library gets its ``face_detector`` row in its ingest transaction and a ``face_grouping`` row
-``pending`` beside it (chapter 4 INTERFACE 3.4), so the photos :data:`_UNPROCESSED` covers are among
-these."""
+"""The photos whose faces are not yet detected or grouped (``ix_analysis_ledger_open``): the library
+ingest writes a photo's ``face_detector`` row and a ``face_grouping`` row ``pending`` beside it in its
+transaction (chapter 4 INTERFACE 3.4)."""
+
+_MISSING_FACE_WORK: Final = (
+    'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project} '
+    'AND (SELECT count(*) FROM analysis_ledger xl WHERE xl.photo_key = s.photo_key '
+    "AND xl.kind IN ('face_detector', 'face_grouping')) < 2"
+)
+"""The photos missing a ``face_detector`` or a ``face_grouping`` row (a photo a path other than the
+library ingest wrote): :data:`_UNPROCESSED` covers them and :data:`_OPEN_FACE_WORK` cannot name
+them, since no index holds a row that is not there. One probe of the primary key of
+``analysis_ledger`` per photo of the library (``ix_photo_state_added``): the one read of the hidden
+set whose cost follows the library, made only while a person rule hides (audit M7, ruled)."""
 
 
 def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:
@@ -556,9 +566,10 @@ def hidden_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) 
     rule's subject read through its own index (:func:`_rule_keys`), the photos forced under a saved
     rule (``ix_photo_exclusions_rule``), the candidates of a saved person rule (the unique index of
     ``exclusion_candidates``, led by ``rule_key``) and, while a person rule hides, the photos whose
-    faces are not yet processed (:data:`_OPEN_FACE_WORK`). A superset: the caller keeps the photos the
-    view clauses leave out, so a released decision frees a photo there. Its cost follows the photos the
-    rules cover, not the library."""
+    faces are not yet processed (:data:`_OPEN_FACE_WORK`, :data:`_MISSING_FACE_WORK`). A superset:
+    the caller keeps the photos the view clauses leave out, so a released decision frees a photo
+    there. Its cost follows the photos the rules cover, not the library, but for the one ledger probe
+    per photo a person rule adds (:data:`_MISSING_FACE_WORK`)."""
     hiding = [r for r in rules if r.level in VIEW_LEVELS]
     if scope.project_id is None:
         msg = 'the photos a rule hides need a scope bound to a project'
@@ -580,6 +591,7 @@ def hidden_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) 
         )
     if persons:
         reads.append(_OPEN_FACE_WORK.format(project=project))
+        reads.append(_MISSING_FACE_WORK.format(project=project))
     return ' UNION '.join(f'({r})' for r in reads) if reads else 'SELECT NULL::bigint WHERE FALSE'
 
 

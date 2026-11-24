@@ -352,7 +352,7 @@ async def _summary_rows(
     for bucket, n in found.all():
         left = int(n) - left_out.get(bucket, 0)
         if bucket == UNDATED_BUCKET:
-            undated = left
+            undated = max(left, 0)
             continue
         if left <= 0:
             continue
