@@ -19,6 +19,7 @@ from typing import Any, cast
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _research_seed import make_project
 
 from src.db.repos import core_reads, project_sizes, vector_search
 from src.domain.embedding_spaces import Target
@@ -26,6 +27,7 @@ from src.domain.embedding_spaces import Target
 
 pytestmark = pytest.mark.db
 
+OTHER_ROWS = 2_000_000
 _VECTOR = '[' + ','.join(['0.1'] * seed.FACE_DIM) + ']'
 
 
@@ -119,6 +121,43 @@ def _text_world(conn: Any, people: Any) -> None:
     conn.execute('ANALYZE photos')
 
 
+# (table, table of the keys it follows, key column, column list, values after the key)
+_OTHER_STATES = (
+    (
+        'photo_state',
+        'photos',
+        'photo_key',
+        '(photo_key, project_id, revision, updated_at)',
+        '%s, 1, now()',
+    ),
+    ('face_state', 'faces', 'face_key', '(face_key, project_id, person_state)', "%s, 'unassigned'"),
+)
+
+
+def _other_projects_world(conn: Any) -> None:
+    """The state rows of a deployment's other projects: the library's 100,000 faces and photos are
+    about 5% of ``face_state`` and ``photo_state`` tables of two million rows, as one project is a
+    share of a deployment's tables. A project's keys are not the whole key range: half of the
+    other rows are keyed before the library's, half after, so reading a table in key order
+    cannot stop early at the library's rows. Written as the sizes world is, past the foreign keys
+    (the rows name no face or photo), so only these two tables grow."""
+    other = make_project(conn, f'others-{uuid.uuid4().hex[:8]}')
+    half = OTHER_ROWS // 2
+    conn.execute('SET session_replication_role = replica')
+    try:
+        for table, source, key, columns, values in _OTHER_STATES:
+            for place in (f'(SELECT max({key}) FROM {source}) + n', '-n'):
+                conn.execute(
+                    f'INSERT INTO {table} {columns} '  # nosec B608  fixed names
+                    f'SELECT {place}, {values} FROM generate_series(1, %s) n',
+                    (other, half),
+                )
+    finally:
+        conn.execute('RESET session_replication_role')
+    conn.execute('ANALYZE photo_state')
+    conn.execute('ANALYZE face_state')
+
+
 def _sizes_world(conn: Any) -> None:
     """The kept sizes of a deployment of 400 more projects (three counted tables, sixteen slot rows
     each), so the counter table is no longer a handful of rows."""
@@ -150,7 +189,7 @@ def planner(pg):
             'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
             (people.project,),
         )
-        conn.execute('ANALYZE photo_state')
+        _other_projects_world(conn)
         conn.execute(
             f'CREATE INDEX ix_face_plan_hnsw ON {people.face_table} '
             'USING hnsw (embedding halfvec_cosine_ops)'
