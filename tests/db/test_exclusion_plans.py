@@ -7,8 +7,11 @@ its rule tests probe (``faces``, ``face_state``, ``photo_exclusions``, ``exclusi
 never scanned in full. A rule test is a probe per photo: the person rule on
 ``ix_face_state_person_entity_key`` and ``ix_faces_photo_key``, a decision on the primary key of
 ``photo_exclusions``, a candidate on the unique index of ``exclusion_candidates``. The timeline page
-under 20 rules reads ``ix_photo_state_taken``; the grouped month count and the person counts read the
-library's photos once, so ``photo_state`` is read through its project index, never by a sequential scan.
+under 20 rules reads ``ix_photo_state_taken``; the person counts read the library's photos once, so
+``photo_state`` is read through its project index, never by a sequential scan. The month counts and
+the total of the whole library under a hide rule are the stored summary less the photos the rules
+hide (``query.hidden_of``): each rule kind read through its own index, then one primary-key probe of
+``photo_state`` per photo, so their cost follows the hidden photos (recorded at 1% and 20%).
 """
 
 from __future__ import annotations
@@ -23,10 +26,11 @@ import psycopg
 import pytest
 from test_core_library_plans import _text_world
 
-from src.db.queries.library_filter import capped_count_sql
 from src.db.queries.library_filter.exclusions import (
     DECIDED_PHOTOS_SQL,
     RULE_TALLIES_SQL,
+    hidden_count_sql,
+    hidden_months_sql,
     subset_sql,
 )
 from src.db.queries.library_filter.objects import LibraryScope
@@ -79,18 +83,27 @@ _TIMELINE = query.build(_scope(20), query.ListSpec(LibraryFilterSpec()))
 _ONE_RULE = query.build(_scope(2), query.ListSpec(LibraryFilterSpec()))
 
 
-def _built(sql: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-    return _psycopg(sql), params
+def _hidden(scope: LibraryScope) -> query.HiddenList:
+    hidden = query.hidden_of(scope, query.ListSpec(LibraryFilterSpec()))
+    assert hidden is not None
+    return hidden
+
+
+_HIDDEN = _hidden(_scope(2))
+
+
+def _built(sql: str, params: Any) -> tuple[str, dict[str, Any]]:
+    return _psycopg(sql), dict(params)
 
 
 # (case, index alternatives, statement, bound values beside the planner's)
 CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
     ('timeline page under 20 rules', 'ix_photo_state_taken',
      _built(*_TIMELINE.statement('v', None, 101))),
-    ('grouped month count under a hide rule', 'ix_photo_state_taken|ix_face_state_person_entity_key',
-     _built(grouped_buckets_sql(_ONE_RULE.where, 'month'), dict(_ONE_RULE.params))),
-    ('capped total under a hide rule', 'ix_photo_state_taken|ix_face_state_person_entity_key',
-     _built(capped_count_sql(_ONE_RULE.where, cap_param='cap'), {**_ONE_RULE.params, 'cap': 10_001})),
+    ('grouped month count under a hide rule', 'ix_face_state_person_entity_key',
+     _built(hidden_months_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
+    ('total under a hide rule', 'ix_face_state_person_entity_key',
+     _built(hidden_count_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
     ('visible photo keys of 200', 'pk_photo_state',
      _built(subset_sql(_VIEW.where), {**_VIEW.params})),
     ('rule tallies', 'ix_photo_exclusions_rule', _built(RULE_TALLIES_SQL, {'keys': _RULE_KEYS})),
@@ -215,3 +228,53 @@ def test_a_timeline_page_under_20_rules_probes_as_often_as_under_2(planner) -> N
     logging.getLogger(__name__).info(record)
     assert twenty.count('SubPlan') == two.count('SubPlan'), f'{record}\n{twenty}'
     assert twenty.count('on photo_exclusions') == 1, f'{record}\n{twenty}'
+
+
+def _hiding_share(conn: Any, project: uuid.UUID, share: float) -> LibraryScope:
+    """A scope whose one hide rule is the date range from the library's first day to the day by which
+    ``share`` of its photos were taken."""
+    first, upto = conn.execute(
+        'SELECT min(taken_local)::date, percentile_disc(%s) WITHIN GROUP (ORDER BY taken_local::date) '
+        'FROM photo_state WHERE project_id = %s',
+        (share, project),
+    ).fetchone()
+    rule = ActiveRule(
+        _RULE_KEYS[1], 'date_range', 'hide', {'from': first.isoformat(), 'to': upto.isoformat()}
+    )
+    return LibraryScope(project_id=project, location_policy='store', exclusion_rules=(rule,))
+
+
+def test_the_counts_under_a_hide_rule_cost_what_it_hides_not_the_library(planner) -> None:
+    """The month counts and the total under a rule hiding 1% and 20% of the library: no sequential
+    scan of ``photo_state``, and the plan grows with the hidden photos. The estimated costs, the photos
+    each rule hides and the cost of grouping the whole library under the rule (the statement this
+    replaced) are logged for the gate's record."""
+    conn, base = planner
+    project = base['p']
+    record: list[str] = []
+    costs: list[float] = []
+    for share in (0.01, 0.20):
+        scope = _hiding_share(conn, project, share)
+        hidden = _hidden(scope)
+        months, months_cost = _plan(
+            conn, base, _built(hidden_months_sql(hidden.candidates, hidden.where), hidden.params)
+        )
+        total, total_cost = _plan(
+            conn, base, _built(hidden_count_sql(hidden.candidates, hidden.where), hidden.params)
+        )
+        statement, params = _built(hidden_count_sql(hidden.candidates, hidden.where), hidden.params)
+        (n_hidden,) = conn.execute(statement, params).fetchone()
+        whole = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+        _, whole_cost = _plan(
+            conn, base, _built(grouped_buckets_sql(whole.where, 'month'), whole.params)
+        )
+        record.append(
+            f'{share:.0%} hidden ({n_hidden} photos): months {months_cost:.2f}, total '
+            f'{total_cost:.2f}; whole-library grouping {whole_cost:.2f}'
+        )
+        for plan in (months, total):
+            assert 'Seq Scan on photo_state' not in plan, f'{record[-1]}\n{plan}'
+            assert 'ix_photo_state_taken' in plan, f'{record[-1]}\n{plan}'
+        costs.append(months_cost)
+    logging.getLogger(__name__).info('; '.join(record))
+    assert costs[0] < costs[1], '; '.join(record)

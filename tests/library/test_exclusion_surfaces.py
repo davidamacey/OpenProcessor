@@ -21,6 +21,7 @@ from src.db.repos.sum_compact import rebuild_tallies
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ExclusionDecision
+from src.domain.library_filter import LibraryFilterSpec
 from src.domain.tallies import KIND_TIMELINE
 from src.schemas.curation.library_curate import (
     ExclusionPreviewRequest,
@@ -262,12 +263,122 @@ async def test_a_person_rule_fails_closed_on_a_photo_not_yet_checked(world: dict
     )
     rule = await create_person_rule(world, 'hide')
     assert rule.n_waiting == 1
-    shown, total, _ = await _timeline(world)
+    shown, total, months = await _timeline(world)
     assert world['ids'][waiting] not in shown
-    assert total == PHOTOS - 3
+    assert (total, months) == (PHOTOS - 3, PHOTOS - 3)
     async with async_session_factory()() as session, project_tx(session, world['project']):
         reasons = await exclusions.reasons_for_photo(session, world['project'], waiting)
     assert [r.reason_label for r in reasons] == ['Not yet checked for faces of Ana']
+
+
+_TOWN, _TOWN_NO_REGION = 990_000_001, 990_000_002
+
+
+def _kinds_world(world: dict[str, Any]) -> None:
+    """One photo of the world for each rule kind: a place in a town of a region, a place in a town
+    with no region, a word, a class; the album and the dates are made by the test."""
+    pg, project, keys = world['pg'], world['project'], world['keys']
+    for geonames_id, admin1 in ((_TOWN, '14'), (_TOWN_NO_REGION, None)):
+        _sql(
+            pg,
+            'INSERT INTO geo_places (geonames_id, name, ascii_name, country_code, admin1_code, lat, '
+            "lon, dataset_version) VALUES (%s, 'Testtown', 'Testtown', 'PT', %s, 38.7, -9.1, 'test') "
+            'ON CONFLICT (geonames_id) DO NOTHING',
+            geonames_id, admin1,
+        )  # fmt: skip
+    parser = _analyser(pg, 'capture_parser')
+    for key, geonames_id, admin1 in ((keys[3], _TOWN, '14'), (keys[6], _TOWN_NO_REGION, None)):
+        _sql(
+            pg,
+            'INSERT INTO photo_places (photo_key, project_id, analyser_id, geonames_id, country_code, '
+            "admin1) VALUES (%s, %s, %s, %s, 'PT', %s)",
+            key, project, parser, geonames_id, admin1,
+        )  # fmt: skip
+    _sql(
+        pg,
+        'INSERT INTO photo_search (photo_key, project_id, doc) '
+        "VALUES (%s, %s, to_tsvector('simple', 'invoice')) "
+        'ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc',
+        keys[5], project,
+    )  # fmt: skip
+    _sql(
+        pg,
+        'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 902) '
+        'ON CONFLICT (project_id) DO NOTHING',
+        project,
+    )  # fmt: skip
+    _sql(
+        pg,
+        'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+        "VALUES (%s, 901, 'kayak', 'kayak')",
+        project,
+    )  # fmt: skip
+    (item,) = _sql(
+        pg,
+        'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, gen_random_uuid()) '
+        'RETURNING item_key, crop_id',
+        project, keys[7],
+    )  # fmt: skip
+    _sql(
+        pg,
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, region_revision, class_id, created_at, updated_at) '
+        "VALUES (%s, %s, %s, %s, '{0.1,0.1,0.3,0.3}', 0.04, 0, 'detector', 1, 1, 901, now(), now())",
+        item[0], project, keys[7], item[1],
+    )  # fmt: skip
+
+
+async def _hide(project: uuid.UUID, kind: str, subject: dict[str, Any]) -> Any:
+    request = ExclusionRuleCreate.model_validate(
+        {'subject_kind': kind, 'subject': subject, 'level': 'hide'}
+    )
+    async with async_session_factory()() as session:
+        return (await exclusions.create_rule(session, project, request)).rule
+
+
+async def _library_total(project: uuid.UUID) -> int:
+    async with async_session_factory()() as session, project_tx(session, project):
+        scope = await query.library_scope(session, project, positions=False)
+        return (await query.count(session, scope, query.ListSpec(LibraryFilterSpec()))).n
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_counts_under_a_rule_of_each_kind_are_the_photos_in_view(
+    world: dict[str, Any],
+) -> None:
+    """The summary less the photos the rule hides (read through the rule kind's own index) equals the
+    photos the list shows, for every rule kind: the month count, the bucket's page total and the
+    library's total."""
+    project, keys, ids = world['project'], world['keys'], world['ids']
+    _kinds_world(world)
+    made = await albums.create_album(project, AlbumCreate(title='Kept apart'))
+    await album_members.change_members(
+        project,
+        made.album_id,
+        'add',
+        TrashRequest(selection=LibrarySelection(image_ids=[ids[keys[4]]])),
+    )
+    cases = (
+        ('date_range', {'from': '2019-06-01', 'to': '2019-06-01'}, PHOTOS - 1),
+        ('annual_date', {'month': 6, 'day': 2}, PHOTOS - 1),
+        ('place', {'country_code': 'PT'}, PHOTOS - 2),
+        ('place', {'country_code': 'PT', 'admin1': '14'}, PHOTOS - 1),
+        ('place', {'locality': str(_TOWN)}, PHOTOS - 1),
+        ('place', {'locality': str(_TOWN_NO_REGION)}, PHOTOS - 1),
+        ('place', {'bbox': [-10.0, 38.0, -9.0, 39.0]}, 0),
+        ('text', {'text': 'invoice'}, PHOTOS - 1),
+        ('album', {'album_id': made.album_id}, PHOTOS - 1),
+        ('class', {'class_name': 'kayak'}, PHOTOS - 1),
+    )
+    seen = []
+    for kind, subject, _ in cases:
+        rule = await _hide(project, kind, subject)
+        shown, total, months = await _timeline(world)
+        seen.append((kind, subject, len(shown), total, months, await _library_total(project)))
+        async with async_session_factory()() as session:
+            await exclusions.delete_rule(session, project, rule.rule_id)
+    assert seen == [(k, s, n, n, n, n) for k, s, n in cases]
 
 
 @pytest.mark.db

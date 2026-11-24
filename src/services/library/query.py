@@ -5,7 +5,8 @@
 families, the view clauses of the library's exclusion rules
 (:func:`~src.domain.library_visibility.view_clauses`), the bucket narrowing, then the keyset cursor of
 the page. :func:`page_keys` reads a page of photo keys, :func:`count` states its total by the totals
-rule (exact from ``sum_timeline_now`` when the filter is a visibility list only, else counted to
+rule (exact from ``sum_timeline_now`` when the filter is a visibility list only, less the photos a
+view of hide rules takes out of it (:func:`hidden_of`), else counted to
 ``TOTAL_CAP`` inside ``COUNT_BUDGET_MS``), and :func:`resolve_selection` turns a
 ``LibrarySelection`` (named photos, a filter with its buckets, or both at once) into ascending chunks
 of photo keys for one operation. Every ``{L}`` list route calls :func:`build` through these.
@@ -17,6 +18,7 @@ https://www.postgresql.org/docs/18/functions-comparisons.html#ROW-WISE-COMPARISO
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -40,6 +42,8 @@ from src.db.queries.library_filter.exclusions import (
     ENABLED_RULES_SQL,
     ExclusionSql,
     active_rule,
+    hidden_count_sql,
+    hidden_keys_sql,
     rules_of,
 )
 from src.db.queries.library_filter.people import canonical_person_id
@@ -374,24 +378,61 @@ def _summary_buckets(buckets: Sequence[BucketRange] | None, b: Binder) -> list[s
     return ['(' + ' OR '.join(tests) + ')'] if tests else ['FALSE']
 
 
-def summary_vis_of(scope: FilterScope, spec: ListSpec) -> tuple[int, ...] | None:
-    """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
-    summary cannot: a filter beyond the visibility list, a key bound, a view (an enabled hide-level
-    exclusion rule of ``scope``), or ``favourites``."""
+def _listed_vis(spec: ListSpec) -> tuple[int, ...] | None:
     if (
         spec.max_key is not None
         or spec.rule is not None
         or set_fields(spec.filter) - {'visibility'}
-        or has_view(rules_of(scope))
     ):
         return None
     return summary_vis(spec.filter.visibility)
 
 
+def summary_vis_of(scope: FilterScope, spec: ListSpec) -> tuple[int, ...] | None:
+    """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
+    summary cannot: a filter beyond the visibility list, a key bound, a view (an enabled hide-level
+    exclusion rule of ``scope``; :func:`hidden_of` then names what the summary counts too many), or
+    ``favourites``."""
+    return None if has_view(rules_of(scope)) else _listed_vis(spec)
+
+
+@dataclass(frozen=True)
+class HiddenList:
+    """The photos of a summary list that a view takes out: the summary's visibility values, the keys
+    the hide rules may cover (each rule kind through its own index) and the conjuncts over
+    ``photo_state s`` that keep those of them the list holds and the view clauses leave out."""
+
+    vis: tuple[int, ...]
+    candidates: str
+    where: tuple[str, ...]
+    params: Mapping[str, Any]
+
+
+def hidden_of(scope: FilterScope, spec: ListSpec) -> HiddenList | None:
+    """What a view takes out of ``spec`` when ``spec`` is a list the summary counts once the view is
+    set aside; ``None`` without a view or for any other list. The summary's count minus the count of
+    these photos is the list's count, read at a cost that follows the photos the rules cover, never
+    the library (``sum_timeline_now`` equals a ``GROUP BY`` of ``photo_state``)."""
+    rules = rules_of(scope)
+    vis = _listed_vis(spec)
+    if vis is None or not has_view(rules) or not isinstance(scope, LibraryScope):
+        return None
+    listed = build(dataclasses.replace(scope, exclusion_rules=()), spec, prefix='hid')
+    b = Binder(prefix='hidx')
+    kept = view_clauses(rules, ExclusionSql(scope, b))
+    candidates = hidden_keys_sql(rules, scope, b)
+    where = (*listed.where, f'NOT ({" AND ".join(kept)})')
+    return HiddenList(vis, candidates, where, {**listed.params, **b.params})
+
+
 async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total | None:
     """The exact count from ``sum_timeline_now`` when ``spec`` is a visibility list only (and its
-    buckets are months, years or ``undated``), else ``None``."""
+    buckets are months, years or ``undated``), less the photos a view takes out of it
+    (:func:`hidden_of`, counted inside ``COUNT_BUDGET_MS``); else ``None``."""
     vis = summary_vis_of(scope, spec)
+    hidden = None if vis is not None else hidden_of(scope, spec)
+    if hidden is not None:
+        vis = hidden.vis
     if vis is None:
         return None
     b = Binder(prefix='sum')
@@ -399,8 +440,12 @@ async def _summary_count(session: AsyncSession, scope: FilterScope, spec: ListSp
     if tests is None:
         return None
     params = {**b.params, 'sum_project': scope.project_id, 'sum_vis': list(vis)}
-    n = (await session.execute(text(summary_count_sql('sum_vis', tests)), params)).scalar_one()
-    return Total.exact(int(n))
+    n = int((await session.execute(text(summary_count_sql('sum_vis', tests)), params)).scalar_one())
+    if hidden is None:
+        return Total.exact(n)
+    statement = text(hidden_count_sql(hidden.candidates, hidden.where))
+    left_out = await scalar_in_budget(session, statement, dict(hidden.params), COUNT_BUDGET_MS)
+    return None if left_out is None else Total.exact(n - int(left_out))
 
 
 async def count(session: AsyncSession, scope: FilterScope, spec: ListSpec) -> Total:
@@ -624,6 +669,7 @@ async def count_spec(
 __all__ = [
     'SELECTION_CHUNK',
     'BuiltList',
+    'HiddenList',
     'ListSpec',
     'Page',
     'SelectionChunk',
@@ -632,6 +678,7 @@ __all__ = [
     'count',
     'count_selection',
     'count_spec',
+    'hidden_of',
     'library_scope',
     'page_keys',
     'project_of',

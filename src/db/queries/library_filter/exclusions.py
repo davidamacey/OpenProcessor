@@ -32,8 +32,11 @@ from typing import TYPE_CHECKING, Any, Final
 from src.db.queries.library_filter import collections, location, objects, place, text, time
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
+from src.domain.library_filter import UNDATED_BUCKET
 from src.domain.library_visibility import PERSON_RULE, VIEW_LEVELS, ActiveRule
-from src.domain.place_keys import admin1_key, country_key, locality_key
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.place_keys import admin1_key, country_key, locality_key, parse_place_key
+from src.domain.tallies import BUCKET_SQL
 
 
 if TYPE_CHECKING:
@@ -218,24 +221,27 @@ def _person(rule: ActiveRule, b: Binder) -> str:
     return '(' + ' OR '.join(tests) + ')' if tests else 'FALSE'
 
 
+def _place_key(subject: Mapping[str, Any]) -> str:
+    """The place key of a place rule without a ``bbox``."""
+    country, admin1, locality = (subject.get(k) for k in ('country_code', 'admin1', 'locality'))
+    if locality is not None:
+        return locality_key(int(locality))
+    if admin1 is not None:
+        if country is None:
+            msg = 'place: a region (admin1) needs its country_code'
+            raise ValueError(msg)
+        return admin1_key(country, admin1)
+    if country is not None:
+        return country_key(country)
+    msg = 'place: give a country, a region, a locality or a bbox'
+    raise ValueError(msg)
+
+
 def _place(subject: Mapping[str, Any], scope: FilterScope, b: Binder) -> str:
     bbox = subject.get('bbox')
     if bbox is not None:
         return f'({location.in_bbox(tuple(float(v) for v in bbox), scope, b)})'
-    country, admin1, locality = (subject.get(k) for k in ('country_code', 'admin1', 'locality'))
-    if locality is not None:
-        key = locality_key(int(locality))
-    elif admin1 is not None:
-        if country is None:
-            msg = 'place: a region (admin1) needs its country_code'
-            raise ValueError(msg)
-        key = admin1_key(country, admin1)
-    elif country is not None:
-        key = country_key(country)
-    else:
-        msg = 'place: give a country, a region, a locality or a bbox'
-        raise ValueError(msg)
-    return place.condition('place', 'contains_any', [key], scope, b)
+    return place.condition('place', 'contains_any', [_place_key(subject)], scope, b)
 
 
 def _annual(subject: Mapping[str, Any], b: Binder) -> str:
@@ -312,6 +318,200 @@ def video_view_clauses(rules: Sequence[ActiveRule], b: Binder) -> list[str]:
         t for r in rules if r.level in VIEW_LEVELS and (t := _video_excluded(r, b)) is not None
     ]
     return [f'NOT COALESCE(({" OR ".join(tests)}), false)'] if tests else []
+
+
+_OPEN_FACE_WORK: Final = (
+    'SELECT xl.photo_key FROM analysis_ledger xl WHERE xl.project_id = {project} '
+    "AND xl.kind IN ('face_detector', 'face_grouping') AND xl.state <> 'done'"
+)
+"""The photos whose faces are not yet detected or grouped (``ix_analysis_ledger_open``): every photo
+of a library gets its ``face_detector`` row in its ingest transaction and a ``face_grouping`` row
+``pending`` beside it (chapter 4 INTERFACE 3.4), so the photos :data:`_UNPROCESSED` covers are among
+these."""
+
+
+def _annual_keys(subject: Mapping[str, Any], project: str, b: Binder) -> str:
+    """The photos taken on the days of a yearly date in each year the library holds photos of (the
+    years of ``sum_timeline_now``, which equals a ``GROUP BY`` of ``photo_state``): one range of
+    ``ix_photo_state_taken`` per year and day. A 29 February in a common year reads the 1st of March,
+    a superset the caller's test narrows."""
+    if subject.get('holiday') is not None:
+        msg = 'annual_date: a holiday rule is not available'
+        raise ValueError(msg)
+    days = annual_days(int(subject['month']), int(subject['day']), int(subject.get('span_days', 0)))
+    undated = b.bind(UNDATED_BUCKET, cast='date')
+    return (
+        "SELECT s.photo_key FROM (SELECT DISTINCT date_part('year', xt.bucket)::integer AS y "  # nosec B608  constant fragments; values are bound
+        f'FROM sum_timeline_now xt WHERE xt.project_id = {project} AND xt.bucket > {undated}) xy '
+        f'CROSS JOIN unnest({b.bind(days, cast="integer[]")}) AS xd(d) '
+        'CROSS JOIN LATERAL (SELECT CAST(make_date(xy.y, xd.d / 100, 1) + (mod(xd.d, 100) - 1) AS '
+        'timestamp) AS day) xs '
+        f'JOIN photo_state s ON s.project_id = {project} AND s.taken_local >= xs.day '
+        "AND s.taken_local < xs.day + interval '1 day'"
+    )
+
+
+def _place_keys(
+    subject: Mapping[str, Any], scope: FilterScope, project: str, b: Binder
+) -> list[str]:
+    """The photos of a place rule: a box through ``ix_photo_state_location``, a country, region or town
+    through ``ix_photo_places_filter`` (a town's country and region from ``geo_places``, primary key)."""
+    if (scope.location_policy or DEFAULT_LOCATION_POLICY) == 'drop':
+        return []
+    bbox = subject.get('bbox')
+    if bbox is not None:
+        box = location.in_bbox(tuple(float(v) for v in bbox), scope, b)
+        return [f'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project} AND {box}']  # nosec B608  constant fragments; values are bound
+    key = parse_place_key(_place_key(subject))
+    rows = f'SELECT xp.photo_key FROM photo_places xp WHERE xp.project_id = {project} '  # nosec B608  constant fragments; values are bound
+    if key.level == 'country':
+        return [f'{rows}AND xp.country_code = {b.bind(key.country)}']
+    if key.level == 'admin1':
+        return [
+            f'{rows}AND xp.country_code = {b.bind(key.country)} AND xp.admin1 = {b.bind(key.admin1)}'
+        ]
+    geonames_id = b.bind(key.geonames_id, cast='integer')
+    one = f'(SELECT * FROM geo_places WHERE geonames_id = {geonames_id}) xg'  # nosec B608  constant fragments; values are bound
+    town = (
+        f'SELECT xp.photo_key FROM {one} JOIN LATERAL ({rows}AND xp.country_code = xg.country_code '  # nosec B608  constant fragments; values are bound
+        'AND xp.admin1 {admin1} AND xp.geonames_id = xg.geonames_id) xp ON TRUE'
+    )
+    return [
+        town.format(admin1='= xg.admin1_code'),
+        town.format(admin1='IS NULL') + ' WHERE xg.admin1_code IS NULL',
+    ]
+
+
+def _album_keys(rule: ActiveRule, project: str, b: Binder) -> list[str]:
+    """The photos of an album rule (primary key of ``membership_state``, led by the album's key)."""
+    if rule.album_id is None:
+        return []
+    album = (
+        f'SELECT entity_key FROM entities WHERE project_id = {project} '  # nosec B608  constant fragments; values are bound
+        f"AND entity_id = {b.bind(rule.album_id, cast='uuid')} AND kind = 'album'"
+    )
+    return [
+        (
+            f'SELECT xm.subject_key FROM membership_state xm WHERE xm.entity_key = ({album}) '  # nosec B608  constant fragments; values are bound
+            "AND xm.subject_kind = 'photo'"
+        )
+    ]
+
+
+def _class_keys(name: str, scope: FilterScope, project: str, b: Binder) -> list[str]:
+    """The photos holding an object of a class family (``ix_item_state_class_updated``, led by the
+    project and the class, then the primary key of ``items``)."""
+    families = scope.class_families if isinstance(scope, LibraryScope) else {}
+    if name not in families:
+        msg = f'class_name: {name!r} was not resolved for this request'
+        raise ValueError(msg)
+    if not families[name]:
+        return []
+    return [
+        (
+            'SELECT xi.photo_key FROM item_state xst JOIN items xi ON xi.item_key = xst.item_key '  # nosec B608  constant fragments; values are bound
+            f'WHERE xst.project_id = {project} '
+            f'AND xst.class_id = ANY({b.bind(list(families[name]), cast="integer[]")})'
+        )
+    ]
+
+
+def _rule_keys(rule: ActiveRule, scope: FilterScope, project: str, b: Binder) -> list[str]:
+    """The statements that read the photos ``rule``'s subject may cover, each through its own index."""
+    subject = rule.subject
+    kind = rule.subject_kind
+    if kind == PERSON_RULE:
+        if rule.person_key is None:
+            return []
+        return [
+            (
+                'SELECT xf.photo_key FROM face_state xfs JOIN faces xf ON xf.face_key = xfs.face_key '  # nosec B608  constant fragments; values are bound
+                f'WHERE xfs.person_entity_key = {b.bind(rule.person_key, cast="bigint")} '
+                f'AND xfs.person_state IN {_COVERING}'
+            )
+        ]
+    if kind == 'class':
+        return _class_keys(subject['class_name'], scope, project, b)
+    if kind == 'text':
+        return [
+            (
+                'SELECT xps.photo_key FROM photo_search xps WHERE xps.project_id = '  # nosec B608  constant fragments; values are bound
+                f"{project} AND xps.doc @@ websearch_to_tsquery('{text.CONFIG}', "
+                f'{b.bind(str(subject["text"]).strip())})'
+            )
+        ]
+    if kind == 'date_range':
+        between = time.condition('taken_at', 'between', [subject['from'], subject['to']], scope, b)
+        dated = (
+            f'SELECT s.photo_key FROM photo_state s WHERE s.project_id = {project} AND {between}'  # nosec B608  constant fragments; values are bound
+        )
+        return [dated]
+    if kind == 'annual_date':
+        return [_annual_keys(subject, project, b)]
+    if kind == 'place':
+        return _place_keys(subject, scope, project, b)
+    if kind == 'album':
+        return _album_keys(rule, project, b)
+    msg = f'exclusion rule: the kind {kind!r} is not served'
+    raise ValueError(msg)
+
+
+def hidden_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) -> str:
+    """The photo keys the hide-level ``rules`` may take out of the views, as one ``UNION``: each
+    rule's subject read through its own index (:func:`_rule_keys`), the photos forced under a saved
+    rule (``ix_photo_exclusions_rule``), the candidates of a saved person rule (the unique index of
+    ``exclusion_candidates``, led by ``rule_key``) and, while a person rule hides, the photos whose
+    faces are not yet processed (:data:`_OPEN_FACE_WORK`). A superset: the caller keeps the photos the
+    view clauses leave out, so a released decision frees a photo there. Its cost follows the photos the
+    rules cover, not the library."""
+    hiding = [r for r in rules if r.level in VIEW_LEVELS]
+    if scope.project_id is None:
+        msg = 'the photos a rule hides need a scope bound to a project'
+        raise ValueError(msg)
+    project = b.bind(scope.project_id, cast='uuid')
+    reads = [read for r in hiding for read in _rule_keys(r, scope, project, b)]
+    saved = [r.rule_key for r in hiding if r.rule_key is not None]
+    if saved:
+        reads.append(
+            'SELECT xpe.photo_key FROM photo_exclusions xpe '  # nosec B608  constant fragments; values are bound
+            f"WHERE xpe.rule_key = ANY({b.bind(saved, cast='bigint[]')}) AND xpe.decision = 'forced'"
+        )
+    persons = [r for r in hiding if r.subject_kind == PERSON_RULE]
+    swept = [r.rule_key for r in persons if r.rule_key is not None]
+    if swept:
+        reads.append(
+            'SELECT xc.photo_key FROM exclusion_candidates xc '  # nosec B608  constant fragments; values are bound
+            f'WHERE xc.rule_key = ANY({b.bind(swept, cast="bigint[]")})'
+        )
+    if persons:
+        reads.append(_OPEN_FACE_WORK.format(project=project))
+    return ' UNION '.join(f'({r})' for r in reads) if reads else 'SELECT NULL::bigint WHERE FALSE'
+
+
+def _hidden_rows(candidates: str, where: Sequence[str], columns: str) -> str:
+    """``columns`` of the candidate photos ``where`` keeps, one primary-key probe of ``photo_state``
+    per candidate: the ``LIMIT`` keeps the lateral read a probe (a subquery with a ``LIMIT`` is not
+    pulled up into a join, so a large candidate set never turns it into a scan of the library;
+    PostgreSQL 18, 7.2.1.5 "LATERAL Subqueries")."""
+    return (
+        f'FROM ({candidates}) AS xh(photo_key) CROSS JOIN LATERAL (SELECT {columns} '  # nosec B608  constant fragments; values are bound
+        f'FROM photo_state s WHERE s.photo_key = xh.photo_key AND {" AND ".join(where)} LIMIT 1) h'
+    )
+
+
+def hidden_count_sql(candidates: str, where: Sequence[str]) -> str:
+    """How many of the candidate photos ``where`` keeps."""
+    return f'SELECT count(*) {_hidden_rows(candidates, where, "1 AS one")}'  # nosec B608  constant fragments
+
+
+def hidden_months_sql(candidates: str, where: Sequence[str]) -> str:
+    """Per bucket of ``sum_timeline`` (its own :data:`~src.domain.tallies.BUCKET_SQL`: the month's
+    first day, ``0001-01-01`` for the photos with no date) how many of the candidate photos ``where``
+    keeps."""
+    return (
+        f'SELECT {BUCKET_SQL} AS bucket, count(*) AS n '  # nosec B608  constant fragments
+        f'{_hidden_rows(candidates, where, "s.taken_local")} GROUP BY 1'
+    )
 
 
 class ExclusionSql:
