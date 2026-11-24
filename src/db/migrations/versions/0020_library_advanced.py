@@ -16,8 +16,8 @@ It also removes what the vote replaces: the two group tables of ``0007_region_te
 ``region_text_consensus_marker`` becomes ``region_text_vote_marker``, in the checks and in the stored
 rows; ``photo_signals.utility_class`` and ``aesthetic`` are dropped.
 
-Three indexes sit on tables a library already fills and are built first, concurrently, each in its own
-autocommit block, so a failed build leaves nothing but a valid index and the revision can be run again.
+Two indexes sit on tables a library already fills (on columns that exist) and are built first,
+concurrently, each in its own autocommit block, so a failed build leaves nothing but a valid index and the revision can be run again.
 The downgrade makes the vote tables again, empty, renames the rows back before it restores the old checks,
 puts the two signal columns back empty and removes the claim-kind rows (it refuses, with the foreign-key
 error, while a claim of those kinds exists: claims are never deleted). Closed lists that rows of the new

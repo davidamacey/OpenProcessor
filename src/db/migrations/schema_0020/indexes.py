@@ -1,9 +1,10 @@
 """The indexes of revision 0020, each with the query that needs it.
 
-Three sit on tables a library already fills (``box_texts``, ``membership_state``, ``photo_signals``) and
-are built first, concurrently, each in its own autocommit block, so a failed build leaves nothing but a
-valid index and the revision can be run again (``src/db/migrations/concurrent.py``). The rest are on new
-tables, or on a column this revision adds, and are built in the revision's transaction. A foreign key that
+Two sit on tables a library already fills and on columns that exist (``membership_state``,
+``photo_signals``) and are built first, concurrently, each in its own autocommit block, so a failed build
+leaves nothing but a valid index and the revision can be run again (``src/db/migrations/concurrent.py``).
+The rest are on new tables, or on a column this revision adds (``box_texts.vote_id``), and are built in the
+revision's transaction. A foreign key that
 no key leads with has its own index; the new foreign-key indexes are listed last.
 """
 
@@ -13,11 +14,6 @@ import re
 
 
 CONCURRENT_INDEXES: tuple[str, ...] = (
-    # PT2: the members of one vote, WHERE project_id AND vote_id = :vote
-    (
-        'CREATE INDEX CONCURRENTLY ix_box_texts_vote ON box_texts (project_id, vote_id) '
-        'WHERE vote_id IS NOT NULL'
-    ),
     # L-C7a, statement R7: the best-scoring photos of one meaning, for search
     (
         'CREATE INDEX CONCURRENTLY ix_membership_state_weight ON membership_state '
@@ -31,6 +27,9 @@ CONCURRENT_INDEXES: tuple[str, ...] = (
 )
 
 INDEXES: tuple[str, ...] = (
+    # PT2: the members of one vote, WHERE project_id AND vote_id = :vote (on a column this revision adds,
+    # so it is built here: the ALTER TABLE of the column already holds the table's lock)
+    ('CREATE INDEX ix_box_texts_vote ON box_texts (project_id, vote_id) WHERE vote_id IS NOT NULL'),
     # L-B1: the per-rule coverage counts
     'CREATE INDEX ix_photo_exclusions_rule ON photo_exclusions (rule_key, decision)',
     # L-B2, L-B5: one rule, many photos (the person predicate); a candidate is one per rule, photo, evidence, face

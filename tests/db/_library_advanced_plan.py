@@ -159,8 +159,9 @@ PLAIN_INDEXES = {
     'ix_render_members_project_id', 'ix_meaning_details_project_id',
     'ix_event_meanings_project_id',
 }  # fmt: skip
-# built CONCURRENTLY in their own autocommit blocks, before the revision's transaction
-CONCURRENT_INDEXES = ('ix_box_texts_vote', 'ix_membership_state_weight', 'ix_photo_signals_blur')
+# built CONCURRENTLY in their own autocommit blocks, before the revision's transaction (ix_box_texts_vote
+# is on a column the revision adds, so it is built in the transaction)
+CONCURRENT_INDEXES = ('ix_membership_state_weight', 'ix_photo_signals_blur')
 
 POLICIES = {(t, f'p_{t}_project') for t in TABLES}
 

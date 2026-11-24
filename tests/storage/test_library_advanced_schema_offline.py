@@ -258,6 +258,8 @@ def test_the_indexes_of_filled_tables_are_built_concurrently_before_the_transact
     concurrent = re.findall(r'^CREATE INDEX CONCURRENTLY (\w+) ', sql, flags=re.M)
     assert tuple(concurrent) == plan.CONCURRENT_INDEXES
     first_ddl = sql.index('ALTER TABLE box_texts ADD COLUMN')
+    assert 'CREATE INDEX CONCURRENTLY ix_box_texts_vote' not in sql
+    assert sql.index('CREATE INDEX ix_box_texts_vote ') > first_ddl
     for name in concurrent:
         assert sql.index(f'CREATE INDEX CONCURRENTLY {name} ') < first_ddl
         assert f'DROP INDEX CONCURRENTLY IF EXISTS {name};' in sql
@@ -374,3 +376,12 @@ def test_every_catalogue_kind_is_seeded_by_the_revision_and_the_new_ones_are_in_
     for kind in KINDS:
         assert f"'{kind.value}'" in insert
     assert set(plan.CLAIM_KINDS) <= {k.value for k in KINDS}
+
+
+def test_no_index_built_before_the_columns_names_a_column_the_revision_adds() -> None:
+    """A concurrent index is built first, before any column exists that this revision adds."""
+    for statement in re.findall(r'^CREATE INDEX CONCURRENTLY .*$', upgrade_sql(), flags=re.M):
+        table = re.search(r' ON (\w+) ', statement)
+        assert table
+        added = plan.ADDED_COLUMNS.get(table.group(1), ())
+        assert not [c for c in added if re.search(rf'\b{c}\b', statement)], statement
