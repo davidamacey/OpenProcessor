@@ -62,12 +62,28 @@ pub struct Point {
     pub heading_deg: Option<f64>,
 }
 
-/// The unit of `GPSSpeed` when no `GPSSpeedRef` says: GoPro's is m/s, ExifTool's other embedded
-/// formats are km/h.
+/// The unit of `GPSSpeed` when no `GPSSpeedRef` says: ExifTool's embedded formats are km/h, and
+/// GoPro's depends on the ExifTool version (see [`gopro_speed_unit`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SpeedUnit {
     MetresPerSecond,
     KilometresPerHour,
+}
+
+/// The first ExifTool that gives GoPro speeds in km/h.
+const GOPRO_KMH_FROM: (u32, u32) = (13, 4);
+
+/// The unit of the `GPSSpeed` and `GPSSpeed3D` of a GoPro `gpmd` track. GPMF stores them in m/s;
+/// ExifTool 13.04 "Convert GoPro GPSSpeed and GPSSpeed3D from m/s to km/h" (Changes,
+/// <https://exiftool.org/history.html>), and its GoPro tag table says "stored as m/s but converted
+/// to km/h when extracted" (<https://exiftool.org/TagNames/GoPro.html>). Neither prints a
+/// `GPSSpeedRef`, so the version of the process that answered decides.
+pub(super) fn gopro_speed_unit(exiftool: (u32, u32)) -> SpeedUnit {
+    if exiftool >= GOPRO_KMH_FROM {
+        SpeedUnit::KilometresPerHour
+    } else {
+        SpeedUnit::MetresPerSecond
+    }
 }
 
 /// The values of one document, by tag, each list in file order.
@@ -451,6 +467,21 @@ mod tests {
         assert!(
             (speed_mps(10.0, Some("N"), SpeedUnit::KilometresPerHour) - 5.144_444).abs() < 1e-5
         );
+    }
+
+    #[test]
+    fn gopro_speed_is_km_per_hour_from_exiftool_13_04_and_metres_per_second_before() {
+        // ExifTool's Changes, version 13.04: "Convert GoPro GPSSpeed and GPSSpeed3D from m/s to
+        // km/h" (https://exiftool.org/history.html).
+        assert_eq!(gopro_speed_unit((12, 76)), SpeedUnit::MetresPerSecond);
+        assert_eq!(gopro_speed_unit((13, 3)), SpeedUnit::MetresPerSecond);
+        assert_eq!(gopro_speed_unit((13, 4)), SpeedUnit::KilometresPerHour);
+        assert_eq!(gopro_speed_unit((13, 25)), SpeedUnit::KilometresPerHour);
+        assert_eq!(gopro_speed_unit((14, 0)), SpeedUnit::KilometresPerHour);
+        // the same value read by each side is the same speed: 3.6 km/h is 1 m/s
+        let by_new = speed_mps(3.6, None, gopro_speed_unit((13, 25)));
+        let by_old = speed_mps(1.0, None, gopro_speed_unit((12, 76)));
+        assert!((by_new - by_old).abs() < 1e-12);
     }
 
     #[test]

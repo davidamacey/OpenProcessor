@@ -103,19 +103,29 @@ def stamp_photo(path: Path, when: datetime) -> None:
     )
 
 
+def _time_of(point: ET.Element) -> str:
+    """The text of a track point's ``<time>``; empty for a point with none."""
+    return next((c.text or '' for c in point if c.tag.endswith('time')), '')
+
+
 def one_point_per_second(gpx_text: str) -> str:
     """The GPX with at most one point per whole second (the first of it) and its last point, the
     rate of a phone or handheld logger. The library keeps a GPX like this (``thin_per_second`` of
     ``src/domain/gps_track.py``), so a GPX with two fixes in one second is geotagged from other
-    fixes than ExifTool uses; a text that needs no thinning comes back untouched."""
+    fixes than ExifTool uses. A point with no ``<time>`` (the position of the file's own atom that
+    ``gpx.fmt`` puts first) is dropped: neither ``-geotag`` nor the library can place a photo by
+    it. A text that needs no change comes back untouched."""
     root = ET.fromstring(gpx_text)  # nosec B314  ExifTool's own output
     dropped = 0
     for segment in root.iter():
         if not segment.tag.endswith('trkseg'):
             continue
-        seconds = [
-            next((c.text or '')[:19] for c in el if c.tag.endswith('time')) for el in segment
-        ]
+        for point in [el for el in segment if not _time_of(el)]:
+            segment.remove(point)
+            dropped += 1
+        seconds = [_time_of(el)[:19] for el in segment]
+        if not seconds:
+            continue
         keep = [i for i, s in enumerate(seconds) if i == 0 or s != seconds[i - 1]]
         if keep[-1] != len(seconds) - 1:
             keep.append(len(seconds) - 1)

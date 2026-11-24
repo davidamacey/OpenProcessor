@@ -17,8 +17,10 @@ import psycopg
 import pytest
 
 from src.clients.photo_path import PhotoPathError
+from src.db.repos.library_videos import KnownVideo
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.gps_track import (
+    TRACKS_READER_VERSION,
     AudioStreamFacts,
     FileTracks,
     StreamFacts,
@@ -120,6 +122,26 @@ def test_a_video_row_holds_the_storage_key_the_streams_and_the_clock() -> None:
     assert row.capture is not None
     assert row.capture['offset_source'] == 'track_utc_delta'
     assert row.capture['location']['latitude'] == 48.123456
+
+
+def test_a_video_row_names_the_reader_that_made_its_track() -> None:
+    assert video_row(KEY, 4096, _read(), 'store').tracks_reader == TRACKS_READER_VERSION
+
+
+def _known(tracks_reader: str | None, size: int = 4096) -> KnownVideo:
+    return KnownVideo(1, size, datetime.now(UTC) + timedelta(seconds=5), tracks_reader)
+
+
+def test_a_video_stored_by_an_older_track_reader_is_not_unchanged(tmp_path: Path) -> None:
+    """A rescan after a reader change reads the file again; a file the current reader stored and
+    nothing touched since is left alone, and so is a changed one's rule (size)."""
+    entry = _entry(tmp_path, 'clip.mp4')
+
+    assert scan._unchanged(entry, _known(TRACKS_READER_VERSION)) is True
+    assert scan._unchanged(entry, _known(None)) is False, 'stored before readers were named'
+    assert scan._unchanged(entry, _known('tracks@1')) is False
+    assert scan._unchanged(entry, _known(TRACKS_READER_VERSION, size=1)) is False
+    assert scan._unchanged(entry, None) is False
 
 
 def test_the_policy_shapes_the_capture_of_a_video_row() -> None:
@@ -316,6 +338,38 @@ async def test_an_unchanged_video_is_not_read_again_and_a_changed_one_replaces_i
     assert redone.videos == 1
     assert _count(pg, 'SELECT count(*) FROM library_videos WHERE project_id = %s', project) == 1
     assert _count(pg, 'SELECT count(*) FROM media_tracks WHERE project_id = %s', project) == 1
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine', 'keyed')
+async def test_a_video_stored_by_an_older_track_reader_is_read_again_and_its_track_replaced(
+    pg: PgDatabase, project: uuid.UUID, tmp_path: Path
+) -> None:
+    ctx = _Ctx(project)
+    entry = _entry(tmp_path, 'clip.mp4')
+    await _scan(ctx, _Client(tracks=_read().tracks), project, 'store', [entry])
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'UPDATE library_videos SET tracks_reader = NULL WHERE project_id = %s', (project,)
+        )
+    keyed = {entry: scan.file_key(str(entry.path))}
+    assert await scan._recorded(cast('Any', ctx), project, keyed) == set(), 'not held back'
+
+    client = _Client(tracks=_read([_fix(8, 8.0)]).tracks)
+    again = await _scan(ctx, client, project, 'store', [entry])
+
+    assert (again.unchanged, again.videos) == (0, 1)
+    assert len(client.track_calls) == 1
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        stored = conn.execute(
+            'SELECT v.tracks_reader, t.n_points FROM library_videos v '
+            'JOIN media_tracks t USING (video_key) WHERE v.project_id = %s',
+            (project,),
+        ).fetchall()
+    assert stored == [(TRACKS_READER_VERSION, 1)], 'the new reader replaced the old track'
+    held = await _scan(ctx, client, project, 'store', [entry])
+    assert (held.unchanged, held.videos) == (1, 0), 'and the file is unchanged again'
 
 
 @pytest.mark.db

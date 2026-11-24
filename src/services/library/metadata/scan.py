@@ -36,7 +36,7 @@ from src.config.project_context import current_project_key
 from src.core.upload_limits import GPX_MAX_BYTES
 from src.db.repos.library_files import orphans_page, photos_after
 from src.db.repos.library_videos import NewVideo, known_videos, upsert_videos
-from src.domain.gps_track import GpxRefusedError, parse_gpx, video_clock
+from src.domain.gps_track import TRACKS_READER_VERSION, GpxRefusedError, parse_gpx, video_clock
 from src.domain.location_policy import apply_location_policy
 from src.services.curation.bulk_ingest.folder_scan import (
     LIBRARY_MEDIA_WATERMARK_META,
@@ -177,6 +177,7 @@ def video_row(key: str, size: int, read: VideoRead, policy: str) -> NewVideo:
         transfer=None if video is None else video.transfer,
         frame_rate=streams.frame_rate,
         rotation_deg=streams.rotation_deg,
+        tracks_reader=TRACKS_READER_VERSION,
     )
 
 
@@ -191,8 +192,11 @@ def _keys_of(entries: Sequence[MediaEntry], counts: ScanCounts) -> dict[MediaEnt
 
 
 def _unchanged(entry: MediaEntry, known: Any) -> bool:
+    """The file is stored as it is now and by the current ``tracks`` reader: a video an older reader
+    stored is read again, so what a reader change alters reaches the stored tracks."""
     return (
         known is not None
+        and known.tracks_reader == TRACKS_READER_VERSION
         and known.size_bytes == entry.size
         and entry.mtime_ns / 1e9 <= known.scanned_at.timestamp()
     )

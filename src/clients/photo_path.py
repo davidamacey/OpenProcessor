@@ -43,6 +43,7 @@ from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.derived_keys import check_image_id
 from src.domain.gps_track import (
+    TRACKS_READER_VERSION,
     AudioStreamFacts,
     FileTracks,
     StreamFacts,
@@ -296,7 +297,7 @@ def _fingerprint_of(entry: Mapping[str, Any]) -> Fingerprint:
     )
 
 
-_TRACKS_KEYS = {'has_track', 'device', 'content_identifier', 'streams', 'segments'}
+_TRACKS_KEYS = {'reader', 'has_track', 'device', 'content_identifier', 'streams', 'segments'}
 _STREAMS_KEYS = {
     'duration_s',
     'width',
@@ -357,6 +358,12 @@ def _streams_of(streams: Mapping[str, Any]) -> StreamFacts:
 def _tracks_from_document(document: Mapping[str, Any]) -> FileTracks:
     try:
         _closed(document, _TRACKS_KEYS, 'tracks')
+        if document['reader'] != TRACKS_READER_VERSION:
+            msg = (
+                f'the front reads tracks as {document["reader"]!r}, '
+                f'this code stores {TRACKS_READER_VERSION!r}'
+            )
+            raise ValueError(msg)
         segments = []
         for segment in document['segments']:
             _closed(segment, {'points'}, 'a segment')

@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019k_ingest_transient_attempts'
+HEAD = '0019l_video_tracks_reader'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -341,6 +341,31 @@ def test_0019k_adds_the_transient_counter_and_its_downgrade_drops_it(pg) -> None
     assert sql(pg, probe) == []
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert sql(pg, probe) == [('integer', 'NO', '0')]
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0019l_adds_the_nullable_tracks_reader_and_its_downgrade_drops_it(pg) -> None:
+    """The column is nullable text with no default (a stored video has no version until its next
+    read); one revision down it is gone, and the next upgrade brings it back."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    probe = (
+        'SELECT data_type, is_nullable, column_default FROM information_schema.columns '
+        "WHERE table_name = 'library_videos' AND column_name = 'tracks_reader'"
+    )
+    assert sql(pg, probe) == [('text', 'YES', None)]
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0019k_ingest_transient_attempts')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, probe) == []
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(pg, probe) == [('text', 'YES', None)]
     assert migrate.current(pg.settings) == HEAD
 
 

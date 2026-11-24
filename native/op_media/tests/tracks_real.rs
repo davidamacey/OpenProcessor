@@ -136,7 +136,8 @@ async fn eighteen_fixes_per_sample_keep_their_own_media_time() {
     assert_eq!(
         first.speed_mps,
         Some(1.5),
-        "GoPro speeds are already metres per second"
+        "a GoPro speed is metres per second in the answer whichever unit ExifTool printed: m/s \
+         before 13.04 (the host has 12.76), km/h from it (the stack has 13.25)"
     );
     assert_eq!(first.alt_m, Some(500.0));
     let last = points.last().unwrap();

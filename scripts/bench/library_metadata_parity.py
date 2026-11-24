@@ -43,6 +43,18 @@ keep their tolerance. The served wire names are ``latitude`` and ``longitude`` (
 
 The reference is run on the files in place (read only) except ``geotag``, which writes only to
 temporary copies.
+
+The reference must be the ExifTool the product runs: a tag can change meaning between versions (GoPro
+``GPSSpeed`` is km/h from 13.04, and the stack has 13.25 where a host may have 12.76). ``--exiftool``
+takes a command prefix and ``--exiftool-path-map HOST=CONTAINER`` the folders it sees under another
+name, so the reference can run inside the stack:
+
+    library_metadata_parity.py tracks --root /srv/media/clips \\
+        --exiftool 'docker exec -i op-c4-api-1 exiftool' \\
+        --exiftool-path-map /srv/media=/data/source ...
+
+Every result holds ``exiftool_version`` (``exiftool -ver`` of the binary it used; ``null`` for
+``roundtrip``, which runs none) and prints it before the score.
 """
 
 from __future__ import annotations
@@ -52,15 +64,17 @@ import json
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess  # nosec B404  fixed argv, no shell
 import sys
 import tempfile
 import xml.etree.ElementTree as ET  # nosec B405  parses ExifTool's own GPX output
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +83,10 @@ if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTH
 
 from scripts.bench.library_parity_api import ApiParityError, ApiSource, SourceHosts
 from scripts.validation.ch4_live_api import ApiError
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 logger = logging.getLogger('library_metadata_parity')
@@ -116,14 +134,71 @@ def bars_text(mode: str) -> str:
 # ---- reference (ExifTool) -------------------------------------------------------------------
 
 
+@dataclass
+class ExifToolRunner:
+    """The ExifTool the reference runs: a command prefix (``exiftool``, or ``docker exec -i <container>
+    exiftool`` to run the very binary the stack runs) and the host folders that the binary sees under
+    another name. A tag can change meaning between ExifTool versions (GoPro ``GPSSpeed`` from 13.04),
+    so a reference from another version than the product's is no reference."""
+
+    argv: tuple[str, ...] = ('exiftool',)
+    path_map: tuple[tuple[str, str], ...] = ()
+
+    @classmethod
+    def parse(cls, command: str | None, path_maps: Sequence[str]) -> ExifToolRunner:
+        """``command`` split as a shell would (``None``: ``exiftool``); each path map is ``HOST=CONTAINER``."""
+        argv = tuple(shlex.split(command)) if command else ('exiftool',)
+        if not argv:
+            raise ParityError('--exiftool is empty')
+        pairs: list[tuple[str, str]] = []
+        for item in path_maps:
+            host, _, box = item.partition('=')
+            if not host.rstrip('/') or not box.rstrip('/'):
+                raise ParityError(f'--exiftool-path-map takes HOST=CONTAINER, not {item!r}')
+            pairs.append((host.rstrip('/'), box.rstrip('/')))
+        return cls(argv, tuple(pairs))
+
+    @staticmethod
+    def _swap(text: str, pairs: Sequence[tuple[str, str]]) -> str:
+        """``text`` with the first folder of ``pairs`` it is, or is inside, replaced by its partner."""
+        for old, new in pairs:
+            if text == old or text.startswith(old + '/'):
+                return new + text[len(old) :]
+        return text
+
+    def _to_container(self, arg: str) -> str:
+        if arg.startswith('-') and '=' in arg:  # -geotag=FILE, -o=FILE
+            name, _, value = arg.partition('=')
+            return f'{name}={self._swap(value, self.path_map)}'
+        return self._swap(arg, self.path_map)
+
+    def command(self, args: Sequence[str]) -> list[str]:
+        """The full argv for ``args``, host paths named as the binary sees them."""
+        return [*self.argv, *map(self._to_container, args)]
+
+    def to_host(self, path: str) -> str:
+        """A path the binary printed, named as the host names it."""
+        return self._swap(path, [(new, old) for old, new in self.path_map])
+
+
+_runner = ExifToolRunner()
+
+
+def use_exiftool(runner: ExifToolRunner) -> None:
+    """Make ``runner`` the reference of this run (a command-line script's one setting): the run's
+    one :data:`_runner` takes its command and path map."""
+    _runner.argv, _runner.path_map = runner.argv, runner.path_map
+
+
 def run_exiftool(args: list[str], *, env_tz_utc: bool = False) -> str:
-    """Run ``exiftool`` with a fixed argv and a bounded wait; raise :class:`ParityError` on failure."""
+    """Run the reference ExifTool with a fixed argv and a bounded wait; raise :class:`ParityError`
+    on failure."""
     env = None
     if env_tz_utc:
         env = {**os.environ, 'TZ': 'UTC'}
     try:
         proc = subprocess.run(  # nosec B603 B607  fixed argv, no shell
-            ['exiftool', *args],
+            _runner.command(args),
             capture_output=True,
             text=True,
             timeout=EXIFTOOL_TIMEOUT_S,
@@ -137,13 +212,18 @@ def run_exiftool(args: list[str], *, env_tz_utc: bool = False) -> str:
     return proc.stdout
 
 
+def exiftool_version() -> str:
+    """``exiftool -ver`` of the binary the reference runs, for the result."""
+    return run_exiftool(['-ver']).strip()
+
+
 def reference_json(paths: list[Path]) -> dict[str, dict[str, Any]]:
     """``exiftool -j -n -G1 -ee3`` over ``paths``, keyed by the path as given."""
     if not paths:
         return {}
     out = run_exiftool(['-j', '-n', '-G1', '-ee3', *map(str, paths)])
     rows = json.loads(out) if out.strip() else []
-    return {row['SourceFile']: row for row in rows}
+    return {_runner.to_host(row['SourceFile']): row for row in rows}
 
 
 def _first(row: dict[str, Any], *keys: str) -> Any:
@@ -495,6 +575,12 @@ def score_tracks(
 
 def reference_geotag(photo: Path, gpx: Path, geosync_s: int) -> dict[str, float] | None:
     """Position ExifTool's ``-geotag`` gives a temporary copy of ``photo`` (the original is untouched)."""
+    if _runner.path_map:
+        raise ParityError(
+            'geotag runs ExifTool on a temporary host copy of the photo, which a binary in '
+            'another filesystem cannot see: leave out --exiftool-path-map (the host ExifTool, or a '
+            'command that runs on the host, is the reference of this mode)'
+        )
     with tempfile.TemporaryDirectory(prefix='geotag_ref_') as tmp:
         copy = Path(tmp) / photo.name
         shutil.copy2(photo, copy)
@@ -606,6 +692,9 @@ def _served(
 def run(args: argparse.Namespace) -> int:
     """Print the bars, then the score; exit 0 on pass, 1 on a missed bar, 2 on a short sample."""
     print(bars_text(args.mode))
+    version = None if args.mode == 'roundtrip' else exiftool_version()
+    if version is not None:
+        print(f'reference: exiftool {version} ({shlex.join(_runner.argv)})')
     if args.mode == 'roundtrip':
         res = score_roundtrip(_load(args.before), _load(args.after))
         short, ok = res['files'] < MIN_ROUNDTRIP_FILES, res['failed'] == 0
@@ -623,6 +712,7 @@ def run(args: argparse.Namespace) -> int:
         cases = _load(args.cases)
         res = score_geotag(cases, root, _served(args, cases=cases))
         short, ok = res['photos'] < MIN_GEOTAG_PHOTOS, res['failed'] == 0
+    res['exiftool_version'] = version
     if args.out:
         args.out.write_text(json.dumps(res, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     summary = {k: v for k, v in res.items() if k not in {'mismatches', 'failures'}}
@@ -658,6 +748,19 @@ def build_parser() -> argparse.ArgumentParser:
         metavar='NAME=DIR',
         help='with --api-base: the host folder of a named source root alias (repeatable)',
     )
+    p.add_argument(
+        '--exiftool',
+        help='the reference ExifTool as a command prefix (default "exiftool"), for example '
+        '"docker exec -i op-c4-api-1 exiftool" to run the binary the stack runs',
+    )
+    p.add_argument(
+        '--exiftool-path-map',
+        action='append',
+        default=[],
+        metavar='HOST=CONTAINER',
+        help='a host folder the --exiftool binary sees under another name (repeatable); '
+        'not for geotag, which reads temporary host copies',
+    )
     p.add_argument('--cases', type=Path, help='geotag: JSON [{"file", "gpx", "geosync_s"?}]')
     p.add_argument('--before', type=Path)
     p.add_argument('--after', type=Path)
@@ -671,6 +774,7 @@ def main(argv: list[str] | None = None) -> int:
         print('--root is required', file=sys.stderr)
         return 2
     try:
+        use_exiftool(ExifToolRunner.parse(args.exiftool, args.exiftool_path_map))
         return run(args)
     except (ParityError, ApiParityError, ApiError) as exc:
         logger.error('%s', exc)

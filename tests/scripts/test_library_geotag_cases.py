@@ -64,6 +64,22 @@ def test_the_gpx_has_one_point_per_second_as_a_loggers_does() -> None:
     assert cases_mod.one_point_per_second(GPX) == GPX  # a track that needs no thinning is untouched
 
 
+UNTIMED_FIRST_GPX = """<gpx xmlns="http://www.topografix.com/GPX/1/0"><trk><trkseg>
+<trkpt lat="9.0" lon="19.0"></trkpt>
+<trkpt lat="10.0" lon="20.0"><time>2019-11-18T23:42:08.100Z</time></trkpt>
+<trkpt lat="12.0" lon="24.0"><time>2019-11-18T23:42:09.500Z</time></trkpt>
+</trkseg></trk></gpx>"""
+
+
+def test_a_point_with_no_time_is_dropped_not_a_crash() -> None:
+    # ExifTool's gpx.fmt starts a clip's export with the file's own atom position and no <time>;
+    # ExifTool's -geotag has no use for it either, so the cases leave it out.
+    thinned = cases_mod.one_point_per_second(UNTIMED_FIRST_GPX)
+    kept = cases_mod.parse_gpx(thinned)
+    assert [(p['lat'], p['lon']) for p in kept] == [(10.0, 20.0), (12.0, 24.0)]
+    assert all(p['t_utc'] for p in kept)
+
+
 def test_a_track_without_room_for_photos_is_refused() -> None:
     first = _points()[0]
     with pytest.raises(ParityError):

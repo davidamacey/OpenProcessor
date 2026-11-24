@@ -163,8 +163,9 @@ pub struct Streams {
 pub(super) struct Hints {
     /// A track or atom that may hold timed positions: the second pass is worth running.
     pub(super) timed_metadata: bool,
-    /// The file has a GoPro `gpmd` track, whose speeds are in metres per second (the other
-    /// formats' are in km/h unless a reference says otherwise).
+    /// The file has a GoPro `gpmd` track, whose speeds ExifTool prints in m/s before 13.04 and in
+    /// km/h from it (`gopro_speed_unit`); the other formats' are in km/h unless a reference says
+    /// otherwise.
     pub(super) gopro: bool,
     /// Make and model.
     pub(super) device: Option<String>,
