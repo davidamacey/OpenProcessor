@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The combine wizard no longer offers a library as a source (the server refuses it with `source_is_library`; a library's photos leave by send to project).
 - A library project no longer asks the workspace `GET /map` when the project opens: the backend answers a library `409 project_is_library` on every workspace route that reads photos, and a library's own map is `{L}/map`.
 
 ### Added

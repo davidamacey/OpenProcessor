@@ -117,7 +117,7 @@ class Analysis:
 async def resolve_sources(
     request: CombineRequest, *, ignore_job: str | None = None
 ) -> tuple[list[ProjectRecord], list[CombineIssue]]:
-    """The source records, plus every environment error (unknown, not ready,
+    """The source records, plus every environment error (unknown, a library, not ready,
     busy, duplicated, too many, or the target slug itself). Preview, start
     and resume all gate on this one function; ``ignore_job`` is the combine
     job being resumed, which is not "busy" with itself."""
@@ -165,6 +165,15 @@ async def resolve_sources(
                     code='source_not_found',
                     project=slug,
                     message=f"source project '{slug}' was not found",
+                )
+            )
+        elif record.kind == 'library':
+            # Send to project is the one way photos leave a library: it keeps what the library hides.
+            errors.append(
+                CombineIssue(
+                    code='source_is_library',
+                    project=slug,
+                    message=f"'{slug}' is a library: use send to project to copy its photos",
                 )
             )
         elif record.status not in _SOURCE_STATUSES:
