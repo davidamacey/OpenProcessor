@@ -691,6 +691,31 @@ async def test_an_album_a_rule_names_or_hides_whole_leaves_the_album_list(
     assert await listed() == ({'Favourites', 'Mixed', 'Empty'}, 3)
 
 
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_suggestion_never_names_what_a_hide_rule_names(world: dict[str, Any]) -> None:
+    """Audit L3 (ruled): a class a hide rule names, a keyword no photo in view holds and the words
+    of a hide text rule are not suggested; with no rule each is."""
+    project, keys = world['project'], world['keys']
+    _kinds_world(world)
+    await keywords.tag_photos(project, [keys[0]], add=['Kayak trip'], remove=[])
+
+    async def said(typed: str) -> set[tuple[str, str]]:
+        async with async_session_factory()() as session:
+            found = await search.suggest(session, project, SuggestQuery(q=typed))
+        return {(i.kind, i.label) for i in found.items}
+
+    before = await said('kayak')
+    assert {('class', 'kayak'), ('keyword', 'Kayak trip')} <= before
+    assert ('text', 'invoice') in await said('invoice')
+    await create_person_rule(world, 'hide')
+    await _hide(project, 'class', {'class_name': 'kayak'})
+    await _hide(project, 'text', {'text': 'invoice'})
+    after = await said('kayak')
+    assert not {('class', 'kayak'), ('keyword', 'Kayak trip')} & after
+    assert ('text', 'Invoice') not in await said('Invoice')
+
+
 async def _keyword_counts(project: uuid.UUID) -> dict[str, int]:
     async with async_session_factory()() as session:
         page, _cursor, _total, _capped = await keywords.keyword_page(session, project, None, 10)

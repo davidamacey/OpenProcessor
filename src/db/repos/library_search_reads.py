@@ -55,10 +55,10 @@ async def ranked_words(
     return [int(r[0]) for r in rows]
 
 
-_KEYWORDS = text(
+_KEYWORDS = (
     'SELECT es.path FROM entity_state es WHERE es.project_id = :project AND es.kind = :kind '
     "AND es.merged_into IS NULL AND NOT es.hidden AND es.state = 'active' "
-    'AND es.path ILIKE :pattern ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
+    'AND es.path ILIKE :pattern{kept} ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
 
 # Under an exclusion rule's view (conjuncts over ``photo_state s``, see :func:`_kept`) a name is
@@ -100,9 +100,11 @@ def _kept(template: str, probe: str, view: Sequence[str]) -> str:
     return template.format(kept=probe.format(tests=' AND '.join(view)) if view else '')
 
 
+# a class a hide rule names is never offered (:hidden, the names of the enabled hide class rules)
 _CLASSES = text(
     'SELECT pc.name FROM project_classes pc WHERE pc.project_id = :project AND NOT pc.deprecated '
-    'AND pc.merged_into IS NULL AND pc.name ILIKE :pattern ORDER BY pc.name LIMIT :n'
+    'AND pc.merged_into IS NULL AND pc.name ILIKE :pattern '
+    'AND pc.name <> ALL(CAST(:hidden AS text[])) ORDER BY pc.name LIMIT :n'
 )
 # the names of geo_places that start with the typed words, kept to those the library holds: the
 # probe names all four columns of ix_photo_places_filter
@@ -132,15 +134,6 @@ def _like(prefix: str) -> str:
     return f'{escaped}%'
 
 
-async def suggest_keywords(session: AsyncSession, project: uuid.UUID, prefix: str) -> list[str]:
-    """The keyword paths whose path starts with ``prefix``, most photos first."""
-    rows = await session.execute(
-        _KEYWORDS,
-        {'project': project, 'kind': 'keyword', 'pattern': _like(prefix), 'n': SUGGEST_LIMIT},
-    )
-    return [str(r[0]) for r in rows]
-
-
 @dataclass(frozen=True)
 class SuggestView:
     """What an exclusion rule takes out of the suggestions: the persons a hide rule names, and the
@@ -159,6 +152,21 @@ async def _names(
 ) -> Sequence[Any]:
     rows = await session.execute(text(statement), {**view.params, **binds})
     return rows.all()
+
+
+def keywords_sql(view: Sequence[str]) -> str:
+    """The keyword suggestions; under a view a keyword no photo in view holds is left out, as an
+    album (an unused keyword stays)."""
+    return _kept(_KEYWORDS, _ALBUM_IN_VIEW, view)
+
+
+async def suggest_keywords(
+    session: AsyncSession, project: uuid.UUID, prefix: str, view: SuggestView = NO_VIEW
+) -> list[str]:
+    """The keyword paths whose path starts with ``prefix``, most photos first; never a keyword whose
+    photos ``view`` all hides."""
+    binds = {'project': project, 'kind': 'keyword', 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+    return [str(r[0]) for r in await _names(session, keywords_sql(view.where), view, binds)]
 
 
 async def suggest_albums(
@@ -187,10 +195,14 @@ async def suggest_people(
     return [(r[0], str(r[1])) for r in await _names(session, statement, view, binds)]
 
 
-async def suggest_classes(session: AsyncSession, project: uuid.UUID, prefix: str) -> list[str]:
-    """The class names that start with ``prefix``."""
+async def suggest_classes(
+    session: AsyncSession, project: uuid.UUID, prefix: str, hidden: Sequence[str] = ()
+) -> list[str]:
+    """The class names that start with ``prefix``, but those in ``hidden`` (a hide rule names
+    them)."""
     rows = await session.execute(
-        _CLASSES, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+        _CLASSES,
+        {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT, 'hidden': list(hidden)},
     )
     return [str(r[0]) for r in rows]
 

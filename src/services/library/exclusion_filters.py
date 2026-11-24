@@ -76,6 +76,11 @@ class ViewFilter:
     a track card whole (``exclusions.track_view_clauses``)."""
     hidden_albums: frozenset[str] = frozenset()
     """The wire ids of the live albums a hide-level rule names: the album list leaves them out."""
+    hidden_classes: frozenset[str] = frozenset()
+    """The class names a hide-level rule names: search suggest does not offer them."""
+    hidden_texts: frozenset[str] = frozenset()
+    """The words of the hide-level text rules, trimmed and case-folded: search suggest does not
+    offer them as a text search."""
 
     @property
     def applies(self) -> bool:
@@ -106,8 +111,11 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         for r in rules
         if r.subject_kind == PERSON_RULE and r.level in VIEW_LEVELS and r.person_key is not None
     )
-    albums = frozenset(
-        r.album_id for r in rules if r.level in VIEW_LEVELS and r.album_id is not None
+    hiding = [r for r in rules if r.level in VIEW_LEVELS]
+    albums = frozenset(r.album_id for r in hiding if r.album_id is not None)
+    classes = frozenset(str(r.subject['class_name']) for r in hiding if r.subject_kind == 'class')
+    texts = frozenset(
+        str(r.subject['text']).strip().casefold() for r in hiding if r.subject_kind == 'text'
     )
     videos = tuple(video_view_clauses(rules, b))
     tracks = tuple(track_view_clauses(rules, scope, b))
@@ -116,7 +124,7 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         hidden_keys_sql(rules, scope, b),
         (f's.project_id = {project}', f'NOT ({" AND ".join(where)})'),
     )
-    return ViewFilter(where, b.params, persons, videos, left_out, tracks, albums)
+    return ViewFilter(where, b.params, persons, videos, left_out, tracks, albums, classes, texts)
 
 
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:
