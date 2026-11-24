@@ -151,6 +151,42 @@ def test_a_sample_with_no_position_is_no_fix(monkeypatch: pytest.MonkeyPatch) ->
     assert par.reference_fixes(Path(ROOT) / 'v.mp4') == []
 
 
+def _gpmf_samples(modes: list[int | None]) -> str:
+    """`-G3:4 -ee3 -a` of one-fix samples one second apart; ExifTool numbers a tag's later values
+    `Copy1`, `Copy2` ... across samples and the first one has no copy number."""
+    row: dict[str, Any] = {'SourceFile': f'{ROOT}/v.mp4'}
+    for i, mode in enumerate(modes):
+        key = f'Doc{i + 1}:' + (f'Copy{i}:' if i else '')
+        row[f'{key}GPSDateTime'] = f'2024:05:01 08:20:3{i}.000'
+        row[f'{key}GPSLatitude'] = 1.0 + i
+        row[f'{key}GPSLongitude'] = 2.0 + i
+        if mode is not None:
+            row[f'{key}GPSMeasureMode'] = mode
+    return json.dumps([row])
+
+
+def test_the_reference_track_drops_the_fixes_recorded_with_no_gps_lock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pathlib import Path
+
+    calls: list[list[str]] = []
+
+    def fake(args: list[str], **kw: Any) -> str:
+        calls.append(args)
+        return _gpmf_samples([None, 3, 0, None, 2])
+
+    monkeypatch.setattr(par, 'run_exiftool', fake)
+    # GPSF 0 = no lock, 2 or 3 = a 2D or 3D lock (gpmf-parser README); GPSF is sticky, so sample 4
+    # follows sample 3's 0, and sample 1 (before any value) stays.
+    got = par.reference_fixes(Path(ROOT) / 'v.mp4')
+    assert [fix['lat'] for fix in got] == [1.0, 2.0, 5.0]
+    assert '-GPSMeasureMode' in calls[0]
+
+    monkeypatch.setattr(par, 'run_exiftool', lambda args, **kw: _gpmf_samples([0, 0, 0]))
+    assert par.reference_fixes(Path(ROOT) / 'v.mp4') == []
+
+
 def test_tracks_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     from pathlib import Path
 

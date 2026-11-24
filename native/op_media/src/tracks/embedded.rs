@@ -13,6 +13,9 @@
 //! spread over its `SampleDuration`: fix i of n is `i x SampleDuration / n` after the first, in
 //! both clocks. A document that carries a time for every fix keeps those times, and its media
 //! time is `SampleTime + (the fix's time - the first fix's time)`.
+//!
+//! A GoPro sample also carries `GPSF`, ExifTool's `GPSMeasureMode`: 0 means the camera had no
+//! satellite lock, and the fixes of that sample are dropped (see [`read_points`]).
 
 use std::collections::BTreeMap;
 
@@ -22,7 +25,8 @@ use super::time::parse_gps_time;
 use crate::exiftool::Tags;
 
 /// The tags of the second pass.
-pub(super) const EMBEDDED_TAGS: [&str; 10] = [
+pub(super) const EMBEDDED_TAGS: [&str; 11] = [
+    "GPSMeasureMode",
     "SampleTime",
     "SampleDuration",
     "GPSDateTime",
@@ -211,12 +215,31 @@ fn fixes(doc: &Document<'_>, unit: SpeedUnit) -> Vec<Point> {
     points
 }
 
+/// Whether a GPMF `GPSF` value (`GPSMeasureMode` with `-n`) is a satellite lock: 0 is none, 2 and 3
+/// are a 2D and a 3D lock (<https://github.com/gopro/gpmf-parser>, "GPSF").
+fn has_lock(mode: f64) -> bool {
+    mode >= 2.0
+}
+
 /// Every fix of an answer of the second pass, in time order, with no thinning.
+///
+/// A sample recorded with no lock holds a stale or wild position (the `GPS5` of a camera that has
+/// not found its satellites), so its fixes are no fixes. `GPSF` is sticky metadata, "data of type
+/// sticky doesn't need to be re-transmitted if it is not changing" (the gpmf-parser README): a
+/// sample that does not carry it keeps the last value of an earlier sample. Until the first value
+/// the clip has said nothing about a lock, and a format with no such tag (a camm or a subtitle
+/// track) never does; both keep their fixes.
 pub(super) fn read_points(tags: &Tags, unit: SpeedUnit) -> Vec<Point> {
-    let mut points: Vec<Point> = documents(tags)
-        .values()
-        .flat_map(|doc| fixes(doc, unit))
-        .collect();
+    let mut mode: Option<f64> = None;
+    let mut points: Vec<Point> = Vec::new();
+    for doc in documents(tags).values() {
+        if let Some(own) = doc.numbers("GPSMeasureMode").into_iter().flatten().last() {
+            mode = Some(own);
+        }
+        if mode.is_none_or(has_lock) {
+            points.extend(fixes(doc, unit));
+        }
+    }
     points.sort_by(|a, b| a.t_utc.total_cmp(&b.t_utc));
     points
 }
@@ -352,6 +375,71 @@ mod tests {
         let p = read_points(&t, SpeedUnit::KilometresPerHour);
         assert_eq!(p.len(), 1);
         assert_eq!(p[0].lon, 5.0);
+    }
+
+    /// Samples of one fix each, one second apart, with the `GPSMeasureMode` ExifTool prints for
+    /// them (`GPSF`: 0 no lock, 2 or 3 a 2D or 3D lock). The first value of a tag has no copy
+    /// number in `Doc1`, the later ones are `Doc<n>:Copy<n-1>`, as ExifTool names them with `-a`.
+    fn samples(modes: &[Option<u32>]) -> Tags {
+        let mut t = serde_json::Map::new();
+        for (i, mode) in modes.iter().enumerate() {
+            let doc = i + 1;
+            let copy = if i == 0 {
+                String::new()
+            } else {
+                format!("Copy{i}:")
+            };
+            t.insert(
+                format!("Doc{doc}:{copy}GPSLatitude"),
+                json!(10.0 + i as f64),
+            );
+            t.insert(
+                format!("Doc{doc}:{copy}GPSLongitude"),
+                json!(20.0 + i as f64),
+            );
+            t.insert(
+                format!("Doc{doc}:{copy}GPSDateTime"),
+                json!(format!("2023:10:10 12:00:{i:02}.000")),
+            );
+            if let Some(mode) = mode {
+                t.insert(format!("Doc{doc}:{copy}GPSMeasureMode"), json!(mode));
+            }
+        }
+        t
+    }
+
+    fn lats(t: &Tags) -> Vec<f64> {
+        read_points(t, SpeedUnit::MetresPerSecond)
+            .iter()
+            .map(|p| p.lat)
+            .collect()
+    }
+
+    #[test]
+    fn a_sample_recorded_with_no_satellite_lock_gives_no_fix() {
+        // GPSF 0 = no lock, 2 = 2D, 3 = 3D (https://github.com/gopro/gpmf-parser README).
+        let t = samples(&[Some(3), Some(0), Some(2)]);
+        assert_eq!(lats(&t), [10.0, 12.0]);
+    }
+
+    #[test]
+    fn a_clip_with_no_locked_sample_has_no_fix_at_all() {
+        let t = samples(&[Some(0), Some(0), Some(0)]);
+        assert!(read_points(&t, SpeedUnit::MetresPerSecond).is_empty());
+    }
+
+    #[test]
+    fn a_sample_without_a_lock_value_follows_the_last_one_the_clip_gave() {
+        // GPMF's GPSF is sticky: a payload that does not repeat it keeps the previous value; before
+        // the first value nothing is known, so those fixes stay.
+        let t = samples(&[None, Some(3), None, Some(0), None, Some(2)]);
+        assert_eq!(lats(&t), [10.0, 11.0, 12.0, 15.0]);
+    }
+
+    #[test]
+    fn a_clip_that_never_says_whether_it_had_a_lock_keeps_its_fixes() {
+        let t = samples(&[None, None]);
+        assert_eq!(lats(&t), [10.0, 11.0]);
     }
 
     #[test]

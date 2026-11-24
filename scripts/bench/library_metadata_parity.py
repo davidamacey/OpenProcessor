@@ -368,8 +368,28 @@ def thin_per_second(fixes: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return kept
 
 
+_MIN_LOCK_MODE = 2  # GPSF: 0 no lock, 2 a 2D lock, 3 a 3D lock
+
+
+def locked_fixes(docs: dict[int, dict[str, list[Any]]]) -> list[dict[str, Any]]:
+    """The fixes of the samples recorded with a satellite lock. ``GPSMeasureMode`` is GoPro's GPSF
+    (0 no lock, 2 or 3 a lock: https://github.com/gopro/gpmf-parser README); it is sticky
+    metadata, so a sample without it keeps the last value an earlier sample gave, and a clip that
+    never gives one (no such tag in the format) keeps every fix."""
+    mode: float | None = None
+    fixes: list[dict[str, Any]] = []
+    for _, tags in sorted(docs.items()):
+        own = [m for m in tags.get('GPSMeasureMode', []) if m is not None]
+        if own:
+            mode = float(own[-1])
+        if mode is None or mode >= _MIN_LOCK_MODE:
+            fixes.extend(sample_fixes(tags))
+    return fixes
+
+
 def reference_fixes(path: Path) -> list[dict[str, Any]]:
-    """Every fix the file recorded, in time order: ``exiftool -j -n -G3:4 -ee3 -a`` per sample.
+    """Every fix the file recorded with a lock, in time order: ``exiftool -j -n -G3:4 -ee3 -a``
+    per sample.
 
     ``-p gpx.fmt -ee3`` is no reference for a fix: without ``-a`` ExifTool gives each sample's LAST
     position under its FIRST fix's time, and the file's own atom position as an untimed first point.
@@ -378,13 +398,13 @@ def reference_fixes(path: Path) -> list[dict[str, Any]]:
         [
             *('-j', '-n', '-G3:4', '-ee3', '-a'),
             *('-SampleDuration', '-GPSDateTime', '-GPSLatitude', '-GPSLongitude'),
+            '-GPSMeasureMode',
             str(path),
         ]
     )
     rows = json.loads(out) if out.strip() else []
     docs = embedded_documents(rows[0]) if rows else {}
-    fixes = [fix for _, tags in sorted(docs.items()) for fix in sample_fixes(tags)]
-    return sorted(fixes, key=lambda fix: fix['t'])
+    return sorted(locked_fixes(docs), key=lambda fix: fix['t'])
 
 
 def stored_points(fixes: list[dict[str, Any]]) -> list[dict[str, Any]]:
