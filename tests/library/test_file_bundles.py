@@ -64,6 +64,11 @@ def test_a_still_names_its_clip_and_its_render() -> None:
     assert 'source/media/trip/IMG_E1234.HEIC' in edited_candidates(PHOTO)
 
 
+def test_a_still_with_no_camera_name_has_no_render_candidates_and_is_never_its_own_render() -> None:
+    assert edited_candidates('source/media/trip/beach.jpg') == []
+    assert edited_candidates('source/media/trip/IMG_E1234.HEIC') == []
+
+
 def test_a_pair_is_confirmed_within_two_seconds_only() -> None:
     still = datetime(2023, 5, 1, 10, 0, 0, tzinfo=UTC)
     assert within_pair_window('2023-05-01T10:00:02', still)
