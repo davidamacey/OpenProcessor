@@ -14,7 +14,15 @@ import pytest
 
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
-from src.domain.claim_payloads import CaptureCorrected, Empty, FlagSet, Payload, PickSet, TextSet
+from src.domain.claim_payloads import (
+    CaptureCorrected,
+    Empty,
+    FlagSet,
+    Payload,
+    PickSet,
+    StackPickSet,
+    TextSet,
+)
 from src.domain.claims import Claim, ClaimDraft, Subject, commit
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoStateRow
 from src.domain.fold_photo import fold_photo
@@ -98,6 +106,23 @@ def test_a_later_edit_is_kept_after_an_earlier_undo() -> None:
     h.add(ClaimKind.PICK_SET, PickSet(value='pick'))
     h.withdraw(first)
     assert fold_photo(CAPTURE, h.claims).pick == 'pick'
+
+
+STACK_A = uuid.UUID('00000000-0000-4000-8000-0000000000a1')
+STACK_B = uuid.UUID('00000000-0000-4000-8000-0000000000b2')
+
+
+def test_a_stack_pick_names_the_stack_and_the_newest_live_pick_decides() -> None:
+    h = History()
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group is None
+    first = h.add(ClaimKind.STACK_PICK_SET, StackPickSet(group_id=STACK_A))
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group == STACK_A
+    second = h.add(ClaimKind.STACK_PICK_SET, StackPickSet(group_id=STACK_B))
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group == STACK_B
+    h.withdraw(second)
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group == STACK_A
+    h.withdraw(first)
+    assert fold_photo(CAPTURE, h.claims).stack_pick_group is None
 
 
 def test_trash_is_the_time_of_the_trashing_claim_and_untrash_clears_it() -> None:
