@@ -15,6 +15,8 @@ from collections import defaultdict
 import numpy as np
 import pytest
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
+from fixtures.job_rows import insert_row
+from psycopg.types.json import Jsonb
 
 from src.db.repos import person_faces as repo
 from src.domain import person_identity as rules
@@ -419,6 +421,59 @@ def test_a_person_under_an_open_forget_is_closed_and_its_faces_left_out(
     decisions, world = w.run(lambda s: _decisions_and_world(w, s))
     assert decisions.closed == {person}
     assert [f.face_key for f in world.faces] == [faces[1]]
+
+
+@pytest.mark.db
+def test_the_world_records_the_highest_face_key_it_read_even_of_a_forgetting_person(
+    people_world: PeopleWorld,
+) -> None:
+    w = people_world
+    person = w.person()
+    faces = put_faces(w, [(look(0), 1), (look(1), 2)])
+    w.assign(faces[1], person)
+    w.forget(person)
+    _decisions, world = w.run(lambda s: _decisions_and_world(w, s))
+    assert [f.face_key for f in world.faces] == [faces[0]]
+    assert world.through == max(faces), 'the next run counts the faces above this key'
+
+
+@pytest.mark.db
+def test_the_last_full_run_mark_is_the_newest_finished_runs_and_none_before_one(
+    people_world: PeopleWorld,
+) -> None:
+    w = people_world
+
+    def mark() -> int | None:
+        return w.run(lambda s: repo.last_full_run_mark(s, w.project, 'library_people_group'))
+
+    assert mark() is None
+    insert_row(w.pg, w.project, 'failed', 'library_people_group')
+    insert_row(w.pg, w.project, 'running', 'library_people_assign')
+    assert mark() is None, 'a failed run, or another kind, is not a full run'
+    insert_row(w.pg, w.project, 'completed', 'library_people_group', result=Jsonb({'faces': 3}))
+    assert mark() == 0, 'a run from before the mark counts every face as new'
+    insert_row(
+        w.pg, w.project, 'completed', 'library_people_group', result=Jsonb({'face_key_max': 41})
+    )
+    assert mark() == 41
+
+
+@pytest.mark.db
+def test_unheld_faces_since_counts_faces_above_the_mark_that_no_person_holds(
+    people_world: PeopleWorld,
+) -> None:
+    w = people_world
+    person = w.person()
+    faces = put_faces(w, [(look(0), 1), (look(1), 2), (look(2), 3), (look(3), 4)])
+    w.assign(faces[1], person)
+    w.assign(faces[2], person, state='suggested')
+
+    def unheld(mark: int, cap: int = 100) -> int:
+        return w.run(lambda s: repo.unheld_faces_since(s, w.project, mark, cap=cap))
+
+    assert unheld(faces[0]) == 2, 'the held face and the one at the mark do not count'
+    assert unheld(faces[0], cap=1) == 1
+    assert unheld(faces[3]) == 0
 
 
 @pytest.mark.db
