@@ -319,13 +319,15 @@ def _serve_matches(stub: Any, data: CalendarData) -> None:
     def listing(request: Any, _match: Any) -> Any:
         query = parse_qs(urlparse(request.url).query)
         rows = data.matches[query.get('state', ['suggested'])[0]]
+        start = int(query.get('cursor', ['0'])[0])
+        end = min(len(rows), start + int(query.get('limit', ['50'])[0]))
         return model(
             'CalendarMatches',
-            matches=rows,
+            matches=rows[start:end],
             total=len(rows),
             total_capped=False,
             total_unknown=False,
-            next_cursor=None,
+            next_cursor=str(end) if end < len(rows) else None,
         )
 
     def decide(state: str) -> Any:

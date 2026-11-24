@@ -297,3 +297,49 @@ def test_at_430_px_nothing_scrolls_sideways_and_the_acts_are_44_px_high(stub, pa
         assert box and box['height'] >= 44, (test_id, box)
     page.get_by_test_id('account-sources-toggle').first.click()
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+
+
+def test_more_matches_are_read_by_cursor_and_each_links_to_its_event(stub, page, app_url):
+    data = serve_calendar(stub, n_matches=60)
+    _open(page, app_url)
+    rows = page.get_by_test_id('match-row')
+    expect(rows).to_have_count(50)
+    expect(rows.first.get_by_role('link')).to_have_attribute(
+        'href', f'{LIBRARY_URL}/events/{data.matches["suggested"][0]["library_event"]["event_id"]}'
+    )
+    page.get_by_test_id('matches-more').click()
+    expect(rows).to_have_count(60, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('matches-more')).to_have_count(0)
+
+
+def test_a_dialog_closes_with_cancel_or_escape_and_focus_goes_back_to_what_opened_it(
+    stub, page, app_url
+):
+    serve_calendar(stub)
+    _open(page, app_url)
+    opener = page.get_by_test_id('add-ics')
+    opener.click()
+    dialog = page.get_by_role('dialog', name='Add an ICS calendar')
+    dialog.get_by_role('button', name='Cancel').click()
+    expect(dialog).to_have_count(0)
+    expect(opener).to_be_focused()
+    opener.click()
+    expect(dialog).to_be_visible()
+    page.keyboard.press('Escape')
+    expect(dialog).to_have_count(0)
+    expect(opener).to_be_focused()
+
+
+def test_the_matches_have_their_own_loading_and_failed_state(stub, page, app_url):
+    serve_calendar(stub)
+    hold(stub, r'/library/calendar/matches$', fail=False)
+    _open(page, app_url)
+    expect(page.get_by_test_id('matches-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('account-row').first).to_be_visible()
+
+    serve_calendar(stub)
+    hold(stub, r'/library/calendar/matches$', fail=True)
+    page.goto(f'{app_url}{CALENDARS}')
+    error = page.get_by_test_id('calendar-matches').get_by_test_id('error-state')
+    expect(error).to_contain_text('The matches did not load', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('account-row').first).to_be_visible()

@@ -4,6 +4,7 @@ and the holiday country, and the line that says whether things in photos are on.
 
 from __future__ import annotations
 
+import pytest
 from calendar_stub import SENTENCE_STALE_SETTINGS, serve_calendar
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
@@ -64,6 +65,27 @@ def test_a_switch_applies_at_once_against_the_revision_and_can_be_undone(stub, p
     page.get_by_role('button', name='Undo').click()
     expect(page.get_by_test_id('setting-memories-enabled')).to_be_checked(timeout=ACTION_TIMEOUT_MS)
     assert _patches(stub)[-1] == {'memories_enabled': True, 'expected_revision': 4}
+
+
+@pytest.mark.parametrize(
+    ('test_id', 'key', 'said'),
+    [
+        (
+            'setting-calendar-descriptions',
+            'calendar_store_descriptions',
+            'Keeping calendar descriptions is on',
+        ),
+        ('setting-hide-low-quality', 'hide_low_quality', 'Hiding low-quality photos is on'),
+        ('setting-body-link', 'body_link', 'Suggesting people seen from behind is on'),
+    ],
+)
+def test_each_other_switch_writes_its_own_setting(stub, page, app_url, test_id, key, said):
+    data = serve_calendar(stub)
+    _open(page, app_url)
+    page.get_by_test_id(test_id).check()
+    expect(page.get_by_text(said)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert _patches(stub)[-1] == {key: True, 'expected_revision': 3}
+    assert data.settings[key] is True
 
 
 def test_who_writes_the_titles_is_picked_from_the_served_choices(stub, page, app_url):

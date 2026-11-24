@@ -352,7 +352,7 @@
         checked={settings.calendar_store_descriptions}
         disabled={busy}
         testid="setting-calendar-descriptions"
-        onchange={toggle('calendar_store_descriptions', 'Keeping descriptions')}
+        onchange={toggle('calendar_store_descriptions', 'Keeping calendar descriptions')}
       />
     </Section>
 
