@@ -25,7 +25,7 @@ import dataclasses
 import uuid
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, insert, select, text
 
@@ -33,12 +33,21 @@ from src.db.models.gallery import Entity, EntityState, FaceState, MembershipStat
 from src.db.repos.claims import load_entity_claims, load_face_claims, load_member_claims
 from src.db.repos.entities import EntityRef, entity_keys_by_id, lock_entities
 from src.db.repos.faces import face_refs, lock_faces
+from src.db.repos.library_advanced_state import load_generator_covers, store_memory_timelines
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import deciding, split_claims
-from src.domain.claim_payloads import EntityMerged, EntityNamed
-from src.domain.fold_entity import ACTIVE, KEYWORD, entity_name_key, fold_entity, fold_membership
+from src.domain.claim_payloads import EntityMerged, EntityNamed, MemoryState
+from src.domain.fold_entity import (
+    ACTIVE,
+    KEYWORD,
+    MEMORY,
+    SUGGESTED,
+    entity_name_key,
+    fold_entity,
+    fold_membership,
+)
 from src.domain.fold_face import ASSIGNED, CONFIRMED, fold_face
 from src.domain.fold_gallery_state import EdgeView, EntityStateRow, EntityView, MembershipRow
 
@@ -58,7 +67,12 @@ REFOLD_CHUNK = 1_000
 """Faces refolded per statement group when a merge changes: each face's claims are loaded by set."""
 MERGE_CHAIN_LIMIT = 64
 """Merges followed at most: a longer chain is a writer's bug, refused rather than looped over."""
-MACHINE_BODY = frozenset({'analyser_id', 'geonames_id', 'cluster_uid', 'parent_key'})
+MACHINE_BODY = frozenset(
+    {'analyser_id', 'geonames_id', 'cluster_uid', 'parent_key', 'state', 'cover_photo_key'}
+)
+MEMORY_BODY = frozenset({'state', 'cover_photo_key'})
+"""The body keys only a memory takes: its initial ``state`` and ``cover_photo_key``; not identity columns."""
+MEMORY_STATES = frozenset(get_args(MemoryState))
 _KEYS = ARRAY(BigInteger())
 _STATE_FIELDS = tuple(f.name for f in dataclasses.fields(EntityStateRow))
 
@@ -251,8 +265,10 @@ def _fold_in_order(
     parent_of: Mapping[int, int | None],
     stored: Mapping[int, EntityStateRow],
     id_keys: Mapping[uuid.UUID, int],
+    covers: Mapping[int, int],
 ) -> dict[int, EntityStateRow]:
-    """Fold parents before their children, so a child's path reads its parent's new one."""
+    """Fold parents before their children, so a child's path reads its parent's new one;
+    ``covers`` are the generator covers of the machine memories."""
     folded: dict[int, EntityStateRow] = {}
     pending = sorted(views)
     while pending:
@@ -263,7 +279,12 @@ def _fold_in_order(
             above = parent_of[key]
             parent = None if above is None else folded.get(above, stored.get(above))
             folded[key] = fold_entity(
-                views[key], claims[key], parent, stored.get(key), entity_keys=id_keys
+                views[key],
+                claims[key],
+                parent,
+                stored.get(key),
+                entity_keys=id_keys,
+                generator_cover=covers.get(key),
             )
         pending = [k for k in pending if k not in folded]
     return folded
@@ -304,7 +325,11 @@ async def _store_entities(
     stored |= await _stored_states(
         session, {p for p in parent_of.values() if p is not None and p not in stored}
     )
-    folded = _fold_in_order(views, claims, parent_of, stored, id_keys)
+    machine_memories = [
+        k for k, v in views.items() if v.kind == MEMORY and v.analyser_id is not None
+    ]
+    covers = await load_generator_covers(session, machine_memories)
+    folded = _fold_in_order(views, claims, parent_of, stored, id_keys, covers)
     ends = await _chain_ends(
         session, {k: r.merged_into for k, r in folded.items() if r.merged_into is not None}
     )
@@ -330,6 +355,9 @@ async def _store_entities(
             'merge_changed': "new.kind = 'person' AND old.merged_into IS DISTINCT FROM new.merged_into",
         },
         no_compare=('updated_at',),
+    )
+    await store_memory_timelines(
+        session, project, {k: claims[k] for k, v in views.items() if v.kind == MEMORY}
     )
     done |= set(folded)
     await _refresh_keyword_photos(session, [r.k for r in written if r.renamed])
@@ -453,6 +481,17 @@ async def delete_photo_memberships(
     return sum(lost.values())
 
 
+def _initial_state(kind: str, body: Mapping[str, Any]) -> str:
+    """The ``entity_state.state`` a machine entity starts with: a memory's own, else ``active``."""
+    if kind != MEMORY:
+        return ACTIVE
+    state = body.get('state', SUGGESTED)
+    if state not in MEMORY_STATES:
+        msg = f'a memory starts {sorted(MEMORY_STATES)}, not {state!r}'
+        raise ValueError(msg)
+    return str(state)
+
+
 async def create_machine_entities(
     session: AsyncSession,
     project: uuid.UUID,
@@ -465,7 +504,9 @@ async def create_machine_entities(
     order given). The ``name`` is kept on the identity row (``machine_name``, the base its human claims
     override) and on the state row. ``body`` holds the identity columns the machine sets:
     ``analyser_id`` (required), ``geonames_id``, ``cluster_uid``, and ``parent_key`` for a keyword
-    under another (its path follows the parent's). A person has no ``name`` until a person names it."""
+    under another (its path follows the parent's). A person has no ``name`` until a person names it. A
+    memory also takes its initial ``state`` (default ``suggested``) and ``cover_photo_key``; every other kind
+    starts ``active``."""
     if not entities:
         return []
     for _name, body in entities:
@@ -473,7 +514,10 @@ async def create_machine_entities(
         if unknown or body.get('analyser_id') is None:
             msg = f'a machine entity needs analyser_id and takes only {sorted(MACHINE_BODY)}: {unknown}'
             raise ValueError(msg)
-    identity = sorted(MACHINE_BODY - {'parent_key'})
+    if kind != MEMORY and any(MEMORY_BODY & set(body) for _name, body in entities):
+        msg = f'only a memory takes {sorted(MEMORY_BODY)}, not a {kind}'
+        raise ValueError(msg)
+    identity = sorted(MACHINE_BODY - {'parent_key'} - MEMORY_BODY)
     rows = (
         await session.execute(
             insert(Entity).returning(
@@ -507,7 +551,8 @@ async def create_machine_entities(
                 'name_key': None if name is None else entity_name_key(name),
                 'parent_key': None if parent is None else parent.entity_key,
                 'path': path,
-                'state': ACTIVE,
+                'state': _initial_state(kind, body),
+                'cover_photo_key': body.get('cover_photo_key'),
                 'revision': 0,
                 'updated_at': now,
             }

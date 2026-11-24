@@ -14,6 +14,7 @@ from src.services.periodic import (
     ingest_dispatch,
     job_stats,
     keyword_import,
+    library_events,
     library_person_assign,
     library_places,
     library_source_scan,
@@ -157,6 +158,12 @@ def library_source_scan_tick() -> None:
 def library_places_tick() -> None:
     """Start the place job in every library project with photos waiting for a place."""
     run_periodic('library_places', library_places.tick())
+
+
+@app.task(name='op.periodic.library_events', **_TICK)
+def library_events_tick() -> None:
+    """Start the events job in every library project with photos the events ledger has not closed."""
+    run_periodic('library_events', library_events.tick())
 
 
 @app.task(name='op.periodic.project_size_reconcile', **_TICK)

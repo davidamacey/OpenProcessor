@@ -3,7 +3,8 @@
 Pure. Per field the newest live claim wins (:attr:`~src.domain.claims.Claim.order`); a withdraw
 removes its target, so the older value comes back. The time and position of a ``capture_corrected``
 claim override the capture row, a ``text_set`` claim overrides the file's title or caption, and the
-flags (favourite, pick, hidden, archived, trashed) default to their column defaults. ``revision`` is
+flags (favourite, pick, hidden, archived, trashed) default to their column defaults. The newest live
+``stack_pick_set`` claim names the stack the photo is the chosen top of (``stack_pick_group``). ``revision`` is
 the number of the photo's ``photo`` and ``media`` claims plus the withdraws naming them, so it only
 grows and a rebuild reproduces it. A photo with no capture row (the parser failed, the policy
 blocked it) folds from ``None``: no time, so the undated bucket.
@@ -16,7 +17,14 @@ from typing import TYPE_CHECKING
 
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import deciding, split_claims
-from src.domain.claim_payloads import CaptureCorrected, FlagSet, Payload, PickSet, TextSet
+from src.domain.claim_payloads import (
+    CaptureCorrected,
+    FlagSet,
+    Payload,
+    PickSet,
+    StackPickSet,
+    TextSet,
+)
 from src.domain.fold_gallery_state import PhotoCaptureView, PhotoStateRow
 
 
@@ -79,6 +87,7 @@ def fold_photo(capture: PhotoCaptureView | None, claims: Sequence[Claim]) -> Pho
     title = _newest(live, ClaimKind.TEXT_SET, TextSet, lambda p: p.title is not None)
     caption = _newest(live, ClaimKind.TEXT_SET, TextSet, lambda p: p.caption is not None)
     pick = _newest(live, ClaimKind.PICK_SET, PickSet, lambda _p: True)
+    stack_pick = _newest(live, ClaimKind.STACK_PICK_SET, StackPickSet, lambda _p: True)
     trashed = _trashed_at(live)
     return PhotoStateRow(
         taken_local=taken_local,
@@ -94,5 +103,6 @@ def fold_photo(capture: PhotoCaptureView | None, claims: Sequence[Claim]) -> Pho
         trashed_at=None if trashed is None else trashed.at,
         title=base.title if title is None else _text(title.title),
         caption=base.caption if caption is None else _text(caption.caption),
+        stack_pick_group=None if stack_pick is None else stack_pick.group_id,
         revision=len(claims),
     )

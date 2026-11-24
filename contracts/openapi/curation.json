@@ -5496,6 +5496,37 @@
         "title": "CalendarDisconnect",
         "type": "object"
       },
+      "CalendarMatchRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "state": "accepted",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "suggested",
+              "accepted",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "state"
+        ],
+        "title": "CalendarMatchRef",
+        "type": "object"
+      },
       "CameraRow": {
         "additionalProperties": false,
         "description": "One camera found in the library; the serial is shown as its last 4 characters.",
@@ -13904,6 +13935,331 @@
         "title": "EvalDatasetList",
         "type": "object"
       },
+      "Event": {
+        "additionalProperties": false,
+        "description": "``GET {L}/events/{event_id}``.",
+        "examples": [
+          {
+            "calendar_match": {
+              "state": "accepted",
+              "summary": "Anna`s birthday"
+            },
+            "chapters": [
+              {
+                "end_local": "2026-06-13T12:30:00",
+                "photo_count": 31,
+                "start_local": "2026-06-13T10:02:00"
+              }
+            ],
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "end_local": "2026-06-13T18:40:00",
+            "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "kind": "event",
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31,
+                "share": 0.8
+              }
+            ],
+            "photo_count": 84,
+            "place_label": "Sintra, Portugal",
+            "start_local": "2026-06-13T10:02:00",
+            "title": "Saturday in Sintra"
+          }
+        ],
+        "properties": {
+          "calendar_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarMatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/EventChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meanings": {
+            "description": "Best score first; `[]` while meanings are off.",
+            "items": {
+              "$ref": "#/components/schemas/EventMeaning"
+            },
+            "maxItems": 10,
+            "title": "Meanings",
+            "type": "array"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "place_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the location policy `drop`.",
+            "title": "Place Label"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "title",
+          "start_local",
+          "end_local",
+          "photo_count",
+          "cover_url",
+          "place_label",
+          "calendar_match",
+          "chapters",
+          "meanings"
+        ],
+        "title": "Event",
+        "type": "object"
+      },
+      "EventCard": {
+        "additionalProperties": false,
+        "description": "One event or trip in a list.",
+        "examples": [
+          {
+            "calendar_match": {
+              "state": "accepted",
+              "summary": "Anna`s birthday"
+            },
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "end_local": "2026-06-13T18:40:00",
+            "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "kind": "event",
+            "photo_count": 84,
+            "place_label": "Sintra, Portugal",
+            "start_local": "2026-06-13T10:02:00",
+            "title": "Saturday in Sintra"
+          }
+        ],
+        "properties": {
+          "calendar_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarMatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "place_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the location policy `drop`.",
+            "title": "Place Label"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "title",
+          "start_local",
+          "end_local",
+          "photo_count",
+          "cover_url",
+          "place_label",
+          "calendar_match"
+        ],
+        "title": "EventCard",
+        "type": "object"
+      },
+      "EventChapter": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "end_local": "2026-06-13T12:30:00",
+            "photo_count": 31,
+            "start_local": "2026-06-13T10:02:00"
+          }
+        ],
+        "properties": {
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_local",
+          "end_local",
+          "photo_count"
+        ],
+        "title": "EventChapter",
+        "type": "object"
+      },
+      "EventMeaning": {
+        "additionalProperties": false,
+        "description": "A thing on an event or a memory (``meanings`` of the detail answers).",
+        "examples": [
+          {
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "score": 0.31,
+            "share": 0.8
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The label in the library's language, else English.",
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The meaning`s identity, `^[a-z][a-z0-9_]{1,39}$`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "The cosine of the photo against its best phrase.",
+            "title": "Score",
+            "type": "number"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Group mode: the share of the event`s photos that match alone; null on a memory.",
+            "title": "Share"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "score",
+          "share"
+        ],
+        "title": "EventMeaning",
+        "type": "object"
+      },
       "EventPublishAck": {
         "properties": {
           "ok": {
@@ -13950,6 +14306,79 @@
         "title": "EventStreamStats",
         "type": "object"
       },
+      "Events": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "calendar_match": {
+                  "state": "accepted",
+                  "summary": "Anna`s birthday"
+                },
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "end_local": "2026-06-13T18:40:00",
+                "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+                "kind": "event",
+                "photo_count": 84,
+                "place_label": "Sintra, Portugal",
+                "start_local": "2026-06-13T10:02:00",
+                "title": "Saturday in Sintra"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventCard"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "events"
+        ],
+        "title": "Events",
+        "type": "object"
+      },
       "EventsAccepted": {
         "description": "What one notification did. ``received`` = ``queued`` + ``duplicates`` + ``ignored``.",
         "properties": {
@@ -13977,6 +14406,30 @@
           "ignored"
         ],
         "title": "EventsAccepted",
+        "type": "object"
+      },
+      "EventsRebuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/events/rebuild``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "scope": "incremental"
+          }
+        ],
+        "properties": {
+          "scope": {
+            "enum": [
+              "incremental",
+              "full"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "EventsRebuildRequest",
         "type": "object"
       },
       "ExcludeReasonEntry": {
@@ -23035,6 +23488,21 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -23249,6 +23717,21 @@
             ],
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -23646,6 +24129,263 @@
           }
         },
         "title": "LibrarySelection",
+        "type": "object"
+      },
+      "LibrarySettings": {
+        "additionalProperties": false,
+        "description": "``GET {L}/settings``.",
+        "examples": [
+          {
+            "body_link": false,
+            "calendar_store_descriptions": false,
+            "hide_low_quality": false,
+            "holiday_country": "PT",
+            "home_place_suggestion": {
+              "key": "country:PT",
+              "name": "Portugal"
+            },
+            "language": "en",
+            "language_options": [
+              "en"
+            ],
+            "memories_enabled": true,
+            "revision": 3,
+            "vlm_titles": "off"
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "title": "Body Link",
+            "type": "boolean"
+          },
+          "calendar_store_descriptions": {
+            "title": "Calendar Store Descriptions",
+            "type": "boolean"
+          },
+          "hide_low_quality": {
+            "title": "Hide Low Quality",
+            "type": "boolean"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 3166-1 alpha-2.",
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home_place_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most frequent night-time place; read only, set only by the person."
+          },
+          "language": {
+            "description": "A code of `language_options`.",
+            "title": "Language",
+            "type": "string"
+          },
+          "language_options": {
+            "description": "The language codes of the title files this build ships; read only.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Language Options",
+            "type": "array"
+          },
+          "memories_enabled": {
+            "title": "Memories Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "vlm_titles": {
+            "enum": [
+              "off",
+              "hosted_text_only"
+            ],
+            "title": "Vlm Titles",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "language_options",
+          "home_place",
+          "home_place_suggestion",
+          "holiday_country",
+          "holiday_subdivision",
+          "memories_enabled",
+          "vlm_titles",
+          "calendar_store_descriptions",
+          "hide_low_quality",
+          "body_link",
+          "revision"
+        ],
+        "title": "LibrarySettings",
+        "type": "object"
+      },
+      "LibrarySettingsPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/settings``: a field left out is unchanged; `home_place`, `holiday_country` and\n`holiday_subdivision` set to null are cleared. A stale `expected_revision` answers 409.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "language": "en",
+            "memories_enabled": false
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Link"
+          },
+          "calendar_store_descriptions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Store Descriptions"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hide_low_quality": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hide Low Quality"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `place` filter value, or null.",
+            "title": "Home Place"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "memories_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memories Enabled"
+          },
+          "vlm_titles": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "hosted_text_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlm Titles"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "LibrarySettingsPatch",
         "type": "object"
       },
       "LibrarySummary": {
@@ -71267,6 +72007,651 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/events": {
+      "get": {
+        "description": "The events and trips with a photo the filter keeps, newest first; `kind` narrows to one of\nthem. Each count and cover is of the photos a person can see.",
+        "operationId": "list_library_events_curation_projects__project__library_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken From"
+            }
+          },
+          {
+            "description": "ISO date or local date-time, no zone.",
+            "in": "query",
+            "name": "taken_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "ISO date or local date-time, no zone.",
+              "title": "Taken To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "on_this_day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "On This Day"
+            }
+          },
+          {
+            "description": "All of these classes, by name.",
+            "in": "query",
+            "name": "class_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these classes, by name.",
+              "title": "Class Name"
+            }
+          },
+          {
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "in": "query",
+            "name": "place",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+              "title": "Place"
+            }
+          },
+          {
+            "description": "West, south, east, north.",
+            "in": "query",
+            "name": "geo_bbox",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "number"
+                  },
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "West, south, east, north.",
+              "title": "Geo Bbox"
+            }
+          },
+          {
+            "in": "query",
+            "name": "camera_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Camera Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lens_model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lens Model"
+            }
+          },
+          {
+            "description": "Keyword paths, with descendants.",
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Keyword paths, with descendants.",
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "favourite",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favourite"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pick",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pick",
+                    "reject",
+                    "none"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pick"
+            }
+          },
+          {
+            "description": "An `album_id`.",
+            "in": "query",
+            "name": "album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An `album_id`.",
+              "title": "Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "not_in_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Not In Album"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_location",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Location"
+            }
+          },
+          {
+            "description": "Text read in the photo; quoted is exact.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Text read in the photo; quoted is exact.",
+              "title": "Text"
+            }
+          },
+          {
+            "description": "A `smart_album_id`.",
+            "in": "query",
+            "name": "smart_album",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A `smart_album_id`.",
+              "title": "Smart Album"
+            }
+          },
+          {
+            "description": "All of these `person_id`s.",
+            "in": "query",
+            "name": "person",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "All of these `person_id`s.",
+              "title": "Person"
+            }
+          },
+          {
+            "description": "Any of these `person_id`s.",
+            "in": "query",
+            "name": "person_any",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `person_id`s.",
+              "title": "Person Any"
+            }
+          },
+          {
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "in": "query",
+            "name": "visibility",
+            "required": false,
+            "schema": {
+              "default": "default",
+              "description": "`default` leaves out archived, hidden and trashed photos.",
+              "enum": [
+                "default",
+                "favourites",
+                "archived",
+                "hidden",
+                "trash"
+              ],
+              "title": "Visibility",
+              "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
+            "description": "Events and trips when left out.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "event",
+                    "trip"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Events and trips when left out.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Events"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Library Events",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events/rebuild": {
+      "post": {
+        "description": "Queue the events job: `incremental` takes the photos not yet grouped, `full` groups the whole\nlibrary again and keeps each event whose photos overlap by half. 409 `job_busy` while one runs.",
+        "operationId": "rebuild_library_events_curation_projects__project__library_events_rebuild_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventsRebuildRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobRefWire"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rebuild Library Events",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/events/{event_id}": {
+      "get": {
+        "description": "One event or trip with a chapter for each day of its visible photos (404 for an unknown one\nor one with no visible photo).",
+        "operationId": "get_library_event_curation_projects__project__library_events__event_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Event"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Event",
+        "tags": [
+          "Curation",
+          "Library events"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/faces/{face_id}/thumbnail": {
       "get": {
         "description": "The crop of one face, a square-ish JPEG with a margin around the box, at most `size` pixels\nlong. Written once on its first request and kept; no database session is open while the image\nengine works, a busy engine answers 503 with `Retry-After`.",
@@ -71739,6 +73124,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -72501,6 +73928,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -74132,6 +75601,48 @@
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
             }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
           }
         ],
         "responses": {
@@ -75096,6 +76607,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
             "in": "query",
             "name": "context",
@@ -75625,6 +77178,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -76179,6 +77774,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "q",
             "required": false,
@@ -76348,6 +77985,102 @@
         "summary": "Send Selection To Project",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/settings": {
+      "get": {
+        "description": "The library's settings with their defaults, the language codes this build ships and the place\nthe photos suggest as home.",
+        "operationId": "get_library_settings_curation_projects__project__library_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Settings",
+        "tags": [
+          "Curation",
+          "Library settings"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings named in the body. 422 for a language the build does not ship, a place that\nis not a `place` filter value or a null for a setting that has none; 409 `revision_conflict` when\n`expected_revision` is behind.",
+        "operationId": "patch_library_settings_curation_projects__project__library_settings_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Library Settings",
+        "tags": [
+          "Curation",
+          "Library settings"
         ]
       }
     },
@@ -77177,6 +78910,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -77646,6 +79421,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -78102,6 +79919,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -78623,6 +80482,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {

@@ -153,6 +153,8 @@ const LIBRARY_FILTER_KEYS = [
   'visibility',
   'collapse_stacks',
   'quality',
+  'event',
+  'trip',
 ];
 
 /** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,
@@ -588,6 +590,8 @@ const UNRESOLVED_QUERY = new Set<string>([
   'lib/api_table.ts GET /table',
   // A spread of the shared `ItemFilterQuery` (like /table and /stats/dataset above).
   'lib/api_viz.ts GET /viz/projection',
+  // A spread of the library filter and the page limit (the events list).
+  'lib/api_libraryCalendar.ts GET /library/events',
 ]);
 const unresolvedSeen = new Set<string>();
 
@@ -620,8 +624,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/exclusions/*/candidates/decide',
   'POST /library/exclusions/reset',
   'GET /library/holidays',
-  'GET /library/settings',
-  'PATCH /library/settings',
   'GET /library/meanings',
   'GET /library/meanings/status',
   'GET /library/meanings/*/photos',
@@ -634,9 +636,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/calendar/matches',
   'POST /library/calendar/matches/*/accept',
   'POST /library/calendar/matches/*/reject',
-  'GET /library/events',
-  'GET /library/events/*',
-  'POST /library/events/rebuild',
   'GET /library/memories',
   'GET /library/memories/*',
   'PATCH /library/memories/*',

@@ -41,6 +41,8 @@ class LibraryFilterSpec:
     visibility: Visibility = 'default'
     collapse_stacks: bool | None = None
     quality: Quality | None = None
+    event: tuple[str, ...] | None = None
+    trip: tuple[str, ...] | None = None
     # terms of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
     serial_suffix: str | None = None
     folder_prefix: str | None = None

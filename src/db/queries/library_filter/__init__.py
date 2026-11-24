@@ -25,6 +25,7 @@ from src.db.queries.keyset import SortKey, SortSpec, keyset_clause, order_terms,
 from src.db.queries.library_filter import (
     capture,
     collections,
+    events,
     location,
     media,
     objects,
@@ -96,6 +97,7 @@ FAMILIES: dict[str, LibraryFamily] = {
     'people': LibraryFamily(
         people.FIELDS, people.clauses, people.condition, people.RULE_FIELDS, people.FACETS
     ),
+    'events': LibraryFamily(events.FIELDS, events.clauses, events.condition, events.RULE_FIELDS),
 }
 
 # filter fields the registry answers itself: a smart album inlines its stored rule, compiled
