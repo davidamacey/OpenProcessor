@@ -169,6 +169,22 @@ async def count_filtered(
     return int(row.scalar_one())
 
 
+def _face_absent(vec: str) -> str:
+    """The face has no vector, as a scalar subquery tested for ``NULL`` rather than ``NOT EXISTS``.
+
+    ``face_state`` is a table shared by every project, so the planner cannot know that the project's
+    rows are the ones the vector table holds: it takes the anti join of a ``NOT EXISTS`` to keep about
+    95% of the project's faces and hashes ``faces`` in full for the join that follows. A scalar
+    subquery is not made into a join; it stays a filter on the ``face_state`` scan (one primary-key
+    probe of the vector table per row, the cost the anti join pays too) and is estimated as a rare
+    match, so ``faces`` and ``photo_state`` are reached by primary key from the project's
+    ``face_state`` rows and the ``LIMIT`` ends the scan at the cap. ``subject_key`` is the vector
+    table's primary key, so the subquery returns at most one row and the answer equals the
+    ``NOT EXISTS`` one (PostgreSQL 18 docs: "Subquery Expressions", "Row Estimation Examples",
+    "Planner Statistics" in the "Performance Tips" chapter)."""
+    return f'(SELECT true FROM {vec} v WHERE v.subject_key = s.face_key) IS NULL'  # nosec B608  validated name
+
+
 async def count_unembedded(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -182,7 +198,7 @@ async def count_unembedded(
     """The in-scope items the space cannot search, counting at most ``cap``: an item space's items
     with no vector in ``table``, a box space's items with no box that has one (an item with no box at
     all is among them: the page says why it is empty, whatever the reason); a frame space's
-    photos with no vector in ``table``."""
+    photos with no vector in ``table``, a face space's faces with none."""
     source, subject = _from(target)  # refuses a target with no search
     vec = checked_table(table)
     if target is Target.BOX:
@@ -190,6 +206,8 @@ async def count_unembedded(
             'NOT EXISTS (SELECT 1 FROM box_state bs JOIN '  # nosec B608  validated name
             f'{vec} v ON v.subject_key = bs.box_key WHERE bs.item_key = s.item_key)'
         )
+    elif target is Target.FACE:
+        absent = _face_absent(vec)
     else:
         absent = f'NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject})'  # nosec B608  validated name
     row = await session.execute(

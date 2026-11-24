@@ -244,6 +244,12 @@ def test_a_face_space_is_searched_over_face_state_and_never_reaches_a_trashed_ph
     assert 'FROM face_state s JOIN faces fc ON fc.face_key = s.face_key' in count_sql
     assert 'ps.trashed_at IS NULL' in count_sql
     assert f'EXISTS (SELECT 1 FROM {FACE_TABLE} v WHERE v.subject_key = s.face_key)' in count_sql
+    missing_sql, _ = session.statements[1]
+    # a filter on the face_state scan, never an anti join the planner would hash against all of faces
+    assert (
+        f'(SELECT true FROM {FACE_TABLE} v WHERE v.subject_key = s.face_key) IS NULL' in missing_sql
+    )
+    assert 'NOT EXISTS' not in missing_sql
     sql, values = session.statements[-1]
     assert f'JOIN {FACE_TABLE} v ON v.subject_key = s.face_key' in sql
     assert 's.face_key AS item_key' in sql
