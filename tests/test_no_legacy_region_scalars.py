@@ -114,6 +114,9 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # The boxes filter family answers the listing's `region_text` filter parameter (the same name
     # as `_crop_params.py`): once in its FIELDS, once in the error naming the unresolved filter.
     'src/db/queries/item_filter/boxes.py': {'region_text': 2},
+    # The text-on-object evaluation calls the workspace route `POST region_text/reread` (chapter 5 wire,
+    # lane W-T): a route segment, not the retired item-level scalar.
+    'scripts/bench/library_eval_identity_text.py': {'region_text': 1},
     # The scope field that holds that same filter parameter once resolved, named in its docstring.
     'src/db/queries/item_filter/scope.py': {'region_text': 1},
     # Research run R7 loads the product module ``src.services.detection.region_text`` by its dotted
