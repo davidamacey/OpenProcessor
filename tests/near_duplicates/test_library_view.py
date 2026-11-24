@@ -143,7 +143,7 @@ def stubbed(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return state
 
 
-async def _groups() -> wire.NearDupGroupPage:
+async def _groups(*, limit: int = 10, cursor: str | None = None) -> wire.NearDupGroupPage:
     return await service.groups(
         SESSION,
         PROJECT,
@@ -151,9 +151,101 @@ async def _groups() -> wire.NearDupGroupPage:
         purpose='dedup',
         min_size=2,
         has_holdout=None,
-        cursor=None,
-        limit=10,
+        cursor=cursor,
+        limit=limit,
     )
+
+
+# -- paging: the filter never leaves a page short while the groups go on --------------------------
+
+
+@pytest.fixture
+def stored_groups(stubbed: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """Thirty stored groups, largest first (sizes 40 down to 11, representative = its index); the
+    library shows only those whose index is not in ``hidden`` (each with its stored size)."""
+    rows = [_row(uuid.UUID(int=1000 + i), 40 - i, i) for i in range(30)]
+    state: dict[str, Any] = {'hidden': set(), 'reads': 0}
+
+    async def page_groups(
+        _s: Any, _run: Any, *, after: Any, limit: int, **_k: Any
+    ) -> list[GroupSummaryRow]:
+        state['reads'] += 1
+        start = (
+            0
+            if after is None
+            else next(i + 1 for i, r in enumerate(rows) if (r.member_count, r.lineage_id) == after)
+        )
+        return rows[start : start + limit]
+
+    async def group_visibility(_s: Any, _run: Any, _l: Any, _p: Any, lineages: Any) -> Any:
+        by = {r.lineage_id: r for r in rows}
+        return {
+            lin: visibility.GroupVisibility(by[lin].member_count, by[lin].representative_id)
+            for lin in lineages
+            if by[lin].representative_id not in state['hidden']
+        }
+
+    monkeypatch.setattr(service.repo, 'page_groups', page_groups)
+    monkeypatch.setattr(service.near_dup_visibility, 'group_visibility', group_visibility)
+    state['rows'] = rows
+    return state
+
+
+def _reps(page: wire.NearDupGroupPage) -> list[str]:
+    return [g.representative_id for g in page.items]
+
+
+@pytest.mark.asyncio
+async def test_a_page_is_filled_past_groups_the_library_hides(
+    stored_groups: dict[str, Any],
+) -> None:
+    stored_groups['hidden'] = {0, 1, 2, 3}
+    page = await _groups(limit=2)
+    assert _reps(page) == [_wire(4), _wire(5)]
+    assert page.next_cursor is not None
+    assert stored_groups['reads'] == 3
+
+
+@pytest.mark.asyncio
+async def test_the_next_page_follows_the_last_group_shown(stored_groups: dict[str, Any]) -> None:
+    stored_groups['hidden'] = {1, 2, 4}
+    first = await _groups(limit=3)
+    assert _reps(first) == [_wire(0), _wire(3), _wire(5)]
+    second = await _groups(limit=3, cursor=first.next_cursor)
+    assert _reps(second) == [_wire(6), _wire(7), _wire(8)]
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_overshoots_leaves_the_rest_for_the_next_page(
+    stored_groups: dict[str, Any],
+) -> None:
+    stored_groups['hidden'] = {0, 1}
+    first = await _groups(limit=3)
+    assert _reps(first) == [_wire(2), _wire(3), _wire(4)]
+    second = await _groups(limit=3, cursor=first.next_cursor)
+    assert _reps(second) == [_wire(5), _wire(6), _wire(7)]
+
+
+@pytest.mark.asyncio
+async def test_the_last_page_has_no_cursor(stored_groups: dict[str, Any]) -> None:
+    stored_groups['hidden'] = set(range(5))
+    page = await _groups(limit=30)
+    assert _reps(page) == [_wire(i) for i in range(5, 30)]
+    assert page.next_cursor is None
+
+
+@pytest.mark.asyncio
+async def test_the_extra_reads_are_bounded_and_the_cursor_goes_on(
+    stored_groups: dict[str, Any],
+) -> None:
+    stored_groups['hidden'] = set(range(20))
+    page = await _groups(limit=1)
+    assert page.items == []
+    assert page.next_cursor is not None
+    assert stored_groups['reads'] == 1 + service.MAX_EXTRA_READS
+    follow = await _groups(limit=1, cursor=page.next_cursor)
+    assert follow.items == []
+    assert follow.next_cursor is not None
 
 
 @pytest.mark.asyncio

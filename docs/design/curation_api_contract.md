@@ -1613,7 +1613,7 @@ The search routes take `space` and `fuse`, and echo the `space` they ranked in; 
 On a library project the groups and decisions leave out its trashed and hidden photos: a group counts and lists
 only its shown members (a hidden representative gives way to the shown member closest to it), a group left
 with fewer than two shown members is not listed (its detail is `404 group_not_found`), and a pin on a hidden
-photo is not listed. A page can therefore be shorter than `limit` while `next_cursor` is set. The run and
+photo is not listed. A groups page reads on past the groups this leaves empty until it holds `limit` groups or the run ends, at most five extra reads; after those it returns what it has (possibly none) with the `next_cursor` that goes on. The run and
 status counts are of the stored run.
 
 `409 near_dup_stale` (with `detail.code`) answers a freeze or an export when a holdout is already

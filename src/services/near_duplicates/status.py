@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.db.repos import (
@@ -166,6 +167,66 @@ def _encode_cursor(row: repo.GroupSummaryRow) -> str:
     return _make_cursor(row.member_count, row.lineage_id)
 
 
+MAX_EXTRA_READS = 5
+"""A library page that came up short because of hidden members reads on, at most this many more
+times; then it is returned as it is, with the cursor that goes on."""
+
+
+@dataclass(frozen=True)
+class _GroupsRead:
+    shown: list[repo.GroupSummaryRow]
+    next_row: repo.GroupSummaryRow | None
+    """The stored group the next cursor follows; ``None`` at the end of the run."""
+    any_stored: bool
+
+
+async def _read_groups(
+    session: AsyncSession,
+    project: uuid.UUID,
+    current: repo.RunRow,
+    *,
+    level: wire.Level,
+    purpose: wire.Purpose,
+    min_size: int,
+    has_holdout: bool | None,
+    after: tuple[int, uuid.UUID] | None,
+    limit: int,
+) -> _GroupsRead:
+    """One page of stored groups. A library lists its trashed and hidden photos only on its own
+    screens, so its groups are counted over the shown members and the read goes on past groups
+    left empty by that, until ``limit`` are shown, the run ends or the extra reads are used."""
+    library = await photo_state.is_library(session, project)
+    shown: list[repo.GroupSummaryRow] = []
+    stored: dict[uuid.UUID, repo.GroupSummaryRow] = {}
+    last: repo.GroupSummaryRow | None = None
+    more = any_stored = False
+    for _read in range(1 + (MAX_EXTRA_READS if library else 0)):
+        rows = await repo.page_groups(
+            session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
+            after=after, limit=limit + 1,
+        )  # fmt: skip
+        scanned = rows[:limit]
+        any_stored = any_stored or bool(rows)
+        more = len(rows) > limit
+        kept = scanned
+        if library:
+            seen = await near_dup_visibility.group_visibility(
+                session, current.id, level, purpose, [r.lineage_id for r in scanned]
+            )
+            kept = library_view.shown_groups(scanned, seen, min_size=min_size)
+        stored.update((r.lineage_id, r) for r in scanned)
+        shown += kept
+        if scanned:
+            last = scanned[-1]
+        if len(shown) >= limit or not more or last is None:
+            break
+        after = (last.member_count, last.lineage_id)
+    if len(shown) > limit:
+        shown = shown[:limit]
+        return _GroupsRead(shown, stored[shown[-1].lineage_id], any_stored)
+    return _GroupsRead(shown, last if more else None, any_stored)
+
+
 async def groups(
     session: AsyncSession,
     project: uuid.UUID,
@@ -186,28 +247,18 @@ async def groups(
                 next_cursor=None,
                 empty_reason=f'no {level}-level run yet: build it to find near-duplicates',
             )
-        rows = await repo.page_groups(
-            session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
-            after=after, limit=limit + 1,
+        found = await _read_groups(
+            session, project, current, level=level, purpose=purpose, min_size=min_size,
+            has_holdout=has_holdout, after=after, limit=limit,
         )  # fmt: skip
-        scanned = rows[:limit]
-        shown = scanned
-        if await photo_state.is_library(session, project):
-            # a library lists its trashed and hidden photos only on its own screens; a page may
-            # come back short, and the cursor still follows the groups scanned
-            seen = await near_dup_visibility.group_visibility(
-                session, current.id, level, purpose, [r.lineage_id for r in scanned]
-            )
-            shown = library_view.shown_groups(scanned, seen, min_size=min_size)
         wire_ids = await repo.member_wire_ids(
-            session, project, level, [r.representative_id for r in shown]
+            session, project, level, [r.representative_id for r in found.shown]
         )
-    more = len(rows) > limit
     return wire.NearDupGroupPage(
-        items=[_summary_view(level, r, wire_ids) for r in shown],
-        next_cursor=_encode_cursor(scanned[-1]) if more else None,
+        items=[_summary_view(level, r, wire_ids) for r in found.shown],
+        next_cursor=None if found.next_row is None else _encode_cursor(found.next_row),
         empty_reason=None
-        if rows or cursor
+        if found.any_stored or cursor
         else empty_reason_text(
             current, level, purpose, await _without_vector(session, project, level)
         ),
