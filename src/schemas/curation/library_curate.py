@@ -295,12 +295,64 @@ class ExclusionRule(LibraryResponse):
     updated_at: str
 
 
-class ExclusionRules(LibraryResponse):
-    """``GET {L}/exclusions``: every rule of the library (at most 200)."""
+class LevelWord(LibraryResponse):
+    """The words of one level: its label and what it does to the photos a rule covers."""
 
-    model_config = example(rules=[sample(ExclusionRule)])
+    model_config = example(value='hide', label='Hide', help='Photos are removed from every view.')
+
+    value: ExclusionLevel
+    label: str
+    help: str
+
+
+class KindWord(LibraryResponse):
+    """The words of one kind of subject: its label and the photos it names."""
+
+    model_config = example(value='person', label='Person', help='Photos of one person.')
+
+    value: ExclusionSubjectKind
+    label: str
+    help: str
+
+
+class EvidenceWord(LibraryResponse):
+    model_config = example(value='face', label='A face matches')
+
+    value: Evidence
+    label: str
+
+
+class SweepStateWord(LibraryResponse):
+    model_config = example(value='done', label='Finished')
+
+    value: SweepState
+    label: str
+
+
+class ExclusionOptions(LibraryResponse):
+    """The words the exclusion screens show for each code of the closed sets, in their order."""
+
+    model_config = example(
+        levels=[sample(LevelWord)],
+        subject_kinds=[sample(KindWord)],
+        evidence=[sample(EvidenceWord)],
+        sweep_states=[sample(SweepStateWord)],
+    )
+
+    levels: list[LevelWord]
+    subject_kinds: list[KindWord]
+    evidence: list[EvidenceWord]
+    sweep_states: list[SweepStateWord]
+
+
+class ExclusionRules(LibraryResponse):
+    """``GET {L}/exclusions``: every rule of the library (at most 200), and the words the exclusion
+    screens show for the levels, the kinds of subject, the evidence and the sweep results."""
+
+    model_config = example(rules=[sample(ExclusionRule)], options=sample(ExclusionOptions))
 
     rules: list[ExclusionRule]
+    options: ExclusionOptions
 
 
 class ExclusionCreated(LibraryResponse):

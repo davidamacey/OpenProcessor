@@ -16,7 +16,7 @@ import {
   deleteExclusion,
   patchExclusion,
 } from '$lib/api_libraryExclusions';
-import { levelLabel } from '$lib/components/library/exclusions/exclusionLabels';
+import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
 import { runAct } from '$lib/library/libraryActs';
 import { toastStore } from '$stores/toast.svelte';
 
@@ -62,7 +62,7 @@ export async function setRuleLevel(
     });
     toastStore.push({
       kind: 'success',
-      text: `Rule for ${rule.subject_label} now says ${levelLabel(level)}`,
+      text: `Rule for ${rule.subject_label} now says ${exclusionWords.level(level)}`,
       ttl_ms: UNDO_TTL_MS,
       action: { label: 'Undo', run: () => void setRuleLevel(next, rule.level) },
     });

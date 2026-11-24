@@ -6,7 +6,7 @@
    */
   import DataTable, { type Column } from '$components/ui/DataTable.svelte';
   import type { AuditRow, ExclusionCoverage } from '$contracts/ts/libraryWire';
-  import { SWEEP_STATE_LABELS } from '$lib/components/library/exclusions/exclusionLabels';
+  import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { plural } from '$lib/format/plural';
   import { humanizeId } from '$lib/humanizeId';
 
@@ -17,7 +17,10 @@
 
   const when = (iso: string): string => new Date(iso).toLocaleString();
   const stateLabel = (state: string | null): string =>
-    state === null ? 'Not run yet' : (SWEEP_STATE_LABELS[state] ?? state);
+    state === null ? 'Not run yet' : exclusionWords.sweepState(state);
+  $effect(() => {
+    void exclusionWords.ensure();
+  });
 
   const FACTS = $derived<[string, number][]>([
     ['Photos left out', coverage.n_excluded],

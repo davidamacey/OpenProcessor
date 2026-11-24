@@ -75,6 +75,7 @@ from src.schemas.curation.library_curate import (
 )
 from src.schemas.curation.library_organise import ExcludedBy, LibraryOpResponse
 from src.services.library import query
+from src.services.library.exclusion_words import EXCLUSION_OPTIONS
 from src.services.library.timeline import bucket_label
 from src.services.record.human import LIBRARY_WRITER, open_operation
 from src.services.rejections import rejection
@@ -293,7 +294,9 @@ async def list_rules(session: AsyncSession, project: uuid.UUID) -> ExclusionRule
     """``GET {L}/exclusions``: every rule, oldest first, with its counts."""
     async with project_tx(session, project):
         rows = await _rows(session, RULES_SQL, {'project': project})
-        return ExclusionRules(rules=await _answer(session, project, rows))
+        return ExclusionRules(
+            rules=await _answer(session, project, rows), options=EXCLUSION_OPTIONS
+        )
 
 
 async def get_rule(session: AsyncSession, project: uuid.UUID, rule_id: str) -> ExclusionRule:

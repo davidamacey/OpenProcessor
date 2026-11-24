@@ -8,10 +8,9 @@
   import Chip from '$components/ui/Chip.svelte';
   import type { ExclusionRule } from '$contracts/ts/libraryWire';
   import {
-    kindLabel,
-    levelLabel,
+    exclusionWords,
     levelTone,
-  } from '$lib/components/library/exclusions/exclusionLabels';
+  } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
 
@@ -40,8 +39,8 @@
         title={rule.subject_label}
         data-testid="rule-link">{rule.subject_label}</a
       >
-      <Chip>{kindLabel(rule.subject_kind)}</Chip>
-      <Chip tone={levelTone(rule.level)}>{levelLabel(rule.level)}</Chip>
+      <Chip>{exclusionWords.kind(rule.subject_kind)}</Chip>
+      <Chip tone={levelTone(rule.level)}>{exclusionWords.level(rule.level)}</Chip>
       {#if !rule.enabled}<Chip icon="eye-off">Off</Chip>{/if}
     </div>
     <p

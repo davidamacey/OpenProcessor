@@ -433,6 +433,11 @@ export interface EventsRebuildRequest {
   scope: string;
 }
 
+export interface EvidenceWord {
+  value: string;
+  label: string;
+}
+
 export interface ExcludedBy {
   rule_id: string;
   level: string;
@@ -480,6 +485,13 @@ export interface ExclusionCreated {
 export interface ExclusionDecisionRequest {
   image_ids: string[];
   decision: string;
+}
+
+export interface ExclusionOptions {
+  levels: LevelWord[];
+  subject_kinds: KindWord[];
+  evidence: EvidenceWord[];
+  sweep_states: SweepStateWord[];
 }
 
 export interface ExclusionPreview {
@@ -535,6 +547,7 @@ export interface ExclusionRulePatch {
 
 export interface ExclusionRules {
   rules: ExclusionRule[];
+  options: ExclusionOptions;
 }
 
 export interface ExistingProjectTarget {
@@ -839,6 +852,18 @@ export interface KeywordsRequest {
   add: string[];
   remove: string[];
   dry_run: boolean;
+}
+
+export interface KindWord {
+  value: string;
+  label: string;
+  help: string;
+}
+
+export interface LevelWord {
+  value: string;
+  label: string;
+  help: string;
 }
 
 export interface LibraryFilter {
@@ -1893,6 +1918,11 @@ export interface SuggestItem {
 
 export interface SuggestQuery {
   q: string;
+}
+
+export interface SweepStateWord {
+  value: string;
+  label: string;
 }
 
 export interface TextRequest {

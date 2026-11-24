@@ -11,7 +11,7 @@ import type {
 import type {
   Level,
   SubjectKind,
-} from '$lib/components/library/exclusions/exclusionLabels';
+} from '$lib/components/library/exclusions/exclusionWords.svelte';
 
 export interface Draft {
   kind: SubjectKind;

@@ -3760,6 +3760,36 @@
         "title": "EventsRebuildRequest",
         "type": "object"
       },
+      "EvidenceWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "A face matches",
+            "value": "face"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "face",
+              "context",
+              "body"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "EvidenceWord",
+        "type": "object"
+      },
       "ExcludedBy": {
         "additionalProperties": false,
         "description": "An exclusion rule that covers a photo, served on its detail.",
@@ -4202,6 +4232,78 @@
           "decision"
         ],
         "title": "ExclusionDecisionRequest",
+        "type": "object"
+      },
+      "ExclusionOptions": {
+        "additionalProperties": false,
+        "description": "The words the exclusion screens show for each code of the closed sets, in their order.",
+        "examples": [
+          {
+            "evidence": [
+              {
+                "label": "A face matches",
+                "value": "face"
+              }
+            ],
+            "levels": [
+              {
+                "help": "Photos are removed from every view.",
+                "label": "Hide",
+                "value": "hide"
+              }
+            ],
+            "subject_kinds": [
+              {
+                "help": "Photos of one person.",
+                "label": "Person",
+                "value": "person"
+              }
+            ],
+            "sweep_states": [
+              {
+                "label": "Finished",
+                "value": "done"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceWord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/LevelWord"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "subject_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindWord"
+            },
+            "title": "Subject Kinds",
+            "type": "array"
+          },
+          "sweep_states": {
+            "items": {
+              "$ref": "#/components/schemas/SweepStateWord"
+            },
+            "title": "Sweep States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "subject_kinds",
+          "evidence",
+          "sweep_states"
+        ],
+        "title": "ExclusionOptions",
         "type": "object"
       },
       "ExclusionPreview": {
@@ -4656,9 +4758,37 @@
       },
       "ExclusionRules": {
         "additionalProperties": false,
-        "description": "``GET {L}/exclusions``: every rule of the library (at most 200).",
+        "description": "``GET {L}/exclusions``: every rule of the library (at most 200), and the words the exclusion\nscreens show for the levels, the kinds of subject, the evidence and the sweep results.",
         "examples": [
           {
+            "options": {
+              "evidence": [
+                {
+                  "label": "A face matches",
+                  "value": "face"
+                }
+              ],
+              "levels": [
+                {
+                  "help": "Photos are removed from every view.",
+                  "label": "Hide",
+                  "value": "hide"
+                }
+              ],
+              "subject_kinds": [
+                {
+                  "help": "Photos of one person.",
+                  "label": "Person",
+                  "value": "person"
+                }
+              ],
+              "sweep_states": [
+                {
+                  "label": "Finished",
+                  "value": "done"
+                }
+              ]
+            },
             "rules": [
               {
                 "enabled": true,
@@ -4680,6 +4810,9 @@
           }
         ],
         "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExclusionOptions"
+          },
           "rules": {
             "items": {
               "$ref": "#/components/schemas/ExclusionRule"
@@ -4689,7 +4822,8 @@
           }
         },
         "required": [
-          "rules"
+          "rules",
+          "options"
         ],
         "title": "ExclusionRules",
         "type": "object"
@@ -7286,6 +7420,84 @@
           "selection"
         ],
         "title": "KeywordsRequest",
+        "type": "object"
+      },
+      "KindWord": {
+        "additionalProperties": false,
+        "description": "The words of one kind of subject: its label and the photos it names.",
+        "examples": [
+          {
+            "help": "Photos of one person.",
+            "label": "Person",
+            "value": "person"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "KindWord",
+        "type": "object"
+      },
+      "LevelWord": {
+        "additionalProperties": false,
+        "description": "The words of one level: its label and what it does to the photos a rule covers.",
+        "examples": [
+          {
+            "help": "Photos are removed from every view.",
+            "label": "Hide",
+            "value": "hide"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "LevelWord",
         "type": "object"
       },
       "LibraryFilter": {
@@ -16894,6 +17106,35 @@
           "q"
         ],
         "title": "SuggestQuery",
+        "type": "object"
+      },
+      "SweepStateWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "Finished",
+            "value": "done"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SweepStateWord",
         "type": "object"
       },
       "TextRequest": {

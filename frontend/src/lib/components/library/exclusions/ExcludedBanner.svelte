@@ -7,7 +7,7 @@
   import { resolve } from '$app/paths';
   import Icon from '$components/ui/Icon.svelte';
   import type { PhotoDetail } from '$contracts/ts/libraryWire';
-  import { levelLabel } from '$lib/components/library/exclusions/exclusionLabels';
+  import { exclusionWords } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { libraryHref } from '$lib/library/libraryUrl';
 
   interface Props {
@@ -16,6 +16,9 @@
   let { photo }: Props = $props();
 
   const rules = $derived(photo.excluded_by);
+  $effect(() => {
+    if (rules.length > 0) void exclusionWords.ensure();
+  });
   const target = $derived(
     rules.length === 1
       ? (`/library/exclusions/${encodeURIComponent(rules[0].rule_id)}` as `/library/${string}`)
@@ -31,9 +34,9 @@
   >
     <Icon name="eye-off" size={16} class="shrink-0 text-warn-text" />
     <p class="min-w-0 flex-1 text-body text-warn-text">
-      {#each rules as r, i (r.rule_id)}{i > 0 ? '; ' : ''}{r.reason_label} ({levelLabel(
-          r.level,
-        ).toLowerCase()}){/each}
+      {#each rules as r, i (r.rule_id)}{i > 0 ? '; ' : ''}{r.reason_label} ({exclusionWords
+          .level(r.level)
+          .toLowerCase()}){/each}
     </p>
     <a
       class="inline-flex min-h-6 items-center text-body text-accent-text hover:underline max-md:min-h-11"

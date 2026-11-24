@@ -46,6 +46,56 @@ HOLIDAYS = (
 )
 ALBUMS = (('a-portugal', 'Summer in Portugal', 120), ('a-family', 'Family', 540))
 
+# the words `GET {L}/exclusions` serves in `options` (src/services/library/exclusion_words.py)
+OPTIONS = {
+    'levels': [
+        {
+            'value': 'show_less',
+            'label': 'Show less',
+            'help': 'Photos stay everywhere. They are chosen less often as the cover or key photo '
+            'of a memory.',
+        },
+        {
+            'value': 'block',
+            'label': 'Block',
+            'help': 'Photos stay in your views, but never appear in memories, featured photos, '
+            'slideshows or renders, and are left out of Send to project.',
+        },
+        {
+            'value': 'hide',
+            'label': 'Hide',
+            'help': 'Photos are removed from every view, from memories, and from Send to project. '
+            'Your files are never touched.',
+        },
+    ],
+    'subject_kinds': [
+        {'value': 'person', 'label': 'Person', 'help': 'Photos of one person.'},
+        {'value': 'class', 'label': 'Object', 'help': 'Photos where one kind of object was found.'},
+        {
+            'value': 'text',
+            'label': 'Text',
+            'help': 'Photos where this text was read in the picture.',
+        },
+        {'value': 'date_range', 'label': 'Dates', 'help': 'Photos taken between two dates.'},
+        {
+            'value': 'annual_date',
+            'label': 'Every year',
+            'help': 'Photos taken on a date or holiday of any year.',
+        },
+        {'value': 'place', 'label': 'Place', 'help': 'Photos taken in a country.'},
+        {'value': 'album', 'label': 'Album', 'help': 'Photos in one album.'},
+    ],
+    'evidence': [
+        {'value': 'face', 'label': 'A face matches'},
+        {'value': 'context', 'label': 'A face nearly matches, close in time to a confirmed one'},
+        {'value': 'body', 'label': 'The body matches a confirmed one nearby'},
+    ],
+    'sweep_states': [
+        {'value': 'done', 'label': 'Finished'},
+        {'value': 'failed', 'label': 'Failed'},
+    ],
+}
+
 
 def rule(
     rule_id: str,
@@ -241,7 +291,7 @@ def serve_exclusions(
     stub.on('GET', r'/library/photos/([^/]+)/thumbnail$', thumbnail)
 
     def listing(_request: Any, _match: Any) -> Any:
-        return {'rules': data.rules}
+        return {'rules': data.rules, 'options': OPTIONS}
 
     stub.on('GET', r'/library/exclusions$', listing)
 
