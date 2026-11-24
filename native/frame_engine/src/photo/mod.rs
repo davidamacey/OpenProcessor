@@ -7,6 +7,9 @@
 //!    takes the host route (`crate::host`, probed here, decoded on the lane); what neither takes
 //!    answers its status (`corrupt`, `huge`, `decoder`). A need above the whole budget is
 //!    `over_budget`.
+//!    A photo whose reserve is above the whole budget holds all of it (the reserve is clamped), so
+//!    no other photo is in flight beside it: a device-memory refusal of such a photo cannot be cured
+//!    by waiting, and answers `over_budget` (permanent), not the retryable `gpu_memory`.
 //! 2. Reserve the frame (`budget`): a worker slot and the frame's bytes, first come first served,
 //!    bounded by `OP_FRAME_ENGINE_BUDGET_WAIT_SECONDS`, then an overload.
 //! 3. Round 1: the slices of the inputs that need only the frame (`letterbox`, `embed_frame`,
@@ -294,7 +297,11 @@ where
         clock.add(QUEUE, photo.request.arrived().elapsed().as_secs_f64());
         let plan = photo.plan.clone();
         let mut size = (0, 0);
-        let answer = match self.run(&mut clock, photo, &mut size).await {
+        let mut whole_budget = false;
+        let answer = match self
+            .run(&mut clock, photo, &mut size, &mut whole_budget)
+            .await
+        {
             Ok(answer) => answer,
             Err(Stop::Status(status)) => refused(&plan, status),
             Err(Stop::Memory(detail)) => {
@@ -302,6 +309,11 @@ where
                 refused(&plan, "gpu_memory")
             }
             Err(Stop::Fail(e)) => return Err(e),
+        };
+        let answer = if whole_budget && answer.status == "gpu_memory" {
+            refused(&plan, "over_budget")
+        } else {
+            answer
         };
         self.metrics
             .outcomes
@@ -434,6 +446,7 @@ where
         clock: &mut StageClock,
         photo: Photo,
         seen: &mut (u32, u32),
+        whole_budget: &mut bool,
     ) -> Result<PhotoAnswer, Stop> {
         let s = &self.settings;
         if self.device.lost() {
@@ -447,6 +460,7 @@ where
         let (source, permit) = self.admit(clock, &photo, &image, &runs).await?;
         let size = source.size;
         *seen = size;
+        *whole_budget = source.reserve > s.budget_bytes;
         let request = Arc::clone(&photo.request);
         let calls = PhotoCalls::new(
             Arc::clone(&self.device),
