@@ -23,6 +23,9 @@ describe('the library sidebar entries', () => {
       'trash',
       'metadata',
       'things',
+      'calendars',
+      'events',
+      'library-settings',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
     const groups: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
@@ -42,6 +45,10 @@ describe('the library sidebar entries', () => {
     expect(NAV_ENTRIES.find((e) => e.id === 'exclusions')?.group).toBe('curate');
     expect(entryOf('/library/exclusions')?.id).toBe('exclusions');
     expect(entryOf('/library/exclusions/r1/review')?.id).toBe('exclusions');
+  });
+
+  it('has the group the create screens (events, calendars, memories) are listed under', () => {
+    expect(LIBRARY_NAV_GROUPS.find((g) => g.id === 'create')?.heading).toBe('Create');
   });
 
   it('marks the entry whose path is the longest prefix of the page', () => {

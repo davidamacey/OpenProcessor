@@ -1,0 +1,199 @@
+<script lang="ts">
+  /**
+   * Events and trips: the kind switch (kept in the address), the grid of cards in the server's
+   * order paged by cursor, and Update events and Rebuild all events, which queue a job and follow
+   * it. The total, the order and what each card says are the server's.
+   */
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import Segmented from '$components/ui/Segmented.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { EventCard as EventCardWire } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
+  import { getEvents, rebuildEvents } from '$lib/api_libraryCalendar';
+  import { pluralTotal } from '$lib/format/count';
+  import { followJob } from '$lib/jobs/followJob';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import { toastStore } from '$stores/toast.svelte';
+  import { EVENT_KIND_FILTERS } from './calendarLabels';
+  import EventCard from './EventCard.svelte';
+
+  // The kind is the address's `?kind=`; a value the table does not know shows everything.
+  const kind = $derived.by(() => {
+    const k = page.url.searchParams.get('kind');
+    return k && k in EVENT_KIND_FILTERS ? k : null;
+  });
+
+  let status = $state<'loading' | 'ready' | 'failed'>('loading');
+  let error = $state<unknown>(null);
+  let events = $state.raw<EventCardWire[]>([]);
+  let cursor = $state<string | null>(null);
+  let total = $state({ n: 0, capped: false, unknown: false });
+  let more = $state(false);
+  let rebuilding = $state<'incremental' | 'full' | null>(null);
+
+  async function load(append: boolean, signal?: AbortSignal): Promise<void> {
+    if (append) more = true;
+    else status = 'loading';
+    try {
+      const got = await getEvents({ kind, cursor: append ? cursor : null }, signal);
+      events = append ? [...events, ...got.events] : got.events;
+      cursor = got.next_cursor;
+      total = { n: got.total, capped: got.total_capped, unknown: got.total_unknown };
+      status = 'ready';
+    } catch (e) {
+      if (signal?.aborted) return;
+      error = e;
+      status = 'failed';
+    } finally {
+      more = false;
+    }
+  }
+
+  $effect(() => {
+    void kind;
+    const ctrl = new AbortController();
+    void load(false, ctrl.signal);
+    return () => ctrl.abort();
+  });
+
+  function choose(next: string): void {
+    const query = next === '' ? '' : `?kind=${encodeURIComponent(next)}`;
+    void goto(resolve(`${libraryHref('/library/events')}${query}` as '/'), {
+      replace: true,
+      reset: false,
+    });
+  }
+
+  async function rebuild(scope: 'incremental' | 'full'): Promise<void> {
+    rebuilding = scope;
+    try {
+      const ref = await rebuildEvents(scope);
+      toastStore.info('Looking for events. You can keep using the library.');
+      const done = await followJob(ref.id);
+      if (done.status === 'completed' || done.status === 'completed_with_errors') {
+        toastStore.success('Events are up to date');
+        void load(false);
+      } else {
+        toastStore.error(done.error_message ?? 'The events could not be updated');
+      }
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      rebuilding = null;
+    }
+  }
+
+  const empty = $derived(status === 'ready' && events.length === 0);
+  const kindLabel = $derived(
+    kind ? EVENT_KIND_FILTERS[kind]!.toLowerCase() : 'events and trips',
+  );
+</script>
+
+<PageShell width="full" data-testid="events-page">
+  <PageHeader
+    title="Events and trips"
+    description={status === 'ready' && !empty
+      ? `${pluralTotal(total.n, total.capped, 'event')} found in your photos`
+      : 'Days and journeys found in your photos by when and where they were taken.'}
+    describing={status === 'loading'}
+  >
+    {#snippet actions()}
+      <Segmented
+        label="Show"
+        size="sm"
+        value={kind ?? ''}
+        onchange={choose}
+        options={[
+          { value: '', label: 'All' },
+          ...Object.entries(EVENT_KIND_FILTERS).map(([value, label]) => ({
+            value,
+            label,
+          })),
+        ]}
+      />
+      <Button
+        icon="refresh-cw"
+        class="max-md:min-h-11"
+        loading={rebuilding === 'full'}
+        disabled={rebuilding !== null}
+        title="Look at every photo again, not only the new ones. This takes longer."
+        data-testid="rebuild-events"
+        onclick={() => void rebuild('full')}>Rebuild all events</Button
+      >
+      <Button
+        variant={empty && !kind ? 'secondary' : 'primary'}
+        icon="refresh-cw"
+        class="max-md:min-h-11"
+        loading={rebuilding === 'incremental'}
+        disabled={rebuilding !== null}
+        title="Look for events in the photos added since the last time"
+        data-testid="update-events"
+        onclick={() => void rebuild('incremental')}>Update events</Button
+      >
+    {/snippet}
+  </PageHeader>
+
+  {#if status === 'loading'}
+    <div
+      class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
+      data-testid="events-loading"
+    >
+      {#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
+        <div class="flex flex-col gap-2">
+          <Skeleton block class="aspect-[4/3]" />
+          <Skeleton lines={2} class="w-2/3" />
+        </div>
+      {/each}
+    </div>
+  {:else if status === 'failed'}
+    <ErrorState
+      title="Your events did not load"
+      {error}
+      onretry={() => void load(false)}
+    />
+  {:else if empty}
+    <EmptyState
+      icon={kind === 'trip' ? 'trip' : 'events'}
+      title={`No ${kindLabel} yet`}
+      description={kind
+        ? 'Nothing of this kind has been found. Show every kind to see what there is.'
+        : 'Events are found in photos that have a date. Update events after adding photos.'}
+    >
+      {#snippet action()}
+        {#if kind}
+          <Button onclick={() => choose('')}>Show all events and trips</Button>
+        {:else}
+          <Button
+            variant="primary"
+            icon="refresh-cw"
+            loading={rebuilding === 'incremental'}
+            onclick={() => void rebuild('incremental')}>Update events</Button
+          >
+        {/if}
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <ul
+      class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4"
+      data-testid="events-grid"
+    >
+      {#each events as e (e.event_id)}
+        <li class="min-w-0"><EventCard event={e} /></li>
+      {/each}
+    </ul>
+    {#if cursor}
+      <div class="mt-6 flex justify-center">
+        <Button loading={more} data-testid="events-more" onclick={() => void load(true)}
+          >Show more events</Button
+        >
+      </div>
+    {/if}
+  {/if}
+</PageShell>

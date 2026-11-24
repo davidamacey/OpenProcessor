@@ -1,0 +1,133 @@
+/**
+ * The words of the codes the create screens meet: what kind of calendar an account is, whether it
+ * is working, where a match stands, what an event is, who writes memory titles. The server names
+ * these in codes; the contract lists each code (`contracts/openapi/library_models.json`) and a
+ * test pins every table here to that list, so a code the server adds fails there before it
+ * reaches a screen. Dates and names follow the viewer's locale.
+ */
+import type { IconName } from '$components/ui/iconRegistry';
+
+export const PROVIDER_LABELS: Record<string, string> = {
+  google: 'Google Calendar',
+  ics_file: 'ICS file',
+  ics_url: 'ICS link',
+  caldav: 'CalDAV calendar',
+};
+
+export const PROVIDER_ICONS: Record<string, IconName> = {
+  google: 'calendar',
+  ics_file: 'upload',
+  ics_url: 'link',
+  caldav: 'calendar',
+};
+
+export const STATUS_LABELS: Record<string, string> = {
+  active: 'Connected',
+  needs_reauth: 'Needs reconnecting',
+  disabled: 'Switched off',
+};
+
+export const STATUS_TONES: Record<string, 'success' | 'warn' | 'neutral'> = {
+  active: 'success',
+  needs_reauth: 'warn',
+  disabled: 'neutral',
+};
+
+export const MATCH_STATE_LABELS: Record<string, string> = {
+  suggested: 'To review',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
+};
+
+export const EVENT_KIND_LABELS: Record<string, string> = {
+  event: 'Event',
+  trip: 'Trip',
+};
+
+/** The kind switch of the events list: the same codes, in the plural. */
+export const EVENT_KIND_FILTERS: Record<string, string> = {
+  event: 'Events',
+  trip: 'Trips',
+};
+
+export const THINGS_STATE_LABELS: Record<string, string> = {
+  on: 'On',
+  off: 'Off',
+};
+
+export const VLM_TITLES_LABELS: Record<string, string> = {
+  off: 'Templates only',
+  hosted_text_only: 'A hosted writing service, sent text only',
+};
+
+/** A code the table does not know reads as its own words, spaced. */
+export function wordsOf(table: Record<string, string>, code: string): string {
+  return table[code] ?? code.replaceAll('_', ' ');
+}
+
+/** The parts of a served local time: `YYYY-MM-DD` is the calendar day it names (never moved by a
+ *  time zone), `YYYY-MM-DDTHH:MM:SS` a wall-clock time with no zone. */
+function localDate(value: string): { date: Date; hasTime: boolean } | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(value);
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m;
+  const date = new Date(
+    Number(y),
+    Number(mo) - 1,
+    Number(d),
+    Number(h ?? 0),
+    Number(mi ?? 0),
+  );
+  return { date, hasTime: h !== undefined };
+}
+
+const day = (date: Date, locale?: string): string =>
+  new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(date);
+const clock = (date: Date, locale?: string): string =>
+  new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(date);
+
+/** "13 Jun 2026, 10:02 to 18:40" inside a day, "13 Jun 2026 to 20 Jun 2026" over several. */
+export function formatSpan(start: string, end: string | null, locale?: string): string {
+  const from = localDate(start);
+  if (!from) return start;
+  const to = end ? localDate(end) : null;
+  if (!to || to.date.getTime() === from.date.getTime()) return day(from.date, locale);
+  if (day(from.date, locale) === day(to.date, locale)) {
+    return `${day(from.date, locale)}, ${clock(from.date, locale)} to ${clock(to.date, locale)}`;
+  }
+  return `${day(from.date, locale)} to ${day(to.date, locale)}`;
+}
+
+/** An instant (a sync time) in the viewer's locale; empty for none. */
+export function formatMoment(
+  value: string | null,
+  locale?: string,
+  timeZone?: string,
+): string {
+  if (!value) return '';
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return value;
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    ...(timeZone ? { timeZone } : {}),
+  }).format(when);
+}
+
+/** A language code as its name in the viewer's language ("en" is "English"). */
+export function languageName(code: string, locale?: string): string {
+  try {
+    return new Intl.DisplayNames(locale, { type: 'language' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** A two-letter country code as its name ("PT" is "Portugal"); anything else as typed. */
+export function regionName(code: string, locale?: string): string {
+  try {
+    return new Intl.DisplayNames(locale, { type: 'region' }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}

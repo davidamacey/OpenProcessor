@@ -91,6 +91,11 @@ import LocateFixed from '@lucide/svelte/icons/locate-fixed';
 import Play from '@lucide/svelte/icons/play';
 import Video from '@lucide/svelte/icons/video';
 import Shapes from '@lucide/svelte/icons/shapes';
+import Calendar from '@lucide/svelte/icons/calendar';
+import Link from '@lucide/svelte/icons/link';
+import Unlink from '@lucide/svelte/icons/unlink';
+import CalendarDays from '@lucide/svelte/icons/calendar-days';
+import Plane from '@lucide/svelte/icons/plane';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -188,6 +193,13 @@ export const ICONS = {
   follow: LocateFixed,
   // The things a photo was recognised as (pets, places, scenes).
   things: Shapes,
+  // Create: a calendar and the link to one that is connected or let go.
+  calendar: Calendar,
+  link: Link,
+  unlink: Unlink,
+  // Events (a day or an occasion) and trips (a journey away from home).
+  events: CalendarDays,
+  trip: Plane,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

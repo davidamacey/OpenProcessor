@@ -14,6 +14,7 @@ export const LIBRARY_NAV_GROUPS = [
   { id: 'people', heading: 'People' },
   { id: 'curate', heading: 'Curate' },
   { id: 'utilities', heading: 'Utilities' },
+  { id: 'create', heading: 'Create' },
 ] as const;
 export type LibraryNavGroupId = (typeof LIBRARY_NAV_GROUPS)[number]['id'];
 
@@ -149,6 +150,27 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     path: '/library/things',
     icon: 'things',
     group: 'library',
+  },
+  {
+    id: 'calendars',
+    label: 'Calendars',
+    path: '/library/calendars',
+    icon: 'calendar',
+    group: 'create',
+  },
+  {
+    id: 'events',
+    label: 'Events and trips',
+    path: '/library/events',
+    icon: 'events',
+    group: 'create',
+  },
+  {
+    id: 'library-settings',
+    label: 'Library settings',
+    path: '/library/settings',
+    icon: 'settings',
+    group: 'create',
   },
 ];
 
