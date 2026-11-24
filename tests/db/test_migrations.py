@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019i_item_read_indexes'
+HEAD = '0019j_geo_country_shapes'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -282,6 +282,40 @@ def test_0019i_builds_the_item_read_indexes_and_its_downgrade_drops_them(pg) -> 
     assert sql(pg, probe) == []
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert [row[1] for row in sql(pg, probe)] == [True] * 5
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0019j_creates_the_country_shapes_and_its_downgrade_drops_them(pg) -> None:
+    """The table holds a polygon per ring and the bounding-box GiST index is valid; one revision down
+    both are gone, and the next upgrade brings them back."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    probe = (
+        'SELECT i.indisvalid, pg_get_indexdef(i.indexrelid) FROM pg_index i '
+        'JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = '
+        "'ix_geo_country_shapes_box'"
+    )
+    column = (
+        "SELECT data_type FROM information_schema.columns WHERE table_name = 'geo_country_shapes' "
+        "AND column_name = 'outline'"
+    )
+    [(valid, definition)] = sql(pg, probe)
+    assert valid is True
+    assert 'USING gist (box(outline))' in definition
+    assert sql(pg, column) == [('polygon',)]
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0019i_item_read_indexes')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, probe) == []
+    assert sql(pg, column) == []
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert [row[0] for row in sql(pg, probe)] == [True]
     assert migrate.current(pg.settings) == HEAD
 
 

@@ -231,6 +231,10 @@ TRIGGERS |= {
     for event in ('insert', 'update', 'delete', 'truncate')
 }
 POLICIES |= {('project_data_sizes', 'p_project_data_sizes_project')}
+# 0019j (FX-PLC): the country outlines, shared reference data like geo_places (no project, no row security)
+TABLES |= {'geo_country_shapes'}
+PLAIN_INDEXES |= {'ix_geo_country_shapes_box'}
+UNPROTECTED |= {'geo_country_shapes'}
 FOREIGN_KEYS |= {('project_data_sizes', 'project_id', 'projects', 'c')}
 
 

@@ -25,6 +25,15 @@ class Xid8(UserDefinedType[int]):
         return 'xid8'
 
 
+class Polygon(UserDefinedType[str]):
+    """PostgreSQL ``polygon``: a closed outline, written and read as its text form ``((x,y),(x,y),...)``."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **_kw: Any) -> str:
+        return 'polygon'
+
+
 def check(name: str, expression: str) -> CheckConstraint:
     """A named ``CHECK``; the naming convention prefixes the table."""
     return CheckConstraint(expression, name=name)
@@ -38,3 +47,4 @@ def in_list(column: str, values: tuple[str, ...]) -> str:
 
 # Lets reflection (``alembic check``) recognise the column instead of warning about an unknown type.
 ischema_names['xid8'] = Xid8
+ischema_names['polygon'] = Polygon
