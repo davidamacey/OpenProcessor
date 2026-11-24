@@ -15,7 +15,6 @@ from sqlalchemy import text
 
 from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import library_keywords, library_track_reads
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_payloads import ExclusionDecision
@@ -25,6 +24,7 @@ from src.schemas.curation.library_curate import (
     ExclusionRuleCreate,
     ExclusionRulePatch,
 )
+from src.schemas.curation.library_metadata import TrackQuery
 from src.schemas.curation.library_organise import (
     AlbumCreate,
     LibrarySelection,
@@ -49,9 +49,8 @@ from src.services.library import (
     summary,
     timeline,
 )
-from src.services.library.metadata import report
+from src.services.library.metadata import keywords, report, tracks
 from src.services.library.people import edits as people_edits, faces, listing
-from src.services.near_duplicates import status as dup_status
 from src.services.projects.records import record_from_row
 from src.services.projects.store import get_row
 from src.services.record import human
@@ -614,6 +613,8 @@ async def test_the_detail_names_the_rule_and_the_summary_and_map_count_without_i
 async def test_an_albums_cover_and_count_and_a_keywords_count_leave_out_hidden_photos(
     world: dict[str, Any],
 ) -> None:
+    """The album through ``get_album`` and ``list_albums``, the keyword through the keyword list
+    (``keyword_page``, its ``_counts``), as the routes serve them (audit L10)."""
     project, keys, ids = world['project'], world['keys'], world['ids']
     made = await albums.create_album(project, AlbumCreate(title='June'))
     await album_members.change_members(
@@ -622,6 +623,8 @@ async def test_an_albums_cover_and_count_and_a_keywords_count_leave_out_hidden_p
         'add',
         TrashRequest(selection=LibrarySelection(image_ids=[ids[keys[0]], ids[keys[3]]])),
     )
+    await keywords.tag_photos(project, [keys[0], keys[3]], add=['Summer'], remove=[])
+    assert await _keyword_counts(project) == {'Summer': 2}
     async with async_session_factory()() as session:
         shown = await albums.get_album(session, project, made.album_id)
     assert shown.member_count == 2
@@ -636,40 +639,41 @@ async def test_an_albums_cover_and_count_and_a_keywords_count_leave_out_hidden_p
     async with async_session_factory()() as session:
         page = await albums.list_albums(session, project, None, 10)
     assert [a.member_count for a in page.albums if a.album_id == made.album_id] == [1]
-    (album_key,) = _sql(
-        world['pg'], 'SELECT entity_key FROM entities WHERE entity_id = %s', made.album_id
-    )[0]
-    async with async_session_factory()() as session, project_tx(session, project):
-        view = await exclusion_filters.view_filter(session, project)
-        counted = await library_keywords.subtree_counts(
-            session, [album_key], view.where, view.params
-        )
-    assert counted == {album_key: 1}
+    assert await _keyword_counts(project) == {'Summer': 1}
+
+
+async def _keyword_counts(project: uuid.UUID) -> dict[str, int]:
+    async with async_session_factory()() as session:
+        page, _cursor, _total, _capped = await keywords.keyword_page(session, project, None, 10)
+    return {k.path: k.count for k in page}
 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_a_tracks_photos_and_a_duplicate_group_leave_out_hidden_photos(
-    world: dict[str, Any],
-) -> None:
+async def test_a_tracks_photos_along_leave_out_hidden_photos(world: dict[str, Any]) -> None:
+    """The photos along a track through ``track_detail``, as the route serves them (audit L10; a
+    person rule drops no track). The duplicate groups are proven through ``groups()`` and
+    ``group()`` in ``tests/near_duplicates/test_exclusion_groups.py``."""
     project, keys, ids = world['project'], world['keys'], world['ids']
+    start = dt.datetime(2019, 5, 31, tzinfo=dt.UTC)
+    ((track_id,),) = _sql(
+        world['pg'],
+        'INSERT INTO media_tracks (project_id, source_kind, file_name, start_utc, end_utc, '
+        'n_points, min_lon, min_lat, max_lon, max_lat, simplified, policy_applied) '
+        "VALUES (%s, 'gpx_upload', 'june.gpx', %s, %s, 2, -9.2, 38.6, -9.0, 38.8, "
+        '\'{"type": "LineString", "coordinates": []}\'::jsonb, \'store\') RETURNING track_id',
+        project, start, start + dt.timedelta(days=30),
+    )  # fmt: skip
+
+    async def along() -> set[str]:
+        async with async_session_factory()() as session:
+            detail = await tracks.track_detail(session, project, track_id, TrackQuery(limit=10))
+        assert detail is not None
+        return {uuid.UUID(p.image_id).hex for p in detail.photos_along}
+
+    assert await along() == {ids[k] for k in keys}
     await create_person_rule(world, 'hide')
-    async with async_session_factory()() as session, project_tx(session, project):
-        view = await exclusion_filters.view_filter(session, project)
-        along = await library_track_reads.photos_along(
-            session,
-            project,
-            box=(-9.2, 38.6, -9.0, 38.8),
-            start_utc=dt.datetime(2019, 5, 31, tzinfo=dt.UTC),
-            end_utc=dt.datetime(2019, 6, 30, tzinfo=dt.UTC),
-            view=view.where,
-            view_params=view.params,
-        )
-        members = await dup_status.visible_members(session, project, 'image', keys)
-    shown = {r['image_id'].hex for r in along}
-    assert ids[keys[0]] not in shown
-    assert len(shown) == PHOTOS - 2
-    assert members == set(keys[2:])
+    assert await along() == {ids[k] for k in keys[2:]}
 
 
 @pytest.mark.db
