@@ -8,8 +8,8 @@ import asyncio
 from typing import Any
 
 import pytest
+from _exclusion_worlds import _hide_june_first, _shown
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
-from test_core_exclusions import _hide_june_first, _shown
 
 from src.services import core_duplicates, core_query
 

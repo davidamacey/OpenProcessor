@@ -24,9 +24,9 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _library_people_seed import text_world
 from _research_seed import make_profile
 from _vector_world import _plan_run
-from test_core_library_plans import _text_world
 
 from src.db.queries.library_filter.exclusions import (
     DECIDED_PHOTOS_SQL,
@@ -176,7 +176,7 @@ def planner(pg):
             (people_seed.project,),
         )
         _decisions_world(conn, people_seed.project)
-        _text_world(conn, people_seed)
+        text_world(conn, people_seed)
         for table in ('photo_state', 'entity_state', 'photo_exclusions', 'exclusion_candidates'):
             conn.execute(f'ANALYZE {table}')
         conn.execute('VACUUM (ANALYZE) faces')

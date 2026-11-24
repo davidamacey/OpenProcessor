@@ -456,3 +456,28 @@ def seed_people(conn: Any, *, app_role: str) -> PeopleSeed:
         ids,
         table,
     )
+
+
+def text_world(conn: Any, people: PeopleSeed) -> None:
+    """A search copy and one whole-photo text line for every photo of the library (a thousand
+    different words), and a client identifier on one photo in ten."""
+    conn.execute(
+        'INSERT INTO photo_search (photo_key, project_id, doc) SELECT photo_key, project_id, '
+        "to_tsvector('simple', 'word' || (photo_key %% 1000) || ' sign') FROM photos "
+        'WHERE project_id = %s ON CONFLICT (photo_key) DO NOTHING',
+        (people.project,),
+    )
+    conn.execute(
+        'INSERT INTO text_lines (project_id, photo_key, analyser_id, seq, text, box_norm) '
+        "SELECT project_id, photo_key, %s, 0, 'word' || (photo_key %% 1000) || ' sign', "
+        "'{0.1,0.1,0.2,0.2}' FROM photos WHERE project_id = %s",
+        (people.analysers['detector'], people.project),
+    )
+    conn.execute(
+        "UPDATE photos SET source_identifier = 'client-' || photo_key WHERE project_id = %s "
+        'AND photo_key %% 10 = 0',
+        (people.project,),
+    )
+    conn.execute('ANALYZE photo_search')
+    conn.execute('ANALYZE text_lines')
+    conn.execute('ANALYZE photos')

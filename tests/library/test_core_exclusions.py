@@ -11,16 +11,14 @@ import asyncio
 from typing import Any
 
 import pytest
+from _exclusion_worlds import _hide_june_first, _shown
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
 
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.repos import core_reads as reads
-from src.db.session import async_session_factory
 from src.domain.embedding_spaces import Target
-from src.schemas.curation.library_curate import ExclusionRuleCreate
 from src.services import core_search
 from src.services.embedding_spaces.resolve import embedding_space
-from src.services.library import exclusions
 from src.services.library.exclusion_filters import view_filter
 from src.services.vector_index.search import search_space
 
@@ -31,35 +29,6 @@ pytestmark = pytest.mark.db
 @pytest.fixture
 def world(pg: Any, bound_async_engine: Any) -> PeopleWorld:
     return new_people_world(pg)
-
-
-def _shown(world: PeopleWorld, photo_key: int, words: str) -> None:
-    world.sql(
-        'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
-        'VALUES (%s, %s, 1, now()) ON CONFLICT DO NOTHING',
-        photo_key,
-        world.project,
-    )
-    world.sql(
-        'INSERT INTO photo_search (photo_key, project_id, doc) '
-        "VALUES (%s, %s, to_tsvector('simple', %s)) "
-        'ON CONFLICT (photo_key) DO UPDATE SET doc = EXCLUDED.doc',
-        photo_key,
-        world.project,
-        words,
-    )
-
-
-async def _hide_june_first(world: PeopleWorld) -> None:
-    request = ExclusionRuleCreate.model_validate(
-        {
-            'subject_kind': 'date_range',
-            'subject': {'from': '2019-06-01', 'to': '2019-06-01'},
-            'level': 'hide',
-        }
-    )
-    async with async_session_factory()() as session:
-        await exclusions.create_rule(session, world.project, request)
 
 
 def test_the_core_face_and_word_searches_leave_out_a_hidden_photo(world: PeopleWorld) -> None:

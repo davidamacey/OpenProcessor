@@ -5,13 +5,12 @@ tests, pending the wave run)."""
 from __future__ import annotations
 
 import json
-import sys
 import uuid
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from _exclusion_worlds import _analyser, _june_first, _listed, _sql, create_person_rule
 
 from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.library_curate import ExclusionRuleCreate, ExclusionRulePatch
@@ -27,22 +26,6 @@ from src.services.library import album_members, albums, exclusions, photo_detail
 from src.services.library.metadata import tracks
 from src.services.library.people import faces, forget, listing
 from src.services.library.video.detail import read_video_detail
-
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_exclusion_surfaces import (
-    _analyser,
-    _june_first,
-    _listed,
-    _sql,
-    create_person_rule,
-    make_world,
-)
-
-
-@pytest.fixture
-def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
-    return make_world(pg)
 
 
 async def _suggested(project: uuid.UUID, typed: str) -> list[tuple[str, str]]:

@@ -5,9 +5,10 @@ from __future__ import annotations
 import sys
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from _exclusion_worlds import make_world
 
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
@@ -19,6 +20,12 @@ if TYPE_CHECKING:
 
 # the database-tier seeds live in tests/db
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'db'))
+
+
+@pytest.fixture
+def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
+    """The eight-photo library of the exclusion tests (database tier)."""
+    return make_world(pg)
 
 
 @pytest.fixture
