@@ -58,9 +58,9 @@ Two mechanisms write `cluster_id`, at different levels. Item-level clustering wr
 
 Data flow:
 
-1. Class clusters mirror the class: for a labeled item `cluster_id == class_id` (`id_normalize.py`). Ids `>= 10000` (`RESIDUAL_CLUSTER_ID_OFFSET`) are candidate clusters from the residual pass; negative ids are unassigned (`-1`), excluded (`-2`) or parked by the primary-subject gate (`-3`).
+1. Class clusters mirror the class: for a labeled item `cluster_id == class_id` (`id_normalize.py`). Ids `>= 10000` (the former residual offset, retired with the FAISS path) are candidate clusters from the residual pass; negative ids are unassigned (`-1`), excluded (`-2`) or parked by the primary-subject gate (`-3`).
 2. The residual pool is every embedded item that is not human-validated, not from a confident class source (model, VLM, human) and not excluded (`residual_fetch.py`). Confident items are never re-clustered.
-3. The pool is fetched with a point-in-time view and sliced parallel readers, clustered by the chosen method (default `ivf`: FAISS k-means, K = min(512, n // 6), centroids persisted per project under `ivf_residuals/`), and `RESIDUAL_CLUSTER_ID_OFFSET + centroid index` is written back through a guarded bulk writer. Fewer than 32 residuals: no-op.
+3. The pool is fetched with a point-in-time view and sliced parallel readers, clustered by the chosen method (default `ivf`: FAISS k-means, K = min(512, n // 6), centroids persisted per project under `ivf_residuals/`), and the residual offset plus the centroid index is written back through a guarded bulk writer. Fewer than 32 residuals: no-op.
 4. At ingest, an unconfident item is assigned the nearest persisted centroid immediately (`ivf_ingest.py`; no centroids yet leaves `cluster_id` null). `reassign_only=true` re-sorts the pool against the current centroids without a retrain.
 5. The per-cluster refine route (since removed) ran AHC (complete linkage, cosine, `distance_threshold` 0.25) inside one cluster and writes `cluster_subid` (`"47a"`, `"47b"`, ...). It skips clusters under 4 or over `OP_MAX_REFINE_MEMBERS` (default 8000) members.
 6. The cluster auto-promote route (since removed) validated classifier-labeled items that agree with a high-purity cluster, behind the accuracy-audit gate.

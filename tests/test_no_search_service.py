@@ -106,7 +106,8 @@ def test_no_module_imports_the_search_client() -> None:
 
 
 def test_the_client_package_is_gone() -> None:
-    assert not (ROOT / 'src' / 'clients' / 'opensearch').exists()
+    # an untracked __pycache__ left by an old checkout is not the package; a module file would be
+    assert not list((ROOT / 'src' / 'clients' / 'opensearch').glob('**/*.py'))
 
 
 def test_no_source_or_script_names_the_search_service() -> None:
