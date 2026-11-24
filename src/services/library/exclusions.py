@@ -61,6 +61,7 @@ from src.db.session import project_tx
 from src.domain.library_operations import EXCLUSION_RULE_DELETE
 from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.text_query import EMPTY, NEGATION_ONLY, text_query_fault
 from src.schemas.curation.library_curate import (
     SUBJECT_MODELS,
     AuditRow,
@@ -268,6 +269,12 @@ async def _wire(session: AsyncSession, project: uuid.UUID, rules: _Rules) -> lis
     return out
 
 
+_TEXT_FAULTS = {
+    EMPTY: 'the text has no word to match; type at least one word',
+    NEGATION_ONLY: 'a text made only of -words would cover almost every photo; add a word to match',
+}
+
+
 def _refused(exc: ValueError) -> Exception:
     return rejection(422, 'validation_failed', str(exc))
 
@@ -322,7 +329,8 @@ async def _stored_subject(
 
     Raises:
         RequestRejectedError: 422 for a person or album the library does not hold, 422
-            ``holiday_rule_not_available`` for a yearly date given by a holiday."""
+            ``holiday_rule_not_available`` for a yearly date given by a holiday, 422
+            ``text_rule_invalid`` for a text with no word or made of negations only."""
     given = request.subject.model_dump(by_alias=True, exclude_none=True)
     kind = request.subject_kind
     if kind == PERSON_RULE:
@@ -352,6 +360,8 @@ async def _stored_subject(
                 422, 'validation_failed', f'no album {given["album_id"]} in this library'
             )
         return {'entity_key': int(found)}
+    if kind == 'text' and (fault := text_query_fault(given['text'])) is not None:
+        raise rejection(422, 'text_rule_invalid', _TEXT_FAULTS[fault])
     if kind == 'annual_date' and given.get('holiday') is not None:
         raise rejection(
             422,

@@ -9204,7 +9204,8 @@
               "holiday_rule_not_available",
               "person_has_exclusion_rules",
               "place_rules_enabled",
-              "location_policy_drop"
+              "location_policy_drop",
+              "text_rule_invalid"
             ],
             "title": "Error",
             "type": "string"
