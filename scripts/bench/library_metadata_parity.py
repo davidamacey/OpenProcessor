@@ -203,6 +203,8 @@ def served_fields(entry: dict[str, Any]) -> dict[str, Any]:
     loc = block.pop('location', None) or {}
     if 'latitude' in loc and 'longitude' in loc:
         block['lat'], block['lon'] = loc['latitude'], loc['longitude']
+    if loc.get('altitude_m') is not None:
+        block['altitude_m'] = loc['altitude_m']
     for key in TIME_FIELDS:
         if isinstance(block.get(key), str):
             block[key] = whole_seconds(block[key])
@@ -228,6 +230,8 @@ def compare_fields(
     """Field-by-field parity over every file; a present reference field with no served value fails."""
     checked = Counter[str]()
     failed = Counter[str]()
+    not_served = Counter[str]()
+    served_checked = served_failed = 0
     mismatches: list[dict[str, Any]] = []
     models: set[str] = set()
     files = 0
@@ -237,12 +241,15 @@ def compare_fields(
         files += 1
         if 'camera_model' in ref:
             models.add(f'{ref.get("camera_make", "")}|{ref["camera_model"]}')
+        if rel not in served:
+            not_served[Path(rel).suffix.lower() or '(none)'] += 1
         got = served_fields(served[rel]) if rel in served else {}
         for key, want in ref.items():
-            tol = COORD_TOL_DEG
             checked[key] += 1
-            if rel not in served or not _same(key, want, got.get(key), tol):
+            served_checked += rel in served
+            if rel not in served or not _same(key, want, got.get(key), COORD_TOL_DEG):
                 failed[key] += 1
+                served_failed += rel in served
                 if len(mismatches) < 200:
                     mismatches.append(
                         {'file': rel, 'field': key, 'reference': want, 'served': got.get(key)}
@@ -254,6 +261,12 @@ def compare_fields(
         'fields_checked': total,
         'fields_failed': bad,
         'parity': (total - bad) / total if total else 0.0,
+        # The bar counts every file the reference reads; this is what the product gets right of
+        # the files it serves, so a missing photo and a wrong value are told apart.
+        'not_served_files': dict(not_served),
+        'parity_of_served_files': (served_checked - served_failed) / served_checked
+        if served_checked
+        else 0.0,
         'per_field_failed': dict(failed),
         'mismatches': mismatches,
     }

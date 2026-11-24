@@ -70,6 +70,18 @@ def test_fields_mode_parity_and_mismatch() -> None:
     assert {m['file'] for m in bad['mismatches']} == {'p2.jpg', 'p3.jpg'}
 
 
+def test_files_the_library_does_not_serve_are_counted_apart_and_still_fail_the_bar() -> None:
+    from pathlib import Path
+
+    reference = {f'{ROOT}/p{i}.jpg': _ref_row(i) for i in range(2)}
+    reference[f'{ROOT}/raw/r1.CR2'] = {**_ref_row(7), 'SourceFile': f'{ROOT}/raw/r1.CR2'}
+    served = {f'p{i}.jpg': _served(i) for i in range(2)}
+    res = par.compare_fields(reference, served, Path(ROOT))
+    assert res['not_served_files'] == {'.cr2': 1}
+    assert res['parity_of_served_files'] == 1.0
+    assert res['parity'] < 1.0  # the bar counts every file the reference reads
+
+
 GPX = """<?xml version="1.0"?><gpx xmlns="http://www.topografix.com/GPX/1/0"><trk><trkseg>
 <trkpt lat="1.0" lon="2.0"><ele>3</ele><time>2024-05-01T08:20:30Z</time></trkpt>
 <trkpt lat="1.5" lon="2.5"><ele>3</ele><time>2024-05-01T08:20:31Z</time></trkpt>

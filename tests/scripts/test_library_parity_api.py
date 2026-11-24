@@ -120,6 +120,15 @@ def test_the_served_wire_names_and_a_sub_second_compare_at_the_references_precis
     assert got['taken_utc'] == '2024-05-01T08:20:30'
 
 
+def test_the_served_altitude_is_read_from_the_location_block() -> None:
+    # CaptureLocationWire carries altitude_m inside `location`, beside latitude and longitude.
+    entry = {'read': {'location': {'latitude': 1.5, 'longitude': 2.5, 'altitude_m': 409.0}}}
+    assert par.served_fields(entry)['altitude_m'] == 409.0
+    assert 'altitude_m' not in par.served_fields(
+        {'read': {'location': {'latitude': 1.5, 'longitude': 2.5}}}
+    )
+
+
 def test_the_script_runs_with_isolated_python_from_any_directory(tmp_path: Path) -> None:
     done = subprocess.run(  # nosec B603  fixed argv
         [sys.executable, '-I', str(REPO / 'scripts/bench/library_metadata_parity.py'), '--help'],
