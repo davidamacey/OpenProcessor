@@ -519,6 +519,24 @@ def test_a_batch_whose_503_retries_ran_out_and_was_stored_later_is_not_a_failure
     assert (waits[0]['failed'], waits[0]['waiting']) == (0, 4)
 
 
+def test_files_waiting_after_a_transient_failure_are_counted_while_the_run_still_sends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = MemoryLedger(_paths(8))
+    _waits(monkeypatch, ledger)
+    monkeypatch.setattr(runner, 'PROGRESS_WRITE_INTERVAL_S', 0.0)
+    sender = FakeSender(transient_once={'000.jpg': 'engine_unavailable'})
+    run, reporter = _run(ledger, sender, batch_size=4, concurrency=1)
+    asyncio.run(run.run())
+
+    # the file's row is `failed` with a pause from the moment its batch is settled; the run's
+    # counters say so while the later batches are still being sent, not only once it idles
+    during = [s for s in reporter.snapshots if s['stage'] == 'ingest' and s['waiting'] > 0]
+    assert during
+    assert all((s['failed'], s['waiting']) == (0, 1) for s in during)
+    assert reporter.snapshots[-1]['waiting'] == 0
+
+
 def test_a_resumed_run_that_finds_only_waiting_files_waits_and_stores_them(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -275,6 +275,9 @@ class BulkIngestRun:
         if not force and now - self._last_flush < PROGRESS_WRITE_INTERVAL_S:
             return
         self._last_flush = now
+        # a file settled as a transient failure waits from that moment, not only once the drain
+        # ends: ``failed`` leaves it out, so ``waiting`` must say where it is
+        self._waiting = await self.ledger.waiting()
         self._window.append((now, self.processed))
         await self._sample_stages(force=force)
         await self.reporter.progress(
