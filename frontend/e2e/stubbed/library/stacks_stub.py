@@ -101,7 +101,7 @@ class StacksData:
     profile: dict[str, Any]
     settings: dict[str, Any]
     suggestions: list[dict[str, Any]]
-    ops: dict[str, str] = field(default_factory=dict)
+    ops: dict[str, StackRow] = field(default_factory=dict)
     undone: list[str] = field(default_factory=list)
     runs: int = 0
     next_op: int = 1
@@ -282,7 +282,7 @@ def serve_stacks(
         op_id = None if dry else f'op-stack-{data.next_op}'
         if op_id:
             data.next_op += 1
-            data.ops[op_id] = f'{kind}:{row.group_id}'
+            data.ops[op_id] = row
         return {'dry_run': dry, 'n_photos': n, 'changes': {}, 'op_id': op_id, 'job_id': None}
 
     def keep_top(request: Any, match: Any) -> Any:
@@ -303,6 +303,9 @@ def serve_stacks(
 
     def undo(_request: Any, match: Any) -> Any:
         data.undone.append(match.group(1))
+        row = data.ops.get(match.group(1))
+        if row is not None:
+            data.stacks[row.group_id] = row
         return {'dry_run': False, 'n_media': 0, 'samples': [], 'op_id': None, 'job_id': None}
 
     stub.on('POST', r'/library/operations/(op-[a-z]+-[0-9]+)/undo$', undo)

@@ -169,6 +169,7 @@ def test_a_stale_top_change_says_why_and_shows_the_stack_again(stub, page, app_u
 
 def test_keeping_the_top_trashes_the_rest_with_the_served_count_and_undo(stub, page, app_url):
     data = _open_first(stub, page, app_url)
+    gid = data.first().group_id
     with page.expect_request(lambda r: r.url.endswith('/keep_top')) as sent:
         page.get_by_test_id('keep-top').click()
     assert json.loads(sent.value.post_data) == {'dry_run': False}
@@ -178,10 +179,14 @@ def test_keeping_the_top_trashes_the_rest_with_the_served_count_and_undo(stub, p
     page.get_by_test_id('toast-action').click()
     page.wait_for_function('() => document.querySelector("[data-testid=toast-action]") === null')
     assert data.undone == ['op-stack-1']
+    # An Undo brings the person back to the stack they got back.
+    expect(page).to_have_url(re.compile(gid + r'$'))
+    expect(page.get_by_test_id('stack-member')).to_have_count(3)
 
 
 def test_breaking_a_stack_takes_it_off_the_list_and_can_be_undone(stub, page, app_url):
     data = _open_first(stub, page, app_url)
+    gid = data.first().group_id
     with page.expect_request(lambda r: r.method == 'DELETE'):
         page.get_by_test_id('break-stack').click()
     expect(page).to_have_url(re.compile(r'/library/stacks$'))
@@ -189,6 +194,9 @@ def test_breaking_a_stack_takes_it_off_the_list_and_can_be_undone(stub, page, ap
     page.get_by_test_id('toast-action').click()
     page.wait_for_function('() => document.querySelector("[data-testid=toast-action]") === null')
     assert data.undone == ['op-stack-1']
+    # An Undo brings the person back to the stack they got back.
+    expect(page).to_have_url(re.compile(gid + r'$'))
+    expect(page.get_by_test_id('stack-member')).to_have_count(3)
 
 
 def test_changing_what_is_in_a_stack_opens_the_duplicate_dialog(stub, page, app_url):
