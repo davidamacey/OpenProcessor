@@ -22,7 +22,7 @@ BASE = '/curation/projects/default'
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    client = review_client(monkeypatch)
+    client = review_client()
     serve_review_rail(client.app, monkeypatch)
     return client
 

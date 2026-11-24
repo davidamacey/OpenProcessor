@@ -20,7 +20,7 @@ BASE = '/curation/projects/default/review'
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return review_client(monkeypatch)
+    return review_client()
 
 
 def test_the_filter_reaches_the_queue_read_in_both_directions(

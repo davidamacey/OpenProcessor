@@ -13,8 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.open_vocab_fixtures import BOX, FakeSegmenter, cand, install_cutting_engine
-from curation.query_fakes import QueryFakeOpenSearch
-from curation.reprocess_fixtures import images_index, items_index, jpeg_bytes, servable_root
+from curation.reprocess_fixtures import jpeg_bytes, servable_root
 from src.domain import frame_engine_wire as wire
 
 
@@ -38,20 +37,6 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dic
     servable_root(photo_front.root, monkeypatch)
     path = Path(photo_front.put('a.jpg', jpeg_bytes()))
     cutting = install_cutting_engine(tmp_path, monkeypatch)
-    fake = QueryFakeOpenSearch(
-        {
-            items_index(): {
-                'locked-1': {
-                    'crop_id': 'locked-1',
-                    'image_id': IMAGE_ID,
-                    'bbox_norm': list(BOX),
-                    'class_source': 'human',
-                    'class_validated': True,
-                }
-            },
-            images_index(): {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': str(path)}},
-        }
-    )
     seg = _seg()
     monkeypatch.setattr('src.routers.curation.open_vocab_test.segment_image_http', seg)
     monkeypatch.delenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', raising=False)
@@ -60,7 +45,6 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dic
     mount_curation_routers(app, curation_router)
     return {
         'client': TestClient(app),
-        'fake': fake,
         'seg': seg,
         'path': path,
         'engine': cutting,

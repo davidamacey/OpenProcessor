@@ -16,7 +16,6 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from _content_fake import serve_photos_from
 from curation.dataset_import.harness import WidePEEncoder, write_yolo
-from curation.query_fakes import QueryFakeOpenSearch
 from families_b.support import bind_worker_to, project
 from fixtures.job_rows import create_default_vector_tables, seed_default_spaces, sql
 from integration.ingest_fakes import FakeTritonPool, file_engine
@@ -43,10 +42,8 @@ def _environment(pg, monkeypatch, tmp_path):
 
 @pytest.fixture
 def worker(app, pg, worker_app, monkeypatch, tmp_path):
-    """The task side: a fake OpenSearch, Triton and encoder instead of the real clients."""
-    fake = QueryFakeOpenSearch()
-    app.state.opensearch = fake
-    bind_worker_to(monkeypatch, app, fake)
+    """The task side: a fake Triton and encoder instead of the real clients."""
+    bind_worker_to(monkeypatch, app)
 
     dim = get_curation_config().encoder_embedding_dim
 
@@ -79,7 +76,6 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
 
     monkeypatch.setattr(import_job, 'open_ingest_runtime', open_runtime)
     monkeypatch.setattr(import_job, '_import_service', service)
-    return fake
 
 
 def _dataset(root: Path, stems: tuple[str, ...] = ('a', 'b', 'c'), cls: str = 'car') -> None:

@@ -100,8 +100,8 @@ def serve_review_queue(
     return calls
 
 
-def review_client(monkeypatch: Any) -> Any:
-    """A client of the curation routers whose sort-option reads (the search side) find an empty index."""
-    from curation.paging_fakes import PagingOpenSearch, crops_client
+def review_client() -> Any:
+    """A client of the curation routers; the caller scripts the review services."""
+    from curation.crops_route_fakes import crops_client
 
-    return crops_client(PagingOpenSearch({'items': {}}), monkeypatch)
+    return crops_client()

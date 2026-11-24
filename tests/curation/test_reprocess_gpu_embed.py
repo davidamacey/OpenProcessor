@@ -24,7 +24,6 @@ from curation.reprocess_fixtures import (
     box,
     item,
     jpeg_bytes,
-    make_fake,
     make_service,
     servable_root,
 )
@@ -154,7 +153,7 @@ def _world(
     monkeypatch: pytest.MonkeyPatch,
     engine: Engine,
     front: PhotoFront,
-) -> tuple[Any, Any, bytes, EmbedTarget]:
+) -> tuple[Any, bytes, EmbedTarget]:
     servable_root(tmp_path, monkeypatch)
     data = jpeg_bytes((400, 300), seed=11)
     path = Path(front.put('a.jpg', data))
@@ -168,11 +167,10 @@ def _world(
             box('b3', state='rejected', bbox=(0.5, 0.5, 0.7, 0.7)),  # never embedded
         ),
     )
-    fake = make_fake([doc], [{'image_id': 'img-1', 'image_path': str(path)}])
-    service = make_service(fake, GpuTriton())
+    service = make_service(GpuTriton())
     service.frame_engine = engine
     target = EmbedTarget(image_id='img-1', image_path=str(path), items=[('c0', doc)])
-    return fake, service, data, target
+    return service, data, target
 
 
 @pytest.mark.asyncio
@@ -180,7 +178,7 @@ async def test_a_small_photo_is_embedded_from_the_gpu_decode_with_its_stored_box
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
-    _fake, service, data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     before = _sample('gpu')
     counts = await reembed_items(await gpu_embed_route(service), [target])
 
@@ -224,7 +222,7 @@ async def test_a_photo_the_engine_cannot_read_is_one_missing_photo(
     written_vectors: Any,
 ) -> None:
     triton = Engine(status=status)
-    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     counts = await reembed_items(await gpu_embed_route(service), [target])
     assert len(triton.streams) == 1
     assert counts['missing_image'] == 1
@@ -236,9 +234,7 @@ async def test_a_photo_the_engine_cannot_read_is_one_missing_photo(
 async def test_an_engine_out_of_gpu_memory_refuses_the_pass_it_is_not_a_missing_photo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
-    _fake, service, _data, target = _world(
-        tmp_path, monkeypatch, Engine(status='gpu_memory'), photo_front
-    )
+    service, _data, target = _world(tmp_path, monkeypatch, Engine(status='gpu_memory'), photo_front)
     with pytest.raises(EngineUnavailableError, match='gpu_memory'):
         await reembed_items(await gpu_embed_route(service), [target])
 
@@ -266,7 +262,7 @@ async def test_an_engine_that_cannot_take_the_call_refuses_the_pass(
     monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', tick)
     triton = Engine()
     triton.fail = fail
-    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     with pytest.raises(EngineUnavailableError):
         await reembed_items(await gpu_embed_route(service), [target])
     assert written_vectors.crops == {}
@@ -278,7 +274,7 @@ async def test_an_answer_with_the_wrong_row_count_is_refused_not_stored(
 ) -> None:
     triton = Engine()
     triton.rows_short = True
-    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     with pytest.raises(ValueError, match='embeddings for 2 boxes'):
         await reembed_items(await gpu_embed_route(service), [target])
     assert written_vectors.crops == {}
@@ -289,7 +285,7 @@ async def test_an_engine_that_is_not_ready_gives_no_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
     triton = Engine()
-    _fake, service, _data, _target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, _target = _world(tmp_path, monkeypatch, triton, photo_front)
     triton.ready = False
     with pytest.raises(EngineUnavailableError, match='not ready'):
         await gpu_embed_route(service)
@@ -299,7 +295,7 @@ async def test_an_engine_that_is_not_ready_gives_no_route(
 async def test_a_service_without_an_engine_client_gives_no_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
-    _fake, service, _data, _target = _world(tmp_path, monkeypatch, Engine(), photo_front)
+    service, _data, _target = _world(tmp_path, monkeypatch, Engine(), photo_front)
     service.frame_engine = None
     with pytest.raises(EngineUnavailableError, match='not configured'):
         await gpu_embed_route(service)
@@ -310,7 +306,7 @@ async def test_the_reprocess_embed_scope_takes_the_gpu_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
-    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
 
     async def photos(ids: list[str]) -> list[Any]:
         return [SimpleNamespace(image_id=i, photo_key=1) for i in ids]
@@ -337,7 +333,7 @@ async def test_only_the_parts_asked_for_are_sent_and_written(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
-    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     counts = await reembed_items(
         await gpu_embed_route(service), [target], parts=frozenset({'region'})
     )
@@ -352,7 +348,7 @@ async def test_a_photo_whose_file_is_gone_is_one_missing_photo_and_no_engine_cal
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
     triton = Engine()
-    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     Path(target.image_path).unlink()
     counts = await reembed_items(await gpu_embed_route(service), [target])
     assert counts['missing_image'] == 1

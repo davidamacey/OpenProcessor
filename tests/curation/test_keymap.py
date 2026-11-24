@@ -286,14 +286,7 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 
 @pytest.fixture
-def fake_os():
-    from curation.query_fakes import QueryFakeOpenSearch
-
-    return QueryFakeOpenSearch({})
-
-
-@pytest.fixture
-def client(registry: InMemoryRegistry, fake_os, monkeypatch: pytest.MonkeyPatch):
+def client(registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     from _class_registry_fake import serve_class_counts
 
@@ -476,7 +469,7 @@ def test_config_changed_event_published_once_on_put(
 
 
 def test_keymap_save_failure_is_a_500_and_the_class_hotkey_survives(
-    registry: InMemoryRegistry, fake_os, monkeypatch: pytest.MonkeyPatch
+    registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An unbind runs before the save; a non-conflict failure of the save
     must roll the unbind back instead of leaving the hotkey cleared."""

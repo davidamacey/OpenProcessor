@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fixtures.job_rows import sql
 
-from curation.label_ops_env import build_env, proposal
+from curation.label_ops_env import build_env
 
 
 if TYPE_CHECKING:
@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('world', 'fake_queue')]
 
 
 def _env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
-    return build_env(monkeypatch, tmp_path, {f'c{i}': proposal(f'c{i}') for i in range(4)})
+    return build_env(monkeypatch, tmp_path)
 
 
 def test_a_relabel_queues_one_row_and_one_message_and_records_the_job(

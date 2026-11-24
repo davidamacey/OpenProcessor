@@ -20,7 +20,7 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
+from curation.proposal_docs import proposal_ids_stand_in
 from src.routers.curation import review_resolve
 from src.services.curation import new_class_resolve
 from src.services.curation.new_class_resolve import ResolveOutcome, run_resolve_job
@@ -33,7 +33,6 @@ if TYPE_CHECKING:
     import pytest
 
 
-ITEMS = 'items'
 URL = '/curation/projects/default/review/new_class_proposals/resolve'
 OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000aa'))
 
@@ -75,9 +74,8 @@ def _client(count: int, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, di
     monkeypatch.setattr(review_resolve, 'queue_resolve_job', queue)
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    fake = QueryFakeOpenSearch({ITEMS: docs})
     app.dependency_overrides[get_db] = lambda: None
-    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
+    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(docs))
     return TestClient(app), {'widget': registry.load().classes[0].class_id, **seen}
 
 

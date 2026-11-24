@@ -49,7 +49,7 @@ def test_the_registered_task_drains_every_pending_image_once(
     # ingest resolves the bound project's row (the content key), so seed it before ingesting
     record = asyncio.run(seed_default_project())
     with bind_project(record):
-        _fake, service, ids = asyncio.run(ingested_world(tmp_path, monkeypatch, n=3))
+        service, ids = asyncio.run(ingested_world(tmp_path, monkeypatch, n=3))
     with bind_project(record):
         asyncio.run(mark_open_vocab_pending(ids, make_set(run_on_ingest=True), 2))
     seg = FakeSegmenter()

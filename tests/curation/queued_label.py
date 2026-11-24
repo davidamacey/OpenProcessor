@@ -37,7 +37,7 @@ async def run_job(job_id: str, runner: Any) -> Any:
             await cancel_job(session, job.id, project_id, requested_by='test')
 
 
-async def written(_fake: Any, accepted: dict[str, Any]) -> dict[str, Any]:
+async def written(accepted: dict[str, Any]) -> dict[str, Any]:
     """A 202 body -> run the relabel job -> its result (``op_id``, ``updated``)."""
     from src.services.curation.label_ops.record import run_relabel
 
@@ -46,16 +46,3 @@ async def written(_fake: Any, accepted: dict[str, Any]) -> dict[str, Any]:
         return accepted
     result = await run_job(accepted['job_id'], run_relabel)
     return {'updated': result['updated'], 'op_id': result['op_id']}
-
-
-async def call_route(route: Any, payload: Any, fake: Any) -> dict[str, Any]:
-    """Call a batch label or move route function with a real session, then run its job."""
-    async with async_session_factory()() as session:
-        accepted = await route(payload, fake, session)
-    return await written(fake, accepted)
-
-
-async def call_raw(route: Any, payload: Any, fake: Any) -> Any:
-    """Call a route function with a real session and return what it answers, queued or not."""
-    async with async_session_factory()() as session:
-        return await route(payload, fake, session)

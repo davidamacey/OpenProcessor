@@ -13,13 +13,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
 
-
-ITEMS = 'items'
-
-
-def _client(fake: Any) -> TestClient:
+def _client() -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
@@ -46,9 +41,7 @@ def test_suspected_fp_threshold_defaults_server_side(monkeypatch: pytest.MonkeyP
             return False
 
     monkeypatch.setattr('src.services.detection.fp_store.FalsePositiveCentroidStore', _Store)
-    r = _client(QueryFakeOpenSearch({ITEMS: {}})).get(
-        '/curation/projects/default/regions/suspected_false_positives'
-    )
+    r = _client().get('/curation/projects/default/regions/suspected_false_positives')
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['threshold'] == regions_fp.SUSPECTED_FP_MAX_DISTANCE

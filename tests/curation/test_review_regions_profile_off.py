@@ -16,7 +16,7 @@ P = f'{_common.config.api_prefix}/projects/default'
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return review_client(monkeypatch)
+    return review_client()
 
 
 @pytest.fixture

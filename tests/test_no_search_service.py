@@ -28,6 +28,8 @@ ALLOWED_PREFIXES = (
     'docker/bench/vectordb/',
     'scripts/lib/retired_env.sh',
     'CHANGELOG.md',
+    # Deleted by FX-LEAK, merged before K3a; only this branch's older copy still imports the client.
+    'tests/curation/cross_project_leak/_transport.py',
 )
 # Lists that must name the former variables or the tests of those names.
 ALLOWED_TEXT = (

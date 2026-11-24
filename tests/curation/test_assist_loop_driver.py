@@ -38,7 +38,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 def _sources(world: World, prefix: str) -> dict[str, int]:
     out: dict[str, int] = {}
-    for crop_id, doc in world.os.docs(ITEMS).items():
+    for crop_id, doc in world.items.docs(ITEMS).items():
         if crop_id.startswith(prefix):
             out[doc['class_source']] = out.get(doc['class_source'], 0) + 1
     return out
@@ -58,7 +58,7 @@ def test_a_homogeneous_root_passes_and_its_class_reaches_every_eligible_member(
     assert decisions(run.record) == {'r10001': 'pass'}
     assert len(vlm.asked) == k1
     assert _sources(world, 'a') == {'vlm': k1, 'assist_propagated': 300 - k1}
-    assert all(d['class_name'] == 'car' for d in world.os.docs(ITEMS).values())
+    assert all(d['class_name'] == 'car' for d in world.items.docs(ITEMS).values())
     state = counts_of(loop_env, run)
     (level0,) = state['levels']
     assert level0['level'] == 0
@@ -82,7 +82,7 @@ def test_a_mixed_root_splits_and_its_homogeneous_children_pass(
     children = {p: k for p, k in got.items() if p != 'r10001'}
     assert len(children) == 4
     assert set(children.values()) == {'pass'}
-    for crop_id, doc in world.os.docs(ITEMS).items():
+    for crop_id, doc in world.items.docs(ITEMS).items():
         assert doc['class_name'] == world.truth[crop_id], crop_id
     levels = {row['level']: row for row in counts_of(loop_env, run)['levels']}
     assert levels[0]['split'] == 1
@@ -236,7 +236,7 @@ def test_a_fake_vlm_of_known_accuracy_gives_precise_cheap_labels(
 
     run = asyncio.run(drive(world, loop_env, vlm, max_crops=cap, theta=0.9, min_node_size=100))
 
-    docs = world.os.docs(ITEMS)
+    docs = world.items.docs(ITEMS)
     propagated = [c for c, d in docs.items() if d['class_source'] == 'assist_propagated']
     direct = [c for c, d in docs.items() if d['class_source'] == 'vlm']
     correct = sum(1 for c in propagated if docs[c]['class_name'] == world.truth[c])

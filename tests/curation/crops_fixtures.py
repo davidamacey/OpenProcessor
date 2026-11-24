@@ -18,8 +18,6 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-    from curation.query_fakes import QueryFakeOpenSearch
-
 
 _NAMES = ('widget', 'gadget', 'gizmo')
 
@@ -57,17 +55,14 @@ def crops(monkeypatch: pytest.MonkeyPatch, registry: InMemoryRegistry):
 
 
 @pytest.fixture
-def client_for():
+def label_client() -> TestClient:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from src.routers.curation import router as curation_router
 
-    def _make(fake: QueryFakeOpenSearch) -> TestClient:
-        app = FastAPI()
-        from _curation_app import mount_curation_routers
+    app = FastAPI()
+    from _curation_app import mount_curation_routers
 
-        mount_curation_routers(app, curation_router)
-        return TestClient(app)
-
-    return _make
+    mount_curation_routers(app, curation_router)
+    return TestClient(app)

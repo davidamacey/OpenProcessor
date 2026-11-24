@@ -9,7 +9,6 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from curation.paging_fakes import PagingOpenSearch, crops_client
 from src.db.repos.item_reads import HiddenResult
 from src.db.repos.item_records import ItemRecord, ItemStateRecord
 from src.domain.list_totals import Total
@@ -103,16 +102,29 @@ def script_services(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> None:
     monkeypatch.setattr(crops_list, 'crop_records_by_ids', by_ids)
 
 
+def crops_client() -> TestClient:
+    """The curation routers mounted on an app; the caller scripts the services and the session."""
+    from _curation_app import mount_curation_routers
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from src.routers.curation import router as curation_router
+
+    app = FastAPI()
+    mount_curation_routers(app, curation_router)
+    return TestClient(app)
+
+
 def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
     from src.core.db_session import get_db
 
     script_services(monkeypatch, script)
-    client = crops_client(PagingOpenSearch({}), monkeypatch)
+    client = crops_client()
 
     async def no_session() -> Any:
         yield object()
 
-    client.app.dependency_overrides[get_db] = no_session
+    client.app.dependency_overrides[get_db] = no_session  # type: ignore[attr-defined]
     return client
 
 
@@ -123,12 +135,12 @@ def refusing_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.routers.curation import crops_list
 
     monkeypatch.setattr(crops_list, 'current_project_id', lambda: uuid.UUID(int=77))
-    client = crops_client(PagingOpenSearch({}), monkeypatch)
+    client = crops_client()
 
     async def no_session() -> Any:
         yield NoStatementSession()
 
-    client.app.dependency_overrides[get_db] = no_session
+    client.app.dependency_overrides[get_db] = no_session  # type: ignore[attr-defined]
     return client
 
 

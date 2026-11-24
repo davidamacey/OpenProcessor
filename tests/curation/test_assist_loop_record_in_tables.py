@@ -52,7 +52,7 @@ def test_a_passed_cluster_is_in_the_tables_and_a_fresh_slice_reads_it_back(
     assert node.propagated['written'] == 300 - k1
     assert len(node.answers) == k1
     assert node.crops == k1
-    cars = [d for d in world.os.docs(ITEMS).values() if d['class_name'] == 'car']
+    cars = [d for d in world.items.docs(ITEMS).values() if d['class_name'] == 'car']
     assert len(cars) == 300
 
 

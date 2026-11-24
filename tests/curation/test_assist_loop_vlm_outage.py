@@ -32,7 +32,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 
 
 def _classes(world: World) -> dict[str, object]:
-    return {k: v['class_name'] for k, v in world.os.docs(ITEMS).items()}
+    return {k: v['class_name'] for k, v in world.items.docs(ITEMS).items()}
 
 
 def test_every_call_failing_stops_the_slice_with_the_error_and_spends_one_node(

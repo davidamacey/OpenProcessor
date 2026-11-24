@@ -52,7 +52,9 @@ def test_validated_members_disagreeing_block_the_pass(world: World, loop_env: Lo
     decision = run.record.tree.node('r10001').decision
     assert decision['vetoed'] is True
     assert decision['class_name'] == 'car'
-    assert not any(d['class_source'] == 'assist_propagated' for d in world.os.docs(ITEMS).values())
+    assert not any(
+        d['class_source'] == 'assist_propagated' for d in world.items.docs(ITEMS).values()
+    )
 
 
 def test_fewer_than_three_validated_members_do_not_veto(world: World, loop_env: LoopEnv) -> None:

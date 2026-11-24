@@ -32,7 +32,7 @@ def _compile(tab: str, filters: Any) -> None:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return review_client(monkeypatch)
+    return review_client()
 
 
 @pytest.mark.parametrize('tab', [t for t in review_tabs.QUEUES if t != 'regions'])

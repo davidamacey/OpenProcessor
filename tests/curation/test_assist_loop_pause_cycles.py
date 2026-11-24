@@ -41,7 +41,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 def _items(world: World, *run_ids: Any) -> dict[str, Any]:
     """The items without timestamps and with every run id read as ``RUN`` (two runs of one
     world have different ids; what they wrote must be the same)."""
-    text = json.dumps(without_times(world.os.docs(ITEMS)), sort_keys=True)
+    text = json.dumps(without_times(world.items.docs(ITEMS)), sort_keys=True)
     for run_id in run_ids:
         text = text.replace(str(run_id), 'RUN')
     text = re.sub(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', 'ID', text)

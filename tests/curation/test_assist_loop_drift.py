@@ -48,7 +48,7 @@ class RetrainingReader:
         return await self.real.snapshots(scope)
 
     async def root_of(self, ids: Sequence[str]) -> dict[str, str]:
-        docs = self.world.os.docs(ITEMS)
+        docs = self.world.items.docs(ITEMS)
         by_root: dict[int, list[str]] = {}
         for crop_id in sorted(ids):
             by_root.setdefault(self.world.number_of[crop_id], []).append(crop_id)
@@ -85,7 +85,7 @@ def test_a_node_over_the_drift_limit_turns_stale_and_writes_nothing(
     run, _ = _run(world, loop_env, {10001: 0.2})
 
     assert decisions(run.record)['r10001'] == 'stale'
-    for crop_id, doc in world.os.docs(ITEMS).items():
+    for crop_id, doc in world.items.docs(ITEMS).items():
         if crop_id.startswith('a-'):
             assert doc['class_source'] != 'assist_propagated', crop_id
 
@@ -101,7 +101,7 @@ def test_below_the_limit_the_node_passes_and_moved_members_are_never_written(
         assert world.doc(crop_id)['class_source'] == 'item_proposal', crop_id
     written = [
         c
-        for c, d in world.os.docs(ITEMS).items()
+        for c, d in world.items.docs(ITEMS).items()
         if c.startswith('b-') and d['class_source'] == 'assist_propagated'
     ]
     assert len(written) > 100
@@ -111,7 +111,7 @@ def test_the_loops_own_sampled_items_are_not_drift(world: World, loop_env: LoopE
     run, _ = _run(world, loop_env, {})
 
     assert decisions(run.record) == {'r10001': 'pass', 'r10002': 'pass'}
-    sampled = [c for c, d in world.os.docs(ITEMS).items() if d.get('class_source') == 'vlm']
+    sampled = [c for c, d in world.items.docs(ITEMS).items() if d.get('class_source') == 'vlm']
     assert sampled, 'the VLM labeled a sample'
     assert all(
         world.doc(c)['cluster_uid'] == str(world.uids[10001]) for c in sampled if c.startswith('a-')

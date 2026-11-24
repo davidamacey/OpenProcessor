@@ -8,13 +8,9 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import TYPE_CHECKING, Any
-
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from typing import TYPE_CHECKING
 
 from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
-from curation.query_fakes import QueryFakeOpenSearch
 from src.domain.list_totals import Total
 from src.services.curation.crop_listing import CropPage
 
@@ -22,47 +18,7 @@ from src.services.curation.crop_listing import CropPage
 if TYPE_CHECKING:
     import pytest
 
-ITEMS = 'items'
-IMAGES = 'images'
 DISMISSED_AT = dt.datetime(2026, 9, 1, tzinfo=dt.UTC)
-
-
-def _client(fake: Any) -> TestClient:
-    from src.routers.curation import router as curation_router
-
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    return TestClient(app)
-
-
-def _fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'a1': {'crop_id': 'a1', 'image_id': 'img-a', 'crop_rank_in_image': 1},
-                'a2': {'crop_id': 'a2', 'image_id': 'img-a', 'crop_rank_in_image': 2},
-                'b1': {
-                    'crop_id': 'b1',
-                    'image_id': 'img-b',
-                    'review_dismissed_at': '2026-09-01T00:00:00+00:00',
-                    'review_dismissed_by': 'human',
-                },
-            },
-            IMAGES: {
-                'img-a': {
-                    'image_id': 'img-a',
-                    'image_path': '/data/a.jpg',
-                    'width': 1920,
-                    'height': 1080,
-                    'source': 'disk_a',
-                    'indexed_at': '2026-09-01T00:00:00+00:00',
-                    'pe_embedding': [0.0] * 4,
-                }
-            },
-        }
-    )
 
 
 def test_dismissed_list_asks_for_the_dismissed_and_serves_the_time(

@@ -2,7 +2,7 @@
 each, a deterministic VLM whose accuracy is set per class, and a helper that runs one loop
 over them with the real driver, evaluator and writer, and the loop's record in PostgreSQL.
 
-Nothing here is the code under test: the item store is the query-capable fake OpenSearch and
+Nothing here is the code under test: the item store is a plain dict of documents and
 the VLM is a labeler object answering from the ground truth.
 """
 
@@ -29,7 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from curation.assist_doc_seams import DocSeams
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.doc_store import DocStore
 from src.clients.storage.roots import RootedStore
 from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project, current_project_id
@@ -201,7 +201,7 @@ class World:
     """
 
     registry: InMemoryRegistry
-    os: QueryFakeOpenSearch = field(default_factory=lambda: QueryFakeOpenSearch({ITEMS: {}}))
+    items: DocStore = field(default_factory=lambda: DocStore({ITEMS: {}}))
     truth: dict[str, str] = field(default_factory=dict)
     number_of: dict[str, int] = field(default_factory=dict)
     """Display number of each crop's cluster."""
@@ -239,7 +239,7 @@ class World:
             'updated_at': '2026-10-01T00:00:00+00:00',
         }
         doc.update(fields)
-        self.os.docs(ITEMS)[crop_id] = doc
+        self.items.docs(ITEMS)[crop_id] = doc
         self.truth[crop_id] = truth
         self.number_of[crop_id] = cluster
 
@@ -302,7 +302,7 @@ class World:
 
     def _stamp(self, partition: uuid.UUID) -> None:
         for key, number in self.number_of.items():
-            doc = self.os.docs(ITEMS)[key]
+            doc = self.items.docs(ITEMS)[key]
             doc.update(
                 cluster_partition_id=str(partition),
                 cluster_uid=str(self.uids[number]),
@@ -318,11 +318,10 @@ class World:
         return WorldReader(self, env.project, None if found is None else uuid.UUID(str(found)))
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
-        return copy.deepcopy(self.os.docs(ITEMS))
+        return copy.deepcopy(self.items.docs(ITEMS))
 
     def restore(self, docs: dict[str, dict[str, Any]]) -> None:
-        self.os.store[ITEMS] = copy.deepcopy(docs)
-        self.os.seq.clear()
+        self.items.store[ITEMS] = copy.deepcopy(docs)
         self.assist_answers.clear()
         # A snapshot taken before the world was served has no partition stamp; the partition rows
         # live in PostgreSQL and survive the restore, so the items get the stamp back.
@@ -330,7 +329,7 @@ class World:
             self._stamp(partition)
 
     def doc(self, crop_id: str) -> dict[str, Any]:
-        return self.os.docs(ITEMS)[crop_id]
+        return self.items.docs(ITEMS)[crop_id]
 
     def class_id(self, name: str) -> int:
         return next(c.class_id for c in self.registry.load().classes if c.class_name == name)
@@ -360,7 +359,7 @@ class WorldReader:
         """Crop ids of the assigned members of the pinned partition, by cluster uid."""
         assert self.partition_id is not None, 'the reader has no pinned partition'
         by_uid: dict[str, list[str]] = {}
-        for crop_id, doc in self.world.os.docs(ITEMS).items():
+        for crop_id, doc in self.world.items.docs(ITEMS).items():
             if (
                 doc.get('cluster_partition_id') == str(self.partition_id)
                 and doc.get('cluster_state') == ASSIGNED
@@ -495,7 +494,7 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
     async def embeddings(ids: Any, *, space: Any) -> dict[str, Any]:
         del space
         return {
-            i: np.asarray(world.doc(i)['pe_embedding']) for i in ids if i in world.os.docs(ITEMS)
+            i: np.asarray(world.doc(i)['pe_embedding']) for i in ids if i in world.items.docs(ITEMS)
         }
 
     async def names_of_run(ids: Any, run_id: uuid.UUID) -> dict[str, str | None]:
@@ -507,7 +506,7 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
 
     from src.services.curation.assist_loop import evaluate, node_step
 
-    seams = DocSeams(lambda: world.os.docs(ITEMS))
+    seams = DocSeams(lambda: world.items.docs(ITEMS))
     world.assist_answers = seams.assist_answers
     world.write_double = written
     world.written_by_double = written_by

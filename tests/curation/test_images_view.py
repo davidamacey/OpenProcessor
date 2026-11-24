@@ -13,7 +13,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.routers.curation import images_view as route
 
 
@@ -31,13 +30,11 @@ def _jpeg(size: tuple[int, int]) -> bytes:
     return out.getvalue()
 
 
-ITEMS = 'items'
-IMAGES = 'images'
 BASE = '/curation/projects/default'
 ASC = {'sort': 'indexed_at:asc'}
 
 
-def _client(fake: Any, monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> TestClient:
+def _client(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> TestClient:
     from src.routers.curation import router as curation_router
 
     async def _policy() -> str:
@@ -51,91 +48,10 @@ def _client(fake: Any, monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -
     return TestClient(app)
 
 
-def _image(n: str, indexed: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'image_id': n,
-        'image_path': f'/data/{n}.jpg',
-        'width': 640,
-        'height': 480,
-        'source': 'disk',
-        'indexed_at': indexed,
-        **extra,
-    }
-
-
-def _item(n: str, image: str, rank: int, **extra: Any) -> dict[str, Any]:
-    return {
-        'crop_id': n,
-        'image_id': image,
-        'crop_rank_in_image': rank,
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        **extra,
-    }
-
-
-def _detail_fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'a1': _item(
-                    'a1',
-                    'img-a',
-                    1,
-                    class_id=3,
-                    class_name='sedan',
-                    class_validated=True,
-                    region_status='verify_rejected',
-                    region_boxes=[
-                        {'box_id': 'b1', 'bbox_norm': [0.15, 0.15, 0.2, 0.2], 'state': 'accepted'},
-                        {
-                            'box_id': 'b2',
-                            'bbox_norm': [0.5, 0.5, 0.6, 0.6],
-                            'state': 'rejected',
-                            'rejection_reason': 'verifier_no_verdict',
-                        },
-                    ],
-                ),
-                'a2': _item('a2', 'img-a', 2, test_holdout=True),
-                'b1': _item('b1', 'img-b', 1),
-            },
-            IMAGES: {
-                'img-a': {
-                    **_image('img-a', '2026-09-01T00:00:00', dataset_split='val'),
-                    'width': 1920,
-                    'height': 1080,
-                    'capture': {
-                        'taken_local': '2026-08-01T10:00:00',
-                        'has_location': True,
-                        'location': {'lat': 47.123456, 'lon': 8.654321},
-                    },
-                    'pe_embedding': [0.0] * 4,
-                },
-                'img-b': _image('img-b', '2026-09-02T00:00:00'),
-            },
-        }
-    )
-
-
-def _legacy_image_world(path: str) -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            ITEMS: {},
-            IMAGES: {
-                'img-a': {
-                    **_image('img-a', '2026-09-01T00:00:00'),
-                    'image_path': path,
-                    'width': None,
-                    'height': None,
-                }
-            },
-        }
-    )
-
-
 def test_the_documented_detail_model_matches_what_is_served(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = _client(_detail_fake(), monkeypatch)
+    client = _client(monkeypatch)
     ref = client.app.openapi()['paths']['/curation/projects/{project}/images/{image_id}']['get'][  # type: ignore[attr-defined]
         'responses'
     ]['200']['content']['application/json']['schema']

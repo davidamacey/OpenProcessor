@@ -287,3 +287,4 @@ tests/test_scale_run.py::test_counter_delta_is_per_leg_difference	gone: the merg
 tests/test_opensearch_client_log_level.py::test_steady_state_poll_logs_nothing_at_info	gone: the log filter for the search client's outage lines was deleted with the client (lane K3a)
 tests/bench/test_core_encoder_check.py::test_switch_runs_refusal_step_restart_in_order	python: tests/bench/test_core_encoder_check.py::test_switch_is_refused_then_erases_the_photos_and_restarts_in_order
 tests/curation/test_router_wireup.py::test_health_reports_down_when_opensearch_unreachable	python: tests/curation/test_router_wireup.py::test_health_reports_down_when_the_database_is_unreachable
+tests/curation/test_item_filter_geo.py::test_geo_bbox_narrows_every_filter_route	gone: it asserted on the query body sent to the search fake and its parameter list was empty (every route is proved by a record test); test_every_filter_route_is_accounted_for keeps the guard that a new filter route is listed (M22)
