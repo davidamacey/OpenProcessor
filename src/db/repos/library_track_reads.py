@@ -2,6 +2,7 @@
 ``project_tx``; a list is paged by a served keyset cursor, never by ``OFFSET``.
 
 - the track list: ``ix_media_tracks_start`` (``project_id``, ``start_utc DESC``, ``track_key DESC``);
+- the tracks of the library map (count and box): the project prefix of ``ix_media_tracks_start`` and the trashed videos in ``ix_library_videos_trashed``;
 - a track by its wire id: ``uq_media_tracks_track_id``; its video by the primary key of ``library_videos``;
 - a page of points: the primary key ``(track_key, seq)``;
 - the photos along a track: the GiST index ``ix_photo_state_location`` inside the track's box, then the
@@ -77,6 +78,28 @@ async def track_total(
         session, statement, {'project': project_id, 'cap': TOTAL_CAP + 1, **params}, COUNT_BUDGET_MS
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
+
+
+LOCATED_TRACKS = (
+    'SELECT count(*) AS n_tracks, min(t.min_lon) AS w, min(t.min_lat) AS so, '
+    'max(t.max_lon) AS e, max(t.max_lat) AS n FROM media_tracks t '
+    'WHERE t.project_id = :project AND t.trashed_at IS NULL '
+    'AND NOT EXISTS (SELECT 1 FROM library_videos v WHERE v.project_id = t.project_id '
+    'AND v.video_key = t.video_key AND v.trashed_at IS NOT NULL)'
+)
+"""The same visibility as :data:`VISIBLE`, written as an anti-join on the trashed videos only: the
+partial index ``ix_library_videos_trashed`` holds just those, so the read never scans ``library_videos``."""
+
+
+async def located_tracks(
+    session: AsyncSession, project_id: uuid.UUID
+) -> tuple[int, tuple[float, float, float, float] | None]:
+    """``(visible tracks, (west, south, east, north) around all of them or None)``: the library map's
+    share of the video and GPX tracks. A track row always holds points (its box is not null), and
+    ``drop`` stores no row, so every row counts as located."""
+    row = (await session.execute(text(LOCATED_TRACKS), {'project': project_id})).one()
+    extent = None if row.w is None else (row.w, row.so, row.e, row.n)
+    return int(row.n_tracks), extent
 
 
 async def tracks_page(

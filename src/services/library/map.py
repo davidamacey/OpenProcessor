@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 from src.config.project_context import project_api_base
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import filter_conjuncts
-from src.db.repos import library_map_reads as reads, photo_reads
+from src.db.repos import library_map_reads as reads, library_track_reads as track_reads, photo_reads
 from src.db.session import project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY, snap_box
@@ -36,8 +36,9 @@ if TYPE_CHECKING:
 async def library_map_meta(
     session: AsyncSession, project_id: uuid.UUID, *, tile_url: str, tile_attribution: str
 ) -> MapMeta:
-    """The map page's gate for the library's default list (visible photos): how many have a position,
-    the box around them and the tile settings; unavailable under ``drop``."""
+    """The map page's gate for the library: how many visible photos have a position, the box around
+    them and around every visible GPS track (a video's own or a GPX file's), and the tile settings.
+    A library of tracked videos and no located photo has a map; unavailable under ``drop``."""
     async with project_tx(session, project_id):
         scope = await query.library_scope(session, project_id)
         policy = scope.location_policy or DEFAULT_LOCATION_POLICY
@@ -45,14 +46,27 @@ async def library_map_meta(
         where = filter_conjuncts(LibraryFilterSpec(), scope, binder)
         params = binder.params
         located, unlocated, extent = await reads.counts_and_extent(session, where, params)
+        n_tracks, track_box = (
+            (0, None) if policy == 'drop' else await track_reads.located_tracks(session, project_id)
+        )
     return map_cells.meta_of(
         policy,
         located,
         unlocated,
-        extent if policy != 'drop' else None,
+        extent_union(extent, track_box) if policy != 'drop' else None,
         tile_url=tile_url,
         tile_attribution=tile_attribution,
+        also_located=n_tracks,
     )
+
+
+def extent_union(
+    a: tuple[float, float, float, float] | None, b: tuple[float, float, float, float] | None
+) -> tuple[float, float, float, float] | None:
+    """The box around two ``(west, south, east, north)`` boxes, either of which may be absent."""
+    if a is None or b is None:
+        return a or b
+    return (min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3]))
 
 
 async def library_map_cells(

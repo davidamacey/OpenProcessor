@@ -92,10 +92,12 @@ def meta_of(
     *,
     tile_url: str,
     tile_attribution: str,
+    also_located: int = 0,
 ) -> MapMeta:
     """The page's gate from the counts and the extent of the positions: nothing is available under
     ``drop`` (every photo counts as without a position) or without one. Shared by the workspace map
-    and the library map."""
+    and the library map; ``also_located`` is what the library adds to a photo-less map (its GPS
+    tracks, already inside ``extent``) and never changes ``n_located``."""
     if policy == 'drop':
         return MapMeta(
             available=False,
@@ -112,7 +114,7 @@ def meta_of(
         else GeoBox(west=extent[0], south=extent[1], east=extent[2], north=extent[3])
     )
     return MapMeta(
-        available=located > 0,
+        available=located + also_located > 0,
         location_policy=cast('Literal["drop", "store_coarse", "store"]', policy),
         n_located=located,
         n_without_location=unlocated,

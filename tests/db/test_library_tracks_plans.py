@@ -193,3 +193,39 @@ async def test_every_statement_names_its_index_and_scans_no_large_table(library)
         if name in expected:
             problems += _check(conn, name, expected[name], statement, parameters)
     assert problems == []
+
+
+NEIGHBOUR_TRACKS = 200_000
+
+
+async def test_the_library_map_reads_its_tracks_by_the_project_index_beside_a_big_neighbour(
+    library,
+) -> None:
+    """The map's count and box read every visible track of one library. Among the 500 tracks of the
+    seed a scan of the whole table is the cheapest plan, so a neighbour project is given 200,000
+    more (as a core database holds); then the project's own rows must be reached by an index."""
+    conn, project, *_ = library
+    neighbour = conn.execute(
+        'SELECT DISTINCT project_id FROM media_tracks WHERE project_id <> %s LIMIT 1', (project,)
+    ).fetchone()
+    assert neighbour is not None
+    conn.execute(
+        'INSERT INTO media_tracks (project_id, source_kind, file_name, start_utc, end_utc, '
+        'n_points, min_lat, min_lon, max_lat, max_lon, simplified, policy_applied) '
+        "SELECT %s, 'gpx_file', 'bulk-' || g || '.gpx', TIMESTAMPTZ '2018-01-01' + g * interval '1 hour', "
+        "TIMESTAMPTZ '2018-01-01' + g * interval '1 hour' + interval '1 hour', 10, 40, 10, 41, 11, "
+        "'[]', 'store' FROM generate_series(1, %s) AS g",
+        (neighbour[0], NEIGHBOUR_TRACKS),
+    )
+    conn.execute('ANALYZE media_tracks')
+    statement = library_track_reads.LOCATED_TRACKS.replace(':project', '%(project)s')
+    problems = _check(
+        conn, 'tracks of the library map', 'ix_media_tracks_start', statement, {'project': project}
+    )
+    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, {'project': project}).fetchone()[0]
+    plan = plan if isinstance(plan, list) else json.loads(plan)
+    used = {n.get('Index Name') for n in _nodes(plan[0]['Plan'])}
+    # the unique (project_id, track_id) index also leads with the project: either reaches its rows
+    if used & {'uq_media_tracks_track_id'}:
+        problems = [p for p in problems if 'does not use' not in p]
+    assert problems == [], f'indexes used: {used}'

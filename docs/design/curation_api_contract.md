@@ -2930,7 +2930,9 @@ typed words as a `text` item, each with the filter to apply; people are a slot o
 GeoJSON `MapCellCollection` (`application/geo+json`), as the workspace map does, but from `photo_state`: the position after the
 edits and geotags, with the library filter (the families and the visibility list). Under `location_policy` `drop` nothing is served;
 under `store_coarse` cells are no finer than about 1 km and the viewport is rounded outward. A workspace project answers
-`409 project_not_library`.
+`409 project_not_library`. In `MapMeta` the library map is `available` when a photo or a visible GPS track (a video's own or a
+GPX file's) has a stored position, so a library of tracked videos and no located photo still has its map; `bounds` covers the
+photos and the tracks, and `n_located` and `n_without_location` count photos only.
 
 ## The `core` library routes (lane K1a, chapter 4)
 
