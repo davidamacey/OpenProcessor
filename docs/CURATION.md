@@ -102,12 +102,39 @@ decisions made under it back. `POST .../library/exclusions/preview` counts what 
 leave out (`views`, `created`, `send_to_project`), `GET .../library/exclusions/{rule_id}/coverage`
 says what a rule covers and what still waits, and `POST .../library/exclusions/reset` deletes every
 rule after the count is confirmed (409 `confirm_mismatch`). A yearly date given by a holiday answers
-422 `holiday_rule_not_available` for now. A photo's detail lists the rules that cover it
-(`excluded_by`); a photo, its preview and its faces still open by id at every level.
+422 `holiday_rule_not_available` for now. A text rule needs a word it can match: a text with no word
+(punctuation only) or made of `-word` terms alone answers 422 `text_rule_invalid`. A photo's detail
+lists the rules that cover it (`excluded_by`); a photo, its preview and its faces still open by id at
+every level.
+
+A second undo of the same delete answers 409 `already_undone`. An undo brings back the rule and refolds
+every photo with a live decision under it, including a decision made while the delete ran; the rule's
+review candidates are not brought back, so a photo only a candidate covered shows again until a search for more
+photos runs.
+
+Counts are measured inside a 2 second budget. When one runs over, `n_excluded`, `n_waiting`,
+`n_waiting_faces` and the numbers of a preview are `null` (unknown), never 0, and the screen says "Too many
+to count quickly". A person rule's coverage carries `waiting_note` while face detection is off in the
+deployment: the photos wait for faces that will not come until it is turned on.
+
+A place rule needs the location policy to store places. Switching the policy to `drop` is refused (409
+`place_rules_enabled`) while an enabled place rule exists, and a place rule cannot be made or turned on
+under `drop` (422 `location_policy_drop`). A video track or GPX track whose time overlaps a hidden date
+range, or whose area meets a hidden place, leaves the track lists whole.
+
+The inference API's `DELETE /persons/{person_id}` is refused (409 `person_has_exclusion_rules`), with or
+without `delete_faces`, while an enabled rule names the person: forgetting the person is the one act that
+removes a person and its rules together. A full regrouping keeps the key of a person a rule names.
 
 A `hide` rule also reaches the counts and names that would tell a hidden photo exists: a person with
 no photo in view leaves the people list, and a place, an album or a person whose photos are all hidden
-is not suggested. Date rules keep a video out of the video lists (a video has no faces, objects, text,
+is not suggested. A person a hide rule names answers 404 on its page (`GET .../library/people/{person_id}`),
+as on the list; the merge, edit and split of people still answer with the page. A person's counts and
+faces count only the photos in view. The album list leaves out an album a hide rule names and an album
+whose photos are all hidden (it stays ordered by its stored photo count, which includes hidden photos).
+The search suggestions leave out the class, keyword and text a hide rule names. Send to project checks
+the rules again when it copies each page, so a rule turned on after the request still applies and the
+photos it takes are counted in `n_left_out_by_rules`. Date rules keep a video out of the video lists (a video has no faces, objects, text,
 place or album rows, so the other kinds do not cover it). The inference API's searches, clusters and
 duplicates over the built-in `core` library honour its rules the same way.
 

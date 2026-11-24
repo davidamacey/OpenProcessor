@@ -3076,7 +3076,8 @@ test-run candidate) gains `text_tier`, `text_frames`, `text_frames_agree` and `t
 ## Library wire models: curate (lane W-B, chapter 5)
 
 The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
-`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); no route serves them yet. `{L}` is
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); the exclusion routes other than `sweep`, `candidates` and `decide` are served, the
+stack and culling routes are not yet. `{L}` is
 `/curation/projects/{project}/library`. A job answer is `JobRefWire`; a list answers `next_cursor`, `total`, `total_capped` and `total_unknown`.
 
 | Route | Request | Response |
@@ -3106,6 +3107,35 @@ name), `TextSubject`, `DateRangeSubject` (`from`, `to`), `AnnualDateSubject` (`m
 (`country_code`, `admin1`, `locality`, or `bbox`) and `AlbumSubject` (`album_id`); a subject that is not the model of its kind is refused.
 A `PATCH` changes only what is sent (`note: null` clears the note). `ExclusionResetRequest` and `POST {L}/trash/empty` work alike: the person
 confirms the count they saw unless it is a dry run.
+
+### Exclusion rules: refusals, unknown counts and what the surfaces read
+
+Error codes of the exclusion routes (the `ErrorCode` list of `src/schemas/curation/config_common.py`):
+
+| Status, code | When |
+|---|---|
+| 422 `holiday_rule_not_available` | a yearly date given by a holiday |
+| 422 `text_rule_invalid` | a text rule whose text has no word to match, or only `-word` terms (create and preview) |
+| 422 `location_policy_drop` | a place rule made or turned on while the location policy is `drop` |
+| 409 `place_rules_enabled` | the location policy switched to `drop` while an enabled place rule exists |
+| 409 `already_undone` | a second undo of one `exclusion_rule_delete` operation (the status is re-read under a row lock) |
+| 409 `person_has_exclusion_rules` | core `DELETE /persons/{person_id}`, with or without `delete_faces`, while an enabled rule names the person; forgetting the person removes both |
+
+`ExclusionRule.n_excluded`, `n_waiting`, `ExclusionCoverage.n_excluded`, `n_waiting_faces` and the values of
+`ExclusionPreview.by_surface` and `n_waiting` are `int | null`: each is counted from its rule's own index in a
+2 second budget and is `null` when it ran over. `ExclusionCoverage.waiting_note` is a served sentence (or
+`null`) given for a person rule while `OP_FACES_ENABLED=false`.
+
+What the other surfaces serve under a hide rule: `GET {L}/people/{person_id}` answers 404 for a person a rule
+names and counts its faces in view (the writes of people answer with the page whatever the rules say);
+`GET {L}/albums` leaves out an album a rule names and an album whose members are all hidden, its `total`
+likewise, ordered by the stored `member_count`; the search suggestions leave out the classes, keywords and
+text a rule names; the core `GET /persons/{person_id}` answers 404 for a hidden person and
+`grouping_result.n_persons` leaves hidden persons out; a track (video or GPX) overlapping a hidden date
+range or meeting a hidden place is dropped from the track lists; the near-duplicate run statistics
+(`dedup_groups`, `grouped_members`, `largest_group`) are the run's own numbers and carry no id. A send to
+project applies the rules again when it copies a page and counts the photos they take in
+`n_left_out_by_rules`.
 
 ### Library filter: stacks and quality
 
