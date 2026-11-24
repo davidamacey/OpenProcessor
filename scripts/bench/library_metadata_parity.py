@@ -19,7 +19,12 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
 A run below its minimum sample prints the bars and then "INSUFFICIENT SAMPLE" and exits 2: it never
 scores. Served values come from a ``--served`` JSON dump (``{relative path: {"read": {...},
 "effective": {...}, "track": [{"t_utc", "lat", "lon"}, ...]}}``) or from the API with ``--api-base``
-(see :class:`ApiSource`). Field names are those of the capture block
+and ``--project`` (see :class:`~scripts.bench.library_parity_api.ApiSource`, which finds each file's media id itself).
+
+Precision: ExifTool's ``DateTimeOriginal`` has whole seconds and the product serves a sub-second part
+when the file has one, so capture times (local and UTC) are compared at whole seconds; coordinates
+keep their tolerance. The served wire names are ``latitude`` and ``longitude`` (the capture block's
+``location``) and ``lat``/``lon`` on track points. Field names are those of the capture block
 (the capture fields the items index carried) and of ``Track.points``
 (05_p2a0_metadata.md section 6).
 
@@ -42,14 +47,19 @@ import shutil
 import subprocess  # nosec B404  fixed argv, no shell
 import sys
 import tempfile
-import urllib.request
 import xml.etree.ElementTree as ET  # nosec B405  parses ExifTool's own GPX output
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from scripts.curation._project_worker_utils import curation_api_prefix
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:  # `python -I` puts neither the cwd nor PYTHONPATH on the path
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.bench.library_parity_api import ApiParityError, ApiSource
+from scripts.validation.ch4_live_api import ApiError
 
 
 logger = logging.getLogger('library_metadata_parity')
@@ -64,8 +74,6 @@ COORD_TOL_DEG = 1e-7
 GEOTAG_TOL_DEG = 1e-6
 VIDEO_TIME_TOL_S = 1.0
 EXIFTOOL_TIMEOUT_S = 600
-API_TIMEOUT_S = 30
-MAX_TRACK_PAGES = 1000
 GPX_FMT_DIRS = (
     Path('/usr/share/doc/libimage-exiftool-perl/fmt_files'),
     Path('/usr/share/doc/exiftool/fmt_files'),
@@ -73,6 +81,7 @@ GPX_FMT_DIRS = (
 
 # Fields compared as coordinates (all others are compared exactly).
 COORD_FIELDS = ('lat', 'lon')
+TIME_FIELDS = ('taken_local', 'taken_utc')
 ROUNDTRIP_FIELDS = ('taken_local', 'offset_minutes', 'lat', 'lon', 'title', 'caption')
 
 _TIME_RE = re.compile(r'^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(\.\d+)?')
@@ -169,6 +178,7 @@ def reference_fields(row: dict[str, Any]) -> dict[str, Any]:
         ref['camera_model'] = str(model).strip()
     taken = parse_exif_time(_first(row, 'ExifIFD:DateTimeOriginal'))
     if taken:
+        taken = whole_seconds(taken)
         ref['taken_local'] = taken
         offset = parse_offset_minutes(_first(row, 'ExifIFD:OffsetTimeOriginal'))
         if offset is not None:
@@ -190,12 +200,17 @@ def served_fields(entry: dict[str, Any]) -> dict[str, Any]:
     """Flatten the served ``read`` block (capture block names) to the compared keys."""
     block = dict(entry.get('read') or {})
     loc = block.pop('location', None) or {}
-    if 'lat' in loc and 'lon' in loc:
-        block['lat'], block['lon'] = loc['lat'], loc['lon']
-    for key in ('taken_local', 'taken_utc'):
+    if 'latitude' in loc and 'longitude' in loc:
+        block['lat'], block['lon'] = loc['latitude'], loc['longitude']
+    for key in TIME_FIELDS:
         if isinstance(block.get(key), str):
-            block[key] = block[key].removesuffix('Z')
+            block[key] = whole_seconds(block[key])
     return block
+
+
+def whole_seconds(value: str) -> str:
+    """An ISO time cut to whole seconds, without a zone letter: the precision ExifTool's reference has."""
+    return value.removesuffix('Z').split('.', 1)[0]
 
 
 def _same(key: str, ref: Any, served: Any, tol: float) -> bool:
@@ -360,9 +375,9 @@ def score_geotag(
         loc = (served.get(case['file'], {}).get('effective') or {}).get('location') or {}
         ok = (want is None and not loc) or (
             want is not None
-            and 'lat' in loc
-            and abs(loc['lat'] - want['lat']) <= GEOTAG_TOL_DEG
-            and abs(loc['lon'] - want['lon']) <= GEOTAG_TOL_DEG
+            and 'latitude' in loc
+            and abs(loc['latitude'] - want['lat']) <= GEOTAG_TOL_DEG
+            and abs(loc['longitude'] - want['lon']) <= GEOTAG_TOL_DEG
         )
         if not ok:
             failures.append({'file': case['file'], 'reference': want, 'served': loc or None})
@@ -375,7 +390,7 @@ def score_geotag(
 def _effective(entry: dict[str, Any]) -> dict[str, Any]:
     eff = dict(entry.get('effective') or {})
     loc = eff.pop('location', None) or {}
-    eff.update({k: loc[k] for k in COORD_FIELDS if k in loc})
+    eff.update({'lat': loc['latitude'], 'lon': loc['longitude']} if 'latitude' in loc else {})
     eff['keywords'] = sorted(eff.get('keywords') or [])
     return eff
 
@@ -389,45 +404,6 @@ def score_roundtrip(before: dict[str, Any], after: dict[str, Any]) -> dict[str, 
         if diff:
             failures.append({'file': rel, 'fields': diff})
     return {'files': len(before), 'failed': len(failures), 'failures': failures}
-
-
-# ---- served source via the API ------------------------------------------------------------------
-
-
-class ApiSource:
-    """Build the served dump from ``GET {L}/media/{media_id}/metadata`` and ``GET {L}/tracks/{id}``."""
-
-    def __init__(self, base: str, project: str, media_ids: dict[str, str]) -> None:
-        self._lib = f'{base.rstrip("/")}{curation_api_prefix()}/projects/{project}/library'
-        self._ids = media_ids
-
-    def _get(self, url: str) -> dict[str, Any]:
-        if not url.startswith(('http://', 'https://')):
-            raise ParityError(f'refusing non-http url {url!r}')
-        with urllib.request.urlopen(url, timeout=API_TIMEOUT_S) as resp:  # nosec B310  checked above
-            return json.loads(resp.read())  # type: ignore[no-any-return]
-
-    def dump(self) -> dict[str, dict[str, Any]]:
-        out: dict[str, dict[str, Any]] = {}
-        for rel, media_id in self._ids.items():
-            meta = self._get(f'{self._lib}/media/{media_id}/metadata')
-            entry: dict[str, Any] = {'read': meta['read'], 'effective': meta['effective']}
-            if meta.get('track_id'):
-                entry['track'] = self._track(meta['track_id'])
-            out[rel] = entry
-        return out
-
-    def _track(self, track_id: str) -> list[dict[str, Any]]:
-        points: list[dict[str, Any]] = []
-        url = f'{self._lib}/tracks/{track_id}'
-        for _ in range(MAX_TRACK_PAGES):
-            page = self._get(url)
-            points += page['points']
-            cursor = page.get('next_points_cursor')
-            if not cursor:
-                return points
-            url = f'{self._lib}/tracks/{track_id}?points_cursor={cursor}'
-        raise ParityError(f'track {track_id} has more than {MAX_TRACK_PAGES} pages')
 
 
 # ---- command line -------------------------------------------------------------------------------
@@ -448,12 +424,15 @@ def _load(path: Path) -> Any:
     return json.loads(path.read_text(encoding='utf-8'))
 
 
-def _served(args: argparse.Namespace) -> dict[str, dict[str, Any]]:
+def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[str, Any]]:
     if args.served:
         return _load(args.served)  # type: ignore[no-any-return]
-    if args.api_base and args.project and args.media_ids:
-        return ApiSource(args.api_base, args.project, _load(args.media_ids)).dump()
-    raise ParityError('give --served, or --api-base with --project and --media-ids')
+    if args.api_base and args.project:
+        root = args.root.resolve()
+        local = [p.relative_to(root).as_posix() for p in list_files(root, videos)]
+        source = ApiSource.connect(args.api_base, args.project, local)
+        return source.videos() if videos else source.photos()
+    raise ParityError('give --served, or --api-base with --project')
 
 
 def run(args: argparse.Namespace) -> int:
@@ -469,7 +448,9 @@ def run(args: argparse.Namespace) -> int:
         ok = res['parity'] >= FIELD_PARITY_BAR
     elif args.mode == 'tracks':
         root = args.root.resolve()
-        res = score_tracks(list_files(root, True), root, _served(args), find_gpx_fmt(args.gpx_fmt))
+        res = score_tracks(
+            list_files(root, True), root, _served(args, videos=True), find_gpx_fmt(args.gpx_fmt)
+        )
         short, ok = res['videos_with_track'] < MIN_TRACK_VIDEOS, res['failed'] == 0
     else:
         root = args.root.resolve()
@@ -495,7 +476,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--served', type=Path)
     p.add_argument('--api-base')
     p.add_argument('--project')
-    p.add_argument('--media-ids', type=Path, help='JSON {relative path: media_id}')
     p.add_argument('--cases', type=Path, help='geotag: JSON [{"file", "gpx", "geosync_s"?}]')
     p.add_argument('--before', type=Path)
     p.add_argument('--after', type=Path)
@@ -511,7 +491,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     try:
         return run(args)
-    except ParityError as exc:
+    except (ParityError, ApiParityError, ApiError) as exc:
         logger.error('%s', exc)
         return 2
 
