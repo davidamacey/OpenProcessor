@@ -25,6 +25,7 @@ from src.db.models.photos import PhotoCapture
 from src.db.models.projects import Project
 from src.db.repos.analysers import LedgerEntry, geocoder_analyser, record_ledger
 from src.db.repos.claims import load_photo_claims
+from src.db.repos.library_advanced_state import store_photo_exclusions
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.search_copy import refresh as refresh_search_copy
 from src.db.repos.upserts import any_of, upsert_returning
@@ -126,7 +127,9 @@ async def store_photo_states(
     ``RETURNING`` of the old and new month and visibility) and at most one delta insert; then the
     word-search copy of the photos inserted or whose title or caption changed
     (:mod:`src.db.repos.search_copy`) and, for the photos whose position was set, moved or removed,
-    a ``pending`` ``geocoder`` ledger row each (the place job's work list)."""
+    a ``pending`` ``geocoder`` ledger row each (the place job's work list). The photos' exclusion
+    decisions (``photo_exclusions``) are folded from the same claims in the same transaction
+    (:func:`src.db.repos.library_advanced_state.store_photo_exclusions`)."""
     keys = sorted(set(photo_keys))
     if not keys:
         return 0
@@ -160,6 +163,7 @@ async def store_photo_states(
             for d in tallies.timeline_deltas(None if r.inserted else _key(r, 'o_'), _key(r, 'n_'))
         ),
     )
+    await store_photo_exclusions(session, project, claims)
     texts = [r.k for r in written if r.text]
     if texts:
         await refresh_search_copy(session, texts)
