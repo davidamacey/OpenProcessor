@@ -32,16 +32,18 @@ class ApiParityError(RuntimeError):
     """The served library cannot be matched to the files on disk (named, never scored around)."""
 
 
+class NotUnderRootError(ApiParityError):
+    """A served file has no counterpart under --root (the library holds photos from other folders)."""
+
+
 def match_local(local: Iterable[str], folder: str, file_name: str) -> str:
     """The one relative path of ``local`` that ends with ``folder/file_name``."""
     tail = f'{folder.strip("/")}/{file_name}' if folder.strip('/') else file_name
     found = [p for p in local if p == tail or p.endswith(f'/{tail}')]
     if len(found) != 1:
-        raise ApiParityError(
-            f'{tail!r} matches {len(found)} files under --root: {found[:3]}'
-            if found
-            else f'{tail!r} matches no file under --root'
-        )
+        if found:
+            raise ApiParityError(f'{tail!r} matches {len(found)} files under --root: {found[:3]}')
+        raise NotUnderRootError(f'{tail!r} matches no file under --root')
     return found[0]
 
 
@@ -66,6 +68,7 @@ class ApiSource:
         self._api = api
         self._lib = f'{curation_api_prefix()}/projects/{project}/library'
         self._local = sorted(local)
+        self.left_out = 0  # served files with no file under --root: not scored, counted
 
     @classmethod
     def connect(cls, base: str, project: str, local: Iterable[str]) -> ApiSource:
@@ -93,7 +96,11 @@ class ApiSource:
         out: dict[str, dict[str, Any]] = {}
         for image_id in self.photo_ids():
             detail = self._get(f'{self._lib}/photos/{image_id}')
-            rel = match_local(self._local, detail['folder'], detail['file_name'])
+            try:
+                rel = match_local(self._local, detail['folder'], detail['file_name'])
+            except NotUnderRootError:
+                self.left_out += 1
+                continue
             meta = self._get(f'{self._lib}/media/{image_id}/metadata')
             out[rel] = {'read': meta['read'], 'effective': meta['effective']}
         return out
@@ -104,7 +111,11 @@ class ApiSource:
             if not card.get('video_id'):
                 continue
             video = self._get(f'{self._lib}/videos/{card["video_id"]}')
-            rel = match_local(self._local, '', video['file_name'])
+            try:
+                rel = match_local(self._local, '', video['file_name'])
+            except NotUnderRootError:
+                self.left_out += 1
+                continue
             out[rel] = {
                 'read': {'taken_utc': video['start_utc']},
                 'track': self._points(card['track_id']),

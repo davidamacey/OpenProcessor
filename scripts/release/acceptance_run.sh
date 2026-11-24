@@ -240,6 +240,7 @@ for entry in "${PHASES[@]}"; do
     required="${entry##*:}"
     EV_FILE="$WORKDIR/ev.${name}"
     : > "$EV_FILE"
+    rm -f "${EV_FILE}.failed"
     if ! is_selected "$name"; then
         echo "SKIP: not selected" > "$EV_FILE"
         record "$name" "$required" skip 0 "not selected (--only)"
@@ -263,7 +264,13 @@ for entry in "${PHASES[@]}"; do
     rc=$?
     CHILD=""
     secs="$(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN { printf "%.2f", b - a }')"
-    last="$(tail -n 1 "$EV_FILE" 2>/dev/null | sed 's/^\(FAIL\|SKIP\): //')"
+    # a `fail` that ran in a subshell of the phase still fails it (see fail in acceptance_lib.sh)
+    if [[ -e "${EV_FILE}.failed" && "$rc" == 0 ]]; then rc=1; fi
+    if [[ -e "${EV_FILE}.failed" ]]; then
+        last="$(grep -m1 '^FAIL: ' "$EV_FILE" | sed 's/^FAIL: //')"
+    else
+        last="$(tail -n 1 "$EV_FILE" 2>/dev/null | sed 's/^\(FAIL\|SKIP\): //')"
+    fi
     case "$rc" in
         0)  status=pass;  n_pass=$((n_pass + 1)); last="ok" ;;
         77) status=skip;  n_skip=$((n_skip + 1)) ;;

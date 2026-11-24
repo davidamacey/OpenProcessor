@@ -17,7 +17,10 @@ st_add() { printf '%s\n' "$2" >> "$WORKDIR/state/$1"; }
 
 EV_FILE=""
 ev() { printf '%s\n' "$*" >> "$EV_FILE"; }
-fail() { ev "FAIL: $*"; exit 1; }
+# `exit` inside $(...) or <(...) leaves only that subshell, so fail also drops a marker file the phase
+# runner checks: a failure anywhere under a phase fails the phase (bash manual, "Command Execution
+# Environment": command substitution and process substitution run in a subshell environment).
+fail() { ev "FAIL: $*"; : > "${EV_FILE}.failed"; exit 1; }
 skip() { ev "SKIP: $*"; exit 77; }
 
 HTTP_CODE=000

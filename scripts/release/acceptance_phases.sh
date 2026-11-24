@@ -103,7 +103,7 @@ collect_images() {
     fi
     [[ -d "$dir" ]] || fail "images dir not found: ${dir}"
     while IFS= read -r f; do all+=("$f"); done < <(
-        find "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort | head -n "$IMAGE_COUNT")
+        find -L "$dir" -maxdepth 2 -type f \( -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.png' \) | sort | head -n "$IMAGE_COUNT")
     ((${#all[@]})) || fail "no images in ${dir}"
     printf '%s\n' "${all[@]}"
 }
@@ -116,8 +116,10 @@ first_image() { collect_images | sed -n 1p; }
 ingest_images_into() {
     local api_base="$1"
     local -a imgs=() args=()
-    local f sent=0 base_total
-    while IFS= read -r f; do imgs+=("$f"); done < <(collect_images)
+    local f sent=0 base_total listing
+    # not `< <(collect_images)`: its `fail` would end only the process substitution
+    listing="$(collect_images)" || exit 1
+    mapfile -t imgs <<< "$listing"
     api GET "${api_base}/ingest/status"; expect 200
     base_total="$(jqb '.total // 0')"
     local i=0 n=${#imgs[@]}
