@@ -30,6 +30,10 @@ describe('the library sidebar entries', () => {
     }
   });
 
+  it('has the group the create screens (events, calendars, memories) are listed under', () => {
+    expect(LIBRARY_NAV_GROUPS.find((g) => g.id === 'create')?.heading).toBe('Create');
+  });
+
   it('marks the entry whose path is the longest prefix of the page', () => {
     expect(entryOf('/library')?.id).toBe('photos');
     expect(entryOf('/library/albums')?.id).toBe('albums');
