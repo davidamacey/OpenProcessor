@@ -1,24 +1,255 @@
-"""Statements of the library's events and trips and of the places their settings name.
+"""Statements of the events job and of the places the library settings name.
 
-Every function takes a session already inside ``project_tx`` and never commits.
+Every function takes a session already inside ``project_tx`` and never commits. The reads of the
+events lists are in :mod:`src.db.repos.library_event_reads`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import datetime as dt
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, Integer, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, DateTime, Integer, bindparam, text
+
+from src.db.models.library_advanced import EventDetail
+from src.db.repos.upserts import upsert_distinct
+from src.domain.library_events import NIGHT_FROM_HOUR, NIGHT_TO_HOUR
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    import uuid
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-# the names of towns by their GeoNames id (the primary key of ``geo_places``)
+LOCAL_MIN = dt.datetime.min.replace(tzinfo=dt.UTC).replace(tzinfo=None)
+LOCAL_MAX = dt.datetime.max.replace(tzinfo=dt.UTC).replace(tzinfo=None)
+_KEYS = ARRAY(BigInteger())
+
+# The next photos of a time range in timeline order (``ix_photo_state_taken``, read forwards).
+_SHOTS = text(
+    """SELECT photo_key, taken_utc, taken_local, lat, lon FROM photo_state
+WHERE project_id = :p AND taken_local IS NOT NULL AND trashed_at IS NULL
+  AND taken_local >= :lo AND taken_local <= :hi AND (taken_local, photo_key) > (:after_local, :after_key)
+ORDER BY taken_local, photo_key LIMIT :n"""
+).bindparams(
+    bindparam('lo', type_=DateTime()),
+    bindparam('hi', type_=DateTime()),
+    bindparam('after_local', type_=DateTime()),
+)
+# The time span of a set of photos (the primary key of ``photo_state``).
+_SPAN = text(
+    """SELECT min(taken_local) AS lo, max(taken_local) AS hi FROM photo_state
+WHERE photo_key = ANY(:keys) AND taken_local IS NOT NULL"""
+).bindparams(bindparam('keys', type_=_KEYS))
+# The events and trips whose span touches a range (``ix_event_details_range``).
+_OVERLAPPING = text(
+    """SELECT d.entity_key, e.kind, d.start_local, d.end_local
+FROM event_details d JOIN entities e ON e.entity_key = d.entity_key
+WHERE d.project_id = :p AND d.start_local <= :hi AND d.end_local >= :lo"""
+).bindparams(bindparam('lo', type_=DateTime()), bindparam('hi', type_=DateTime()))
+# The photos an analyser linked to the entities (the primary key of ``entity_edges``).
+_MEMBERS = text(
+    """SELECT entity_key, subject_key FROM entity_edges
+WHERE entity_key = ANY(:entities) AND subject_kind = 'photo' AND analyser_id = :analyser"""
+).bindparams(bindparam('entities', type_=_KEYS))
+_DELETE_EDGES = text(
+    """DELETE FROM entity_edges e USING unnest(CAST(:entities AS bigint[]), CAST(:photos AS bigint[])) AS u(en, ph)
+WHERE e.entity_key = u.en AND e.subject_kind = 'photo' AND e.subject_key = u.ph
+  AND e.analyser_id = :analyser"""
+)
+_DELETE_ENTITIES = text(
+    'DELETE FROM entities WHERE project_id = :p AND entity_key = ANY(:keys)'
+).bindparams(bindparam('keys', type_=_KEYS))
+# The places of photos grouped by a caller's group number: the place columns with their counts.
+_PLACES = text(
+    """SELECT g.grp, pp.country_code, pp.admin1, pp.locality, count(*) AS n
+FROM unnest(CAST(:photos AS bigint[]), CAST(:groups AS bigint[])) AS g(photo, grp)
+JOIN photo_places pp ON pp.photo_key = g.photo
+WHERE pp.country_code IS NOT NULL
+GROUP BY g.grp, pp.country_code, pp.admin1, pp.locality"""
+)
+# The night-time place with the most photos, at the finest level the policy kept
+# (``ix_photo_state_taken`` then the primary key of ``photo_places``): a scan of the library that only
+# the events job runs, once, while no home place is known.
+_NIGHT_PLACE = text(
+    f"""SELECT key FROM (
+  SELECT CASE WHEN pp.geonames_id IS NOT NULL THEN 'locality:' || pp.geonames_id
+              WHEN pp.admin1 IS NOT NULL THEN 'admin1:' || pp.country_code || '.' || pp.admin1
+              ELSE 'country:' || pp.country_code END AS key
+  FROM photo_state s JOIN photo_places pp ON pp.photo_key = s.photo_key
+  WHERE s.project_id = :p AND s.trashed_at IS NULL AND s.taken_local IS NOT NULL
+    AND (extract(hour FROM s.taken_local) >= {NIGHT_FROM_HOUR} OR extract(hour FROM s.taken_local) < {NIGHT_TO_HOUR})
+    AND pp.country_code IS NOT NULL) t
+GROUP BY key ORDER BY count(*) DESC, key LIMIT 1"""  # nosec B608  constants only
+)
+_TOWN_CENTRE = text('SELECT lat, lon FROM geo_places WHERE geonames_id = :id')
+_AREA_CENTRE = text(
+    """SELECT avg(s.lat) AS lat, avg(s.lon) AS lon FROM photo_places pp
+JOIN photo_state s ON s.photo_key = pp.photo_key
+WHERE pp.project_id = :p AND pp.country_code = :country AND (CAST(:admin1 AS text) IS NULL OR pp.admin1 = :admin1)
+  AND s.lat IS NOT NULL AND s.trashed_at IS NULL"""
+)
 _LOCALITY_NAMES = text(
     'SELECT geonames_id, name FROM geo_places WHERE geonames_id = ANY(:ids)'
 ).bindparams(bindparam('ids', type_=ARRAY(Integer())))
+
+
+@dataclass(frozen=True)
+class ShotRow:
+    photo_key: int
+    taken_utc: dt.datetime | None
+    taken_local: dt.datetime
+    lat: float | None
+    lon: float | None
+
+
+@dataclass(frozen=True)
+class StoredSpan:
+    """An event or trip as stored: its key, kind and local span."""
+
+    entity_key: int
+    kind: str
+    start_local: dt.datetime
+    end_local: dt.datetime
+
+
+@dataclass(frozen=True)
+class PlaceCount:
+    group: int
+    country: str
+    admin1: str | None
+    locality: str | None
+    n: int
+
+
+async def shot_rows(
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    lo: dt.datetime,
+    hi: dt.datetime,
+    after: tuple[dt.datetime, int],
+    limit: int,
+) -> list[ShotRow]:
+    """The next ``limit`` photos of the local time range ``lo`` to ``hi`` past ``after`` (a local
+    time and a photo key), in timeline order. Trashed photos and photos with no time are absent."""
+    rows = await session.execute(
+        _SHOTS,
+        {
+            'p': project,
+            'lo': lo,
+            'hi': hi,
+            'after_local': after[0],
+            'after_key': after[1],
+            'n': limit,
+        },
+    )
+    return [ShotRow(r.photo_key, r.taken_utc, r.taken_local, r.lat, r.lon) for r in rows]
+
+
+async def span_of(
+    session: AsyncSession, photo_keys: Sequence[int]
+) -> tuple[dt.datetime, dt.datetime] | None:
+    """The earliest and latest local time among the photos that have one; ``None`` when none has."""
+    row = (await session.execute(_SPAN, {'keys': sorted(set(photo_keys))})).one()
+    return None if row.lo is None else (row.lo, row.hi)
+
+
+async def overlapping(
+    session: AsyncSession, project: uuid.UUID, lo: dt.datetime, hi: dt.datetime
+) -> list[StoredSpan]:
+    """The stored events and trips whose span touches ``lo`` to ``hi``."""
+    rows = await session.execute(_OVERLAPPING, {'p': project, 'lo': lo, 'hi': hi})
+    return [StoredSpan(r.entity_key, r.kind, r.start_local, r.end_local) for r in rows]
+
+
+async def members_of(
+    session: AsyncSession, entity_keys: Sequence[int], analyser_id: int
+) -> dict[int, set[int]]:
+    """The photos each entity holds through edges of ``analyser_id``."""
+    out: dict[int, set[int]] = {k: set() for k in entity_keys}
+    if not entity_keys:
+        return out
+    rows = await session.execute(
+        _MEMBERS, {'entities': sorted(set(entity_keys)), 'analyser': analyser_id}
+    )
+    for r in rows:
+        out[r.entity_key].add(r.subject_key)
+    return out
+
+
+async def delete_edges(
+    session: AsyncSession, pairs: Sequence[tuple[int, int]], analyser_id: int
+) -> int:
+    """Remove the (entity, photo) edges of ``analyser_id``; the rows removed."""
+    if not pairs:
+        return 0
+    result = await session.execute(
+        _DELETE_EDGES,
+        {
+            'entities': [e for e, _p in pairs],
+            'photos': [p for _e, p in pairs],
+            'analyser': analyser_id,
+        },
+    )
+    return int(getattr(result, 'rowcount', 0) or 0)
+
+
+async def delete_entities(
+    session: AsyncSession, project: uuid.UUID, entity_keys: Sequence[int]
+) -> None:
+    """Delete events or trips; their details, edges and memberships go with them (cascade). The
+    caller holds the entities (rank 4)."""
+    if entity_keys:
+        await session.execute(_DELETE_ENTITIES, {'p': project, 'keys': sorted(set(entity_keys))})
+
+
+async def write_details(
+    session: AsyncSession, project: uuid.UUID, rows: Sequence[Mapping[str, Any]]
+) -> int:
+    """Upsert ``event_details`` rows (``entity_key`` and the model's other columns); the rows
+    changed. A row that holds the same values writes nothing."""
+    return await upsert_distinct(
+        session,
+        EventDetail,
+        [{'project_id': project, **r} for r in rows],
+        key=('entity_key',),
+    )
+
+
+async def place_counts(
+    session: AsyncSession, photos: Sequence[int], groups: Sequence[int]
+) -> list[PlaceCount]:
+    """How many photos of each group (``groups[i]`` is the group of ``photos[i]``) lie in each place
+    the place job found, in one statement."""
+    if not photos:
+        return []
+    rows = await session.execute(_PLACES, {'photos': list(photos), 'groups': list(groups)})
+    return [PlaceCount(r.grp, r.country_code, r.admin1, r.locality, r.n) for r in rows]
+
+
+async def night_place(session: AsyncSession, project: uuid.UUID) -> str | None:
+    """The ``place`` filter value where most night-time photos were taken, ``None`` when none has a
+    place."""
+    return (await session.execute(_NIGHT_PLACE, {'p': project})).scalar_one_or_none()
+
+
+async def town_centre(session: AsyncSession, geonames_id: int) -> tuple[float, float] | None:
+    """The position of a town of the data set."""
+    row = (await session.execute(_TOWN_CENTRE, {'id': geonames_id})).first()
+    return None if row is None else (row.lat, row.lon)
+
+
+async def area_centre(
+    session: AsyncSession, project: uuid.UUID, country: str, admin1: str | None
+) -> tuple[float, float] | None:
+    """The mean position of the library's photos in a country or first-level region."""
+    row = (
+        await session.execute(_AREA_CENTRE, {'p': project, 'country': country, 'admin1': admin1})
+    ).first()
+    return None if row is None or row.lat is None else (float(row.lat), float(row.lon))
 
 
 async def locality_names(session: AsyncSession, geonames_ids: Sequence[int]) -> dict[int, str]:
