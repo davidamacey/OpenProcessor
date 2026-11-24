@@ -6,7 +6,7 @@
  */
 import { getFacets, getPlaces } from '$lib/api_libraryPlaces';
 import { listAlbums } from '$lib/api_libraryCollections';
-import { getHolidays } from '$lib/api_libraryExclusions';
+import { getHolidays } from '$lib/api_librarySettings';
 import { PEOPLE_PAGE_LIMIT, getPeople, getPerson } from '$lib/api_libraryPeople';
 import { formatCount } from '$lib/format/count';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';

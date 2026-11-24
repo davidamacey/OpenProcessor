@@ -88,6 +88,7 @@ const SCANNED_FILES = [
   'lib/api_identityText.ts',
   'lib/api_libraryExclusions.ts',
   'lib/api_libraryThings.ts',
+  'lib/api_librarySettings.ts',
   'lib/api_libraryCalendar.ts',
 ] as const;
 

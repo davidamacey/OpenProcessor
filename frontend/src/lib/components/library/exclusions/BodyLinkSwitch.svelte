@@ -10,7 +10,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import type { LibrarySettings } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import { getLibrarySettings, patchLibrarySettings } from '$lib/api_libraryExclusions';
+  import { getLibrarySettings, patchLibrarySettings } from '$lib/api_librarySettings';
   import { toastStore } from '$stores/toast.svelte';
 
   let status = $state<'loading' | 'ready' | 'failed'>('loading');

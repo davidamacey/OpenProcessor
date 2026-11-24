@@ -1,9 +1,7 @@
 /**
  * The library's exclusion routes (`{prefix}/library/exclusions/...`): the rules, what a rule
  * would do before it is saved, its coverage, the candidates waiting for a decision, the sweep
- * and the reset; plus the two reads the rule form needs (the holidays of the library's country)
- * and the library settings the "no visible face" switch writes. Wire models are the generated
- * `contracts/ts/libraryWire.ts`.
+ * and the reset. Wire models are the generated `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
@@ -19,11 +17,8 @@ import type {
   ExclusionRuleCreate,
   ExclusionRulePatch,
   ExclusionRules,
-  Holidays,
   JobRefWire,
   LibraryOpResponse,
-  LibrarySettings,
-  LibrarySettingsPatch,
 } from '$contracts/ts/libraryWire';
 
 /** One page of candidates is at most this many photos. */
@@ -148,25 +143,5 @@ export function resetExclusions(
   return apiFetch<ExclusionResetResponse>(`${scoped()}/library/exclusions/reset`, {
     method: 'POST',
     ...body(request),
-  });
-}
-
-/** `GET {L}/holidays`: the holidays of the library's country in one year. */
-export function getHolidays(year: number, signal?: AbortSignal): Promise<Holidays> {
-  return apiFetch<Holidays>(`${scoped()}/library/holidays${qs({ year })}`, {}, signal);
-}
-
-/** `GET {L}/settings`: the library settings (the "no visible face" switch is one of them). */
-export function getLibrarySettings(signal?: AbortSignal): Promise<LibrarySettings> {
-  return apiFetch<LibrarySettings>(`${scoped()}/library/settings`, {}, signal);
-}
-
-/** `PATCH {L}/settings`: only the keys sent change, so a switch sends its own key. */
-export function patchLibrarySettings(
-  patch: Partial<LibrarySettingsPatch> & Pick<LibrarySettingsPatch, 'expected_revision'>,
-): Promise<LibrarySettings> {
-  return apiFetch<LibrarySettings>(`${scoped()}/library/settings`, {
-    method: 'PATCH',
-    ...body(patch),
   });
 }
