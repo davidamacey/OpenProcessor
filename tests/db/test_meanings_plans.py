@@ -150,7 +150,8 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
         if (
-            statement.lstrip().upper().startswith(('SELECT', 'WITH'))
+            label['name']
+            and statement.lstrip().upper().startswith(('SELECT', 'WITH'))
             and 'set_config' not in statement
         ):
             captured.append((label['name'], statement, parameters))
@@ -161,7 +162,12 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
     async def step(name: str, index: str, call: Any) -> Any:
         label['name'] = name
         expected[name] = index
-        return await call
+        try:
+            return await call
+        finally:
+            label['name'] = (
+                ''  # the set-up reads between two steps are not the statements under test
+            )
 
     try:
         async with async_session_factory()() as session, project_tx(session, project):
@@ -211,9 +217,13 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                 'ix_entity_state_list',
                 reads.list_meanings_page(session, project, kinds, (HEAVY, head[-1].entity_key), 51),
             )
+            # R2 and the R3 count read one meaning's members to the cap and probe photo_state by its
+            # primary key. Any index led by the meaning's key serves that read: the partial weight
+            # index (entity_key, weight, subject_key; photo rows only) is as good as the primary key
+            # (PostgreSQL 18, "Indexes on multiple columns": the leading equality bounds the scan).
             await step(
                 'R2 counts under a rule',
-                'pk_membership_state',
+                'pk_membership_state|ix_membership_state_weight',
                 reads.counts_under_rules(session, project, meanings, built.where, built.params),
             )
             spec = query.ListSpec(LibraryFilterSpec(), meaning_key=meanings[-1])
@@ -229,7 +239,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
             )
             await step(
                 'R3 count',
-                'pk_membership_state|ix_photo_state_taken',
+                'pk_membership_state|ix_membership_state_weight|ix_photo_state_taken',
                 query.count(session, scope, spec),
             )
             await step(
@@ -251,10 +261,11 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                     session, project, meanings[-1], 200, where=built.where, params=built.params
                 ),
             )
+            # the one caller (the removal of a match) asks about one photo: the primary key probe
             await step(
                 'members among photos',
                 'pk_membership_state',
-                reads.members_among(session, meanings[0], window),
+                reads.members_among(session, meanings[0], window[:1]),
             )
             await step(
                 'a meaning by its id',
@@ -272,14 +283,17 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                 reads.meaning_key_named(session, project, 'm1'),
             )
             # R5: a created output reads a bounded set of photos (a period), never the library
-            label['name'] = 'utility clause'
-            expected['utility clause'] = 'ix_membership_state_subject'
-            await session.execute(
-                text(
-                    'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
-                    'AND s.photo_key BETWEEN :lo AND :hi AND ' + ' AND '.join(utility_clause(True))
+            await step(
+                'utility clause',
+                'ix_membership_state_subject',
+                session.execute(
+                    text(
+                        'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+                        'AND s.photo_key BETWEEN :lo AND :hi AND '
+                        + ' AND '.join(utility_clause(True))
+                    ),
+                    {'project': project, 'lo': 1_000, 'hi': 1_500},
                 ),
-                {'project': project, 'lo': 1_000, 'hi': 1_500},
             )
     finally:
         event.remove(Engine, 'before_cursor_execute', capture)

@@ -462,7 +462,7 @@ def test_the_stored_matches_of_a_thing_come_best_first_inside_the_filter(
     assert asyncio.run(best(2)) == [w.photo(3), w.photo(2)]
 
     async def unbounded() -> int:
-        async with async_session_factory()() as session:
+        async with async_session_factory()() as session, project_tx(session, w.project):
             return len(await reads.top_photos_of_meaning(session, w.project, w.keys['beach'], 5000))
 
     assert asyncio.run(unbounded()) <= reads.TOP_LIMIT
