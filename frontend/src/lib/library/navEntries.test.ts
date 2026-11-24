@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { ICONS } from '$components/ui/iconRegistry';
-import { filterOf, libraryPathOf, withoutClass } from '$lib/library/libraryUrl';
+import {
+  filterOf,
+  libraryPathOf,
+  withoutClass,
+  withStackTerms,
+} from '$lib/library/libraryUrl';
 import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
 
 describe('the library sidebar entries', () => {
@@ -17,6 +22,7 @@ describe('the library sidebar entries', () => {
       'recent',
       'people',
       'exclusions',
+      'stacks',
       'duplicates',
       'hidden',
       'archived',
@@ -91,5 +97,41 @@ describe('the library sidebar entries', () => {
     expect(withoutClass(new URL('http://x/p/h/library?class=widget'), 'widget')).toBe(
       '/p/h/library',
     );
+  });
+
+  it('reads the stack and quality terms from the URL, and leaves them out when absent', () => {
+    const bare = filterOf(new URL('http://x/p/h/library'));
+    expect(bare.collapse_stacks).toBeNull();
+    expect(bare.quality).toBeNull();
+    const open = filterOf(
+      new URL('http://x/p/h/library?collapse_stacks=false&quality=low'),
+    );
+    expect(open.collapse_stacks).toBe(false);
+    expect(open.quality).toBe('low');
+    expect(
+      filterOf(new URL('http://x/p/h/library?collapse_stacks=true')).collapse_stacks,
+    ).toBe(true);
+    // A value the wire does not know is not sent.
+    const odd = filterOf(
+      new URL('http://x/p/h/library?collapse_stacks=maybe&quality=best'),
+    );
+    expect(odd.collapse_stacks).toBeNull();
+    expect(odd.quality).toBeNull();
+  });
+
+  it('writes the stack and quality terms into an address and keeps the rest', () => {
+    const url = { pathname: '/p/h/library', search: '?class=widget&quality=low' };
+    expect(withStackTerms(url, { collapse_stacks: false })).toBe(
+      '/p/h/library?class=widget&quality=low&collapse_stacks=false',
+    );
+    expect(withStackTerms(url, { quality: null })).toBe('/p/h/library?class=widget');
+    expect(withStackTerms(url, { collapse_stacks: null, quality: 'ok' })).toBe(
+      '/p/h/library?class=widget&quality=ok',
+    );
+    const back = filterOf(
+      new URL(`http://x${withStackTerms(url, { collapse_stacks: true, quality: 'ok' })}`),
+    );
+    expect(back.collapse_stacks).toBe(true);
+    expect(back.quality).toBe('ok');
   });
 });

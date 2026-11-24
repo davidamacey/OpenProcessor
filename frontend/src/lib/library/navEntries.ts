@@ -110,6 +110,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'curate',
   },
   {
+    id: 'stacks',
+    label: 'Stacks',
+    path: '/library/stacks',
+    icon: 'layers-2',
+    group: 'curate',
+  },
+  {
     id: 'duplicates',
     label: 'Duplicates',
     path: '/library/duplicates',
