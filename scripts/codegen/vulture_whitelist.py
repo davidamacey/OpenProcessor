@@ -137,3 +137,10 @@ _.crop_rect  # src/domain/image_geometry.py: the reference arithmetic the Rust c
 _.skip_unless_seeded  # scripts/dev/gate_pytest.py: loaded by path by the live conftests (tests/live/_gate.py, frontend/e2e/live/conftest.py); a gate helper, not imported
 _.skip_or_fail  # scripts/dev/gate_pytest.py: same, the tier-wide precondition of frontend/e2e/live/conftest.py
 _.is_trained  # src/services/curation/item_scores/uniqueness.py: set on a faiss index, which reads it so add() skips k-means
+_.IdentityTextGroups  # src/schemas/curation/library_identity_text.py, the answer of GET identity_text/groups: first caller lane PT1 (chapter 5); entry removed by that lane
+_.IdentityTextPolicy  # src/schemas/curation/library_identity_text.py, the answer of GET and PUT identity_text/policy: first caller lane PT3a (chapter 5); entry removed by that lane
+_.IdentityTextPolicyUpdate  # src/schemas/curation/library_identity_text.py, the body of PUT identity_text/policy: first caller lane PT3a (chapter 5); entry removed by that lane
+_.IdentityTextErrorDetail  # src/schemas/curation/library_identity_text.py, the detail of the policy route refusals (409, 422): first caller lane PT3a (chapter 5); entry removed by that lane
+_.RegionTextRereadRequest  # src/schemas/curation/library_identity_text.py, the body of POST region_text/reread: first caller lane PT2 (chapter 5); entry removed by that lane
+_.RegionTextVoteRequest  # src/schemas/curation/library_identity_text.py, the body of POST region_text/vote: first caller lane PT2 (chapter 5); entry removed by that lane
+_.RegionTextRuns  # src/schemas/curation/library_identity_text.py, the answer of GET region_text/runs: first caller lane PT2 (chapter 5); entry removed by that lane

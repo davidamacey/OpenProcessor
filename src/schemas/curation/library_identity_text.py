@@ -1,0 +1,256 @@
+"""Wire models of text on an object: the privacy policy, the one-text groups and the job routes.
+
+Spec: ``09h_research_plate_text.md`` section 5.6, with chapter 5's ``INTERFACE.md`` (section 4)
+winning where they differ: the modes are ``off`` and ``raw`` only (no keyed mode, so no
+``key_version``), the vote over the frames of one object is ``vote`` (the spec's ``consensus``), and
+the readings live in ``box_texts``. The routes are workspace routes under
+``/curation/projects/{project}/...``, not ``{L}/...``: the readings belong to workspace projects.
+
+No answer carries a reading while the effective mode is ``off``: the policy answer says so, and the
+groups answer refuses to hold a group then. ``POST .../region_text/reread`` and ``.../vote`` answer
+a ``JobRefWire`` (202), as the other job routes of the library do. Search adds no model: the crops
+list takes ``region_text``, ``region_text_match`` and ``same_text_as``.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+
+from src.domain.item_filter import ItemFilter
+from src.schemas.curation.library_organise import (
+    CountedPage,
+    LibraryResponse,
+    LibraryWire,
+    collect_wire_models,
+    example,
+    examples,
+    page_example,
+    sample,
+)
+
+
+IdentityTextMode = Literal['off', 'raw']
+RereadReader = Literal['vlm', 'ocr', 'vlm_then_ocr', 'both']
+RunTrigger = Literal['region_pass', 'reread', 'vote']
+OptionalItemFilter = ItemFilter | None
+
+#: The modes this build offers, weakest first: the effective mode is the lower of mode and ceiling.
+MODES_OFFERED: tuple[IdentityTextMode, ...] = ('off', 'raw')
+MAX_RETENTION_DAYS = 36_500
+
+CROP_ID = '7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17'
+RUN_ID = 'a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+JOB_ID = '0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b'
+
+
+class IdentityTextPolicy(LibraryResponse):
+    """``GET`` and ``PUT {P}/identity_text/policy``: the library's privacy mode for text on an object."""
+
+    model_config = examples(
+        {
+            'mode': 'raw',
+            'ceiling': 'raw',
+            'effective_mode': 'raw',
+            'modes_offered': ['off', 'raw'],
+            'raw_retention_days': 90,
+            'revision': 3,
+        },
+        {
+            'mode': 'raw',
+            'ceiling': 'off',
+            'effective_mode': 'off',
+            'modes_offered': ['off', 'raw'],
+            'raw_retention_days': None,
+            'revision': 1,
+        },
+    )
+
+    mode: IdentityTextMode = Field(
+        description='What the project asked for; `off` while the project has no policy row.'
+    )
+    ceiling: IdentityTextMode = Field(
+        description='The deployment ceiling (`OP_IDENTITY_TEXT_MAX_MODE`); no project goes above it.'
+    )
+    effective_mode: IdentityTextMode = Field(
+        description='The lower of `mode` and `ceiling`: nothing is read, stored, shown, searched or exported while it is `off`.'
+    )
+    modes_offered: list[IdentityTextMode] = Field(
+        description='The modes this build offers, for the mode picker.'
+    )
+    raw_retention_days: int | None = Field(
+        description='Days a stored reading is kept in `raw` mode; null keeps it until a purge.'
+    )
+    revision: int = Field(
+        description='Send it back as `expected_revision`; 0 while the project has no policy row.'
+    )
+
+    @model_validator(mode='after')
+    def _effective_is_the_lower(self) -> Self:
+        lower = min(self.mode, self.ceiling, key=MODES_OFFERED.index)
+        if self.effective_mode != lower:
+            raise ValueError('effective_mode is the lower of mode and ceiling')
+        return self
+
+
+class IdentityTextPolicyUpdate(LibraryWire):
+    """``PUT {P}/identity_text/policy``; the first call of a project creates its row."""
+
+    model_config = example(mode='raw', raw_retention_days=90, expected_revision=3)
+
+    mode: IdentityTextMode
+    raw_retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        le=MAX_RETENTION_DAYS,
+        description='Days a stored reading is kept; null keeps it until a purge.',
+    )
+    expected_revision: int = Field(
+        ge=0, description='The `revision` last read; a stale one answers 409 `revision_conflict`.'
+    )
+
+
+class IdentityTextErrorDetail(LibraryResponse):
+    """The ``detail`` of the policy route's refusals: 409 and 422."""
+
+    model_config = example(
+        error='identity_text_mode_above_ceiling',
+        message='The deployment ceiling is off; the mode cannot be raw.',
+    )
+
+    error: Literal['revision_conflict', 'identity_text_mode_above_ceiling']
+    message: str
+
+
+class RepresentativeBox(LibraryResponse):
+    """One box that stands for a group: where to draw it and how to open the group."""
+
+    model_config = example(
+        crop_id=CROP_ID,
+        box_id='b2',
+        bbox_norm=[0.42, 0.55, 0.61, 0.63],
+        thumbnail_url=f'/curation/crops/{CROP_ID}/region_thumbnail?box_id=b2',
+        same_text_as=f'{CROP_ID}:b2',
+    )
+
+    crop_id: str = Field(description='The item the box belongs to.')
+    box_id: str
+    bbox_norm: list[float] = Field(
+        min_length=4,
+        max_length=4,
+        description='[x1, y1, x2, y2], normalised 0..1 in the source image.',
+    )
+    thumbnail_url: str
+    same_text_as: str = Field(
+        description='`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.'
+    )
+
+
+class IdentityTextGroup(LibraryResponse):
+    """The items whose boxes carry one folded text (confident readings only)."""
+
+    model_config = example(
+        text='AB0112XYZ987',
+        n_items=14,
+        first_indexed_at='2026-06-02T08:14:00Z',
+        last_indexed_at='2026-06-02T08:16:30Z',
+        representative=sample(RepresentativeBox),
+    )
+
+    text: str | None = Field(
+        description='The folded text; null unless the effective mode is `raw`.'
+    )
+    n_items: int = Field(description='Items with a box of this text.')
+    first_indexed_at: str
+    last_indexed_at: str
+    representative: RepresentativeBox
+
+
+class IdentityTextGroups(CountedPage):
+    """``GET {P}/identity_text/groups``: a page of groups, largest first; the page query is ``PageQuery``."""
+
+    model_config = page_example(effective_mode='raw', groups=[sample(IdentityTextGroup)])
+
+    total: int = Field(description='Groups in the list; at most 10,000 when `total_capped`.')
+    effective_mode: IdentityTextMode = Field(
+        description='The mode the page was read under; `off` answers no group.'
+    )
+    groups: list[IdentityTextGroup]
+
+    @model_validator(mode='after')
+    def _no_group_while_off(self) -> Self:
+        if self.effective_mode == 'off' and self.groups:
+            raise ValueError('no group is served while the effective mode is off')
+        return self
+
+
+class RegionTextRereadRequest(LibraryWire):
+    """``POST {P}/region_text/reread``: read the boxes of the items the filter keeps again.
+
+    Answers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.
+    """
+
+    model_config = example(filter={'class_names': ['car']}, reader='ocr')
+
+    filter: OptionalItemFilter = Field(
+        default=None, description='The items to read again; null reads every item.'
+    )
+    reader: RereadReader | None = Field(
+        default=None, description="A reader mode for this pass instead of the profile's own."
+    )
+
+
+class RegionTextVoteRequest(LibraryWire):
+    """``POST {P}/region_text/vote``: vote again over the frames of the items the filter keeps.
+
+    Answers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.
+    """
+
+    model_config = example(filter=None)
+
+    filter: OptionalItemFilter = Field(
+        default=None, description='The items to vote over; null votes over every item.'
+    )
+
+
+class RegionTextRun(LibraryResponse):
+    """One reader configuration and pass; codes and counts, never a reading."""
+
+    model_config = example(
+        run_id=RUN_ID,
+        trigger='reread',
+        reader='paddleocr_rec_trt_uint8',
+        reader_version='1',
+        profile_config_id=None,
+        profile_revision=None,
+        job_id=JOB_ID,
+        started_at='2026-11-20T09:00:00Z',
+        finished_at='2026-11-20T09:04:12Z',
+        created_by='admin',
+        counts={'boxes_read': 1840, 'boxes_changed': 212},
+    )
+
+    run_id: str
+    trigger: RunTrigger
+    reader: str
+    reader_version: str
+    profile_config_id: str | None
+    profile_revision: int | None
+    job_id: str | None
+    started_at: str
+    finished_at: str | None = Field(description='Null while the run is open.')
+    created_by: str
+    counts: dict[str, int] = Field(description='Counts by code; no text.')
+
+
+class RegionTextRuns(CountedPage):
+    """``GET {P}/region_text/runs``: the runs, newest first; the page query is ``PageQuery``."""
+
+    model_config = page_example(runs=[sample(RegionTextRun)])
+
+    total: int = Field(description='Runs in the list; at most 10,000 when `total_capped`.')
+    runs: list[RegionTextRun]
+
+
+WIRE_MODELS = collect_wire_models(__name__, globals())

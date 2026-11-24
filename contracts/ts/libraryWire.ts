@@ -211,6 +211,13 @@ export interface ForgetResponse {
   job_id: string | null;
 }
 
+export interface GeoBox {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
 export interface GeotagRequest {
   selection: MediaSelection | null;
   camera_offset_minutes: number;
@@ -230,6 +237,92 @@ export interface GroupingStatus {
   faces_unassigned_unknown: boolean;
   thresholds: Record<string, number>;
   model: string;
+}
+
+export interface IdentityTextErrorDetail {
+  error: string;
+  message: string;
+}
+
+export interface IdentityTextGroup {
+  text: string | null;
+  n_items: number;
+  first_indexed_at: string;
+  last_indexed_at: string;
+  representative: RepresentativeBox;
+}
+
+export interface IdentityTextGroups {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  effective_mode: string;
+  groups: IdentityTextGroup[];
+}
+
+export interface IdentityTextPolicy {
+  mode: string;
+  ceiling: string;
+  effective_mode: string;
+  modes_offered: string[];
+  raw_retention_days: number | null;
+  revision: number;
+}
+
+export interface IdentityTextPolicyUpdate {
+  mode: string;
+  raw_retention_days: number | null;
+  expected_revision: number;
+}
+
+export interface ItemFilter {
+  class_names: string[];
+  exclude_class_names: string[];
+  conf_min: number | null;
+  conf_max: number | null;
+  min_area: number | null;
+  max_area: number | null;
+  max_rank: number | null;
+  origin: string[];
+  embedding_state: string[];
+  review_status: string[];
+  source: string | null;
+  class_id: number | null;
+  cluster_uids: string[];
+  import_id: string | null;
+  dataset_split: string | null;
+  label_source: string | null;
+  class_source: string | null;
+  label_validated: boolean | null;
+  proposed_by_import: boolean | null;
+  on_negative_frame: boolean | null;
+  needs_new_class: boolean | null;
+  review_dismissed: boolean | null;
+  audit_outcome: string[];
+  min_blur_ratio: number | null;
+  classifier_conf_lt: number | null;
+  item_text: string | null;
+  region_text: string | null;
+  region_text_match: string;
+  detector_class_names: string[];
+  detector_conf_min: number | null;
+  detector_conf_max: number | null;
+  review_tab: string | null;
+  open_vocab_set: string | null;
+  source_prompt: string | null;
+  region_gate_skipped: boolean | null;
+  taken_from: string | null;
+  taken_to: string | null;
+  image_ids: string[];
+  geo_bbox: GeoBox | null;
+  geo_polygon: [number, number][] | null;
+  has_location: boolean | null;
+  near_dup_group: string | null;
+  viz_box: [number, number, number, number] | null;
+  detectors: string[];
+  in_training_set: boolean | null;
+  excluded_reason: string[];
 }
 
 export interface JobRefWire {
@@ -759,6 +852,45 @@ export interface ProbeVideo {
   bitrate: number;
   framerate: number;
   transfer_function: string | null;
+}
+
+export interface RegionTextRereadRequest {
+  filter: ItemFilter | null;
+  reader: string | null;
+}
+
+export interface RegionTextRun {
+  run_id: string;
+  trigger: string;
+  reader: string;
+  reader_version: string;
+  profile_config_id: string | null;
+  profile_revision: number | null;
+  job_id: string | null;
+  started_at: string;
+  finished_at: string | null;
+  created_by: string;
+  counts: Record<string, number>;
+}
+
+export interface RegionTextRuns {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  runs: RegionTextRun[];
+}
+
+export interface RegionTextVoteRequest {
+  filter: ItemFilter | null;
+}
+
+export interface RepresentativeBox {
+  crop_id: string;
+  box_id: string;
+  bbox_norm: number[];
+  thumbnail_url: string;
+  same_text_as: string;
 }
 
 export interface RuleCondition {
