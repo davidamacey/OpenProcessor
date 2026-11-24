@@ -540,7 +540,8 @@ sync token (`410`) the calendar's entries are read again from scratch. If Google
 stored secret can no longer be opened, the account becomes `needs_reauth`, a `calendar.needs_reauth` event
 reaches the project's event feed and the sync of that account stops until it is reconnected. Only a title,
 place, start, end, kind, status and visibility of an entry are stored (never who is invited);
-the description is stored only when the library setting `calendar_store_descriptions` is on.
+the description is stored only when the library setting `calendar_store_descriptions` is on; turning it off
+deletes the descriptions already stored, in the same write as the setting.
 
 **The list.** `GET {L}/calendar/events?from=&to=` lists the entries of the switched-on calendars that start
 between two dates (inclusive, at most 800 days), in start order, a page at a time. A timed entry is shown

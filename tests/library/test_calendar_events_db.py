@@ -22,7 +22,12 @@ from src.db.session import async_session_factory
 from src.domain.calendar_events import change_of
 from src.domain.calendar_remote import RemoteCalendar
 from src.domain.calendar_words import PRIVATE_SUMMARY
-from src.schemas.curation.library_create import CalendarEvents, CalendarEventsQuery
+from src.schemas.curation.library_create import (
+    CalendarEvents,
+    CalendarEventsQuery,
+    LibrarySettingsPatch,
+)
+from src.services.library import settings
 from src.services.library.calendar import events
 
 
@@ -462,3 +467,32 @@ def test_the_sync_reads_one_account_and_its_calendars(w: PeopleWorld) -> None:
     row = w.run(lambda s: repo.get_account(s, w.project, c.account.account_id))
     assert row is not None
     assert (row.last_error, row.last_sync_at is not None) == ('google_unavailable', True)
+
+
+def test_turning_store_descriptions_off_clears_the_stored_descriptions_and_nothing_else(
+    w: PeopleWorld,
+) -> None:
+    c = Calendar(w)
+    c.put(c.family, timed('d-1', 13, description='Bring the cake'))
+
+    def with_description() -> int:
+        found = w.sql(
+            'SELECT count(*) FROM calendar_events WHERE project_id = %s AND description IS NOT NULL',
+            w.project,
+        )
+        return int(found[0][0])
+
+    assert with_description() == 1
+    with w.bound():
+        start = w.run(lambda s: settings.get_settings_wire(s, w.project))
+        patch_on = LibrarySettingsPatch(
+            calendar_store_descriptions=True, expected_revision=start.revision
+        )
+        on = w.run(lambda s: settings.patch_settings(s, w.project, patch_on))
+        assert with_description() == 1  # turning it on removes nothing
+        patch_off = LibrarySettingsPatch(
+            calendar_store_descriptions=False, expected_revision=on.revision
+        )
+        w.run(lambda s: settings.patch_settings(s, w.project, patch_off))
+    assert with_description() == 0
+    assert c.stored(c.family) == {'d-1'}

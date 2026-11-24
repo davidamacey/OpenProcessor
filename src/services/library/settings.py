@@ -15,7 +15,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, get_args
 
-from src.db.repos import library_events as events_repo, library_place_reads, settings as repo
+from src.db.repos import (
+    library_calendar as calendar_repo,
+    library_events as events_repo,
+    library_place_reads,
+    settings as repo,
+)
 from src.db.repos.config_base import RevisionConflictError
 from src.db.session import project_tx
 from src.domain.country_names import country_name
@@ -164,4 +169,9 @@ async def patch_settings(
                 'the library settings changed since you loaded them',
                 current_revision=exc.current_revision,
             ) from exc
+        if values_of(stored).calendar_store_descriptions and not (
+            values_of(saved.library).calendar_store_descriptions
+        ):
+            # data minimisation: entries Google does not resend would keep their text for good
+            await calendar_repo.clear_descriptions(session, project_id)
         return await _wire(session, values_of(saved.library, saved.revision))

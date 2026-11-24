@@ -130,6 +130,22 @@ async def secret_of(
     return (None, None) if found is None else (found[0], found[1])
 
 
+def clear_descriptions_statement(project: uuid.UUID) -> Any:
+    """The one statement :func:`clear_descriptions` sends: the project's entries by the
+    ``project_id`` prefix of ``ix_calendar_events_start`` (the plan test reads its plan)."""
+    return (
+        update(CalendarEvent)
+        .where(CalendarEvent.project_id == project, CalendarEvent.description.is_not(None))
+        .values(description=None)
+    )
+
+
+async def clear_descriptions(session: AsyncSession, project: uuid.UUID) -> None:
+    """Forget every stored description of the project's entries: the setting that keeps them was turned
+    off, and Google's next incremental sync would not resend an entry that did not change."""
+    await session.execute(clear_descriptions_statement(project))
+
+
 async def subject_is_held(session: AsyncSession, subject: str, account_key: int | None) -> bool:
     """Whether an account other than ``account_key``, in any project, holds a live grant of the Google
     person ``subject``: it has a sealed secret and was not disconnected. Reads only the ``sub`` and the
