@@ -28,6 +28,7 @@ from src.db.repos.photos import Repoint, repoint_photos
 from src.domain.content_ref import ContentRef
 from src.services.curation.bulk_ingest.sources import IngestSource
 from src.services.library import source_scan
+from src.services.library.metadata import chain
 from src.services.library.source_scan import Gone, Move, Reading, _moves
 
 
@@ -125,7 +126,8 @@ async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
         return sources
 
     monkeypatch.setattr(tick, 'start_job_or_busy', start)
-    monkeypatch.setattr(tick, 'list_sources', listed)
+    monkeypatch.setattr(chain, 'start_job_or_busy', start)
+    monkeypatch.setattr(chain, 'list_sources', listed)
     library = cast(
         'Any', type('P', (), {'id': uuid.uuid4(), 'slug': 'memories', 'record': library_record})
     )
@@ -139,7 +141,10 @@ async def test_the_tick_starts_a_scan_only_for_a_library_with_a_folder_source(
     sources.append(IngestSource(name='photos', backend='folder', path='/x'))
     assert not await tick.scan_one(workspace, 7), 'a workspace project has no library scan'
     assert await tick.scan_one(library, 7)
-    assert started == [('library_source_scan', 'library_source_scan:memories:7')]
+    assert started == [
+        ('library_source_scan', 'library_source_scan:memories:7'),
+        ('library_metadata_scan', 'library_metadata_scan:memories:7'),
+    ], 'the media of the folders are read on the same tick'
 
 
 # --- against PostgreSQL ------------------------------------------------------------------------

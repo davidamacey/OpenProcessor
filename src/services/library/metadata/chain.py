@@ -1,10 +1,12 @@
-"""Start the ``library_metadata_scan`` job that follows a folder source's photo run.
+"""Start the ``library_metadata_scan`` job: after a folder source's photo run and on the beat.
 
 The photo pass of a library (``bulk_ingest_run``) takes photos only; the videos, GPX files and
 members of a source are read by ``library_metadata_scan``. It starts
 
 * when a library's run ends (:func:`start_after_run`): the idempotency key is the run's job id, so a
-  redelivered run starts one scan, and the run is its parent.
+  redelivered run starts one scan, and the run is its parent;
+* on the hourly source-scan tick (:func:`start_on_tick`), which also finds media added to a folder
+  that holds no new photo and starts the scan again when a start after a run was refused.
 
 A start is refused with ``job_busy`` while a scan of the project is live; that scan walks the folders
 again and skips what is stored and unchanged, so nothing is lost. Start-up errors other than
@@ -48,3 +50,8 @@ async def start_after_run(project_id: uuid.UUID, run_id: uuid.UUID) -> bool:
         requested_by=REQUESTER,
         parent_job_id=run_id,
     )
+
+
+async def start_on_tick(project_id: uuid.UUID, slug: str, slot: int) -> bool:
+    """Start the metadata scan of a library that passed :func:`library_has_folder_source`."""
+    return await start_job_or_busy(project_id, KIND, f'{KIND}:{slug}:{slot}')

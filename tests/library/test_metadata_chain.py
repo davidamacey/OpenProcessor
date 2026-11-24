@@ -99,6 +99,12 @@ async def test_a_busy_scan_is_not_an_error(
     assert not await chain.start_after_run(PROJECT, RUN)
 
 
+@pytest.mark.asyncio
+async def test_the_tick_keys_the_scan_by_the_slot(started: list[tuple[Any, ...]]) -> None:
+    assert await chain.start_on_tick(PROJECT, 'memories', 7)
+    assert started == [(PROJECT, 'library_metadata_scan', 'library_metadata_scan:memories:7', {})]
+
+
 # --- the bulk run's own handler starts the chain ------------------------------------------------
 
 
