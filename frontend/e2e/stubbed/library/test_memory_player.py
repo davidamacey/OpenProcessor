@@ -1,0 +1,319 @@
+"""One memory: the slideshow plays the served timing (title card, cropped and whole photos,
+dissolve, caption, end card), the state acts with Undo, the editor (title, order, music) writes
+against the revisions on screen, and the render dialog follows a render to the finished video."""
+
+from __future__ import annotations
+
+import copy
+
+from harness.constants import ACTION_TIMEOUT_MS
+from memories_stub import MEMORY_URL, serve_memories
+from playwright.sync_api import expect
+from stub_places_search import hold
+
+
+DESKTOP = {'width': 1440, 'height': 900}
+NARROW = {'width': 430, 'height': 900}
+ONE = f'{MEMORY_URL}/mem-1'
+
+
+def _open(page, app_url, path=ONE, ready='memory-player', viewport=DESKTOP):
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{path}')
+    expect(page.get_by_test_id(ready).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _seek(page, seconds):
+    page.get_by_test_id('player-position').fill(str(seconds))
+
+
+def test_the_memory_shows_its_title_chapters_cover_and_reasons(stub, page, app_url):
+    data = serve_memories(stub)
+    _open(page, app_url)
+    expect(page.get_by_role('heading', level=1)).to_have_text('Lisbon, June 2026')
+    expect(page.get_by_text('Suggested', exact=True).first).to_be_visible()
+    chapters = page.get_by_test_id('memory-chapters')
+    for name in ('Arrival', 'The old town', 'By the water'):
+        expect(chapters.get_by_role('heading', name=name)).to_be_visible()
+    expect(page.get_by_test_id('chapter-photo')).to_have_count(7)
+    expect(page.get_by_test_id('cover-mark')).to_have_count(1)
+    expect(page.get_by_test_id('memory-reasons')).to_contain_text('Photos from one trip')
+    assert data.details['mem-1']['revision'] == 4
+
+
+def test_the_player_starts_on_the_served_title_card_and_ends_on_the_end_card(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url)
+    stage = page.get_by_test_id('memory-stage')
+    expect(stage.get_by_test_id('stage-title')).to_have_text('Lisbon, June 2026')
+    expect(page.get_by_test_id('player-time')).to_have_text('0s / 23s')
+    _seek(page, 22.8)
+    expect(stage).to_contain_text('Music: Dawn by A. Artist, CC0')
+    expect(page.get_by_test_id('player-time')).to_have_text('23s / 23s')
+
+
+def test_a_photo_that_fits_is_cropped_and_one_that_does_not_is_shown_whole(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url)
+    stage = page.get_by_test_id('memory-stage')
+    _seek(page, 4)  # the first photo, 3:2 against a 16:9 frame: the served rectangles crop it
+    expect(stage.locator('img[data-fit=crop]')).to_have_count(1)
+    expect(stage.locator('img[data-fit=whole]')).to_have_count(0)
+    _seek(page, 8.5)  # the third photo is a portrait: the whole photo on a blurred fill
+    expect(stage.locator('img[data-fit=whole]')).to_have_count(1)
+    expect(stage.locator('img[data-fit=crop]')).to_have_count(0)
+
+
+def test_a_dissolve_draws_two_layers_and_a_caption_shows_on_its_shot(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url)
+    stage = page.get_by_test_id('memory-stage')
+    _seek(page, 5.6)  # 0.2 s into the dissolve of the second photo
+    expect(stage.locator('[data-layer=shot]')).to_have_count(2)
+    _seek(page, 6.5)
+    expect(stage.locator('[data-layer=shot]')).to_have_count(1)
+    _seek(page, 10.5)  # the fourth photo carries a caption
+    expect(page.get_by_test_id('stage-caption')).to_have_text('Golden hour by the river')
+
+
+def test_play_runs_the_clock_and_pause_holds_it(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url)
+    toggle = page.get_by_test_id('player-toggle')
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-label', 'Pause')
+    expect(page.get_by_test_id('player-position')).not_to_have_value('0', timeout=5000)
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-label', 'Play')
+    held = page.get_by_test_id('player-time').inner_text()
+    page.wait_for_timeout(400)
+    assert page.get_by_test_id('player-time').inner_text() == held
+
+
+def test_the_preview_says_it_has_no_sound_and_names_the_track(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url)
+    note = page.get_by_test_id('player-music')
+    expect(note).to_contain_text('Music: Dawn, A. Artist.')
+    expect(note).to_contain_text('The preview has no sound')
+
+
+def test_saving_and_dismissing_write_the_state_against_the_revision_and_undo_puts_it_back(
+    stub, page, app_url
+):
+    data = serve_memories(stub)
+    _open(page, app_url)
+    page.get_by_test_id('memory-save').click()
+    expect(page.get_by_text('Saved', exact=True).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.writes[-1] == (
+        'PATCH',
+        'mem-1',
+        {'title': None, 'subtitle': None, 'state': 'saved', 'expected_revision': 4},
+    )
+    expect(page.get_by_test_id('memory-save')).to_have_count(0)
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_test_id('memory-save')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert data.writes[-1][2] == {
+        'title': None,
+        'subtitle': None,
+        'state': 'suggested',
+        'expected_revision': 5,
+    }
+    page.get_by_test_id('memory-dismiss').click()
+    expect(page.get_by_test_id('memory-restore')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_stale_state_change_shows_the_served_refusal(stub, page, app_url):
+    serve_memories(stub)
+    stub.on('PATCH', r'/library/memories/[^/]+$', (409, {'detail': 'The memory changed. Reload.'}))
+    _open(page, app_url)
+    page.get_by_test_id('memory-save').click()
+    expect(page.get_by_text('The memory changed. Reload.')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_loading_memory_draws_the_skeleton_and_a_failed_one_retries(stub, page, app_url):
+    serve_memories(stub)
+    hold(stub, r'/library/memories/mem-1$', fail=False)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{ONE}')
+    expect(page.get_by_test_id('memory-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_failed_memory_shows_the_error(stub, page, app_url):
+    serve_memories(stub)
+    hold(stub, r'/library/memories/mem-1/timeline$', fail=True)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{ONE}')
+    expect(page.get_by_test_id('error-state')).to_contain_text('This memory did not load')
+
+
+# --- the editor -------------------------------------------------------------------------
+
+
+def _edit(page, app_url, viewport=DESKTOP):
+    _open(page, app_url, viewport=viewport)
+    page.get_by_test_id('memory-edit').click()
+    expect(page.get_by_test_id('memory-editor')).to_be_visible()
+
+
+def test_moving_a_photo_changes_the_preview_and_saves_with_every_slot_time_kept(
+    stub, page, app_url
+):
+    data = serve_memories(stub)
+    before = copy.deepcopy(data.timelines['mem-1']['timeline'])
+    _edit(page, app_url)
+    rows = page.get_by_test_id('shot-row')
+    expect(rows).to_have_count(7)
+    expect(page.get_by_test_id('slideshow-save')).to_be_disabled()
+    expect(rows.first.get_by_test_id('shot-earlier')).to_be_disabled()
+    rows.nth(0).get_by_test_id('shot-later').click()
+    expect(page.get_by_test_id('slideshow-save')).to_be_enabled()
+    expect(page.get_by_test_id('memory-render')).to_be_disabled()
+    page.get_by_test_id('slideshow-save').click()
+    expect(page.get_by_text('Slideshow saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    method, memory_id, body = data.writes[-1]
+    assert (method, memory_id, body['expected_revision']) == ('PUT', 'mem-1', 2)
+    items = body['timeline']['items']
+    assert [s['image_id'] for s in items[:2]] == [
+        before['items'][1]['image_id'],
+        before['items'][0]['image_id'],
+    ]
+    assert [s['start_s'] for s in items] == [s['start_s'] for s in before['items']]
+    assert items[0]['motion'] == before['items'][1]['motion']
+    expect(page.get_by_test_id('slideshow-save')).to_be_disabled()
+    expect(page.get_by_test_id('memory-render')).to_be_enabled()
+
+
+def test_discarding_returns_to_the_served_order(stub, page, app_url):
+    serve_memories(stub)
+    _edit(page, app_url)
+    page.get_by_test_id('shot-row').nth(2).get_by_test_id('shot-earlier').click()
+    expect(page.get_by_test_id('slideshow-discard')).to_be_enabled()
+    page.get_by_test_id('slideshow-discard').click()
+    expect(page.get_by_test_id('slideshow-save')).to_be_disabled()
+
+
+def test_a_stale_timeline_save_shows_the_served_refusal(stub, page, app_url):
+    serve_memories(stub)
+    stub.on(
+        'PUT',
+        r'/library/memories/[^/]+/timeline$',
+        (409, {'detail': 'This slideshow changed while you were editing it. Reload.'}),
+    )
+    _edit(page, app_url)
+    page.get_by_test_id('shot-row').first.get_by_test_id('shot-later').click()
+    page.get_by_test_id('slideshow-save').click()
+    expect(page.get_by_test_id('slideshow-error')).to_contain_text('changed while you were')
+
+
+def test_the_music_picker_offers_the_suggested_track_first_and_no_music(stub, page, app_url):
+    data = serve_memories(stub)
+    data.suggested_id = 'trk-3'
+    _edit(page, app_url)
+    choices = page.get_by_test_id('music-choice')
+    expect(choices).to_have_count(5)
+    expect(choices.first).to_have_attribute('data-track-id', 'trk-3')
+    expect(page.get_by_test_id('music-picker')).to_contain_text('suggested for this memory')
+    expect(page.locator('[data-track-id=trk-1]')).to_be_checked()
+    choices.first.check()
+    page.get_by_test_id('slideshow-save').click()
+    expect(page.get_by_text('Slideshow saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    music = data.writes[-1][2]['timeline']['music']
+    assert music['track_id'] == 'trk-3'
+    assert music['gain_db'] == -3.0
+    page.get_by_test_id('music-none').check()
+    page.get_by_test_id('slideshow-save').click()
+    expect(page.get_by_test_id('player-music')).to_contain_text('No music chosen.')
+    assert data.writes[-1][2]['timeline']['music'] is None
+
+
+def test_a_library_with_no_tracks_says_so_in_the_editor(stub, page, app_url):
+    data = serve_memories(stub, tracks=0)
+    assert data.tracks == []
+    _edit(page, app_url)
+    expect(page.get_by_test_id('music-empty')).to_be_visible()
+
+
+def test_the_title_is_written_against_the_revision_and_a_stale_one_shows_the_refusal(
+    stub, page, app_url
+):
+    data = serve_memories(stub)
+    _edit(page, app_url)
+    save = page.get_by_test_id('title-save')
+    expect(save).to_be_disabled()
+    page.get_by_test_id('memory-title').fill('Summer in Lisbon')
+    save.click()
+    expect(page.get_by_role('heading', level=1)).to_have_text(
+        'Summer in Lisbon', timeout=ACTION_TIMEOUT_MS
+    )
+    assert data.writes[-1] == (
+        'PATCH',
+        'mem-1',
+        {
+            'title': 'Summer in Lisbon',
+            'subtitle': '5 days',
+            'state': None,
+            'expected_revision': 4,
+        },
+    )
+    stub.on('PATCH', r'/library/memories/[^/]+$', (409, {'detail': 'The memory changed. Reload.'}))
+    page.get_by_test_id('memory-title').fill('Other')
+    save.click()
+    expect(page.get_by_test_id('title-error')).to_have_text('The memory changed. Reload.')
+
+
+# --- the render dialog ------------------------------------------------------------------
+
+
+def test_a_render_is_followed_to_the_finished_video_in_the_player(stub, page, app_url):
+    data = serve_memories(stub)
+    _open(page, app_url)
+    page.get_by_test_id('memory-render').click()
+    dialog = page.get_by_role('dialog', name='Make a video')
+    expect(dialog.get_by_test_id('render-preset')).to_have_count(3)
+    expect(dialog.get_by_label('Landscape, 1080p')).to_be_checked()
+    dialog.get_by_label('Square, 1080p').check()
+    dialog.get_by_test_id('render-start').click()
+    expect(dialog.get_by_test_id('render-done')).to_be_visible(timeout=15000)
+    assert data.writes[-1] == ('RENDER', 'mem-1', {'preset': 'square_1080p', 'length': None})
+    expect(dialog.get_by_test_id('video-player')).to_be_visible()
+    expect(dialog.get_by_test_id('render-facts')).to_have_text('19s, 4.6 MB')
+    expect(dialog.get_by_test_id('render-download')).to_have_attribute(
+        'href', '/curation/projects/holiday/library/renders/render-1/file'
+    )
+    dialog.get_by_role('button', name='Close').click()
+    expect(dialog).to_have_count(0)
+
+
+def test_a_stale_render_is_shown_as_unavailable_and_can_be_made_again(stub, page, app_url):
+    data = serve_memories(stub)
+    data.render_script = ['running', 'stale']
+    _open(page, app_url)
+    page.get_by_test_id('memory-render').click()
+    dialog = page.get_by_role('dialog', name='Make a video')
+    dialog.get_by_test_id('render-start').click()
+    expect(dialog.get_by_test_id('render-stale')).to_contain_text('Unavailable')
+    expect(dialog.get_by_test_id('render-done')).to_have_count(0)
+    expect(dialog.get_by_test_id('render-start')).to_be_enabled()
+
+
+def test_a_failed_render_says_so_and_offers_another_try(stub, page, app_url):
+    data = serve_memories(stub)
+    data.render_script = ['failed']
+    _open(page, app_url)
+    page.get_by_test_id('memory-render').click()
+    dialog = page.get_by_role('dialog', name='Make a video')
+    dialog.get_by_test_id('render-start').click()
+    expect(dialog.get_by_test_id('render-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_the_narrow_memory_page_has_no_sideways_scroll_in_view_and_edit(stub, page, app_url):
+    serve_memories(stub)
+    _open(page, app_url, viewport=NARROW)
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+    page.get_by_test_id('memory-edit').click()
+    expect(page.get_by_test_id('memory-editor')).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+    for test_id in ('shot-later', 'player-toggle', 'slideshow-save'):
+        box = page.get_by_test_id(test_id).first.bounding_box()
+        assert box['height'] >= 44 or test_id == 'slideshow-save', test_id

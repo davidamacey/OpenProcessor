@@ -37,6 +37,18 @@ export const PRESETS: Record<RenderRequest['preset'], PresetFacts> = {
   square_1080p: { label: 'Square, 1080p', width: 1080, height: 1080 },
 };
 
+/** What a render's status says while the dialog follows it. */
+export const RENDER_STATUS_WORDS: Record<string, string> = {
+  queued: 'Waiting to start',
+  running: 'Making the video',
+  done: 'Ready',
+  failed: 'Not made',
+  stale: 'Unavailable',
+};
+
+/** The statuses after which the render does not change any more. */
+export const RENDER_ACTIVE = ['queued', 'running'] as const;
+
 export function presetFacts(preset: string): PresetFacts | null {
   return (PRESETS as Record<string, PresetFacts>)[preset] ?? null;
 }

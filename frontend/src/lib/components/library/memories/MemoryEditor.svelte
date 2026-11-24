@@ -1,0 +1,151 @@
+<script lang="ts">
+  /**
+   * Edits a memory: its title, the order of its photos and its music. Order and music change a
+   * draft of the timeline that the preview plays at once; Save writes it against the revision on
+   * screen and the page shows the timeline the server answers with. Title edits are their own
+   * save.
+   */
+  import Button from '$components/ui/Button.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import Section from '$components/ui/Section.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type {
+    Memory,
+    MemoryPhoto,
+    MemoryTimeline,
+    MusicTrack,
+    TimelineDocument,
+  } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
+  import { getSuggestedMusic, putTimeline } from '$lib/api_libraryMemories';
+  import MemoryTitleForm from './MemoryTitleForm.svelte';
+  import MusicPicker from './MusicPicker.svelte';
+  import ShotOrder from './ShotOrder.svelte';
+  import { moveShot, withTrack } from './timelineEdits';
+
+  interface Props {
+    memory: Memory;
+    /** The timeline as the server holds it. */
+    served: MemoryTimeline;
+    /** The edit in progress; the preview plays it. */
+    draft: TimelineDocument;
+    /** The library's tracks; null while they are read or when they could not be. */
+    tracks: MusicTrack[] | null;
+    tracksError: unknown;
+    photos: ReadonlyMap<string, MemoryPhoto>;
+    ondraft: (doc: TimelineDocument) => void;
+    onmemory: (memory: Memory) => void;
+    onsaved: (timeline: MemoryTimeline) => void;
+    onretrytracks: () => void;
+  }
+  let {
+    memory,
+    served,
+    draft,
+    tracks,
+    tracksError,
+    photos,
+    ondraft,
+    onmemory,
+    onsaved,
+    onretrytracks,
+  }: Props = $props();
+
+  let suggestedId = $state<string | null>(null);
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+
+  const dirty = $derived(JSON.stringify(draft) !== JSON.stringify(served.timeline));
+
+  $effect(() => {
+    const ctrl = new AbortController();
+    getSuggestedMusic(memory.memory_id, ctrl.signal)
+      .then((s) => (suggestedId = s.track?.track_id ?? null))
+      .catch(() => {
+        if (!ctrl.signal.aborted) suggestedId = null;
+      });
+    return () => ctrl.abort();
+  });
+
+  async function save(): Promise<void> {
+    if (busy || !dirty) return;
+    busy = true;
+    error = null;
+    try {
+      onsaved(
+        await putTimeline(memory.memory_id, {
+          timeline: draft,
+          expected_revision: served.revision,
+        }),
+      );
+    } catch (err) {
+      error = apiErrorText(err);
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="flex flex-col gap-2" data-testid="memory-editor">
+  <Section title="Title">
+    <MemoryTitleForm {memory} onsaved={onmemory} />
+  </Section>
+
+  <Section
+    title="Photo order"
+    description="The photos play in this order. Each keeps its time slot."
+  >
+    <ShotOrder
+      timeline={draft}
+      {photos}
+      onmove={(from, to) => ondraft(moveShot(draft, from, to))}
+    />
+  </Section>
+
+  <Section title="Music">
+    {#if tracksError}
+      <ErrorState
+        title="The music did not load"
+        error={tracksError}
+        onretry={onretrytracks}
+      />
+    {:else if tracks === null}
+      <Skeleton lines={4} />
+    {:else if tracks.length === 0}
+      <p class="text-body text-fg-2" data-testid="music-empty">
+        There is no music in the library yet. Add a track on the Music page.
+      </p>
+    {:else}
+      <MusicPicker
+        {tracks}
+        {suggestedId}
+        value={draft.music?.track_id ?? null}
+        onchange={(id) => ondraft(withTrack(draft, id))}
+      />
+    {/if}
+  </Section>
+
+  {#if error}
+    <p class="text-body text-danger-text" role="alert" data-testid="slideshow-error">
+      {error}
+    </p>
+  {/if}
+  <div class="flex flex-wrap gap-2">
+    <Button
+      class="max-md:min-h-11"
+      variant="primary"
+      loading={busy}
+      disabled={!dirty}
+      title={dirty ? undefined : 'Change the order or the music first'}
+      onclick={() => void save()}
+      data-testid="slideshow-save">Save slideshow</Button
+    >
+    <Button
+      class="max-md:min-h-11"
+      variant="ghost"
+      disabled={!dirty || busy}
+      onclick={() => ondraft(served.timeline)}
+      data-testid="slideshow-discard">Discard changes</Button
+    >
+  </div>
+</div>

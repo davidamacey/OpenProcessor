@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import models from '$contracts/openapi/library_models.json';
 import {
   MOOD_WORDS,
+  RENDER_STATUS_WORDS,
+  RENDER_ACTIVE,
   NO_MOOD,
   PRESETS,
   STATE_TABS,
@@ -39,5 +41,13 @@ describe('the words for the values the contract fixes', () => {
     expect(Object.keys(PRESETS).sort()).toEqual(enumOf('RenderRequest', 'preset').sort());
     expect(presetFacts('portrait_1080p')).toMatchObject({ width: 1080, height: 1920 });
     expect(presetFacts('imax')).toBeNull();
+  });
+
+  it('has a word for every render status, and the active ones are among them', () => {
+    expect(Object.keys(RENDER_STATUS_WORDS).sort()).toEqual(
+      enumOf('Render', 'status').sort(),
+    );
+    for (const active of RENDER_ACTIVE)
+      expect(RENDER_STATUS_WORDS).toHaveProperty(active);
   });
 });
