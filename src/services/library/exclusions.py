@@ -53,7 +53,7 @@ from src.db.queries.library_filter.exclusions import (
 )
 from src.db.queries.totals import rows_in_budget
 from src.db.repos import library_people_reads, settings as settings_repo
-from src.db.repos.exclusion_rules import lock_rules
+from src.db.repos.exclusion_rules import live_decision_photos, lock_rules
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states
 from src.db.repos.records import lock_label_operation_status, save_label_operation
@@ -524,8 +524,11 @@ async def undo_rule_delete(
     session: AsyncSession, project: uuid.UUID, op_id: uuid.UUID, params: Mapping[str, Any]
 ) -> int:
     """Undo an ``exclusion_rule_delete``: the rule again, with its ``rule_id`` and a new revision,
-    and the photos decided under it refolded so their decisions apply again; the operation is marked
-    undone. The photos refolded (a photo erased since is skipped).
+    and the photos of every live forced or released claim naming it refolded so their decisions apply
+    again (read from the claims, not from the list the delete stored: a decision made while the delete
+    ran is in no list); the operation is marked undone. The photos refolded (a photo erased since is
+    skipped). The rule's candidates are not brought back: the sweep that wrote them is not on this
+    branch, so a photo only a candidate covered shows again until a sweep runs.
 
     Raises:
         RequestRejectedError: 409 ``already_undone`` when a request undid it first (the status is read
@@ -535,7 +538,8 @@ async def undo_rule_delete(
     async with project_tx(session, project):
         if await lock_label_operation_status(session, project, op_id) != 'written':
             raise rejection(409, 'already_undone', f'{op_id} was already undone')
-        photos = await lock_photos(session, [int(k) for k in params['photo_keys']])
+        decided = await live_decision_photos(session, project, rule['rule_id'])
+        photos = await lock_photos(session, decided)
         await _check_room(session, project)
         await session.execute(
             text(INSERT_RULE_SQL),

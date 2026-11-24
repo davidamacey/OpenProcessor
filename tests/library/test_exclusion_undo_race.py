@@ -1,4 +1,4 @@
-"""Two undos of one rule delete never both run (audit L9).
+"""The undo of a rule delete: one at a time (audit L9) and from the live claims (audit L5).
 
 The status of the operation is read once outside the undo's transaction, so two requests can both
 see ``written``. ``undo_rule_delete`` therefore reads the status again under a row lock and the
@@ -22,9 +22,10 @@ from src.services.library import exclusions
 
 PROJECT = uuid.UUID(int=7)
 OP = uuid.UUID(int=11)
+RULE_ID = uuid.UUID(int=5)
 PARAMS = {
     'rule': {
-        'rule_id': str(uuid.UUID(int=5)),
+        'rule_id': str(RULE_ID),
         'subject_kind': 'class',
         'subject': {'class_name': 'car'},
         'level': 'hide',
@@ -58,8 +59,13 @@ def _stub(monkeypatch: pytest.MonkeyPatch, status: str | None, calls: list[str])
         return status
 
     async def lock_photos(_s: object, keys: list[int]) -> list[int]:
-        calls.append('photos')
+        calls.append(f'photos {keys}')
         return keys
+
+    async def live(_s: object, project: uuid.UUID, rule_id: str) -> list[int]:
+        assert (project, str(rule_id)) == (PROJECT, str(RULE_ID))
+        calls.append('claims')
+        return [3, 4]
 
     async def room(_s: object, _p: object) -> None:
         calls.append('room')
@@ -69,6 +75,12 @@ def _stub(monkeypatch: pytest.MonkeyPatch, status: str | None, calls: list[str])
 
     monkeypatch.setattr(exclusions, 'project_tx', _tx)
     monkeypatch.setattr(exclusions, 'lock_label_operation_status', lock_status)
+
+    async def store(_s: object, _p: object, _keys: list[int]) -> None:
+        calls.append('fold')
+
+    monkeypatch.setattr(exclusions, 'live_decision_photos', live)
+    monkeypatch.setattr(exclusions, 'store_photo_states', store)
     monkeypatch.setattr(exclusions, 'lock_photos', lock_photos)
     monkeypatch.setattr(exclusions, '_check_room', room)
     monkeypatch.setattr(exclusions, 'save_label_operation', save)
@@ -95,4 +107,23 @@ def test_an_undo_of_a_written_delete_runs_after_it_took_the_status_lock(
     asyncio.run(
         exclusions.undo_rule_delete(_Session(calls), PROJECT, OP, PARAMS)  # type: ignore[arg-type]
     )
-    assert calls == ['status', 'photos', 'room', 'insert', 'save']
+    assert calls == ['status', 'claims', 'photos [3, 4]', 'room', 'insert', 'fold', 'save']
+
+
+def test_an_undo_refolds_the_photos_of_the_live_claims_not_the_list_stored_at_the_delete(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit L5: a decision made while the delete ran is in no stored list; its claim is."""
+    calls: list[str] = []
+    _stub(monkeypatch, 'written', calls)
+    folded: list[list[int]] = []
+
+    async def store(_s: object, _p: object, keys: list[int]) -> None:
+        folded.append(keys)
+
+    monkeypatch.setattr(exclusions, 'store_photo_states', store)
+    stored = {**PARAMS, 'photo_keys': [99], 'n_photos': 1}
+    n = asyncio.run(
+        exclusions.undo_rule_delete(_Session(calls), PROJECT, OP, stored)  # type: ignore[arg-type]
+    )
+    assert (n, folded) == (2, [[3, 4]])

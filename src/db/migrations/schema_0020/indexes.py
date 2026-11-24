@@ -1,7 +1,7 @@
 """The indexes of revision 0020, each with the query that needs it.
 
-Two sit on tables a library already fills and on columns that exist (``membership_state``,
-``photo_signals``) and are built first, concurrently, each in its own autocommit block, so a failed build
+Three sit on tables a library already fills and on columns that exist (``membership_state``,
+``photo_signals``, ``claims``) and are built first, concurrently, each in its own autocommit block, so a failed build
 leaves nothing but a valid index and the revision can be run again (``src/db/migrations/concurrent.py``).
 The rest are on new tables, or on a column this revision adds (``box_texts.vote_id``), and are built in the
 revision's transaction. A foreign key that
@@ -23,6 +23,11 @@ CONCURRENT_INDEXES: tuple[str, ...] = (
     (
         'CREATE INDEX CONCURRENTLY ix_photo_signals_blur ON photo_signals (project_id, sharpness) '
         'WHERE sharpness IS NOT NULL'
+    ),
+    # L-B1: the photos of the live decisions that name one rule (the undo of a rule delete)
+    (
+        "CREATE INDEX CONCURRENTLY ix_claims_exclusion_rule ON claims ((payload ->> 'rule_id')) "
+        "WHERE kind IN ('exclusion_forced', 'exclusion_released')"
     ),
 )
 

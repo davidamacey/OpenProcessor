@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 
 from src.config.advisory_locks import LIBRARY_EXCLUSION_RULES
+from src.db.queries.library_filter.exclusions import LIVE_DECISION_PHOTOS_SQL
 
 
 if TYPE_CHECKING:
@@ -38,9 +39,19 @@ async def lock_rules(session: AsyncSession, project: uuid.UUID) -> None:
     await session.execute(_LOCK, {'project': project})
 
 
+async def live_decision_photos(
+    session: AsyncSession, project: uuid.UUID, rule_id: uuid.UUID | str
+) -> list[int]:
+    """The photos a live forced or released claim names the rule on, in key order."""
+    found = await session.execute(
+        text(LIVE_DECISION_PHOTOS_SQL), {'project': project, 'rule_id': str(rule_id)}
+    )
+    return [int(k) for k in found.scalars()]
+
+
 async def place_rule_enabled(session: AsyncSession, project: uuid.UUID) -> bool:
     """Whether an enabled exclusion rule of the library names a place."""
     return bool((await session.execute(_PLACE_RULE_ENABLED, {'project': project})).scalar_one())
 
 
-__all__ = ['lock_rules', 'place_rule_enabled']
+__all__ = ['live_decision_photos', 'lock_rules', 'place_rule_enabled']
