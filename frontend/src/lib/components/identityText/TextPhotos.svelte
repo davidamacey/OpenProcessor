@@ -4,7 +4,7 @@
    * reading that was searched for. Each tile opens the item in the Workspace. The list, its total
    * and its empty sentence are the server's.
    */
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { resolve } from '$app/paths';
   import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
@@ -12,6 +12,7 @@
   import Skeleton from '$components/ui/Skeleton.svelte';
   import { getThumbUrl } from '$lib/api_cropRead';
   import { listPhotosOfText, type TextPhotoQuery } from '$lib/api_identityText';
+  import { identityTextWords as words } from '$lib/identityText/wordsStore.svelte';
   import { pluralTotal } from '$lib/format/count';
   import { createPager } from '$lib/pager.svelte';
   import { projectHref } from '$lib/projectPaths';
@@ -33,6 +34,7 @@
   $effect(() => {
     untrack(() => void pager.loadFirst());
   });
+  onMount(() => void words.ensure());
 
   const hrefOf = (c: Crop): string =>
     projectHref(`/workspace?view=gallery&focus=${encodeURIComponent(`item:${c.id}`)}`);
@@ -57,7 +59,7 @@
   <EmptyState
     icon="search"
     title="No photos found"
-    description={emptyMessage ?? 'No photo has this text.'}
+    description={emptyMessage ?? words.noPhotosSentence}
   />
 {:else}
   <p class="mb-3 text-meta text-fg-2 tabular-nums" data-testid="photos-total">

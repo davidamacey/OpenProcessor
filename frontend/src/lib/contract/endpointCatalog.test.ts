@@ -607,7 +607,6 @@ const FRONT_ROUTES = new Set<string>(
 const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /identity_text/policy',
   'PUT /identity_text/policy',
-  'GET /identity_text/groups',
   'GET /library/exclusions',
   'POST /library/exclusions',
   'GET /library/exclusions/*',
