@@ -71,14 +71,18 @@ async def load_rule_keys(
     session: AsyncSession, project: uuid.UUID, rule_ids: Iterable[uuid.UUID]
 ) -> dict[uuid.UUID, int]:
     """``rule_key`` of each rule that exists, by wire id: one set read through
-    ``uq_exclusion_rules_rule_id`` (project, ``rule_id``). A rule that is gone is absent."""
+    ``uq_exclusion_rules_rule_id`` (project, ``rule_id``). A rule that is gone is absent.
+
+    The rows are held ``FOR KEY SHARE`` (the lock a foreign-key check takes) until the transaction
+    ends: a rule delete waits for the decision rows this transaction writes, and a delete that came
+    first leaves the rule absent here, so a decision never names a rule being deleted."""
     wanted = sorted(set(rule_ids))
     if not wanted:
         return {}
     rows = await session.execute(
-        select(ExclusionRule.rule_id, ExclusionRule.rule_key).where(
-            ExclusionRule.project_id == project, any_of(ExclusionRule.rule_id, wanted)
-        )
+        select(ExclusionRule.rule_id, ExclusionRule.rule_key)
+        .where(ExclusionRule.project_id == project, any_of(ExclusionRule.rule_id, wanted))
+        .with_for_update(read=True, key_share=True)
     )
     return {r.rule_id: r.rule_key for r in rows}
 
