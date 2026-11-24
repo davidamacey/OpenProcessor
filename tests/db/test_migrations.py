@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019j_geo_country_shapes'
+HEAD = '0019k_ingest_transient_attempts'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -316,6 +316,31 @@ def test_0019j_creates_the_country_shapes_and_its_downgrade_drops_them(pg) -> No
     assert sql(pg, column) == []
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert [row[0] for row in sql(pg, probe)] == [True]
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0019k_adds_the_transient_counter_and_its_downgrade_drops_it(pg) -> None:
+    """The counter is a NOT NULL integer that starts at 0 for a row that already exists; one
+    revision down the column is gone, and the next upgrade brings it back."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    probe = (
+        'SELECT data_type, is_nullable, column_default FROM information_schema.columns '
+        "WHERE table_name = 'ingest_source_files' AND column_name = 'transient_attempts'"
+    )
+    assert sql(pg, probe) == [('integer', 'NO', '0')]
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0019j_geo_country_shapes')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, probe) == []
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(pg, probe) == [('integer', 'NO', '0')]
     assert migrate.current(pg.settings) == HEAD
 
 

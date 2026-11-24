@@ -54,6 +54,10 @@ class MemoryLedger:
         self.pauses: dict[str, list[float]] = {}
         self.attempts_used: dict[str, int] = {}
         self.dead: set[str] = set()
+        # transient failures a file may have (the SQL's ``MAX_TRANSIENT_ATTEMPTS``, tested on
+        # PostgreSQL); a file that reaches it is failed for good and settle names it
+        self.transient_cap = 20
+        self.transient: dict[str, int] = {}
 
     async def remaining(self) -> int:
         return sum(1 for s in self.rows.values() if s in {'pending', 'claimed', 'failed'})
@@ -69,7 +73,8 @@ class MemoryLedger:
             self.due.pop(key, None)
         return [ClaimedPath(k, k) for k in picked]
 
-    async def settle(self, done: Any, failed: Any, retry_after_s: float | None = None) -> None:
+    async def settle(self, done: Any, failed: Any, retry_after_s: float | None = None) -> list[str]:
+        gave_up: list[str] = []
         for key, image in done:
             self.rows[key] = 'done'
             self.images[key] = image
@@ -82,8 +87,14 @@ class MemoryLedger:
             elif row.retry_in_s is None:
                 self.attempts_used[key] = self.attempts_used.get(key, 0) + 1
             else:
-                self.due[key] = self.now + row.retry_in_s
+                self.transient[key] = self.transient.get(key, 0) + 1
                 self.pauses.setdefault(key, []).append(row.retry_in_s)
+                if self.transient[key] >= self.transient_cap:
+                    self.dead.add(key)
+                    gave_up.append(key)
+                else:
+                    self.due[key] = self.now + row.retry_in_s
+        return gave_up
 
     async def waiting(self) -> RetryWait | None:
         if not self.due:
@@ -135,11 +146,13 @@ class FakeSender:
         fail_all: bool = False,
         busy_after: float | None = None,
         transient_once: dict[str, str] | None = None,
+        transient_always: dict[str, str] | None = None,
         busy_first_calls: int = 0,
     ) -> None:
         self.busy_after = busy_after
         self.busy_first_calls = busy_first_calls
         self.transient_once = dict(transient_once or {})
+        self.transient_always = dict(transient_always or {})
         self.calls: list[list[str]] = []
         self.in_flight = 0
         self.max_in_flight = 0
@@ -190,6 +203,16 @@ class FakeSender:
                             'image_path': path,
                             'error': 'engine restarting',
                             'error_kind': self.transient_once.pop(name),
+                        }
+                    )
+                    continue
+                if name in self.transient_always:
+                    results.append(
+                        {
+                            'status': 'failed',
+                            'image_path': path,
+                            'error': 'engine says no',
+                            'error_kind': self.transient_always[name],
                         }
                     )
                     continue
@@ -535,6 +558,29 @@ def test_files_waiting_after_a_transient_failure_are_counted_while_the_run_still
     assert during
     assert all((s['failed'], s['waiting']) == (0, 1) for s in during)
     assert reporter.snapshots[-1]['waiting'] == 0
+
+
+def test_a_file_that_keeps_failing_transiently_ends_failed_and_is_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = MemoryLedger(_paths(4))
+    ledger.transient_cap = 3
+    steps = _waits(monkeypatch, ledger)
+    sender = FakeSender(transient_always={'002.jpg': 'engine_unavailable'})
+    run, reporter = _run(ledger, sender)
+    result = asyncio.run(run.run())
+
+    bad = _paths(4)[2]
+    assert ledger.count('done') == 3
+    assert ledger.transient[bad] == 3  # it was sent three times, then given up
+    assert ledger.attempts_used == {}  # a transient failure still uses no attempt
+    assert ledger.rows[bad] == 'failed'
+    assert bad in ledger.dead
+    assert ledger.errors[bad] == ('engine says no', 'engine_unavailable')  # its last transient kind
+    # the run's counters agree with the failure list: one failed, none waiting, none lost
+    assert (result['failed'], result['waiting'], result['processed']) == (1, 0, 4)
+    assert reporter.snapshots[-1]['failed'] == 1
+    assert sum(steps) == pytest.approx(2 * 30.0)  # waited between the three sends, not after
 
 
 def test_a_resumed_run_that_finds_only_waiting_files_waits_and_stores_them(

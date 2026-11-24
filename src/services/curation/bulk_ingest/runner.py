@@ -119,10 +119,12 @@ class FileLedger(Protocol):
         done: Sequence[tuple[str, str | None]],
         failed: Sequence[tuple[str, str, str]],
         retry_after_s: float | None = None,
-    ) -> None:
+    ) -> Sequence[str]:
         """``(file_key, image_id)`` rows done; ``(file_key, error, error_kind)`` rows failed.
         A transient kind keeps the file's attempts and makes it wait (at least ``retry_after_s``
-        when the API said so); any other kind counts an attempt."""
+        when the API said so) until it has failed that way too often; any other kind counts an
+        attempt. Returns the keys of the files that gave up on that count: they are failed for
+        good and wait no more."""
         ...
 
     async def waiting(self) -> RetryWait | None:
@@ -325,9 +327,10 @@ class BulkIngestRun:
         retry_after_s: float | None = None,
     ) -> None:
         self._note_failed([c.file_key for c in batch], error_kind)
-        await self.ledger.settle(
+        gave_up = await self.ledger.settle(
             [], [(c.file_key, error[:300], error_kind) for c in batch], retry_after_s
         )
+        self._failed_keys.update(gave_up)
 
     def _note_failed(self, keys: Sequence[str], error_kind: str) -> None:
         """A transient failure is a wait (reported as ``waiting``), not a failure of the run."""
@@ -375,10 +378,11 @@ class BulkIngestRun:
             for rows in by_path.values()
             for c in rows
         )
-        await self.ledger.settle(done, failed)
+        gave_up = await self.ledger.settle(done, failed)
         self._failed_keys.difference_update(key for key, _ in done)
         for key, _, kind in failed:
             self._note_failed([key], kind)
+        self._failed_keys.update(gave_up)  # waiting no more: failed for good
         summary = body.get('summary', {})
         self.totals['ingested'] += ingested
         self.totals['duplicates'] += duplicates

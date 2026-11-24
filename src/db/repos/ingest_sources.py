@@ -6,7 +6,8 @@ until a run claims it, ``claimed`` while a run holds it, then ``done`` or ``fail
 row is retried until it has been tried ``MAX_ATTEMPTS`` times; a row that gave up (or failed for
 a reason a retry cannot fix) is *dead* and waits for ``retry_dead``. A *transient* failure (the
 engine or database was busy: nothing is wrong with the file) uses no attempt; the row waits until
-its ``retry_at`` and the claim skips it until then.
+its ``retry_at`` and the claim skips it until then; a file that fails transiently
+``MAX_TRANSIENT_ATTEMPTS`` times is dead like any other, with its last transient error.
 
 Every function takes the caller's sync ``Session`` inside the caller's scoped transaction and
 never commits; an async caller wraps one in ``AsyncSession.run_sync``.
@@ -40,6 +41,12 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 MAX_ATTEMPTS = 3
+# Transient failures one file may have before it is failed for good. Each one is a pause of 10 to
+# 60 s (``source_queue.RETRY_PAUSE_S``) after a batch that was itself retried by the sender, so
+# 20 is a stalled engine or database for 10 to 20 minutes on top of that: well past a restart
+# (an engine is ready again in about 30 s, ``source_queue.RETRY_PAUSE_S``), short enough that a
+# photo that fails the same way every time ends the run.
+MAX_TRANSIENT_ATTEMPTS = 20
 PENDING = 'pending'
 CLAIMED = 'claimed'
 DONE = 'done'
@@ -316,20 +323,29 @@ _MARK_DONE = text(
     WHERE f.source_id = :source AND f.file_key = v.file_key
     """
 )
+# A transient failure (``retry_in`` set) adds one to ``transient_attempts`` and the row waits; the
+# one that reaches ``:max_transient`` uses up ``attempts`` like a terminal failure, so the row is
+# dead (``attempts >= :max``), keeps its last transient error and is not claimed again. The
+# RETURNING clause reads the new row: ``exhausted`` is true exactly for those rows.
 _MARK_FAILED = text(
     """
     UPDATE ingest_source_files f
     SET status = 'failed', job_id = :job, error = v.error, updated_at = now(),
+        transient_attempts = f.transient_attempts + CASE WHEN v.retry_in IS NULL THEN 0 ELSE 1 END,
         attempts = CASE WHEN v.terminal THEN :max
-                        WHEN v.retry_in IS NOT NULL THEN f.attempts
-                        ELSE f.attempts + 1 END,
-        retry_at = CASE WHEN v.retry_in IS NULL THEN NULL
+                        WHEN v.retry_in IS NULL THEN f.attempts + 1
+                        WHEN f.transient_attempts + 1 >= :max_transient THEN :max
+                        ELSE f.attempts END,
+        retry_at = CASE WHEN v.retry_in IS NULL OR f.transient_attempts + 1 >= :max_transient
+                        THEN NULL
                         ELSE now() + make_interval(secs => v.retry_in) END
     FROM (SELECT unnest(CAST(:keys AS text[])) AS file_key,
                  unnest(CAST(:errors AS text[])) AS error,
                  unnest(CAST(:terminals AS boolean[])) AS terminal,
                  unnest(CAST(:retry_in AS double precision[])) AS retry_in) v
     WHERE f.source_id = :source AND f.file_key = v.file_key AND f.status <> 'done'
+    RETURNING f.file_key, (v.retry_in IS NOT NULL AND f.transient_attempts >= :max_transient)
+        AS exhausted
     """
 )
 
@@ -368,23 +384,29 @@ def split_error(stored: str) -> tuple[str, str]:
 
 def mark_failed(
     session: Session, source_id: uuid.UUID, job_id: uuid.UUID, rows: Sequence[Failure]
-) -> None:
+) -> list[str]:
     """Record failed files. A terminal failure (one a retry cannot fix) uses up the attempts so the
     row is dead at once; a transient one keeps them and sets ``retry_at`` from the database
-    clock; any other counts one attempt and is claimable again at once."""
-    if rows:
-        session.execute(
-            _MARK_FAILED,
-            {
-                'source': source_id,
-                'job': job_id,
-                'max': MAX_ATTEMPTS,
-                'keys': [r.file_key for r in rows],
-                'errors': [r.error for r in rows],
-                'terminals': [r.terminal for r in rows],
-                'retry_in': [r.retry_in_s for r in rows],
-            },
-        )
+    clock, until it has failed transiently ``MAX_TRANSIENT_ATTEMPTS`` times (then the row is dead
+    as well); any other counts one attempt and is claimable again at once.
+
+    Returns the keys that gave up for the last of those reasons: they will not be claimed again."""
+    if not rows:
+        return []
+    answer = session.execute(
+        _MARK_FAILED,
+        {
+            'source': source_id,
+            'job': job_id,
+            'max': MAX_ATTEMPTS,
+            'max_transient': MAX_TRANSIENT_ATTEMPTS,
+            'keys': [r.file_key for r in rows],
+            'errors': [r.error for r in rows],
+            'terminals': [r.terminal for r in rows],
+            'retry_in': [r.retry_in_s for r in rows],
+        },
+    )
+    return [r.file_key for r in answer if r.exhausted]
 
 
 def retry_dead(session: Session, source_id: uuid.UUID) -> int:
@@ -397,7 +419,13 @@ def retry_dead(session: Session, source_id: uuid.UUID) -> int:
                 IngestSourceFile.status == FAILED,
                 IngestSourceFile.attempts >= MAX_ATTEMPTS,
             )
-            .values(status=PENDING, attempts=0, retry_at=None, updated_at=func.now())
+            .values(
+                status=PENDING,
+                attempts=0,
+                transient_attempts=0,
+                retry_at=None,
+                updated_at=func.now(),
+            )
         ).rowcount  # type: ignore[attr-defined]
     )
 
@@ -411,7 +439,14 @@ def requeue_all(session: Session, source_id: uuid.UUID) -> int:
                 IngestSourceFile.source_id == source_id,
                 IngestSourceFile.status.in_((DONE, FAILED)),
             )
-            .values(status=PENDING, attempts=0, error=None, retry_at=None, updated_at=func.now())
+            .values(
+                status=PENDING,
+                attempts=0,
+                transient_attempts=0,
+                error=None,
+                retry_at=None,
+                updated_at=func.now(),
+            )
         ).rowcount  # type: ignore[attr-defined]
     )
 

@@ -198,7 +198,82 @@ def test_a_transient_failure_keeps_the_attempts_and_waits_for_retry_at(pg, sourc
         assert repo.waiting(session, source_id) is None
 
 
+def _transient(session, source_id, key) -> int:
+    return session.execute(
+        text(
+            'SELECT transient_attempts FROM ingest_source_files '
+            'WHERE source_id = :s AND file_key = :k'
+        ),
+        {'s': source_id, 'k': key},
+    ).scalar_one()
+
+
+def test_a_file_that_fails_transiently_too_often_is_dead_with_its_last_error(pg, source) -> None:
+    project, source_id, job = source
+    enqueue(pg, project, source_id, ['flaky', 'fine'])
+    cap = repo.MAX_TRANSIENT_ATTEMPTS
+    with project_session(pg.engine('app'), project) as session:
+        for n in range(1, cap):
+            assert 'flaky' in {c.file_key for c in repo.claim(session, source_id, job, 10)}
+            gave_up = repo.mark_failed(
+                session, source_id, job, [repo.Failure('flaky', f'busy {n}', retry_in_s=0.0)]
+            )
+            assert gave_up == []
+            assert _attempts(session, source_id, 'flaky')[0] == 0
+            assert _transient(session, source_id, 'flaky') == n
+        # the last allowed failure: dead now, not waiting, the attempts of a dead row
+        assert 'flaky' in {c.file_key for c in repo.claim(session, source_id, job, 10)}
+        gave_up = repo.mark_failed(
+            session,
+            source_id,
+            job,
+            [repo.Failure('flaky', '[engine_unavailable] last', retry_in_s=30.0)],
+        )
+        assert gave_up == ['flaky']
+        assert _attempts(session, source_id, 'flaky') == (repo.MAX_ATTEMPTS, None)
+        assert _transient(session, source_id, 'flaky') == cap
+        assert [c.file_key for c in repo.claim(session, source_id, job, 10)] == ['fine']
+        assert repo.waiting(session, source_id) is None
+        counts = repo.counts(session, source_id)
+        assert (counts['failed'], counts['dead']) == (0, 1)
+        [row] = repo.errors(session, source_id)
+        assert (row['key'], row['state'], row['error']) == (
+            'flaky',
+            'dead',
+            '[engine_unavailable] last',
+        )
+        # the run's failure list holds it, as the counters do
+        assert repo.failures(session, source_id, job, offset=0, limit=10)[1] == 1
+        # a retry of dead rows starts it again with a clean count
+        assert repo.retry_dead(session, source_id) == 1
+        assert _transient(session, source_id, 'flaky') == 0
+        assert _attempts(session, source_id, 'flaky')[0] == 0
+
+
+def test_a_transient_failure_of_another_file_or_a_plain_failure_does_not_move_the_cap(
+    pg, source
+) -> None:
+    project, source_id, job = source
+    enqueue(pg, project, source_id, ['a', 'b', 'c'])
+    with project_session(pg.engine('app'), project) as session:
+        repo.claim(session, source_id, job, 10)
+        gave_up = repo.mark_failed(
+            session,
+            source_id,
+            job,
+            [
+                repo.Failure('a', 'busy', retry_in_s=10.0),
+                repo.Failure('b', 'bad'),
+                repo.Failure('c', 'gone', terminal=True),
+            ],
+        )
+        assert gave_up == []
+        assert [_transient(session, source_id, k) for k in 'abc'] == [1, 0, 0]
+        assert repo.mark_failed(session, source_id, job, []) == []
+
+
 def test_transient_failures_never_make_a_row_dead_and_a_terminal_one_still_does(pg, source) -> None:
+    """Below ``MAX_TRANSIENT_ATTEMPTS``: past it a row is dead (the test above)."""
     project, source_id, job = source
     enqueue(pg, project, source_id, ['flaky', 'gone'])
     with project_session(pg.engine('app'), project) as session:

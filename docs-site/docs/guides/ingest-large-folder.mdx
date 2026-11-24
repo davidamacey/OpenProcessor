@@ -197,7 +197,9 @@ curl -s "$B/<run_id>/failures?offset=0&limit=100"
   `database_busy`), the photo is stored incomplete and awaiting its repair (`incomplete_write`), or
   a whole batch got a 503, or no connection to the API, until the sender's retries ran out
   (`busy`). Such a file waits 10 to 300 seconds (the kind decides, and a `Retry-After` from the API
-  can lengthen it) and is sent again; the attempt count does not move. While files wait the run
+  can lengthen it) and is sent again; the attempt count does not move, but a file that fails this
+  way 20 times (about 10 to 20 minutes of a stalled engine) is `dead` with its last error and
+  counts in `progress.failed` and in the failure list. While files wait the run
   stays `running`: `progress.waiting` counts them and `stage_s.retry_wait` counts the seconds.
   The run ends when none waits, so a restart of the engine or the API during a run stores every
   file. If it gives up on 5 batches in a row, the files stay `failed` (never `dead`) and a resume
