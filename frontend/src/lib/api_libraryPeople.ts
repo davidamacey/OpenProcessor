@@ -26,9 +26,9 @@ export const PEOPLE_PAGE_LIMIT = 60;
 /** One page of faces is at most this many. */
 export const FACES_PAGE_LIMIT = 60;
 
-/** The JSON body of a write. */
-function json(body: unknown): Pick<RequestInit, 'headers' | 'body'> {
-  return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+/** The JSON body of a write (`apiFetch` sets the content type). */
+function json(body: unknown): Pick<RequestInit, 'body'> {
+  return { body: JSON.stringify(body) };
 }
 
 /** `GET {L}/people`: one page of the people list, in the served order. */

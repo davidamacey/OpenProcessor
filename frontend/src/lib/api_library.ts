@@ -61,7 +61,6 @@ export function getTimelinePhotos(
 export function postAnnotations(body: AnnotationsRequest): Promise<LibraryOpResponse> {
   return apiFetch<LibraryOpResponse>(`${scoped()}/library/photos/annotations`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 }
@@ -70,7 +69,6 @@ export function postAnnotations(body: AnnotationsRequest): Promise<LibraryOpResp
 export function postTrash(body: TrashRequest): Promise<LibraryOpResponse> {
   return apiFetch<LibraryOpResponse>(`${scoped()}/library/photos/trash`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 }

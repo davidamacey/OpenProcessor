@@ -18,7 +18,6 @@ export function getMetadataReport(signal?: AbortSignal): Promise<MetadataReport>
 export function postSidecarExport(body: SidecarExportRequest): Promise<JobRefWire> {
   return apiFetch<JobRefWire>(`${scoped()}/library/sidecars/export`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
   });
 }

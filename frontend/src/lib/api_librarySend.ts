@@ -15,11 +15,7 @@ export function postSendToProject(
 ): Promise<SendToProjectResponse> {
   return apiFetch<SendToProjectResponse>(
     `${scoped()}/library/send_to_project`,
-    {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    },
+    { method: 'POST', body: JSON.stringify(body) },
     signal,
   );
 }

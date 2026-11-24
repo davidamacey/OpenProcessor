@@ -15,8 +15,6 @@ import type {
   VideoTrack,
 } from '$contracts/ts/libraryWire';
 
-const JSON_HEADERS = { 'content-type': 'application/json' };
-
 const id = encodeURIComponent;
 
 /** One page of the videos along a track is at most this many (`TrackVideosQuery.limit`). */
@@ -76,7 +74,7 @@ export function postPlayback(
 ): Promise<PlaybackPlan> {
   return apiFetch<PlaybackPlan>(
     `${scoped()}/library/videos/${id(videoId)}/playback`,
-    { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
+    { method: 'POST', body: JSON.stringify(body) },
     signal,
   );
 }
@@ -101,7 +99,6 @@ export function moveTracks(ids: string[], trash: boolean): Promise<MediaTrashRes
 function postMove(url: string, ids: string[]): Promise<MediaTrashResponse> {
   return apiFetch<MediaTrashResponse>(url, {
     method: 'POST',
-    headers: JSON_HEADERS,
     body: JSON.stringify({ ids, dry_run: false }),
   });
 }

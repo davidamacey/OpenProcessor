@@ -61,6 +61,7 @@ describe('video routes', () => {
     expect(url.pathname).toBe('/curation/projects/holiday/library/videos/v1/playback');
     expect(init.method).toBe('POST');
     expect(init.body).toBe(JSON.stringify({ mode: 'remux' }));
+    expect(new Headers(init.headers).get('content-type')).toBe('application/json');
   });
 });
 
