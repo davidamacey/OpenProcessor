@@ -31,6 +31,12 @@ use time::iso_utc;
 
 use crate::exiftool::{ExifToolError, ExifToolPool};
 
+/// The version of this reader's output, sent with every answer. The API stores it with the video
+/// (`library_videos.tracks_reader`) and reads a file again whose stored version is not the one it
+/// expects, so change it with any change that alters which points or stream facts a file gives
+/// (`tracks@2`: fixes with no satellite lock are dropped), and change
+/// `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+pub const READER_VERSION: &str = "tracks@2";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
 /// More segments than this is a refusal, not a long answer.
@@ -144,6 +150,7 @@ fn point_document(point: &Point) -> Value {
 #[must_use]
 pub fn tracks_document(tracks: &FileTracks) -> Value {
     json!({
+        "reader": READER_VERSION,
         "has_track": tracks.has_track,
         "device": tracks.device,
         "content_identifier": tracks.content_identifier,
@@ -201,6 +208,7 @@ mod tests {
         assert_eq!(p["t_utc"], "2023-10-10T12:00:00.000Z");
         assert_eq!(p["t_media_s"], 1_696_939_200.0);
         assert!(p["speed_mps"].is_null());
+        assert_eq!(doc["reader"], READER_VERSION);
         assert_eq!(doc["device"], "GoPro HERO10");
         assert!(doc["content_identifier"].is_null());
         assert!(doc["streams"]["audio"].is_null());

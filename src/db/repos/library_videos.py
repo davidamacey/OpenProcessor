@@ -33,6 +33,8 @@ class KnownVideo:
     video_key: int
     size_bytes: int
     scanned_at: dt.datetime
+    tracks_reader: str | None
+    """The ``tracks`` reader that stored its track; ``None`` for a video stored before readers had a version."""
 
 
 @dataclass(frozen=True)
@@ -57,12 +59,13 @@ class NewVideo:
     transfer: str | None
     frame_rate: float | None
     rotation_deg: int | None
+    tracks_reader: str
 
 
 _REPLACED = (
     'path', 'size_bytes', 'duration_s', 'codec', 'width', 'height', 'capture', 'has_track',
     'start_utc', 'end_utc', 'container', 'codec_string', 'audio_codec', 'bit_depth', 'transfer',
-    'frame_rate', 'rotation_deg',
+    'frame_rate', 'rotation_deg', 'tracks_reader',
 )  # fmt: skip
 
 
@@ -78,15 +81,19 @@ async def known_videos(
             LibraryVideo.video_key,
             LibraryVideo.size_bytes,
             LibraryVideo.scanned_at,
+            LibraryVideo.tracks_reader,
         ).where(
             LibraryVideo.project_id == project_id, any_of(LibraryVideo.content_key, content_keys)
         )
     )
-    return {r.content_key: KnownVideo(r.video_key, r.size_bytes, r.scanned_at) for r in rows}
+    return {
+        r.content_key: KnownVideo(r.video_key, r.size_bytes, r.scanned_at, r.tracks_reader)
+        for r in rows
+    }
 
 
 VIDEO_CHUNK = 500
-"""Videos per statement: 18 columns each stay far below the 65,535-parameter limit."""
+"""Videos per statement: 19 columns each stay far below the 65,535-parameter limit."""
 
 
 async def upsert_videos(

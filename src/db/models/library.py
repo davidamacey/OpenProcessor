@@ -145,6 +145,9 @@ class LibraryVideo(Base):
     frame_rate: Mapped[float | None] = mapped_column(REAL)
     rotation_deg: Mapped[int | None] = mapped_column(SmallInteger)
     trashed_at: Mapped[dt.datetime | None]
+    # The tracks reader (``TRACKS_READER_VERSION``) that stored the embedded track; the scan reads a
+    # file again when it is not the current one. NULL: stored before the versions (0019l).
+    tracks_reader: Mapped[str | None]
 
 
 Index('ix_library_videos_recent', LibraryVideo.project_id, LibraryVideo.video_key.desc())
