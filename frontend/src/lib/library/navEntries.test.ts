@@ -30,6 +30,12 @@ describe('the library sidebar entries', () => {
     }
   });
 
+  it('has the curate group between people and utilities', () => {
+    const ids: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
+    expect(ids.indexOf('curate')).toBe(ids.indexOf('people') + 1);
+    expect(ids.indexOf('curate')).toBe(ids.indexOf('utilities') - 1);
+  });
+
   it('marks the entry whose path is the longest prefix of the page', () => {
     expect(entryOf('/library')?.id).toBe('photos');
     expect(entryOf('/library/albums')?.id).toBe('albums');

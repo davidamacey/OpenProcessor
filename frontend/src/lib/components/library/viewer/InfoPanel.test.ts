@@ -2,7 +2,7 @@
  * The info panel's mount points (`files`, `actions`, `info.panel`): empty they draw nothing;
  * with a filler each draws it, with the photo, inside the panel.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('$lib/api_libraryMetadata', () => ({
   getMediaMetadata: vi.fn().mockResolvedValue({
@@ -56,10 +56,22 @@ const photo = {
   faces: [],
 };
 
+const SLOT_NAMES = ['files', 'actions', 'info.panel'] as const;
+const real: { [N in (typeof SLOT_NAMES)[number]]?: (typeof SLOTS)[N] } = {};
+
+// The real fillers (`files` holds `MemberFiles`) are kept aside so a test starts from an empty
+// slot and puts them back after.
+beforeEach(() => {
+  for (const name of SLOT_NAMES) {
+    real[name] = [...SLOTS[name]];
+    SLOTS[name].length = 0;
+  }
+});
+
 afterEach(() => {
-  SLOTS.files.length = 0;
-  SLOTS.actions.length = 0;
-  SLOTS['info.panel'].length = 0;
+  for (const name of SLOT_NAMES) {
+    SLOTS[name].splice(0, SLOTS[name].length, ...(real[name] ?? []));
+  }
 });
 
 describe('the info panel mount points', () => {

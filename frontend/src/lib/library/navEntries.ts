@@ -12,6 +12,7 @@ export const LIBRARY_NAV_GROUPS = [
   { id: 'library', heading: 'Library' },
   { id: 'collections', heading: 'Collections' },
   { id: 'people', heading: 'People' },
+  { id: 'curate', heading: 'Curate' },
   { id: 'utilities', heading: 'Utilities' },
 ] as const;
 export type LibraryNavGroupId = (typeof LIBRARY_NAV_GROUPS)[number]['id'];
