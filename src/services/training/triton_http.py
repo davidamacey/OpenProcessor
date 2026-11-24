@@ -84,13 +84,17 @@ class TritonHttpControl:
                 return False
         return True
 
-    async def _trigger_load(self, triton_name: str) -> bool:
+    async def _trigger_load(self, triton_name: str, *, clear_marker: bool = True) -> bool:
         """POST ``/v2/repository/models/<name>/load`` to Triton.
 
         Returns True on 200, False on non-fatal errors (so the API
         caller can surface the on-disk paths even if Triton's polling
         isn't enabled — a follow-up manual ``model load`` will pick up
         the files we just wrote).
+
+        A successful load clears the model's unload marker, a write to the model repo. The
+        periodic reload runs where the repo is mounted read-only and only loads models that have
+        no marker, so it passes ``clear_marker=False`` and writes nothing.
         """
         try:
             async with httpx.AsyncClient(timeout=self.http_timeout) as client:
@@ -103,9 +107,10 @@ class TritonHttpControl:
             )
             return False
         if resp.status_code == 200:
-            await asyncio.to_thread(
-                set_explicitly_unloaded, self.triton_models_dir / triton_name, False
-            )
+            if clear_marker:
+                await asyncio.to_thread(
+                    set_explicitly_unloaded, self.triton_models_dir / triton_name, False
+                )
             return True
         logger.error(
             'train_promote_triton_load_failed',
