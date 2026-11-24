@@ -55,6 +55,15 @@ def test_reference_fields_signs_and_utc() -> None:
     assert ref['taken_utc'] == '2024-05-01T08:20:30'
 
 
+def test_the_reference_altitude_is_the_signed_one_exiftool_composes_from_the_reference() -> None:
+    # Composite:GPSAltitude is signed by GPSAltitudeRef; with no reference tag ExifTool composes
+    # none (the raw 409 of such a file has no known side of sea level), and the product serves none.
+    below = {'GPS:GPSAltitude': 3.0, 'GPS:GPSAltitudeRef': 1, 'Composite:GPSAltitude': -3.0}
+    assert par.reference_fields(below)['altitude_m'] == -3.0
+    assert par.reference_fields({'GPS:GPSAltitude': 409}) == {}
+    assert par.reference_fields({'Composite:GPSAltitude': 21.5})['altitude_m'] == 21.5
+
+
 def test_fields_mode_parity_and_mismatch() -> None:
     from pathlib import Path
 

@@ -197,10 +197,9 @@ def reference_fields(row: dict[str, Any]) -> dict[str, Any]:
     if isinstance(lat, int | float) and isinstance(lon, int | float):
         ref['lat'] = -abs(lat) if _first(row, 'GPS:GPSLatitudeRef') == 'S' else abs(lat)
         ref['lon'] = -abs(lon) if _first(row, 'GPS:GPSLongitudeRef') == 'W' else abs(lon)
-    alt = _first(row, 'GPS:GPSAltitude')
+    alt = _first(row, 'Composite:GPSAltitude')
     if isinstance(alt, int | float):
-        below = str(_first(row, 'GPS:GPSAltitudeRef')) == '1'
-        ref['altitude_m'] = -abs(alt) if below else abs(alt)
+        ref['altitude_m'] = alt
     return ref
 
 
