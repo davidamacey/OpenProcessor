@@ -435,6 +435,10 @@ def make_box(box_id: str = 'b1', **over: Any) -> dict[str, Any]:
         'text_disagreement': None,
         'text_choice': None,
         'text_vlm_invalid': None,
+        'text_tier': None,
+        'text_frames': None,
+        'text_frames_agree': None,
+        'text_vote_id': None,
         'cluster_partition_id': None,
         'cluster_uid': None,
         'cluster_state': None,
@@ -467,3 +471,65 @@ def labeled_stats(**counts: int) -> dict[str, Any]:
             for k, label in keys
         ],
     }
+
+
+# ---------------------------------------------------------------- text on an object (lane PT-F)
+
+_LIBRARY_SCHEMAS: dict[str, Any] = json.loads(
+    (
+        Path(__file__).resolve().parents[3] / 'contracts' / 'openapi' / 'library_models.json'
+    ).read_text()
+)['components']['schemas']
+
+
+def library_model(name: str, **over: Any) -> dict[str, Any]:
+    """The first example of a library wire model with ``over`` applied; an unknown key raises."""
+    schema = _LIBRARY_SCHEMAS[name]
+    unknown = set(over) - set(schema['properties'])
+    if unknown:
+        raise KeyError(f'{name} has no field(s) {sorted(unknown)} in the contract')
+    return {**json.loads(json.dumps(schema['examples'][0])), **over}
+
+
+def identity_text_policy(**over: Any) -> dict[str, Any]:
+    """``GET {P}/identity_text/policy``: raw mode, ceiling raw, 90 days, revision 3."""
+    return library_model('IdentityTextPolicy', **over)
+
+
+def identity_text_off(**over: Any) -> dict[str, Any]:
+    """The policy of a project whose effective mode is off (the deployment ceiling is off)."""
+    return library_model(
+        'IdentityTextPolicy',
+        **{
+            'mode': 'off',
+            'ceiling': 'off',
+            'effective_mode': 'off',
+            'raw_retention_days': None,
+            'revision': 1,
+            **over,
+        },
+    )
+
+
+def identity_text_group(
+    text: str | None, n_items: int, crop_id: str, **over: Any
+) -> dict[str, Any]:
+    """One group of the groups page; its box is ``b2`` of ``crop_id``."""
+    rep = library_model(
+        'RepresentativeBox',
+        crop_id=crop_id,
+        box_id='b2',
+        thumbnail_url=f'/curation/crops/{crop_id}/region_thumbnail?box_id=b2',
+        same_text_as=f'{crop_id}:b2',
+    )
+    return library_model(
+        'IdentityTextGroup', text=text, n_items=n_items, representative=rep, **over
+    )
+
+
+def identity_text_groups(groups: list[dict[str, Any]], **over: Any) -> dict[str, Any]:
+    """``GET {P}/identity_text/groups``: one page of ``groups``."""
+    return library_model(
+        'IdentityTextGroups',
+        **{'groups': groups, 'total': len(groups), 'next_cursor': None, **over},
+    )
