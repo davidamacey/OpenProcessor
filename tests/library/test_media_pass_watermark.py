@@ -61,15 +61,26 @@ class _Run:
         self.queue = _Queue()
         self.seen: list[str] = []
         self.state = _State()
+        self.stored: set[str] = (
+            set()
+        )  # the files whose rows a read stored, as the database would hold
+        self.lookups = 0
         self.source = IngestSource(name='videos', backend='folder', path=str(root))
         monkeypatch.setattr(scan, 'source_queue', lambda _source: self.queue)
 
         async def chunk(*args: Any) -> ScanCounts:
             entries = args[-1]
             self.seen += [e.path.name for e in entries]
-            return ScanCounts(videos=len(entries))
+            self.stored |= {e.path.name for e in entries if e.kind == 'video'}
+            tracks = sum(e.kind == 'track' for e in entries)
+            return ScanCounts(videos=len(entries) - tracks, gpx_files=tracks)
+
+        async def recorded(_ctx: Any, _project: Any, keyed: dict[Any, str]) -> set[Any]:
+            self.lookups += 1
+            return {e for e in keyed if e.path.name in self.stored}
 
         monkeypatch.setattr(scan, 'scan_chunk', chunk)
+        monkeypatch.setattr(scan, '_recorded', recorded, raising=False)
 
     async def go(self) -> None:
         await _scan_source(
@@ -147,3 +158,78 @@ async def test_the_pass_after_a_mount_repair_lists_the_clips_an_earlier_pass_cou
 
     assert run.seen == ['clip.mp4']
     assert WATERMARK in run.queue.meta
+
+
+@pytest.mark.asyncio
+async def test_a_clip_copied_in_with_its_old_time_is_found_by_the_next_pass(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _keyed(monkeypatch)
+    root = tmp_path / 'trip'
+    _clip(root, 'january.mp4')
+    run = _Run(monkeypatch, root)
+    await run.go()
+    assert run.seen == ['january.mp4']
+
+    _clip(root, 'camera_card.mp4')  # cp -p: the camera's time, older than the first pass
+    await run.go()
+
+    assert run.seen == ['january.mp4', 'camera_card.mp4']
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_database_holds_is_not_read_again_however_old_it_is(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _keyed(monkeypatch)
+    root = tmp_path / 'trip'
+    _clip(root, 'january.mp4')
+    run = _Run(monkeypatch, root)
+    await run.go()
+
+    await run.go()
+    await run.go()
+
+    assert run.seen == ['january.mp4']
+    assert run.state.counts.unchanged == 2
+    assert run.lookups == 2, 'one lookup for a page of listed files, not one per file'
+
+
+@pytest.mark.asyncio
+async def test_a_gpx_file_is_read_once_and_again_when_its_size_changes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _keyed(monkeypatch)
+    root = tmp_path / 'trip'
+    _clip(root, 'day1.gpx')
+    run = _Run(monkeypatch, root)
+    await run.go()
+    await run.go()
+    assert run.seen == ['day1.gpx']
+
+    (root / 'day1.gpx').write_bytes(b'longer')
+    os.utime(root / 'day1.gpx', (1_000_000.0, 1_000_000.0))  # rewritten, the old time kept
+    await run.go()
+
+    assert run.seen == ['day1.gpx', 'day1.gpx']
+
+
+@pytest.mark.asyncio
+async def test_a_gpx_file_that_vanished_while_read_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _keyed(monkeypatch)
+    root = tmp_path / 'trip'
+    _clip(root, 'day1.gpx')
+    run = _Run(monkeypatch, root)
+
+    async def outage(*args: Any) -> ScanCounts:
+        run.seen += [e.path.name for e in args[-1]]
+        return ScanCounts(missing=1)  # the mark moves past a missing file; the ledger must not
+
+    monkeypatch.setattr(scan, 'scan_chunk', outage)
+    await run.go()
+    assert WATERMARK in run.queue.meta
+    await run.go()
+
+    assert run.seen == ['day1.gpx', 'day1.gpx']

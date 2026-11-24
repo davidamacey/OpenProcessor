@@ -321,6 +321,24 @@ async def test_an_unchanged_video_is_not_read_again_and_a_changed_one_replaces_i
 @pytest.mark.db
 @pytest.mark.asyncio
 @pytest.mark.usefixtures('bound_async_engine', 'keyed')
+async def test_the_media_pass_holds_back_a_stored_video_and_lets_a_new_one_through(
+    pg: PgDatabase, project: uuid.UUID, tmp_path: Path
+) -> None:
+    ctx = _Ctx(project)
+    stored = _entry(tmp_path, 'january.mp4')
+    await _scan(ctx, _Client(tracks=_read().tracks), project, 'store', [stored])
+    added = _entry(tmp_path, 'camera_card.mp4')  # copied in later, its time older than the scan
+    grown = MediaEntry(stored.path, stored.size + 1, stored.mtime_ns)
+    keyed = {e: scan.file_key(str(e.path)) for e in (stored, added, grown)}
+
+    held = await scan._recorded(cast('Any', ctx), project, keyed)
+
+    assert held == {stored}, 'only the file the database holds with this size and time'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine', 'keyed')
 async def test_the_policy_drop_stores_the_video_and_no_track(
     pg: PgDatabase, project: uuid.UUID, tmp_path: Path
 ) -> None:

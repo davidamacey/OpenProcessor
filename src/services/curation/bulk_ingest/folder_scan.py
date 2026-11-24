@@ -134,17 +134,17 @@ class MediaEntry:
 def scan_library_media(
     root: Path,
     *,
-    watermark: float | None,
     should_stop: Callable[[], bool],
     now: float | None = None,
     workers: int = 8,
     stats: WalkStats | None = None,
 ) -> Iterator[MediaEntry]:
-    """The files of ``root`` the media pass reads, one at a time: the walk of :func:`scan_folder` over
-    :data:`LIBRARY_MEDIA_EXTENSIONS`, with its settle delay and its watermark rule (a file older than
-    ``watermark`` was seen by an earlier pass; ``None`` lists every file). The caller keeps the
-    watermark (``LIBRARY_MEDIA_WATERMARK_META`` of the source's queue) and moves it only after a
-    pass that was not stopped."""
+    """Every settled file of ``root`` the media pass can read, one at a time: the walk of
+    :func:`scan_folder` over :data:`LIBRARY_MEDIA_EXTENSIONS` with its settle delay. The listing is
+    whole whatever the files' times: a file copied in with its old time kept (``cp -p``, ``rsync -t``,
+    a camera import) is older than any earlier pass. The caller keeps ``LIBRARY_MEDIA_WATERMARK_META``
+    in the source's queue (a file at or after it is read again; an older one only when no stored row
+    holds it) and moves it only after a pass that was not stopped."""
     started = now if now is not None else time.time()
     for path in iter_image_paths(
         root, frozenset(LIBRARY_MEDIA_EXTENSIONS), workers, stats=stats, should_stop=should_stop
@@ -156,8 +156,6 @@ def scan_library_media(
         except OSError:
             continue
         if stat.st_mtime > started - SETTLE_S:
-            continue
-        if watermark is not None and stat.st_mtime < watermark:
             continue
         yield MediaEntry(path, stat.st_size, stat.st_mtime_ns)
 

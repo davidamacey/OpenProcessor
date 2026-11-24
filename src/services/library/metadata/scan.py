@@ -1,7 +1,9 @@
 """The ``library_metadata_scan`` job: the media of a library's folder sources, read without decoding a frame.
 
 For each folder source of the project the media pass (:func:`scan_library_media`) lists the videos, GPX
-files and members of photos that are new or changed. A video gets the front's ``capture`` and ``tracks``
+files and members of photos and reads those that are new or changed: a file at or after the source's
+watermark, or an older one that no stored row (or GPX ledger entry) holds with its size, so a file copied
+in with its old time kept is found and a file already stored is never read again (:func:`_unseen`). A video gets the front's ``capture`` and ``tracks``
 calls and one ``library_videos`` row (no ``photos`` row, no frame decoded) and its embedded track under
 the project's location policy; a GPX file is parsed and stored the same way. A file that did not read
 (an outage of the reader) is left for the next pass: the source's watermark does not move past it.
@@ -19,6 +21,7 @@ import itertools
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
@@ -53,6 +56,7 @@ from src.services.library.metadata.bundles import (
     adopt_clips,
     edited_candidates,
     link_members,
+    recorded_members,
 )
 from src.services.library.metadata.tracks import FileSegments, store_files, store_segments
 from src.tasks.runtime.context import JobResult, Paused, Yield
@@ -67,10 +71,16 @@ if TYPE_CHECKING:
     from src.clients.photo_path import PhotoPathClient
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.gps_track import FileTracks
+    from src.services.curation.bulk_ingest.source_queue import SourceQueue
     from src.services.curation.bulk_ingest.sources import IngestSource
     from src.tasks.runtime.context import JobContext
 
 CHUNK: Final = 50
+LISTING_PAGE: Final = 500
+"""Files of the walk checked against the database at once; the unseen ones are read in :data:`CHUNK`."""
+GPX_SEEN_META: Final = 'library_gpx_seen'
+"""A source queue's ledger ``{path: "<mtime_ns>:<size>"}`` of the GPX files read (stored, refused or
+erased): a GPX file has no row keyed by path, and a few thousand small entries are cheap to keep."""
 STEP_MEDIA: Final = 'media'
 STEP_RELINK: Final = 'relink'
 
@@ -490,6 +500,77 @@ async def _interrupted(ctx: JobContext, *, worked: bool) -> JobResult | Yield | 
     return None
 
 
+def _stamp(entry: MediaEntry) -> str:
+    return f'{entry.mtime_ns}:{entry.size}'
+
+
+async def _recorded(
+    ctx: JobContext, project_id: uuid.UUID, keyed: dict[MediaEntry, str]
+) -> set[MediaEntry]:
+    """The listed videos and members the database holds with the size they have now: a video's row
+    (:func:`_unchanged`), or a member's row in ``photo_files`` or ``orphan_files``. Reads for the
+    whole page: the videos by ``uq_library_videos_content_key``, the members by
+    :func:`recorded_members`."""
+    files = {e: k for e, k in keyed.items() if e.kind != 'track'}
+    if not files:
+        return set()
+    async with ctx.session() as session:
+        known = await known_videos(
+            session, project_id, [k for e, k in files.items() if e.kind == 'video']
+        )
+        stored = await recorded_members(
+            session,
+            project_id,
+            [(ROLE_BY_SUFFIX[e.path.suffix.lower()], k, e.size) for e, k in files.items()],
+        )
+    return {e for e, k in files.items() if k in stored or _unchanged(e, known.get(k))}
+
+
+async def _unseen(
+    ctx: JobContext,
+    project_id: uuid.UUID,
+    page: list[MediaEntry],
+    watermark: float | None,
+    seen_gpx: dict[str, str],
+) -> list[MediaEntry]:
+    """The files of a page to read. A file at or after the watermark is new or changed since the last
+    pass. An older one is read only when nothing holds it: a file copied in with its old time kept
+    (``cp -p``, ``rsync -t``, a camera import) is older than every earlier pass, so the listing is
+    checked against what is stored, never against the time. A GPX file has no row of its own: the
+    source's ledger of ``mtime_ns:size`` by path stands for it."""
+    old = [e for e in page if watermark is not None and e.mtime_ns / 1e9 < watermark]
+    if not old:
+        return page
+    keyed = await asyncio.to_thread(_keys_of, old, ScanCounts())
+    held = await _recorded(ctx, project_id, keyed)
+    held |= {e for e in old if e.kind == 'track' and seen_gpx.get(str(e.path)) == _stamp(e)}
+    return [e for e in page if e not in held]
+
+
+async def _read_slice(
+    ctx: JobContext,
+    state: _State,
+    client: PhotoPathClient,
+    project_id: uuid.UUID,
+    lock_key: int,
+    policy: str,
+    queue: SourceQueue,
+    seen_gpx: dict[str, str],
+    entries: list[MediaEntry],
+) -> JobResult | Yield | Paused | None:
+    done = await scan_chunk(ctx, client, project_id, lock_key, policy, entries)
+    state.counts.add(done)
+    if not (done.failed or done.missing):
+        read = {str(e.path): _stamp(e) for e in entries if e.kind == 'track'}
+        if changed := {p: s for p, s in read.items() if seen_gpx.get(p) != s}:
+            seen_gpx.update(changed)
+            await asyncio.to_thread(queue.meta_set, GPX_SEEN_META, seen_gpx)
+    await ctx.checkpoint(state.cursor())
+    await ctx.progress(state.counts.videos, None, STEP_MEDIA, asdict(state.counts))
+    worked = bool(done.videos or done.gpx_files or done.linked or done.orphans or done.failed)
+    return await _interrupted(ctx, worked=worked)
+
+
 async def _scan_source(
     ctx: JobContext,
     state: _State,
@@ -499,33 +580,30 @@ async def _scan_source(
     policy: str,
     source: IngestSource,
 ) -> JobResult | Yield | Paused | None:
-    """The media pass of one folder source; ``None`` once it ended. The watermark moves only after a
-    pass that was not interrupted and left no file unread: a folder the walk could not list counts as a
-    failure, and a folder whose path has no key (an unset ``OP_SOURCE_ROOT``) fails the job by name,
-    because a mark moved past files nobody read hides them from every later pass."""
+    """The media pass of one folder source; ``None`` once it ended. The listing is whole; what is read
+    is decided by :func:`_unseen`. The watermark moves only after a pass that was not interrupted and
+    left no file unread: a folder the walk could not list counts as a failure, and a folder whose path
+    has no key (an unset ``OP_SOURCE_ROOT``) fails the job by name, because a mark moved past files
+    nobody read would hide them from every later pass."""
     await _source_prefix(source)
     queue = source_queue(source)
     watermark = await asyncio.to_thread(queue.meta_get, LIBRARY_MEDIA_WATERMARK_META)
+    seen_gpx: dict[str, str] = dict(await asyncio.to_thread(queue.meta_get, GPX_SEEN_META, {}))
     started = time.time()
     failed_before = state.counts.failed
     stats = WalkStats()
     walk = scan_library_media(
-        Path(source.path),
-        watermark=watermark,
-        should_stop=ctx.cancelled,
-        now=started,
-        stats=stats,
+        Path(source.path), should_stop=ctx.cancelled, now=started, stats=stats
     )
+    read = partial(_read_slice, ctx, state, client, project_id, lock_key, policy, queue, seen_gpx)
     try:
-        while entries := await asyncio.to_thread(_take, walk, CHUNK):
-            done = await scan_chunk(ctx, client, project_id, lock_key, policy, entries)
-            state.counts.add(done)
-            await ctx.checkpoint(state.cursor())
-            await ctx.progress(state.counts.videos, None, STEP_MEDIA, asdict(state.counts))
-            worked = bool(
-                done.videos or done.gpx_files or done.linked or done.orphans or done.failed
-            )
-            if (stop := await _interrupted(ctx, worked=worked)) is not None:
+        while page := await asyncio.to_thread(_take, walk, LISTING_PAGE):
+            todo = await _unseen(ctx, project_id, page, watermark, seen_gpx)
+            state.counts.unchanged += len(page) - len(todo)
+            for start in range(0, len(todo), CHUNK):
+                if (stop := await read(todo[start : start + CHUNK])) is not None:
+                    return stop
+            if not todo and (stop := await _interrupted(ctx, worked=False)) is not None:
                 return stop
     finally:
         await asyncio.to_thread(walk.close)  # type: ignore[attr-defined]
