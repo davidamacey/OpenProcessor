@@ -158,22 +158,24 @@ def _stub_delete(monkeypatch: pytest.MonkeyPatch, rules: tuple[Any, ...]) -> lis
     return started
 
 
-def test_a_person_a_rule_names_is_not_deleted_with_its_faces_kept(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize('delete_faces', [False, True])
+def test_a_person_a_rule_names_is_not_deleted(
+    monkeypatch: pytest.MonkeyPatch, delete_faces: bool
 ) -> None:
-    """Its faces would stay, unassigned, and the rule would cover nothing: forget removes both."""
+    """With its faces kept the rule would cover nothing; with them erased the rule would name no
+    person and still list itself: forget is the one act that removes a person and its rules."""
     from src.domain.library_visibility import ActiveRule
 
     rule = ActiveRule(1, 'person', 'block', {'entity_key': 4}, person_key=5)
     started = _stub_delete(monkeypatch, (rule,))
     with pytest.raises(RequestRejectedError) as raised:
-        asyncio.run(core_people.delete_person(PID, delete_faces=False))
+        asyncio.run(core_people.delete_person(PID, delete_faces=delete_faces))
     assert raised.value.status_code == 409
     assert raised.value.detail['error'] == 'person_has_exclusion_rules'
     assert started == []
     other = ActiveRule(2, 'person', 'hide', {'entity_key': 6}, person_key=6)
     _stub_delete(monkeypatch, (other,))
-    assert asyncio.run(core_people.delete_person(PID, delete_faces=False)).job_id == 'job-1'
+    assert asyncio.run(core_people.delete_person(PID, delete_faces=delete_faces)).job_id == 'job-1'
 
 
 def test_a_merge_of_a_person_into_itself_is_400(client: TestClient) -> None:

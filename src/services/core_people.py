@@ -244,23 +244,23 @@ async def delete_person(person_id: str, *, delete_faces: bool) -> DeleteOutcome:
 
     Raises:
         RequestRejectedError: 404 unknown person, 409 ``job_busy`` while an erasure of the library
-            runs, 409 ``person_has_exclusion_rules`` when the faces stay while an enabled exclusion
-            rule names the person (the rule would cover nothing; forget removes both).
+            runs, 409 ``person_has_exclusion_rules`` while an enabled exclusion rule names the
+            person, with or without its faces (the rule would name nobody and cover nothing while
+            it still lists itself; forget is the one act that removes a person and its rules).
     """
     project = current_project_id()
     (person,) = await edits.live_people(project, [person_id])
-    if not delete_faces:
-        async with async_session_factory()() as session, project_tx(session, project):
-            scope = await library_scope(session, project, positions=False)
-        if any(
-            r.subject_kind == PERSON_RULE and r.person_key == person.entity_key
-            for r in scope.exclusion_rules
-        ):
-            raise rejection(
-                409,
-                'person_has_exclusion_rules',
-                'an exclusion rule names this person: forget the person, or delete the rule first',
-            )
+    async with async_session_factory()() as session, project_tx(session, project):
+        scope = await library_scope(session, project, positions=False)
+    if any(
+        r.subject_kind == PERSON_RULE and r.person_key == person.entity_key
+        for r in scope.exclusion_rules
+    ):
+        raise rejection(
+            409,
+            'person_has_exclusion_rules',
+            'an exclusion rule names this person: forget the person, or delete the rule first',
+        )
     faces = await _face_count(project, person.entity_key)
     wire = listing.person_wire(person.person_id)
     async with async_session_factory()() as session:

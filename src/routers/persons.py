@@ -319,7 +319,8 @@ async def delete_person(
 
     `delete_faces=false` (default) dissolves the person and keeps its faces, which become
     unassigned. `delete_faces=true` erases the faces with their vectors and files; the photos stay.
-    The answer carries the counts known before the job and the `job_id` to follow.
+    Either way the answer is 409 `person_has_exclusion_rules` while an enabled exclusion rule names
+    the person: forget removes a person and its rules together. The answer carries the counts known before the job and the `job_id` to follow.
     """
     out = await core_people.delete_person(person_id, delete_faces=delete_faces)
     return DeleteResponse(
