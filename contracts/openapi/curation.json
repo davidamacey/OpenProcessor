@@ -9202,7 +9202,9 @@
               "project_predates_record",
               "embedded_track",
               "holiday_rule_not_available",
-              "person_has_exclusion_rules"
+              "person_has_exclusion_rules",
+              "place_rules_enabled",
+              "location_policy_drop"
             ],
             "title": "Error",
             "type": "string"

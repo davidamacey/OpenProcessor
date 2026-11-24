@@ -204,6 +204,8 @@ ErrorCode = Literal[
     'embedded_track',
     'holiday_rule_not_available',
     'person_has_exclusion_rules',
+    'place_rules_enabled',
+    'location_policy_drop',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

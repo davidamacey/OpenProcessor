@@ -51,13 +51,15 @@ from src.db.queries.library_filter.exclusions import (
     counts_sql,
     tests_sql,
 )
-from src.db.repos import library_people_reads
+from src.db.repos import library_people_reads, settings as settings_repo
+from src.db.repos.exclusion_rules import lock_rules
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states
 from src.db.repos.records import save_label_operation
 from src.db.session import project_tx
 from src.domain.library_operations import EXCLUSION_RULE_DELETE
-from src.domain.library_visibility import PERSON_RULE, ActiveRule, left_out_by_surface
+from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
+from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.schemas.curation.library_curate import (
     SUBJECT_MODELS,
     AuditRow,
@@ -386,9 +388,12 @@ async def create_rule(
 
     Raises:
         RequestRejectedError: 422 for a subject the library does not hold, a subject that cannot be
-            a rule, or a library that holds :data:`RULES_MAX` rules already."""
+            a rule, a place rule while the location policy is ``drop`` (``location_policy_drop``),
+            or a library that holds :data:`RULES_MAX` rules already."""
     async with project_tx(session, project):
         stored = await _stored_subject(session, project, request)
+        if request.subject_kind == PLACE_RULE:
+            await _check_place_policy(session, project)
         await _check_room(session, project)
         found = await session.execute(
             text(INSERT_RULE_SQL),
@@ -409,6 +414,20 @@ async def create_rule(
     return ExclusionCreated(rule=rule, sweep_job_id=None)
 
 
+async def _check_place_policy(session: AsyncSession, project: uuid.UUID) -> None:
+    """Refuse an enabled place rule under the location policy ``drop`` (no place is stored, so the
+    rule would cover nothing), read under the rule lock a switch to ``drop`` takes too."""
+    await lock_rules(session, project)
+    row = await settings_repo.get_settings(session, project)
+    if (DEFAULT_LOCATION_POLICY if row is None else row.location_policy) == 'drop':
+        raise rejection(
+            422,
+            'location_policy_drop',
+            'the location policy is drop, so no place is stored and a place rule would cover '
+            'nothing',
+        )
+
+
 async def _check_room(session: AsyncSession, project: uuid.UUID) -> None:
     n = (await session.execute(text(RULE_COUNT_SQL), {'project': project})).scalar_one()
     if int(n) >= RULES_MAX:
@@ -424,9 +443,12 @@ async def patch_rule(
 
     Raises:
         RuleNotFoundError: no such rule (404).
-        RequestRejectedError: 409 ``revision_conflict`` when the rule changed since it was read."""
+        RequestRejectedError: 409 ``revision_conflict`` when the rule changed since it was read,
+            422 ``location_policy_drop`` when it enables a place rule under the policy ``drop``."""
     async with project_tx(session, project):
         row = await _one(session, project, rule_id)
+        if patch.enabled and not row['enabled'] and row['subject_kind'] == PLACE_RULE:
+            await _check_place_policy(session, project)
         changed = await session.execute(
             text(UPDATE_RULE_SQL),
             {

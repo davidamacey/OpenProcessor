@@ -62,7 +62,7 @@ from src.domain.library_filter import (
     set_fields,
 )
 from src.domain.library_rules import FORGOTTEN, values_of
-from src.domain.library_visibility import has_view, view_clauses
+from src.domain.library_visibility import PLACE_RULE, has_view, view_clauses
 from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.domain.wire_ids import WireIdError, to_uuid
@@ -185,12 +185,13 @@ async def library_scope(
     each id in ``persons``, those stored rules and ``rules`` (the end of its merge chain, in one read for
     all); and the library's enabled exclusion rules (one read), each person rule's person resolved in
     that same read of merge chains, each class rule's class with the others. The location policy is
-    also read when a rule names a box, so the box is widened as the policy rounds positions. The
-    session is inside ``project_tx``."""
+    also read whenever a rule names a place, so every surface applies a place rule under the policy
+    the library really has (a box is widened as the policy rounds positions). The session is inside
+    ``project_tx``."""
     found = await session.execute(text(ENABLED_RULES_SQL), {'project': project_id})
     exclusion_rows = [dict(r) for r in found.mappings()]
     policy = None
-    if positions or any(_names_box(r) for r in exclusion_rows):
+    if positions or any(r['subject_kind'] == PLACE_RULE for r in exclusion_rows):
         row = await settings_repo.get_settings(session, project_id)
         policy = DEFAULT_LOCATION_POLICY if row is None else row.location_policy
     stored = await _stored_rules(session, project_id, smart_albums)
@@ -217,10 +218,6 @@ async def library_scope(
         person_keys=person_keys,
         exclusion_rules=tuple(active_rule(r, person_keys) for r in exclusion_rows),
     )
-
-
-def _names_box(row: Mapping[str, Any]) -> bool:
-    return row['subject_kind'] == 'place' and row['subject'].get('bbox') is not None
 
 
 def persons_of(f: LibraryFilter | LibraryFilterSpec) -> tuple[str, ...]:

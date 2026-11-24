@@ -53,6 +53,7 @@ SHOW_LESS: Final = 'show_less'
 SHOW_LESS_WEIGHT: Final = 0.2
 """The weight of a photo a show-less rule covers, as a memory's cover or key photo."""
 PERSON_RULE: Final = 'person'
+PLACE_RULE: Final = 'place'
 
 
 @dataclass(frozen=True)
