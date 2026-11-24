@@ -35,3 +35,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.erasure*',  # finds the copies of an erased photo in other projects
     'src.services.library.video.cache*',  # evicts prepared video copies across projects to keep the cache bound
 )
+
+REBIND_PROJECT_MODULES: tuple[str, ...] = (
+    'src.services.projects.combine.runs',  # a send's job is the library's, its combine run row is the target's
+)

@@ -14,6 +14,7 @@ from src.db.session import (
     async_session_factory,
     deployment_tx,
     project_tx,
+    rebound_project,
     sync_project_tx,
     sync_session_factory,
 )
@@ -158,3 +159,49 @@ async def test_the_modules_the_plan_names_may_open_the_deployment_scope(
 ) -> None:
     async with async_session_factory()() as session, _call_from(module, filename, session):
         await session.execute(text('SELECT 1'))
+
+
+def _rebind_from(module_name: str, session):
+    code = compile('result = rebound_project(session, OTHER)', f'/srv/{module_name}.py', 'exec')
+    namespace = {
+        '__name__': module_name,
+        'rebound_project': rebound_project,
+        'session': session,
+        'OTHER': OTHER,
+    }
+    exec(code, namespace)  # the test needs a caller frame with a chosen module name
+    return namespace['result']
+
+
+@pytest.mark.asyncio
+async def test_a_rebound_project_binds_the_other_project_for_the_block_then_the_first_again(
+    bound_async_engine,
+) -> None:
+    async with async_session_factory()() as session, project_tx(session, PROJECT):
+        await session.execute(text('SELECT 1'))
+        async with _rebind_from('src.services.projects.combine.runs', session):
+            inside = tuple((await session.execute(_SHOW)).one())
+        after = tuple((await session.execute(_SHOW)).one())
+    assert inside == ('project', str(OTHER))
+    assert after == ('project', str(PROJECT))
+
+
+@pytest.mark.asyncio
+async def test_rebinding_from_a_module_outside_the_allowlist_raises(bound_async_engine) -> None:
+    async with async_session_factory()() as session, project_tx(session, PROJECT):
+        await session.execute(text('SELECT 1'))
+        with pytest.raises(ScopeNotAllowedError, match=r'src\.services\.rogue'):
+            _rebind_from('src.services.rogue', session)
+
+
+@pytest.mark.asyncio
+async def test_rebinding_needs_an_open_project_transaction(bound_async_engine) -> None:
+    async with async_session_factory()() as session:
+        with pytest.raises(ScopeError, match='inside a project transaction'):
+            async with _rebind_from('src.services.projects.combine.runs', session):
+                pass
+    async with async_session_factory()() as session, deployment_tx(session, 'test'):
+        await session.execute(text('SELECT 1'))
+        with pytest.raises(ScopeError, match='inside a project transaction'):
+            async with _rebind_from('src.services.projects.combine.runs', session):
+                pass

@@ -329,3 +329,41 @@ async def test_a_part_whose_target_failed_or_is_being_deleted_fails_with_that_re
 
     with pytest.raises(CombineJobError, match=status):
         await _run_part(world, 'cars', list(world.images('lib')), then_status=status)
+
+
+@pytest.mark.asyncio
+async def test_a_real_send_stores_its_job_in_the_library_and_its_run_rows_in_the_target(
+    world: RecordWorld, producer: Any, wakes: Any
+) -> None:
+    """The job belongs to the library, the combine run to the target (``combine_runs`` is secured on
+    ``target_project_id``): the rows land in one transaction, each in the scope its policy names, and
+    row-level security stays forced on both tables."""
+    await _library(world)
+    await world.project('cars', ['car'])
+    library, target = _id(world, 'lib'), _id(world, 'cars')
+
+    answer = await send.send_to_project(
+        library,
+        _request(world, ExistingProjectTarget(slug='cars')).model_copy(update={'dry_run': False}),
+    )
+
+    job_id = uuid.UUID(str(answer.job_id))
+    assert producer.sent() == [str(job_id)]
+    assert sql(world.pg, 'SELECT kind, project_id FROM jobs WHERE id = %s', job_id) == [
+        ('library_send', library)
+    ]
+    assert sql(
+        world.pg,
+        'SELECT target_project_id, holdout_mode FROM combine_runs WHERE job_id = %s',
+        job_id,
+    ) == [(target, 'drop')]
+    assert sql(
+        world.pg,
+        'SELECT source_project_id, source_slug FROM combine_sources WHERE job_id = %s',
+        job_id,
+    ) == [(library, 'lib')]
+    assert sql(
+        world.pg,
+        'SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class '
+        "WHERE relname IN ('combine_runs', 'combine_sources') ORDER BY relname",
+    ) == [('combine_runs', True, True), ('combine_sources', True, True)]
