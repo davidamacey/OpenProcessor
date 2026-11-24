@@ -38,11 +38,9 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-import httpx
 import numpy as np
 
 
@@ -52,20 +50,18 @@ if str(_REPO_ROOT) not in sys.path:
 
 import scripts.bench.library_eval_people as people
 import scripts.research.face_grouping.heldout as ho
+from scripts.bench._eval_api import (
+    Api,
+    Bar,
+    HttpApi,
+    exit_code,
+    ingest,
+    judge,
+    wait_job,
+    write_exif_time,
+)
 from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
-
-
-@dataclass(frozen=True)
-class Bar:
-    """One registered bar: a rate on at least ``min_photos`` photos over at least ``min_identities``."""
-
-    name: str
-    point: float
-    bound: float
-    side: str  # 'lower': rate >= point and lower95 >= bound; 'upper': rate <= point and upper95 <= bound
-    min_photos: int
-    min_identities: int = 0
 
 
 MIN_FACE_SIDE_PX = 40  # a face this side or larger counts for the recall bar of clear faces
@@ -83,64 +79,8 @@ EVENT_SIZE = 8  # photos of one identity written into one made-up event
 EVENT_GAP_MINUTES = 3  # minutes between the photos of an event
 EVENT_SPACING_DAYS = 2  # days between events
 FIRST_EVENT = '2019-01-05 10:00:00'
-SWEEP_POLL_SECONDS = 2.0
-TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
 
-EXIT_BARS_MISSED = 1
 EXIT_NO_FIT = 2
-EXIT_TOO_FEW = 3
-
-
-class Reader(Protocol):
-    def get(self, path: str, **params: Any) -> Any: ...
-
-
-class Api(Reader, Protocol):
-    def post(self, path: str, body: dict[str, Any]) -> Any: ...
-
-
-class HttpApi:
-    """The project's routes over HTTP; every call has a timeout and a failed status raises."""
-
-    def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=timeout)
-        self._prefix = f'/curation/projects/{project}'
-
-    def get(self, path: str, **params: Any) -> Any:
-        r = self._client.get(self._prefix + path, params=params or None)
-        r.raise_for_status()
-        return r.json()
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        r = self._client.post(self._prefix + path, json=body)
-        r.raise_for_status()
-        return r.json()
-
-
-# ------------------------------------------------------------------ bars
-
-
-def judge(bar: Bar, k: int, n: int, identities: int) -> dict[str, Any]:
-    """The rate of ``k`` in ``n`` against ``bar``: ``verdict`` is pass, fail or too_few."""
-    row = rate(k, n)
-    row['bar'] = bar.name
-    row['identities'] = identities
-    if n < bar.min_photos or identities < bar.min_identities:
-        row['verdict'] = 'too_few'
-    elif bar.side == 'lower':
-        ok = row['rate'] >= bar.point and row['lower95'] >= bar.bound
-        row['verdict'] = 'pass' if ok else 'fail'
-    else:
-        ok = row['rate'] <= bar.point and row['upper95'] <= bar.bound
-        row['verdict'] = 'pass' if ok else 'fail'
-    return row
-
-
-def exit_code(rows: list[dict[str, Any]]) -> int:
-    verdicts = {r['verdict'] for r in rows}
-    if 'fail' in verdicts:
-        return EXIT_BARS_MISSED
-    return EXIT_TOO_FEW if 'too_few' in verdicts else 0
 
 
 # ------------------------------------------------------------------ the fit
@@ -263,15 +203,6 @@ def capture_times(n_photos: int, first_event: int) -> list[str]:
     return out
 
 
-def write_exif_time(path: Path, taken: str) -> None:
-    from exiftool import ExifToolHelper
-
-    with ExifToolHelper() as et:
-        et.set_tags(
-            str(path), {'EXIF:DateTimeOriginal': taken}, params=['-overwrite_original', '-n']
-        )
-
-
 def prepare(
     records: list[dict[str, Any]],
     images: Path,
@@ -302,17 +233,6 @@ def prepare(
 # ------------------------------------------------------------------ scoring against the API
 
 
-def ingest(api: Api, photos: list[dict[str, Any]], root: str) -> None:
-    for p in photos:
-        if not p.get('image_id'):
-            body = api.post(
-                '/ingest/image', {'path': f'{root}/{p["file"]}', 'source': 'library_eval_exclusion'}
-            )
-            if body.get('status') != 'success':
-                raise SystemExit(f'ingest of a photo failed: status {body.get("status")}')
-            p['image_id'] = body['image_id']
-
-
 def person_of(api: Api, image_ids: list[str]) -> str | None:
     """The person most of the identity's photos hold a face of, or ``None``."""
     votes: dict[str, int] = {}
@@ -320,16 +240,6 @@ def person_of(api: Api, image_ids: list[str]) -> str | None:
         for person in api.get(f'/library/photos/{image_id}')['people']:
             votes[person['person_id']] = votes.get(person['person_id'], 0) + 1
     return max(votes, key=lambda p: votes[p]) if votes else None
-
-
-def wait_sweep(api: Api, job_id: str, timeout: float) -> str:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        status = api.get(f'/jobs/{job_id}')['status']
-        if status in TERMINAL:
-            return str(status)
-        time.sleep(SWEEP_POLL_SECONDS)
-    raise SystemExit(f'sweep job did not finish within {timeout:.0f} s')
 
 
 def exclude_identities(api: Api, photos: list[dict[str, Any]], timeout: float) -> int:
@@ -344,7 +254,7 @@ def exclude_identities(api: Api, photos: list[dict[str, Any]], timeout: float) -
             '/library/exclusions', {'subject_kind': 'person', 'subject': person, 'level': 'block'}
         )
         if rule.get('sweep_job_id'):
-            wait_sweep(api, rule['sweep_job_id'], timeout)
+            wait_job(api, rule['sweep_job_id'], timeout)
     return no_person
 
 
@@ -439,7 +349,7 @@ def main(argv: list[str] | None = None, api: Api | None = None) -> int:
     client = api or HttpApi(args.api, args.project)
     manifest = json.loads((args.work / 'manifest.json').read_text())
     if args.ingest_root:
-        ingest(client, manifest['photos'], args.ingest_root)
+        ingest(client, manifest['photos'], args.ingest_root, 'library_eval_exclusion')
         (args.work / 'manifest.json').write_text(json.dumps(manifest))
     if any(not p.get('image_id') for p in manifest['photos']):
         ap.error('the manifest has photos with no image id: pass --ingest-root')

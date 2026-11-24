@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from scripts.bench import library_eval_exclusion as ex, library_eval_triage as tr
+from scripts.bench import _eval_api as ea, library_eval_triage as tr
 
 
 if TYPE_CHECKING:
@@ -85,7 +85,7 @@ def test_a_low_agreement_fails_and_a_small_sample_stops(tmp_path: Path) -> None:
     small = tr.read_truth(_truth(tmp_path / 's.jsonl', 10))
     found = tr.index_stacks(FakeApi(10), 10_000, {p for g in small for p in g['photos']})
     assert tr.score(small, found)['verdict'] == 'too_few'
-    assert tr.exit_code([tr.score(small, found)]) == ex.EXIT_TOO_FEW
+    assert tr.exit_code([tr.score(small, found)]) == ea.EXIT_TOO_FEW
 
 
 def test_the_stack_walk_is_bounded() -> None:

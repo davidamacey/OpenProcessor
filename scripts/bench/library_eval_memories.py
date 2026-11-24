@@ -1,0 +1,408 @@
+#!/usr/bin/env python3
+"""Memories evaluation of the photo library (phase P2c, lane L-C5): excluded people and utility photos.
+
+Two steps (spec: ``30_p2c_create.md`` sections 11 and 12, gate rows of chapter 5):
+
+    # write the test library: copies of public photos with capture times, into --work
+    python -I scripts/bench/library_eval_memories.py --prepare --work <dir> \
+        --commons <commons_faces dir> --utility <utility_photos dir> [--series 40] [--seed 0]
+
+    # exclude people, build events and memories, count the leaks (ingests the copies first when the
+    # manifest has no image ids)
+    python -I scripts/bench/library_eval_memories.py --project <slug> --work <dir> \
+        [--api http://localhost:4603] [--ingest-root <path of --work seen by the API>] \
+        [--rating-sheet <csv>] [--ratings <csv>]
+
+The series are the photos of one ``commons_faces`` ``author`` (``labels.jsonl``), each written with capture
+times a few minutes apart; series start days apart, so the product's own event builder makes each series
+one event. The public utility photos (``utility_photos``: screenshots, receipts, documents, whiteboards)
+get capture times inside the series windows, so a utility photo is always a candidate for a memory. Half
+of the identities with enough photos are excluded through ``POST {L}/exclusions`` (a ``person`` rule at
+``block``). Public photos have no calendars: ``--prepare`` also writes ``calendar.ics``, one entry per
+series, for the calendar sync of the gate walk. Only counts and rates are printed, never a file name or
+an id.
+
+Registered before any score (bars are never moved). A leak is a photo of a memory that belongs to a seeded
+excluded identity, shows a face of an excluded person, is covered by an exclusion rule (``excluded_by`` of
+the photo detail), or is one of the utility photos. Both leak bars are a hard zero (point 0.0) on at least
+``MIN_MEMORY_PHOTOS`` photos placed in memories; the one-sided 95 % Clopper-Pearson upper bound
+(``_eval_stats``) is reported with it. The utility row is measured only when
+``GET {L}/meanings/status`` says ``on`` and the library holds at least ``MIN_UTILITY_PHOTOS`` of them;
+otherwise it prints "not measured (<reason>)" and does not fail. A sample below its minimum exits 3; a
+missed bar exits 1.
+
+The owner's rating (rubric of ``30_p2c_create.md`` section 12.1: selection, story, titles, polish, 1 to 5):
+``--rating-sheet`` writes a sheet of memories to rate; ``--ratings`` counts the filled sheet against
+``RATING_MEAN_MIN`` on at least ``RATING_MIN_MEMORIES`` memories, ``RATING_MIN_PERIOD`` of them of kind
+``period``, none below ``RATING_SELECTION_FLOOR`` on "selection".
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import random
+import shutil
+import sys
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from scripts.bench._eval_api import (
+    Api,
+    Bar,
+    HttpApi,
+    exit_code,
+    ingest,
+    judge,
+    paged,
+    wait_job,
+    write_exif_time,
+)
+from scripts.bench.library_eval_exclusion import person_of
+
+
+MIN_MEMORY_PHOTOS = 500  # photos placed in memories, over all memories
+LEAK_EXCLUDED = Bar('excluded_identity_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_PHOTOS)
+LEAK_UTILITY = Bar('utility_photos_in_memories', 0.0, 1.0, 'upper', MIN_MEMORY_PHOTOS)
+MIN_UTILITY_PHOTOS = 100
+RATING_MEAN_MIN = 4.0
+RATING_SELECTION_FLOOR = 3
+RATING_MIN_MEMORIES = 20
+RATING_MIN_PERIOD = 2
+CRITERIA = ('selection', 'story', 'titles', 'polish')
+
+MIN_SERIES_PHOTOS = 8  # an author needs this many photos to make a series
+MAX_SERIES_PHOTOS = 30
+MIN_PHOTOS_PER_EXCLUDED = 5  # photos of one identity in the library before it can be excluded
+SERIES_GAP_MINUTES = 4  # minutes between the photos of one series
+SERIES_SPACING_DAYS = 3  # days between series
+FIRST_SERIES = datetime(2019, 3, 2, 10, 0, 0, tzinfo=UTC)  # written as a zone-less EXIF time
+JOB_TIMEOUT_SECONDS = 3600.0
+SOURCE = 'library_eval_memories'
+LEVEL = 'block'
+
+
+# ------------------------------------------------------------------ the test library
+
+
+def read_labels(path: Path) -> list[dict[str, Any]]:
+    """The rows of ``labels.jsonl`` of the Commons face set."""
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def series_by_author(
+    rows: list[dict[str, Any]], count: int, seed: int
+) -> list[list[dict[str, Any]]]:
+    """Up to ``count`` series: the photos of one author, ``MIN_SERIES_PHOTOS`` to ``MAX_SERIES_PHOTOS`` each."""
+    by_author: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        if row.get('author'):
+            by_author.setdefault(row['author'], []).append(row)
+    authors = sorted(a for a, rs in by_author.items() if len(rs) >= MIN_SERIES_PHOTOS)
+    random.Random(seed).shuffle(authors)
+    out = []
+    for author in authors[:count]:
+        picks = sorted(by_author[author], key=lambda r: r['path'])
+        random.Random(seed).shuffle(picks)
+        out.append(picks[:MAX_SERIES_PHOTOS])
+    return out
+
+
+def excluded_identities(series: list[list[dict[str, Any]]], seed: int) -> set[str]:
+    """Half of the identities with ``MIN_PHOTOS_PER_EXCLUDED`` photos or more in the library."""
+    counts: dict[str, int] = {}
+    for s in series:
+        for row in s:
+            counts[row['identity']] = counts.get(row['identity'], 0) + 1
+    eligible = sorted(i for i, n in counts.items() if n >= MIN_PHOTOS_PER_EXCLUDED)
+    random.Random(seed + 1).shuffle(eligible)
+    return set(eligible[: len(eligible) // 2])
+
+
+def utility_paths(root: Path) -> list[str]:
+    """Distinct image paths of ``utility_photos/labels.csv`` (a photo with two classes is listed once)."""
+    with (root / 'labels.csv').open(newline='') as handle:
+        return sorted({row['path'] for row in csv.DictReader(handle)})
+
+
+def taken(series_index: int, slot: int) -> str:
+    when = FIRST_SERIES + timedelta(
+        days=series_index * SERIES_SPACING_DAYS, minutes=slot * SERIES_GAP_MINUTES
+    )
+    return when.strftime('%Y:%m:%d %H:%M:%S')
+
+
+def calendar_ics(series_count: int) -> str:
+    """One calendar entry per series, as an ICS file for the calendar sync of the gate walk."""
+    lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//library_eval_memories//EN']
+    for k in range(series_count):
+        start = FIRST_SERIES + timedelta(days=k * SERIES_SPACING_DAYS)
+        end = start + timedelta(hours=MAX_SERIES_PHOTOS * SERIES_GAP_MINUTES // 60 + 2)
+        lines += [
+            'BEGIN:VEVENT',
+            f'UID:series-{k:03d}@library-eval-memories',
+            f'DTSTART:{start:%Y%m%dT%H%M%S}',
+            f'DTEND:{end:%Y%m%dT%H%M%S}',
+            f'SUMMARY:Series {k:03d}',
+            'END:VEVENT',
+        ]
+    lines.append('END:VCALENDAR')
+    return '\r\n'.join(lines) + '\r\n'
+
+
+def prepare(
+    commons: Path,
+    utility: Path,
+    work: Path,
+    count: int,
+    seed: int,
+    writer: Any = write_exif_time,
+) -> dict[str, Any]:
+    """Copy the series and the utility photos into ``work`` with capture times; write ``manifest.json``."""
+    series = series_by_author(read_labels(commons / 'labels.jsonl'), count, seed)
+    excluded = excluded_identities(series, seed)
+    util = utility_paths(utility)
+    work.mkdir(parents=True, exist_ok=True)
+    photos: list[dict[str, Any]] = []
+
+    def put(source: Path, series_index: int, slot: int, meta: dict[str, Any]) -> None:
+        name = f'{len(photos):06d}{source.suffix}'
+        shutil.copyfile(source, work / name)
+        writer(work / name, taken(series_index, slot))
+        photos.append({'file': name, 'series': series_index, **meta})
+
+    for k, rows in enumerate(series):
+        for slot, row in enumerate(rows):
+            put(
+                commons / row['path'],
+                k,
+                slot,
+                {
+                    'kind': 'face',
+                    'identity': row['identity'],
+                    'excluded': row['identity'] in excluded,
+                },
+            )
+        for slot, path in enumerate(util[k :: len(series)], start=len(rows)):
+            put(utility / path, k, slot, {'kind': 'utility', 'identity': None, 'excluded': False})
+    manifest = {'seed': seed, 'series': len(series), 'photos': photos}
+    (work / 'manifest.json').write_text(json.dumps(manifest))
+    (work / 'calendar.ics').write_text(calendar_ics(len(series)))
+    return manifest
+
+
+# ------------------------------------------------------------------ the run against the API
+
+
+def exclude(api: Api, photos: list[dict[str, Any]], timeout: float) -> tuple[set[str], int]:
+    """One ``person`` rule per excluded identity; the person ids excluded and the identities with no person."""
+    persons: set[str] = set()
+    no_person = 0
+    for who in sorted({p['identity'] for p in photos if p['excluded']}):
+        person = person_of(api, [p['image_id'] for p in photos if p['identity'] == who])
+        if person is None:
+            no_person += 1
+            continue
+        rule = api.post(
+            '/library/exclusions',
+            {'subject_kind': 'person', 'subject': {'person_id': person}, 'level': LEVEL},
+        )
+        persons.add(person)
+        if rule.get('sweep_job_id'):
+            wait_job(api, rule['sweep_job_id'], timeout)
+    return persons, no_person
+
+
+def build(api: Api, timeout: float) -> None:
+    """The product's own event builder, then the memories build; each job is waited for."""
+    for path, body in (
+        ('/library/events/rebuild', {'scope': 'full'}),
+        ('/library/memories/build', {}),
+    ):
+        wait_job(api, api.post(path, body)['id'], timeout)
+
+
+def memories_with_photos(api: Api) -> list[dict[str, Any]]:
+    """Every memory with the image ids of its chapters' photos."""
+    out = []
+    for card in paged(api, '/library/memories', 'memories'):
+        detail = api.get(f'/library/memories/{card["memory_id"]}')
+        photos = [p['image_id'] for ch in detail['chapters'] for p in ch['photos']]
+        out.append(
+            {
+                'memory_id': card['memory_id'],
+                'kind': card['kind'],
+                'title': card['title'],
+                'photos': photos,
+            }
+        )
+    return out
+
+
+def is_leak(api: Api, image_id: str, seeded: bool, persons: set[str]) -> bool:
+    detail = api.get(f'/library/photos/{image_id}')
+    return (
+        seeded
+        or bool(detail.get('excluded_by'))
+        or any(f.get('person_id') in persons for f in detail['faces'])
+    )
+
+
+def utility_row(
+    api: Api, placed: int, utility_hits: int, memories: int, utility_photos: int
+) -> dict[str, Any]:
+    status = api.get('/library/meanings/status')
+    if status['state'] != 'on':
+        return {'bar': LEAK_UTILITY.name, 'verdict': 'not_measured', 'reason': 'meanings off'}
+    if utility_photos < MIN_UTILITY_PHOTOS:
+        return {
+            'bar': LEAK_UTILITY.name,
+            'verdict': 'not_measured',
+            'reason': f'fewer than {MIN_UTILITY_PHOTOS} utility photos in the library',
+        }
+    return judge(LEAK_UTILITY, utility_hits, placed, memories)
+
+
+def score(
+    api: Api, photos: list[dict[str, Any]], persons: set[str], no_person: int
+) -> tuple[dict[str, Any], int]:
+    """Count the leaks over every photo placed in a memory; the result document and the exit code."""
+    by_id = {p['image_id']: p for p in photos}
+    mems = memories_with_photos(api)
+    leak_cache: dict[str, bool] = {}
+    placed = excluded_hits = utility_hits = 0
+    for memory in mems:
+        for image_id in memory['photos']:
+            placed += 1
+            known = by_id.get(image_id)
+            if image_id not in leak_cache:
+                leak_cache[image_id] = is_leak(
+                    api, image_id, bool(known and known['excluded']), persons
+                )
+            excluded_hits += leak_cache[image_id]
+            utility_hits += bool(known and known['kind'] == 'utility')
+    rows = [
+        judge(LEAK_EXCLUDED, excluded_hits, placed, len(mems)),
+        utility_row(
+            api, placed, utility_hits, len(mems), sum(p['kind'] == 'utility' for p in photos)
+        ),
+    ]
+    result = {
+        'bars': rows,
+        'memories': len(mems),
+        'photos_placed': placed,
+        'excluded_identities_without_person': no_person,
+        'excluded_persons': len(persons),
+    }
+    return result, exit_code(rows)
+
+
+# ------------------------------------------------------------------ the owner's rating
+
+
+def write_rating_sheet(path: Path, mems: list[dict[str, Any]]) -> None:
+    with path.open('w', newline='') as handle:
+        out = csv.writer(handle)
+        out.writerow(['memory_id', 'kind', 'photos', *CRITERIA])
+        for m in mems:
+            out.writerow([m['memory_id'], m['kind'], len(m['photos']), *[''] * len(CRITERIA)])
+
+
+def score_ratings(path: Path) -> tuple[dict[str, Any], int]:
+    """The filled sheet against the registered rating bar: mean, floor on selection, sample, period memories."""
+    with path.open(newline='') as handle:
+        rows = [r for r in csv.DictReader(handle) if all(r[c].strip() for c in CRITERIA)]
+    n = len(rows)
+    means = [sum(int(r[c]) for c in CRITERIA) / len(CRITERIA) for r in rows]
+    mean = sum(means) / n if n else None
+    below = sum(int(r['selection']) < RATING_SELECTION_FLOOR for r in rows)
+    period = sum(r['kind'] == 'period' for r in rows)
+    if n < RATING_MIN_MEMORIES or period < RATING_MIN_PERIOD:
+        verdict, code = 'too_few', 3
+    elif mean is not None and mean >= RATING_MEAN_MIN and below == 0:
+        verdict, code = 'pass', 0
+    else:
+        verdict, code = 'fail', 1
+    return {
+        'bar': 'owner_rating',
+        'verdict': verdict,
+        'rated': n,
+        'period_memories': period,
+        'mean': mean,
+        'selection_below_floor': below,
+    }, code
+
+
+# ------------------------------------------------------------------ command line
+
+
+def build_parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument('--prepare', action='store_true')
+    ap.add_argument('--commons', type=Path, help='the commons_faces folder')
+    ap.add_argument('--utility', type=Path, help='the utility_photos folder')
+    ap.add_argument('--series', type=int, default=40)
+    ap.add_argument('--seed', type=int, default=0)
+    ap.add_argument('--work', type=Path)
+    ap.add_argument('--project')
+    ap.add_argument('--api', default='http://localhost:4603')
+    ap.add_argument('--ingest-root', help='the path of --work as the API container sees it')
+    ap.add_argument('--rating-sheet', type=Path)
+    ap.add_argument('--ratings', type=Path)
+    return ap
+
+
+def print_rows(result: dict[str, Any]) -> None:
+    for row in result['bars']:
+        if row['verdict'] == 'not_measured':
+            print(f'{row["bar"]}: not measured ({row["reason"]})')
+            continue
+        print(
+            f'{row["bar"]}: {row["verdict"]} (k {row["k"]}, n {row["n"]}, rate {row["rate"]}, '
+            f'upper95 {row["upper95"]:.4f}, memories {row["identities"]})'
+        )
+    print(json.dumps({k: v for k, v in result.items() if k != 'bars'}))
+
+
+def main(argv: list[str] | None = None, api: Api | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    if args.ratings:
+        result, code = score_ratings(args.ratings)
+        print(json.dumps(result))
+        return code
+    if args.prepare:
+        if not (args.commons and args.utility and args.work):
+            ap.error('--prepare needs --commons, --utility and --work')
+        manifest = prepare(args.commons, args.utility, args.work, args.series, args.seed)
+        print(json.dumps({'series': manifest['series'], 'photos': len(manifest['photos'])}))
+        return 0
+    if not args.project or not args.work:
+        ap.error('scoring needs --project and --work')
+    client = api or HttpApi(args.api, args.project)
+    manifest = json.loads((args.work / 'manifest.json').read_text())
+    if args.ingest_root:
+        ingest(client, manifest['photos'], args.ingest_root, SOURCE)
+        (args.work / 'manifest.json').write_text(json.dumps(manifest))
+    if any(not p.get('image_id') for p in manifest['photos']):
+        ap.error('the manifest has photos with no image id: pass --ingest-root')
+    persons, no_person = exclude(client, manifest['photos'], JOB_TIMEOUT_SECONDS)
+    build(client, JOB_TIMEOUT_SECONDS)
+    if args.rating_sheet:
+        write_rating_sheet(args.rating_sheet, memories_with_photos(client))
+    result, code = score(client, manifest['photos'], persons, no_person)
+    print_rows(result)
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())
