@@ -474,6 +474,796 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CaldavRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/caldav``. The password is written once and never served.",
+        "examples": [
+          {
+            "password": "app-password",
+            "server_url": "https://dav.example.org/",
+            "username": "anna"
+          }
+        ],
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "server_url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Server Url",
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server_url",
+          "username",
+          "password"
+        ],
+        "title": "CaldavRequest",
+        "type": "object"
+      },
+      "CalendarAccount": {
+        "additionalProperties": false,
+        "description": "A connected calendar. It never carries a secret, a token or a key.",
+        "examples": [
+          {
+            "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
+            "display_name": "anna@example.org",
+            "last_error": null,
+            "last_sync_at": "2026-11-24T06:00:00Z",
+            "provider": "google",
+            "sources_enabled": 2,
+            "status": "active"
+          }
+        ],
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "last_sync_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync At"
+          },
+          "provider": {
+            "enum": [
+              "google",
+              "ics_file",
+              "ics_url",
+              "caldav"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "sources_enabled": {
+            "description": "How many of its calendars are switched on.",
+            "title": "Sources Enabled",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "needs_reauth",
+              "disabled"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id",
+          "provider",
+          "display_name",
+          "status",
+          "last_sync_at",
+          "last_error",
+          "sources_enabled"
+        ],
+        "title": "CalendarAccount",
+        "type": "object"
+      },
+      "CalendarAccounts": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "accounts": [
+              {
+                "account_id": "9f1b3d57-6c82-4e04-97a5-1d0e4c6b8a54",
+                "display_name": "anna@example.org",
+                "last_error": null,
+                "last_sync_at": "2026-11-24T06:00:00Z",
+                "provider": "google",
+                "sources_enabled": 2,
+                "status": "active"
+              }
+            ],
+            "google_client_configured": true
+          }
+        ],
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "google_client_configured": {
+            "description": "False until the owner has set the Google client; the screen then says so.",
+            "title": "Google Client Configured",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accounts",
+          "google_client_configured"
+        ],
+        "title": "CalendarAccounts",
+        "type": "object"
+      },
+      "CalendarDisconnect": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "n_events_deleted": 0,
+            "n_matches_deleted": 0,
+            "revoked": true
+          }
+        ],
+        "properties": {
+          "n_events_deleted": {
+            "title": "N Events Deleted",
+            "type": "integer"
+          },
+          "n_matches_deleted": {
+            "title": "N Matches Deleted",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revoked",
+          "n_events_deleted",
+          "n_matches_deleted"
+        ],
+        "title": "CalendarDisconnect",
+        "type": "object"
+      },
+      "CalendarDisconnectQuery": {
+        "additionalProperties": false,
+        "description": "``DELETE {L}/calendar/accounts/{account_id}``.",
+        "examples": [
+          {
+            "purge": false
+          }
+        ],
+        "properties": {
+          "purge": {
+            "default": false,
+            "description": "Also delete the stored events and matches.",
+            "title": "Purge",
+            "type": "boolean"
+          }
+        },
+        "title": "CalendarDisconnectQuery",
+        "type": "object"
+      },
+      "CalendarEventRow": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "all_day": true,
+            "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+            "end": "2026-06-14",
+            "event_type": "birthday",
+            "source_title": "Family",
+            "start": "2026-06-13",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "all_day": {
+            "title": "All Day",
+            "type": "boolean"
+          },
+          "calendar_event_id": {
+            "title": "Calendar Event Id",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "source_title": {
+            "title": "Source Title",
+            "type": "string"
+          },
+          "start": {
+            "description": "A date for an all-day entry, else a local date-time.",
+            "title": "Start",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calendar_event_id",
+          "summary",
+          "start",
+          "end",
+          "all_day",
+          "event_type",
+          "source_title"
+        ],
+        "title": "CalendarEventRow",
+        "type": "object"
+      },
+      "CalendarEvents": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "all_day": true,
+                "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                "end": "2026-06-14",
+                "event_type": "birthday",
+                "source_title": "Family",
+                "start": "2026-06-13",
+                "summary": "Anna`s birthday"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarEventRow"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "events"
+        ],
+        "title": "CalendarEvents",
+        "type": "object"
+      },
+      "CalendarEventsQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/calendar/events``: the window is `from` and `to`, ISO dates.",
+        "examples": [
+          {
+            "from": "2026-06-01",
+            "limit": 100,
+            "to": "2026-06-30"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "from": {
+            "description": "ISO date, inclusive.",
+            "title": "From",
+            "type": "string"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "to": {
+            "description": "ISO date, inclusive.",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "CalendarEventsQuery",
+        "type": "object"
+      },
+      "CalendarMatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "calendar_event": {
+              "all_day": true,
+              "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+              "end": "2026-06-14",
+              "event_type": "birthday",
+              "source_title": "Family",
+              "start": "2026-06-13",
+              "summary": "Anna`s birthday"
+            },
+            "library_event": {
+              "calendar_match": {
+                "state": "accepted",
+                "summary": "Anna`s birthday"
+              },
+              "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+              "end_local": "2026-06-13T18:40:00",
+              "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+              "kind": "event",
+              "photo_count": 84,
+              "place_label": "Sintra, Portugal",
+              "start_local": "2026-06-13T10:02:00",
+              "title": "Saturday in Sintra"
+            },
+            "match_id": "b4d6f8a0-2c3e-4d7f-9a1b-3c5e7f9a1b76",
+            "reasons": [
+              {
+                "label": "Photos inside the entry",
+                "value": "92%"
+              }
+            ],
+            "score": 0.87
+          }
+        ],
+        "properties": {
+          "calendar_event": {
+            "$ref": "#/components/schemas/CalendarEventRow"
+          },
+          "library_event": {
+            "$ref": "#/components/schemas/EventCard"
+          },
+          "match_id": {
+            "title": "Match Id",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonItem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "match_id",
+          "calendar_event",
+          "library_event",
+          "score",
+          "reasons"
+        ],
+        "title": "CalendarMatch",
+        "type": "object"
+      },
+      "CalendarMatchRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "state": "accepted",
+            "summary": "Anna`s birthday"
+          }
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "suggested",
+              "accepted",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "summary": {
+            "description": "Masked for a private entry.",
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "state"
+        ],
+        "title": "CalendarMatchRef",
+        "type": "object"
+      },
+      "CalendarMatchResult": {
+        "additionalProperties": false,
+        "description": "The answer of `POST {L}/calendar/matches/{match_id}/accept` and `/reject`.",
+        "examples": [
+          {
+            "state": "accepted"
+          }
+        ],
+        "properties": {
+          "state": {
+            "enum": [
+              "suggested",
+              "accepted",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "CalendarMatchResult",
+        "type": "object"
+      },
+      "CalendarMatches": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "matches": [
+              {
+                "calendar_event": {
+                  "all_day": true,
+                  "calendar_event_id": "c5e7a9b1-3d4f-4e80-8b2c-4d6f8a0b2c87",
+                  "end": "2026-06-14",
+                  "event_type": "birthday",
+                  "source_title": "Family",
+                  "start": "2026-06-13",
+                  "summary": "Anna`s birthday"
+                },
+                "library_event": {
+                  "calendar_match": {
+                    "state": "accepted",
+                    "summary": "Anna`s birthday"
+                  },
+                  "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                  "end_local": "2026-06-13T18:40:00",
+                  "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+                  "kind": "event",
+                  "photo_count": 84,
+                  "place_label": "Sintra, Portugal",
+                  "start_local": "2026-06-13T10:02:00",
+                  "title": "Saturday in Sintra"
+                },
+                "match_id": "b4d6f8a0-2c3e-4d7f-9a1b-3c5e7f9a1b76",
+                "reasons": [
+                  {
+                    "label": "Photos inside the entry",
+                    "value": "92%"
+                  }
+                ],
+                "score": 0.87
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarMatch"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "matches"
+        ],
+        "title": "CalendarMatches",
+        "type": "object"
+      },
+      "CalendarMatchesQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "limit": 50,
+            "state": "suggested"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "state": {
+            "default": "suggested",
+            "enum": [
+              "suggested",
+              "accepted",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "title": "CalendarMatchesQuery",
+        "type": "object"
+      },
+      "CalendarSource": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": true,
+            "last_synced_at": "2026-11-24T06:00:00Z",
+            "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
+            "time_zone": "Europe/Lisbon",
+            "title": "Family"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Synced At"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "time_zone": {
+            "title": "Time Zone",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "title",
+          "enabled",
+          "time_zone",
+          "last_synced_at"
+        ],
+        "title": "CalendarSource",
+        "type": "object"
+      },
+      "CalendarSourceToggle": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": false,
+            "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "enabled"
+        ],
+        "title": "CalendarSourceToggle",
+        "type": "object"
+      },
+      "CalendarSources": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "sources": [
+              {
+                "enabled": true,
+                "last_synced_at": "2026-11-24T06:00:00Z",
+                "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65",
+                "time_zone": "Europe/Lisbon",
+                "title": "Family"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "CalendarSources",
+        "type": "object"
+      },
+      "CalendarSourcesPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/calendar/accounts/{account_id}/sources``.",
+        "examples": [
+          {
+            "sources": [
+              {
+                "enabled": false,
+                "source_id": "a3c5e7f9-1b2d-4c6e-8f0a-2b4d6e8f0a65"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/CalendarSourceToggle"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "CalendarSourcesPatch",
+        "type": "object"
+      },
       "CameraRow": {
         "additionalProperties": false,
         "description": "One camera found in the library; the serial is shown as its last 4 characters.",
@@ -1136,6 +1926,750 @@
         "title": "CoverageCount",
         "type": "object"
       },
+      "Event": {
+        "additionalProperties": false,
+        "description": "``GET {L}/events/{event_id}``.",
+        "examples": [
+          {
+            "calendar_match": {
+              "state": "accepted",
+              "summary": "Anna`s birthday"
+            },
+            "chapters": [
+              {
+                "end_local": "2026-06-13T12:30:00",
+                "photo_count": 31,
+                "start_local": "2026-06-13T10:02:00"
+              }
+            ],
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "end_local": "2026-06-13T18:40:00",
+            "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "kind": "event",
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31,
+                "share": 0.8
+              }
+            ],
+            "photo_count": 84,
+            "place_label": "Sintra, Portugal",
+            "start_local": "2026-06-13T10:02:00",
+            "title": "Saturday in Sintra"
+          }
+        ],
+        "properties": {
+          "calendar_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarMatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/EventChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meanings": {
+            "description": "Best score first; `[]` while meanings are off.",
+            "items": {
+              "$ref": "#/components/schemas/EventMeaning"
+            },
+            "maxItems": 10,
+            "title": "Meanings",
+            "type": "array"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "place_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the location policy `drop`.",
+            "title": "Place Label"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "title",
+          "start_local",
+          "end_local",
+          "photo_count",
+          "cover_url",
+          "place_label",
+          "calendar_match",
+          "chapters",
+          "meanings"
+        ],
+        "title": "Event",
+        "type": "object"
+      },
+      "EventCard": {
+        "additionalProperties": false,
+        "description": "One event or trip in a list.",
+        "examples": [
+          {
+            "calendar_match": {
+              "state": "accepted",
+              "summary": "Anna`s birthday"
+            },
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "end_local": "2026-06-13T18:40:00",
+            "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+            "kind": "event",
+            "photo_count": 84,
+            "place_label": "Sintra, Portugal",
+            "start_local": "2026-06-13T10:02:00",
+            "title": "Saturday in Sintra"
+          }
+        ],
+        "properties": {
+          "calendar_match": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalendarMatchRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cover_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cover Url"
+          },
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "event",
+              "trip"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "place_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null under the location policy `drop`.",
+            "title": "Place Label"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_id",
+          "kind",
+          "title",
+          "start_local",
+          "end_local",
+          "photo_count",
+          "cover_url",
+          "place_label",
+          "calendar_match"
+        ],
+        "title": "EventCard",
+        "type": "object"
+      },
+      "EventChapter": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "end_local": "2026-06-13T12:30:00",
+            "photo_count": 31,
+            "start_local": "2026-06-13T10:02:00"
+          }
+        ],
+        "properties": {
+          "end_local": {
+            "title": "End Local",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "start_local": {
+            "title": "Start Local",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_local",
+          "end_local",
+          "photo_count"
+        ],
+        "title": "EventChapter",
+        "type": "object"
+      },
+      "EventMeaning": {
+        "additionalProperties": false,
+        "description": "A thing on an event or a memory (``meanings`` of the detail answers).",
+        "examples": [
+          {
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "score": 0.31,
+            "share": 0.8
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The label in the library's language, else English.",
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The meaning`s identity, `^[a-z][a-z0-9_]{1,39}$`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "The cosine of the photo against its best phrase.",
+            "title": "Score",
+            "type": "number"
+          },
+          "share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Group mode: the share of the event`s photos that match alone; null on a memory.",
+            "title": "Share"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "score",
+          "share"
+        ],
+        "title": "EventMeaning",
+        "type": "object"
+      },
+      "Events": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "events": [
+              {
+                "calendar_match": {
+                  "state": "accepted",
+                  "summary": "Anna`s birthday"
+                },
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "end_local": "2026-06-13T18:40:00",
+                "event_id": "7b0c1e9a-2f4d-4a55-8d1c-3e6f9a0b1c21",
+                "kind": "event",
+                "photo_count": 84,
+                "place_label": "Sintra, Portugal",
+                "start_local": "2026-06-13T10:02:00",
+                "title": "Saturday in Sintra"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/EventCard"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "events"
+        ],
+        "title": "Events",
+        "type": "object"
+      },
+      "EventsQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "kind": "trip",
+            "limit": 50
+          }
+        ],
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An `album_id`.",
+            "title": "Album"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Model"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these classes, by name.",
+            "title": "Class Name"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Favourite"
+          },
+          "geo_bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "West, south, east, north.",
+            "title": "Geo Bbox"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keyword paths, with descendants.",
+            "title": "Keyword"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "event",
+                  "trip"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Events and trips when left out.",
+            "title": "Kind"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lens Model"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "not_in_album": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Not In Album"
+          },
+          "on_this_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "On This Day"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these `person_id`s.",
+            "title": "Person"
+          },
+          "person_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `person_id`s.",
+            "title": "Person Any"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pick",
+                  "reject",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pick"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "title": "Place"
+          },
+          "smart_album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `smart_album_id`.",
+            "title": "Smart Album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Text read in the photo; quoted is exact.",
+            "title": "Text"
+          },
+          "visibility": {
+            "default": "default",
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "enum": [
+              "default",
+              "favourites",
+              "archived",
+              "hidden",
+              "trash"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "title": "EventsQuery",
+        "type": "object"
+      },
+      "EventsRebuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/events/rebuild``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "scope": "incremental"
+          }
+        ],
+        "properties": {
+          "scope": {
+            "enum": [
+              "incremental",
+              "full"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "EventsRebuildRequest",
+        "type": "object"
+      },
       "ExistingProjectTarget": {
         "additionalProperties": false,
         "examples": [
@@ -1782,6 +3316,155 @@
         "title": "FacetsQuery",
         "type": "object"
       },
+      "Featured": {
+        "additionalProperties": false,
+        "description": "``GET {L}/featured``: today's photos from earlier years.",
+        "examples": [
+          {
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "years_ago": 3
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/FeaturedPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "photos"
+        ],
+        "title": "Featured",
+        "type": "object"
+      },
+      "FeaturedPhoto": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "years_ago": 3
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          },
+          "years_ago": {
+            "title": "Years Ago",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "years_ago"
+        ],
+        "title": "FeaturedPhoto",
+        "type": "object"
+      },
       "ForgetRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/{person_id}/forget``: needs the count the person saw unless a dry run.",
@@ -1924,6 +3607,54 @@
         "title": "GeotagRequest",
         "type": "object"
       },
+      "GoogleCompleteRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/google/complete``: `400 oauth_state_invalid` or\n`400 oauth_scope_missing` when refused.",
+        "examples": [
+          {
+            "redirected_url": "http://127.0.0.1:41555/?state=b7c1&code=4%2F0A"
+          }
+        ],
+        "properties": {
+          "redirected_url": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Redirected Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "redirected_url"
+        ],
+        "title": "GoogleCompleteRequest",
+        "type": "object"
+      },
+      "GoogleStartRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/google/start``.",
+        "examples": [
+          {
+            "account_id": null
+          }
+        ],
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Set to reconnect that account.",
+            "title": "Account Id"
+          }
+        },
+        "title": "GoogleStartRequest",
+        "type": "object"
+      },
       "GroupingRunRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/people/grouping/runs``: answers a ``JobRefWire``.",
@@ -2018,6 +3749,128 @@
           "model"
         ],
         "title": "GroupingStatus",
+        "type": "object"
+      },
+      "Holiday": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "date": "2026-04-25",
+            "name": "Freedom Day"
+          }
+        ],
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "name"
+        ],
+        "title": "Holiday",
+        "type": "object"
+      },
+      "Holidays": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "country": "PT",
+            "holidays": [
+              {
+                "date": "2026-04-25",
+                "name": "Freedom Day"
+              }
+            ],
+            "subdivision": null
+          }
+        ],
+        "properties": {
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while no holiday country is set.",
+            "title": "Country"
+          },
+          "holidays": {
+            "items": {
+              "$ref": "#/components/schemas/Holiday"
+            },
+            "title": "Holidays",
+            "type": "array"
+          },
+          "subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subdivision"
+          }
+        },
+        "required": [
+          "country",
+          "subdivision",
+          "holidays"
+        ],
+        "title": "Holidays",
+        "type": "object"
+      },
+      "HolidaysQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "year": 2026
+          }
+        ],
+        "properties": {
+          "year": {
+            "maximum": 2200,
+            "minimum": 1900,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year"
+        ],
+        "title": "HolidaysQuery",
+        "type": "object"
+      },
+      "IcsUrlRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/calendar/accounts/ics`` with a link instead of a file (a file is multipart).",
+        "examples": [
+          {
+            "url": "https://calendar.example.org/anna.ics"
+          }
+        ],
+        "properties": {
+          "url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "IcsUrlRequest",
         "type": "object"
       },
       "JobRefWire": {
@@ -3038,6 +4891,274 @@
         "title": "LibrarySelection",
         "type": "object"
       },
+      "LibrarySettings": {
+        "additionalProperties": false,
+        "description": "``GET {L}/settings``.",
+        "examples": [
+          {
+            "body_link": false,
+            "calendar_store_descriptions": false,
+            "hide_low_quality": false,
+            "holiday_country": "PT",
+            "holiday_subdivision": null,
+            "home_place": null,
+            "home_place_suggestion": {
+              "key": "country:PT",
+              "name": "Portugal"
+            },
+            "language": "en",
+            "language_options": [
+              "en"
+            ],
+            "memories_enabled": true,
+            "revision": 3,
+            "vlm_titles": "off"
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "title": "Body Link",
+            "type": "boolean"
+          },
+          "calendar_store_descriptions": {
+            "title": "Calendar Store Descriptions",
+            "type": "boolean"
+          },
+          "hide_low_quality": {
+            "title": "Hide Low Quality",
+            "type": "boolean"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 3166-1 alpha-2.",
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home_place_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most frequent night-time place; read only, set only by the person."
+          },
+          "language": {
+            "description": "A code of `language_options`.",
+            "title": "Language",
+            "type": "string"
+          },
+          "language_options": {
+            "description": "The language codes of the title files this build ships; read only.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Language Options",
+            "type": "array"
+          },
+          "memories_enabled": {
+            "title": "Memories Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "vlm_titles": {
+            "enum": [
+              "off",
+              "hosted_text_only"
+            ],
+            "title": "Vlm Titles",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "language_options",
+          "home_place",
+          "home_place_suggestion",
+          "holiday_country",
+          "holiday_subdivision",
+          "memories_enabled",
+          "vlm_titles",
+          "calendar_store_descriptions",
+          "hide_low_quality",
+          "body_link",
+          "revision"
+        ],
+        "title": "LibrarySettings",
+        "type": "object"
+      },
+      "LibrarySettingsPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/settings``: a field left out is unchanged; `home_place`, `holiday_country` and\n`holiday_subdivision` set to null are cleared. A stale `expected_revision` answers 409.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "language": "en",
+            "memories_enabled": false
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Body Link"
+          },
+          "calendar_store_descriptions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Calendar Store Descriptions"
+          },
+          "expected_revision": {
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hide_low_quality": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Hide Low Quality"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `place` filter value, or null.",
+            "title": "Home Place"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Language"
+          },
+          "memories_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Memories Enabled"
+          },
+          "vlm_titles": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "hosted_text_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Vlm Titles"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "LibrarySettingsPatch",
+        "type": "object"
+      },
       "LibrarySummary": {
         "additionalProperties": false,
         "description": "``GET {L}``: counts and how far each signal has got.",
@@ -3165,6 +5286,347 @@
           "lon"
         ],
         "title": "LocationRequest",
+        "type": "object"
+      },
+      "MeaningGroup": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "group": "theme",
+            "label": "Themes"
+          }
+        ],
+        "properties": {
+          "group": {
+            "description": "The `group` of the items that sit under this heading.",
+            "title": "Group",
+            "type": "string"
+          },
+          "label": {
+            "description": "The heading in the library's language.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "label"
+        ],
+        "title": "MeaningGroup",
+        "type": "object"
+      },
+      "MeaningItem": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "count": 420,
+            "count_capped": false,
+            "group": "theme",
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach"
+          }
+        ],
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "More than `count`; the count stops at 10,000.",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "group",
+          "count",
+          "count_capped"
+        ],
+        "title": "MeaningItem",
+        "type": "object"
+      },
+      "MeaningPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "groups": [
+              {
+                "group": "theme",
+                "label": "Themes"
+              }
+            ],
+            "items": [
+              {
+                "count": 420,
+                "count_capped": false,
+                "group": "theme",
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach"
+              }
+            ],
+            "next_cursor": null
+          }
+        ],
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/MeaningGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeaningItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "groups",
+          "next_cursor"
+        ],
+        "title": "MeaningPage",
+        "type": "object"
+      },
+      "MeaningPhotosQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/meanings/{meaning_id}/photos``: answers `TimelinePhotos` with `bucket=''`.",
+        "examples": [
+          {
+            "limit": 100
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "MeaningPhotosQuery",
+        "type": "object"
+      },
+      "MeaningStatus": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "last_run_at": "2026-11-24T01:30:00Z",
+            "model": "pe_core_l14_336@1",
+            "n_meanings": 96,
+            "n_not_measured": 4,
+            "reason": "Meanings are measured for this library`s encoder.",
+            "state": "on"
+          }
+        ],
+        "properties": {
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`key@version` of the encoder; null while off.",
+            "title": "Model"
+          },
+          "n_meanings": {
+            "title": "N Meanings",
+            "type": "integer"
+          },
+          "n_not_measured": {
+            "title": "N Not Measured",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "A served sentence; says why meanings are off.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "model",
+          "n_meanings",
+          "n_not_measured",
+          "last_run_at"
+        ],
+        "title": "MeaningStatus",
+        "type": "object"
+      },
+      "MeaningsBuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/meanings/build``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "photo_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "photo_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All photos when left out.",
+            "title": "Photo Ids"
+          }
+        },
+        "title": "MeaningsBuildRequest",
+        "type": "object"
+      },
+      "MeaningsQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "kind": [
+              "theme",
+              "setting"
+            ],
+            "limit": 50
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "theme",
+                    "event_kind",
+                    "utility",
+                    "setting"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`theme` and `setting` when left out.",
+            "title": "Kind"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "MeaningsQuery",
         "type": "object"
       },
       "MediaFilter": {
@@ -3543,6 +6005,1039 @@
         "title": "MediaTrashResponse",
         "type": "object"
       },
+      "Memories": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "memories": [
+              {
+                "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+                "is_new": true,
+                "kind": "trip",
+                "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+                "mood": "warm",
+                "period_end": "2026-06-14",
+                "period_start": "2026-06-10",
+                "photo_count": 120,
+                "state": "suggested",
+                "subtitle": "5 days",
+                "title": "Lisbon, June 2026"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "memories": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryCard"
+            },
+            "title": "Memories",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "memories"
+        ],
+        "title": "Memories",
+        "type": "object"
+      },
+      "MemoriesBuildRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/build``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "kinds": [
+              "period"
+            ]
+          }
+        ],
+        "properties": {
+          "kinds": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "on_this_day",
+                    "trip",
+                    "event",
+                    "person",
+                    "holiday",
+                    "birthday",
+                    "calendar",
+                    "theme",
+                    "prompt",
+                    "period"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All kinds when left out.",
+            "title": "Kinds"
+          }
+        },
+        "title": "MemoriesBuildRequest",
+        "type": "object"
+      },
+      "MemoriesQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "kind": "period",
+            "limit": 50,
+            "state": "suggested"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "on_this_day",
+                  "trip",
+                  "event",
+                  "person",
+                  "holiday",
+                  "birthday",
+                  "calendar",
+                  "theme",
+                  "prompt",
+                  "period"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Kind"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suggested",
+                  "saved",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "State"
+          }
+        },
+        "title": "MemoriesQuery",
+        "type": "object"
+      },
+      "Memory": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}``.",
+        "examples": [
+          {
+            "chapters": [
+              {
+                "caption": null,
+                "idx": 0,
+                "photos": [
+                  {
+                    "alt": "Photo of 14 June 2019 in Lisbon",
+                    "aspect": 1.5,
+                    "badges": [
+                      "location",
+                      "raw"
+                    ],
+                    "caption": null,
+                    "favourite": false,
+                    "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                    "pick": "none",
+                    "reasons": [
+                      {
+                        "label": "Photos inside the entry",
+                        "value": "92%"
+                      }
+                    ],
+                    "role": "cover",
+                    "taken_local": "2019-06-14T18:22:05",
+                    "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                    "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                  }
+                ],
+                "title": "Arrival"
+              }
+            ],
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "is_new": true,
+            "kind": "trip",
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31,
+                "share": null
+              }
+            ],
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "mood": "warm",
+            "period_end": "2026-06-14",
+            "period_start": "2026-06-10",
+            "photo_count": 120,
+            "reasons": [
+              {
+                "label": "Photos inside the entry",
+                "value": "92%"
+              }
+            ],
+            "revision": 4,
+            "state": "suggested",
+            "subtitle": "5 days",
+            "title": "Lisbon, June 2026",
+            "title_source": "template"
+          }
+        ],
+        "properties": {
+          "chapters": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryChapter"
+            },
+            "title": "Chapters",
+            "type": "array"
+          },
+          "cover_url": {
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "is_new": {
+            "description": "Not seen yet: the list route sets it as seen.",
+            "title": "Is New",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "on_this_day",
+              "trip",
+              "event",
+              "person",
+              "holiday",
+              "birthday",
+              "calendar",
+              "theme",
+              "prompt",
+              "period"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "meanings": {
+            "description": "What its first 200 photos match, best score first; `[]` while meanings are off.",
+            "items": {
+              "$ref": "#/components/schemas/EventMeaning"
+            },
+            "maxItems": 10,
+            "title": "Meanings",
+            "type": "array"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Picks the default music; null when none applies.",
+            "title": "Mood"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonItem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "revision": {
+            "description": "Send as `expected_revision` with a change.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "title_source": {
+            "enum": [
+              "calendar",
+              "holiday",
+              "birthday",
+              "vlm",
+              "template",
+              "user"
+            ],
+            "title": "Title Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "kind",
+          "title",
+          "subtitle",
+          "cover_url",
+          "period_start",
+          "period_end",
+          "photo_count",
+          "state",
+          "is_new",
+          "mood",
+          "chapters",
+          "title_source",
+          "reasons",
+          "meanings",
+          "revision"
+        ],
+        "title": "Memory",
+        "type": "object"
+      },
+      "MemoryCard": {
+        "additionalProperties": false,
+        "description": "One memory in a list.",
+        "examples": [
+          {
+            "cover_url": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail",
+            "is_new": true,
+            "kind": "trip",
+            "memory_id": "2c9d5e71-8a3b-4f06-b4d2-6a1e0c7f9b32",
+            "mood": "warm",
+            "period_end": "2026-06-14",
+            "period_start": "2026-06-10",
+            "photo_count": 120,
+            "state": "suggested",
+            "subtitle": "5 days",
+            "title": "Lisbon, June 2026"
+          }
+        ],
+        "properties": {
+          "cover_url": {
+            "title": "Cover Url",
+            "type": "string"
+          },
+          "is_new": {
+            "description": "Not seen yet: the list route sets it as seen.",
+            "title": "Is New",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "on_this_day",
+              "trip",
+              "event",
+              "person",
+              "holiday",
+              "birthday",
+              "calendar",
+              "theme",
+              "prompt",
+              "period"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_id": {
+            "title": "Memory Id",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Picks the default music; null when none applies.",
+            "title": "Mood"
+          },
+          "period_end": {
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "title": "Period Start",
+            "type": "string"
+          },
+          "photo_count": {
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "suggested",
+              "saved",
+              "dismissed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "memory_id",
+          "kind",
+          "title",
+          "subtitle",
+          "cover_url",
+          "period_start",
+          "period_end",
+          "photo_count",
+          "state",
+          "is_new",
+          "mood"
+        ],
+        "title": "MemoryCard",
+        "type": "object"
+      },
+      "MemoryChapter": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "caption": null,
+            "idx": 0,
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "caption": null,
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "reasons": [
+                  {
+                    "label": "Photos inside the entry",
+                    "value": "92%"
+                  }
+                ],
+                "role": "cover",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "title": "Arrival"
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "idx": {
+            "title": "Idx",
+            "type": "integer"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryPhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "idx",
+          "title",
+          "caption",
+          "photos"
+        ],
+        "title": "MemoryChapter",
+        "type": "object"
+      },
+      "MemoryFromPromptRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/from_prompt``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "length": "standard",
+            "prompt": "our hikes in autumn"
+          }
+        ],
+        "properties": {
+          "length": {
+            "enum": [
+              "short",
+              "standard",
+              "long"
+            ],
+            "title": "Length",
+            "type": "string"
+          },
+          "prompt": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt",
+          "length"
+        ],
+        "title": "MemoryFromPromptRequest",
+        "type": "object"
+      },
+      "MemoryPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/memories/{memory_id}``: a stale `expected_revision` answers 409.",
+        "examples": [
+          {
+            "expected_revision": 4,
+            "title": "Summer in Lisbon"
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "suggested",
+                  "saved",
+                  "dismissed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "State"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Subtitle"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "MemoryPatch",
+        "type": "object"
+      },
+      "MemoryPhoto": {
+        "additionalProperties": false,
+        "description": "A photo of a memory, with its place in it.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "caption": null,
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "reasons": [
+              {
+                "label": "Photos inside the entry",
+                "value": "92%"
+              }
+            ],
+            "role": "cover",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/ReasonItem"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "role": {
+            "enum": [
+              "cover",
+              "key",
+              "member"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "role",
+          "caption",
+          "reasons"
+        ],
+        "title": "MemoryPhoto",
+        "type": "object"
+      },
+      "MemoryPhotosRemoveRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/{memory_id}/photos/remove``: answers the `Memory`.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "MemoryPhotosRemoveRequest",
+        "type": "object"
+      },
+      "MemoryTimeline": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/timeline`` (and the answer of the `PUT`).",
+        "examples": [
+          {
+            "beats": [
+              0.0,
+              0.5,
+              1.0,
+              1.5
+            ],
+            "preview_urls": {
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6": "/curation/projects/holiday/library/photos/3fa85f64-5717-4562-b3fc-2c963f66afa6/preview"
+            },
+            "revision": 2,
+            "timeline": {
+              "end_card": {
+                "duration_s": 3.0,
+                "lines": [
+                  "Music: Dawn by A. Artist, CC0"
+                ]
+              },
+              "fps": 30,
+              "items": [
+                {
+                  "caption": null,
+                  "chapter_title": null,
+                  "duration_s": 2.4,
+                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "motion": {
+                    "from": [
+                      0.0,
+                      0.05,
+                      1.0,
+                      0.95
+                    ],
+                    "to": [
+                      0.08,
+                      0.1,
+                      0.92,
+                      0.9
+                    ]
+                  },
+                  "start_s": 3.0,
+                  "transition": "dissolve",
+                  "transition_s": 0.5
+                }
+              ],
+              "music": {
+                "fade_in_s": 1.0,
+                "fade_out_s": 2.5,
+                "gain_db": -3.0,
+                "start_s": 0.0,
+                "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+              },
+              "preset": "landscape_1080p",
+              "title_card": {
+                "duration_s": 3.0,
+                "subtitle": "5 days",
+                "title": "Lisbon, June 2026"
+              },
+              "version": 1
+            }
+          }
+        ],
+        "properties": {
+          "beats": {
+            "description": "Beat times of the chosen track, in seconds.",
+            "items": {
+              "type": "number"
+            },
+            "title": "Beats",
+            "type": "array"
+          },
+          "preview_urls": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "A served preview per `image_id`.",
+            "title": "Preview Urls",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/TimelineDocument",
+            "description": "Shots of photos no longer eligible are left out when served."
+          }
+        },
+        "required": [
+          "timeline",
+          "beats",
+          "preview_urls",
+          "revision"
+        ],
+        "title": "MemoryTimeline",
+        "type": "object"
+      },
+      "MemoryTimelineWrite": {
+        "additionalProperties": false,
+        "description": "``PUT {L}/memories/{memory_id}/timeline``: 409 on a stale revision, 422 on a photo that is\nno longer eligible.",
+        "examples": [
+          {
+            "expected_revision": 2,
+            "timeline": {
+              "end_card": {
+                "duration_s": 3.0,
+                "lines": [
+                  "Music: Dawn by A. Artist, CC0"
+                ]
+              },
+              "fps": 30,
+              "items": [
+                {
+                  "caption": null,
+                  "chapter_title": null,
+                  "duration_s": 2.4,
+                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "motion": {
+                    "from": [
+                      0.0,
+                      0.05,
+                      1.0,
+                      0.95
+                    ],
+                    "to": [
+                      0.08,
+                      0.1,
+                      0.92,
+                      0.9
+                    ]
+                  },
+                  "start_s": 3.0,
+                  "transition": "dissolve",
+                  "transition_s": 0.5
+                }
+              ],
+              "music": {
+                "fade_in_s": 1.0,
+                "fade_out_s": 2.5,
+                "gain_db": -3.0,
+                "start_s": 0.0,
+                "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+              },
+              "preset": "landscape_1080p",
+              "title_card": {
+                "duration_s": 3.0,
+                "subtitle": "5 days",
+                "title": "Lisbon, June 2026"
+              },
+              "version": 1
+            }
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "timeline": {
+            "$ref": "#/components/schemas/TimelineDocument"
+          }
+        },
+        "required": [
+          "timeline",
+          "expected_revision"
+        ],
+        "title": "MemoryTimelineWrite",
+        "type": "object"
+      },
       "MetadataErrorDetail": {
         "additionalProperties": false,
         "description": "The ``detail`` of the 409 answers of this phase.",
@@ -3765,6 +7260,234 @@
           "refreshing"
         ],
         "title": "MetadataReport",
+        "type": "object"
+      },
+      "MusicSuggested": {
+        "additionalProperties": false,
+        "description": "``GET {L}/memories/{memory_id}/music/suggested``.",
+        "examples": [
+          {
+            "track": {
+              "analysed": true,
+              "artist": "A. Artist",
+              "bpm": 96.0,
+              "duration_s": 142.0,
+              "licence": "CC0",
+              "mood": "calm",
+              "title": "Dawn",
+              "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+            }
+          }
+        ],
+        "properties": {
+          "track": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MusicTrack"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the library has no track."
+          }
+        },
+        "required": [
+          "track"
+        ],
+        "title": "MusicSuggested",
+        "type": "object"
+      },
+      "MusicTrack": {
+        "additionalProperties": false,
+        "description": "A music track (not a GPS `Track`).",
+        "examples": [
+          {
+            "analysed": true,
+            "artist": "A. Artist",
+            "bpm": 96.0,
+            "duration_s": 142.0,
+            "licence": "CC0",
+            "mood": "calm",
+            "title": "Dawn",
+            "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+          }
+        ],
+        "properties": {
+          "analysed": {
+            "title": "Analysed",
+            "type": "boolean"
+          },
+          "artist": {
+            "title": "Artist",
+            "type": "string"
+          },
+          "bpm": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bpm"
+          },
+          "duration_s": {
+            "title": "Duration S",
+            "type": "number"
+          },
+          "licence": {
+            "title": "Licence",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mood"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "title",
+          "artist",
+          "licence",
+          "duration_s",
+          "bpm",
+          "analysed",
+          "mood"
+        ],
+        "title": "MusicTrack",
+        "type": "object"
+      },
+      "MusicTrackUpload": {
+        "additionalProperties": false,
+        "description": "The form fields of `POST {L}/music` (the audio file is the multipart part).",
+        "examples": [
+          {
+            "artist": "A. Artist",
+            "attribution": null,
+            "licence": "CC0",
+            "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+            "mood": "calm",
+            "title": "Dawn"
+          }
+        ],
+        "properties": {
+          "artist": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Artist",
+            "type": "string"
+          },
+          "attribution": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Attribution"
+          },
+          "licence": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Licence",
+            "type": "string"
+          },
+          "licence_url": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Licence Url",
+            "type": "string"
+          },
+          "mood": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calm",
+                  "warm",
+                  "upbeat"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Mood"
+          },
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "artist",
+          "licence",
+          "licence_url"
+        ],
+        "title": "MusicTrackUpload",
+        "type": "object"
+      },
+      "MusicTracks": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "tracks": [
+              {
+                "analysed": true,
+                "artist": "A. Artist",
+                "bpm": 96.0,
+                "duration_s": 142.0,
+                "licence": "CC0",
+                "mood": "calm",
+                "title": "Dawn",
+                "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/MusicTrack"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tracks"
+        ],
+        "title": "MusicTracks",
         "type": "object"
       },
       "NeighboursQuery": {
@@ -4106,6 +7829,53 @@
           "new"
         ],
         "title": "NewProjectTarget",
+        "type": "object"
+      },
+      "OAuthStart": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "authorization_url": "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+            "browser_hint": "loopback",
+            "expires_at": "2026-11-24T09:10:00Z",
+            "redirect_uri": "http://127.0.0.1:41555",
+            "state": "b7c1"
+          }
+        ],
+        "properties": {
+          "authorization_url": {
+            "title": "Authorization Url",
+            "type": "string"
+          },
+          "browser_hint": {
+            "enum": [
+              "loopback",
+              "paste"
+            ],
+            "title": "Browser Hint",
+            "type": "string"
+          },
+          "expires_at": {
+            "title": "Expires At",
+            "type": "string"
+          },
+          "redirect_uri": {
+            "title": "Redirect Uri",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorization_url",
+          "state",
+          "redirect_uri",
+          "expires_at",
+          "browser_hint"
+        ],
+        "title": "OAuthStart",
         "type": "object"
       },
       "ObjectCount": {
@@ -5555,6 +9325,126 @@
         "title": "PhotoFileWire",
         "type": "object"
       },
+      "PhotoMeaning": {
+        "additionalProperties": false,
+        "description": "One thing a photo shows (``GET {L}/photos/{photo_id}/meanings``); every kind is listed.",
+        "examples": [
+          {
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "score": 0.31
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The label in the library's language, else English.",
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The meaning`s identity, `^[a-z][a-z0-9_]{1,39}$`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "The cosine of the photo against its best phrase.",
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "score"
+        ],
+        "title": "PhotoMeaning",
+        "type": "object"
+      },
+      "PhotoMeanings": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "meanings": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoMeaning"
+            },
+            "title": "Meanings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meanings"
+        ],
+        "title": "PhotoMeanings",
+        "type": "object"
+      },
+      "PhotoMeaningsQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/photos/{photo_id}/meanings``.",
+        "examples": [
+          {
+            "kind": [
+              "theme"
+            ]
+          }
+        ],
+        "properties": {
+          "kind": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "theme",
+                    "event_kind",
+                    "utility",
+                    "setting"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Every kind when left out.",
+            "title": "Kind"
+          }
+        },
+        "title": "PhotoMeaningsQuery",
+        "type": "object"
+      },
       "PhotoNeighbours": {
         "additionalProperties": false,
         "examples": [
@@ -6753,6 +10643,207 @@
           "transfer_function"
         ],
         "title": "ProbeVideo",
+        "type": "object"
+      },
+      "ReasonItem": {
+        "additionalProperties": false,
+        "description": "One served reason (a label and its value) for a match or a pick.",
+        "examples": [
+          {
+            "label": "Photos inside the entry",
+            "value": "92%"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "title": "ReasonItem",
+        "type": "object"
+      },
+      "Render": {
+        "additionalProperties": false,
+        "description": "``GET {L}/renders/{render_id}``.",
+        "examples": [
+          {
+            "created_at": "2026-11-24T09:00:00Z",
+            "duration_s": 62.0,
+            "file_url": "/curation/projects/holiday/library/renders/e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9/file",
+            "render_id": "e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9",
+            "size_bytes": 48000000,
+            "status": "done"
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until `done`, and when `stale`.",
+            "title": "File Url"
+          },
+          "render_id": {
+            "title": "Render Id",
+            "type": "string"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "description": "`stale`: a photo is no longer eligible.",
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed",
+              "stale"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render_id",
+          "status",
+          "duration_s",
+          "size_bytes",
+          "file_url",
+          "created_at"
+        ],
+        "title": "Render",
+        "type": "object"
+      },
+      "RenderRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/memories/{memory_id}/renders``.",
+        "examples": [
+          {
+            "length": "standard",
+            "preset": "landscape_1080p"
+          }
+        ],
+        "properties": {
+          "length": {
+            "anyOf": [
+              {
+                "enum": [
+                  "short",
+                  "standard",
+                  "long"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Length"
+          },
+          "preset": {
+            "enum": [
+              "landscape_1080p",
+              "portrait_1080p",
+              "square_1080p"
+            ],
+            "title": "Preset",
+            "type": "string"
+          }
+        },
+        "required": [
+          "preset"
+        ],
+        "title": "RenderRequest",
+        "type": "object"
+      },
+      "RenderStaleDetail": {
+        "additionalProperties": false,
+        "description": "The `detail` of `410 render_stale` on the render file route.",
+        "examples": [
+          {
+            "error": "render_stale",
+            "message": "A photo of this render is no longer eligible."
+          }
+        ],
+        "properties": {
+          "error": {
+            "const": "render_stale",
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "RenderStaleDetail",
+        "type": "object"
+      },
+      "RenderStarted": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "job_id": "f8b0d2e4-6a7c-4b13-9e5f-7a9c1d3e5fba",
+            "render_id": "e7a9c1d3-5f6b-4a02-8d4e-6f8b0c2d4ea9"
+          }
+        ],
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "render_id": {
+            "title": "Render Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "render_id",
+          "job_id"
+        ],
+        "title": "RenderStarted",
         "type": "object"
       },
       "RuleCondition": {
@@ -8633,6 +12724,163 @@
         "title": "TimelineBucketsQuery",
         "type": "object"
       },
+      "TimelineDocument": {
+        "additionalProperties": false,
+        "description": "The stored edit: title card, shots, end card, music, preset.",
+        "examples": [
+          {
+            "end_card": {
+              "duration_s": 3.0,
+              "lines": [
+                "Music: Dawn by A. Artist, CC0"
+              ]
+            },
+            "fps": 30,
+            "items": [
+              {
+                "caption": null,
+                "chapter_title": null,
+                "duration_s": 2.4,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "motion": {
+                  "from": [
+                    0.0,
+                    0.05,
+                    1.0,
+                    0.95
+                  ],
+                  "to": [
+                    0.08,
+                    0.1,
+                    0.92,
+                    0.9
+                  ]
+                },
+                "start_s": 3.0,
+                "transition": "dissolve",
+                "transition_s": 0.5
+              }
+            ],
+            "music": {
+              "fade_in_s": 1.0,
+              "fade_out_s": 2.5,
+              "gain_db": -3.0,
+              "start_s": 0.0,
+              "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+            },
+            "preset": "landscape_1080p",
+            "title_card": {
+              "duration_s": 3.0,
+              "subtitle": "5 days",
+              "title": "Lisbon, June 2026"
+            },
+            "version": 1
+          }
+        ],
+        "properties": {
+          "end_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineEndCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fps": {
+            "maximum": 120,
+            "minimum": 1,
+            "title": "Fps",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineShot"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          },
+          "music": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineMusic"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "preset": {
+            "enum": [
+              "landscape_1080p",
+              "portrait_1080p",
+              "square_1080p"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "title_card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimelineTitleCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "const": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "preset",
+          "fps",
+          "music",
+          "title_card",
+          "items",
+          "end_card"
+        ],
+        "title": "TimelineDocument",
+        "type": "object"
+      },
+      "TimelineEndCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "duration_s": 3.0,
+            "lines": [
+              "Music: Dawn by A. Artist, CC0"
+            ]
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "exclusiveMinimum": 0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "lines": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Lines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lines",
+          "duration_s"
+        ],
+        "title": "TimelineEndCard",
+        "type": "object"
+      },
       "TimelineLocate": {
         "additionalProperties": false,
         "examples": [
@@ -8975,6 +13223,98 @@
           }
         },
         "title": "TimelineLocateQuery",
+        "type": "object"
+      },
+      "TimelineMotion": {
+        "additionalProperties": false,
+        "description": "Pan and zoom: a start and an end rectangle, `[x0, y0, x1, y1]`, normalised.",
+        "examples": [
+          {
+            "from": [
+              0.0,
+              0.05,
+              1.0,
+              0.95
+            ],
+            "to": [
+              0.08,
+              0.1,
+              0.92,
+              0.9
+            ]
+          }
+        ],
+        "properties": {
+          "from": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "From",
+            "type": "array"
+          },
+          "to": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "To",
+            "type": "array"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "TimelineMotion",
+        "type": "object"
+      },
+      "TimelineMusic": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "fade_in_s": 1.0,
+            "fade_out_s": 2.5,
+            "gain_db": -3.0,
+            "start_s": 0.0,
+            "track_id": "d6f8b0c2-4e5a-4f91-9c3d-5e7a9b1c3d98"
+          }
+        ],
+        "properties": {
+          "fade_in_s": {
+            "minimum": 0,
+            "title": "Fade In S",
+            "type": "number"
+          },
+          "fade_out_s": {
+            "minimum": 0,
+            "title": "Fade Out S",
+            "type": "number"
+          },
+          "gain_db": {
+            "title": "Gain Db",
+            "type": "number"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "start_s",
+          "gain_db",
+          "fade_in_s",
+          "fade_out_s"
+        ],
+        "title": "TimelineMusic",
         "type": "object"
       },
       "TimelinePhotos": {
@@ -9377,6 +13717,139 @@
           "bucket"
         ],
         "title": "TimelinePhotosQuery",
+        "type": "object"
+      },
+      "TimelineShot": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "caption": null,
+            "chapter_title": null,
+            "duration_s": 2.4,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "motion": {
+              "from": [
+                0.0,
+                0.05,
+                1.0,
+                0.95
+              ],
+              "to": [
+                0.08,
+                0.1,
+                0.92,
+                0.9
+              ]
+            },
+            "start_s": 3.0,
+            "transition": "dissolve",
+            "transition_s": 0.5
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "chapter_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chapter Title"
+          },
+          "duration_s": {
+            "exclusiveMinimum": 0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "motion": {
+            "$ref": "#/components/schemas/TimelineMotion"
+          },
+          "start_s": {
+            "minimum": 0,
+            "title": "Start S",
+            "type": "number"
+          },
+          "transition": {
+            "enum": [
+              "cut",
+              "dissolve"
+            ],
+            "title": "Transition",
+            "type": "string"
+          },
+          "transition_s": {
+            "minimum": 0,
+            "title": "Transition S",
+            "type": "number"
+          }
+        },
+        "required": [
+          "image_id",
+          "start_s",
+          "duration_s",
+          "transition",
+          "transition_s",
+          "motion",
+          "chapter_title",
+          "caption"
+        ],
+        "title": "TimelineShot",
+        "type": "object"
+      },
+      "TimelineTitleCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "duration_s": 3.0,
+            "subtitle": "5 days",
+            "title": "Lisbon, June 2026"
+          }
+        ],
+        "properties": {
+          "duration_s": {
+            "exclusiveMinimum": 0,
+            "title": "Duration S",
+            "type": "number"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "subtitle",
+          "duration_s"
+        ],
+        "title": "TimelineTitleCard",
         "type": "object"
       },
       "Track": {
