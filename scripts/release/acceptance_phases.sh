@@ -116,8 +116,10 @@ first_image() { collect_images | sed -n 1p; }
 ingest_images_into() {
     local api_base="$1"
     local -a imgs=() args=()
-    local f sent=0 base_total
-    while IFS= read -r f; do imgs+=("$f"); done < <(collect_images)
+    local f sent=0 base_total listing
+    # not `< <(collect_images)`: its `fail` would end only the process substitution
+    listing="$(collect_images)" || exit 1
+    mapfile -t imgs <<< "$listing"
     api GET "${api_base}/ingest/status"; expect 200
     base_total="$(jqb '.total // 0')"
     local i=0 n=${#imgs[@]}
