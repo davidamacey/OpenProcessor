@@ -41,7 +41,7 @@ pub use observer::{CallObserver, ProbeOutcome};
 pub use plan::{
     Branch, CROP_FILL, CropEmbedSpec, CropRecipe, CropVectors, CropsMode,
     DEFAULT_RENDITION_QUALITY, DetLimit, DetectorOutput, DetectorSpec, EmbedSpec, EncoderModels,
-    EnginePlan, ExtraDetectorSpec, FaceSpec, FrameRecipe, IngestPlan, OcrSpec, ProtocolVersion,
-    RegionDetectorSpec, RenditionFormat, RenditionSpec,
+    EnginePlan, ExtraDetectorSpec, FaceSpec, FrameRecipe, IngestPlan, LineReaderSpec, OcrSpec,
+    ProtocolVersion, RegionDetectorSpec, RenditionFormat, RenditionSpec,
 };
 pub use settings::{EngineSettings, ModelServerSettings};
