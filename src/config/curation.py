@@ -120,9 +120,6 @@ class CurationConfig:
     embedding_dim: int = 512
     encoder_embedding_dim: int = 1024
 
-    hnsw_ef_construction: int = 128
-    hnsw_m: int = 16
-
     # Bake-off harness (src/routers/curation/bakeoff.py,
     # scripts/curation/bakeoff/). Previously hardcoded to owner-private
     # absolute paths -- one of which named the location of a
@@ -326,8 +323,6 @@ class CurationConfig:
             gateway_subpaths=_bool('GATEWAY_SUBPATHS', defaults.gateway_subpaths),
             embedding_dim=_int('EMBEDDING_DIM', defaults.embedding_dim),
             encoder_embedding_dim=_int('ENCODER_EMBEDDING_DIM', defaults.encoder_embedding_dim),
-            hnsw_ef_construction=_int('HNSW_EF_CONSTRUCTION', defaults.hnsw_ef_construction),
-            hnsw_m=_int('HNSW_M', defaults.hnsw_m),
             item_text_enabled=_bool('ITEM_TEXT_ENABLED', defaults.item_text_enabled),
             item_text_min_confidence=_float(
                 'ITEM_TEXT_MIN_CONFIDENCE', defaults.item_text_min_confidence

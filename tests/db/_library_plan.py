@@ -180,6 +180,9 @@ COLUMNS_0019F = {
     'media_tracks': ('trashed_at', 'source_sha256'),
 }
 TABLES_0019F = {'erased_originals'}
+COLUMNS_ERASED_ORIGINALS = {
+    'erased_originals': ('project_id', 'content_sha256', 'size_bytes', 'erased_at'),
+}
 POLICIES_0019F = {('erased_originals', 'p_erased_originals_project')}
 FOREIGN_KEYS_0019F = {('erased_originals', 'project_id', 'projects', 'c')}
 # the first four are built CONCURRENTLY in their own autocommit blocks, before the revision's transaction

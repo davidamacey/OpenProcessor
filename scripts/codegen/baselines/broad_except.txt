@@ -23,7 +23,7 @@ scripts/curation/cluster_raw_labels.py	1	backend probe: a missing optional depen
 scripts/curation/ingest_upload.py	1	task boundary: a crashed batch is counted and logged so the bounded queue cannot deadlock the reader
 scripts/curation/vlm_worker.py	2	worker-loop boundary: one project fetch error or one consumer error is printed and must not stop the loop
 scripts/curation/worker/bulk_writer.py	2	writer boundary: an unreadable active profile leaves no stamp, a failed prompt-pack stamp or box-embedding write is logged; none blocks a region write
-scripts/curation/worker/flow.py	2	worker-loop boundary: a failed OpenSearch fetch is logged and retried after the poll interval; a failed bulk update is logged and its tasks are re-fetched
+scripts/curation/worker/flow.py	2	worker-loop boundary: a failed record fetch is logged and retried after the poll interval; a failed bulk update is logged and its tasks are re-fetched
 scripts/curation/worker/runner.py	1	per-project boundary: a failed runtime-document sync is logged and retried next cycle
 scripts/curation/worker/runtime.py	1	per-project boundary: a failed region-class seed is logged and retried next cycle
 scripts/curation/worker/stage_a.py	2	per-task boundary: a failed task is logged and released for re-fetch; a failed VLM visibility call is metered, logged and every region counted visible (documented fail-open: a flaky VLM must not drop a real region)
@@ -37,7 +37,7 @@ src/clients/triton_client_manager.py	2	shutdown cleanup: a failing client close 
 src/clients/triton_pool_core.py	2	retry loop keeps the last error and re-raises it after the attempts; pool shutdown logs a failed client close and closes the rest
 src/routers/analyze.py	1	batch route boundary: a failed file becomes an entry in failures with its error text and the other files go on
 src/routers/curation/_models_vlm.py	2	status boundary: a failed VLM state refresh is logged and a failed probe is reported as unavailable with the error text
-src/routers/curation/health.py	2	health boundary: a Triton, VLM or OpenSearch probe failure leaves reachable false and returns the error text as detail
+src/routers/curation/health.py	2	health boundary: a Triton or VLM probe failure leaves reachable false and returns the error text as detail
 src/routers/curation/pipeline_events.py	1	stats boundary: a failed stats query is cached for the TTL and sent as an error payload on the stream
 src/routers/detect.py	2	batch route boundary: a file that cannot be read or detected becomes a failed_images entry with its error text
 src/routers/embed.py	1	batch route boundary: a failed file becomes a status=error result with its error text
@@ -53,7 +53,7 @@ src/services/curation/clustering/backend.py	2	optional GPU probe/cleanup: a fail
 src/services/curation/clustering/embedding_reduce.py	1	tries alternate array conversion methods; any failure moves to the next
 src/services/curation/clustering/umap_state.py	1	unpickling a stored reducer can raise anything; a failed load means refit, logged
 src/services/curation/dataset_import/runner.py	1	chunk boundary: a failed chunk is recorded as a chunk_failed issue and the import continues
-src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, OpenSearch, drain start) must not fail the ingest, logged and returns False
+src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, store, drain start) must not fail the ingest, logged and returns False
 src/services/curation/ops_metrics_refresh.py	2	metrics refresh boundary: one bad project, chunk or tick is logged and must not stop the loop
 src/services/curation/region_dependency_health.py	2	status endpoint boundary: an unreachable Triton or a raising segmenter checker is reported as unavailable, never a 500
 src/services/curation/region_test_run.py	1	test-run leg boundary: a detector failure of any kind is reported as leg status error

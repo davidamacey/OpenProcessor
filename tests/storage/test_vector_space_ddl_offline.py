@@ -37,11 +37,13 @@ class _Result:
 
 class _Engine:
     """The pool double: ``existing`` tables answer ``to_regclass``; ``flags_off`` answer the
-    row-security check false. Every transaction is a list of the statements run in it."""
+    row-security check false; a table's size triggers are counted from the ``CREATE TRIGGER``
+    statements run on it, as ``pg_trigger`` would. Every transaction is a list of the statements run in it."""
 
     def __init__(self) -> None:
         self.existing: set[str] = set()
         self.flags_off: set[str] = set()
+        self.size_triggers: dict[str, int] = {}
         self.transactions: list[list[str]] = []
         self.isolation: list[str] = []
         self.disposed = False
@@ -62,8 +64,14 @@ class _Engine:
             return _Result(params is not None and params['name'] in self.existing)
         if sql.startswith('SELECT relrowsecurity'):
             return _Result(not any(f"'{t}'" in sql for t in self.flags_off))
+        if sql.startswith('SELECT count(*) FROM pg_trigger'):
+            return _Result(self.size_triggers.get(params['name'] if params else '', 0))
         if sql.startswith('CREATE TABLE'):
             self.existing.add(sql.split()[2])
+        if match := re.match(
+            r'CREATE OR REPLACE TRIGGER size_counter_\w+ AFTER \w+ ON (\S+) ', sql
+        ):
+            self.size_triggers[match[1]] = self.size_triggers.get(match[1], 0) + 1
         return _Result(None)
 
     async def dispose(self) -> None:
@@ -101,8 +109,16 @@ def test_a_rerun_makes_nothing_and_checks_the_tables_again(engine: _Engine) -> N
     asyncio.run(ddl.create_space_tables(7, _SPACES))  # type: ignore[arg-type]
     engine.transactions.clear()
     assert asyncio.run(ddl.create_space_tables(7, _SPACES)) == []  # type: ignore[arg-type]
-    assert [len(tx) for tx in engine.transactions] == [2, 2]
+    assert [len(tx) for tx in engine.transactions] == [3, 3]
     assert not any(s.startswith('CREATE') for tx in engine.transactions for s in tx)
+
+
+def test_a_table_made_before_the_size_counters_gets_its_triggers(engine: _Engine) -> None:
+    engine.existing.add('vec.v7_i_item_pe')
+    assert asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)])) == []  # type: ignore[list-item]
+    (tx,) = engine.transactions
+    assert sum(s.startswith('CREATE OR REPLACE TRIGGER size_counter_') for s in tx) == 4
+    assert engine.size_triggers == {'vec.v7_i_item_pe': 4}
 
 
 def test_a_table_without_forced_row_security_is_refused_and_the_pool_is_closed(

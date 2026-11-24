@@ -113,6 +113,21 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _core_library_ready(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The lifespan finds the built-in ``core`` library already made (it makes it in the database,
+    which the Docker-free suite has none of). A ``db`` test runs the real step; a test about the
+    step in the lifespan replaces this name again with its own."""
+    if request.node.get_closest_marker('db') is not None:
+        return
+    from src.services import core_library
+
+    async def ready() -> None:
+        return None
+
+    monkeypatch.setattr(core_library, 'ensure_core_library', ready)
+
+
+@pytest.fixture(autouse=True)
 def _models_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The Triton models are all READY, so the code that waits for them (the region worker's
     start, a 503's "n of m" line) finds nothing to wait for; the Docker-free suite has no Triton.

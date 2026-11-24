@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from src.db.migrations.schema_0010.ddl import closed_set
 from src.db.models.analysis import ANALYSER_KINDS
-from src.db.models.claims import ERASURE_SUBJECT_KINDS
 from src.db.models.embeddings import SPACE_TARGETS
 from src.db.models.ops import PURGE_KINDS
 from src.db.models.projects import PROJECT_KINDS
@@ -21,6 +20,8 @@ PREVIOUS_ANALYSER_KINDS = (
 )  # fmt: skip
 PREVIOUS_PURGE_KINDS = ('faces', 'ocr')
 PREVIOUS_ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project')
+# the list 0019 itself sets; 0019h widens it with the purge subjects, so it is not the model's
+ERASURE_SUBJECT_KINDS_0019 = (*PREVIOUS_ERASURE_SUBJECT_KINDS, 'identity_text')
 PREVIOUS_SPACE_TARGETS = ('item', 'box', 'frame', 'item_text')
 
 COLUMN_STATEMENTS: tuple[str, ...] = (
@@ -62,7 +63,7 @@ _CLOSED_LISTS: tuple[tuple[str, str, str, tuple[str, ...], tuple[str, ...]], ...
         'erasure_jobs',
         'subject_kind',
         'subject_kind',
-        ERASURE_SUBJECT_KINDS,
+        ERASURE_SUBJECT_KINDS_0019,
         PREVIOUS_ERASURE_SUBJECT_KINDS,
     ),
     ('embedding_spaces', 'target', 'target', SPACE_TARGETS, PREVIOUS_SPACE_TARGETS),

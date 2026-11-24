@@ -75,7 +75,6 @@ _.ocr_error  # serialised to the wire or the job file by asdict/model_dump
 # non-test reason to exist (state reset, a contract table the plan requires), so it stays.
 _._reset_registry_for_tests  # src/services/detection/profile_registry.py; called by tests/conftest.py and the profile-registry tests to clear the registry
 _.set_project_registry  # src/services/projects/registry.py; called by tests/conftest.py and the project tests to install the registry they need
-_.cross_project_access_count  # src/services/projects/guard_errors.py; asserted on by tests/projects/test_worker_leak.py and test_opensearch_guard.py
 _.CHOICE_SOURCES  # src/routers/curation/config_vocabulary.py; read by tests/curation/test_config_vocabulary.py (contract check against the vocabulary)
 _.ALL_STEPS  # src/services/curation/next_steps.py; enumerated by tests/curation/test_next_steps_paths.py so a new builder must be covered
 _.QUEUE_PROFILE  # src/config/queue.py (plan 03a 1B-2); read by tests/config/test_queue_settings.py and test_job_kind_fields.py (consumers-from-compose check)
@@ -122,7 +121,6 @@ _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing ar
 
 _.members_of  # src/db/repos/region_text.py: the vote-table reader; chapter 5 lane B0a deletes it with the vote tables, no caller until then
 _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager protocol (__exit__)
-_.scroll_ids  # src/clients/opensearch/scroll.py: no caller since the class merge job left it; deleted with the module in phase 3 (INTERFACE section 8), its test is tests/test_scroll_cleanup.py
 _._compile_explain  # src/db/queries/totals.py: the SQLAlchemy @compiles hook of the Explain construct; SQLAlchemy calls it by registration
 _.disagreement_reason  # src/services/curation/review_reasons.py, why an item sits in the disagreements queue: no production caller yet (tests/curation only); the queue wiring that calls it is not built, so keep it or delete it with that decision
 _.items_restored  # serialised to the wire or the job file by asdict/model_dump
