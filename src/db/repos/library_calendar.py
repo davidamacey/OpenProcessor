@@ -64,6 +64,7 @@ class AccountRow:
     last_sync_at: dt.datetime | None
     last_error: str | None
     sources_enabled: int
+    provider_subject: str | None = None
 
 
 _ENABLED = (
@@ -84,6 +85,7 @@ _ROW = (
     CalendarAccount.last_sync_at,
     CalendarAccount.last_error,
     _ENABLED.label('sources_enabled'),
+    CalendarAccount.provider_subject,
 )
 
 
@@ -128,22 +130,44 @@ async def secret_of(
     return (None, None) if found is None else (found[0], found[1])
 
 
+async def subject_is_held(session: AsyncSession, subject: str, account_key: int | None) -> bool:
+    """Whether an account other than ``account_key``, in any project, holds a live grant of the Google
+    person ``subject``: it has a sealed secret and was not disconnected. Reads only the ``sub`` and the
+    status, through ``uq_calendar_accounts_google_identity`` (``provider_subject`` leads it). The caller
+    runs it in a deployment-wide transaction."""
+    held = (
+        select(CalendarAccount.account_key)
+        .where(
+            CalendarAccount.provider == 'google',
+            CalendarAccount.provider_subject == subject,
+            CalendarAccount.secret_ciphertext.is_not(None),
+            CalendarAccount.status != 'disabled',
+        )
+        .limit(1)
+    )
+    if account_key is not None:
+        held = held.where(CalendarAccount.account_key != account_key)
+    return (await session.execute(held)).first() is not None
+
+
 async def upsert_google_account(
     session: AsyncSession,
     project: uuid.UUID,
     *,
+    subject: str,
     display_name: str,
     ciphertext: bytes,
     key_id: str,
     scopes: Sequence[str],
 ) -> AccountRow:
-    """The project's Google account of this address with the sealed secret, made if it is new and
-    replaced if it exists, in one statement on ``uq_calendar_accounts_google_identity``: two sign-ins at
-    once make one row. An account that was disconnected (``disabled``) is active again with its calendars
-    and entries."""
+    """The project's Google account of this person (OpenID ``subject``) with the sealed secret, made if
+    it is new and replaced if it exists, in one statement on ``uq_calendar_accounts_google_identity``: two
+    sign-ins at once make one row. The address (``display_name``) is refreshed, never compared. An account
+    that was disconnected (``disabled``) is active again with its calendars and entries."""
     insert = pg_insert(CalendarAccount).values(
         project_id=project,
         provider='google',
+        provider_subject=subject,
         display_name=display_name,
         status='active',
         secret_ciphertext=ciphertext,
@@ -153,9 +177,10 @@ async def upsert_google_account(
     key = (
         await session.execute(
             insert.on_conflict_do_update(
-                index_elements=['project_id', 'display_name'],
+                index_elements=['provider_subject', 'project_id'],
                 index_where=text("provider = 'google'"),
                 set_={
+                    'display_name': insert.excluded.display_name,
                     'secret_ciphertext': insert.excluded.secret_ciphertext,
                     'secret_key_id': insert.excluded.secret_key_id,
                     'scopes': insert.excluded.scopes,
@@ -175,16 +200,18 @@ async def replace_secret(
     project: uuid.UUID,
     account_key: int,
     *,
+    display_name: str,
     ciphertext: bytes,
     key_id: str,
     scopes: Sequence[str],
 ) -> None:
     """A reconnect: the new sealed secret replaces the old, the account is active again and keeps its
-    sources, events and sync tokens."""
+    sources, events and sync tokens. The address is refreshed (the person may have changed it)."""
     await session.execute(
         update(CalendarAccount)
         .where(CalendarAccount.project_id == project, CalendarAccount.account_key == account_key)
         .values(
+            display_name=display_name,
             secret_ciphertext=ciphertext,
             secret_key_id=key_id,
             scopes=list(scopes),

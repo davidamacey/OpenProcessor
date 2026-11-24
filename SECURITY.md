@@ -241,9 +241,12 @@ and the library worker only, never in the database, an environment value or a lo
 line, newest first. A database backup holds ciphertext only. A restore without the key file, or a secret
 no listed key opens, sets the account to `needs_reauth`; nothing is decrypted with a guessed key. The
 access token is never stored. The sign-in uses PKCE and a single-use state (ten minutes, in Valkey), asks
-only for the two read-only calendar scopes, and a state belongs to the project that started it. No token,
-code, key or sign-in address is written to a log or echoed in an error, including a 422. Disconnecting
-revokes the grant at Google and deletes the secret. Cropwright's access log writes a request whose query
+only for the two read-only calendar scopes and `openid` (the identity token's signature, audience, issuer and
+expiry are checked with `google-auth`; its `sub` names the account), and a state belongs to the project that
+started it. No token, code, key or sign-in address is written to a log or echoed in an error, including a 422.
+Disconnecting revokes the grant at Google and deletes the secret, except while another stored account of the
+deployment holds the same Google person: Google's revoke ends all of that person's grants for the app, so
+only the local secret is deleted then. Cropwright's access log writes a request whose query
 holds a `code` as its path only, and never the query of a Referer, so the sign-in code is not logged there
 either. Treat
 `secrets/library/` like `secrets/postgres/`.

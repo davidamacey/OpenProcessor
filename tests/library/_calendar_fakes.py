@@ -11,16 +11,25 @@ transaction is open, so a test can prove none is held while Google is called.
 from __future__ import annotations
 
 import dataclasses
+import datetime as dt
+import functools
 import json
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs
 
 import requests
+from cryptography import x509
 from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
+from google.auth import crypt, jwt
 
 from src.db.repos.library_calendar import AccountRow, Counts
+from src.services.library.calendar import secrets as calendar_secrets
 
 
 if TYPE_CHECKING:
@@ -40,11 +49,38 @@ ACCESS_TOKEN = 'ya29.ACCESS-TOKEN-CANARY-9Q'
 CODE = '4/0AUTH-CODE-CANARY-9Q'
 SCOPE_LIST = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
 SCOPE_EVENTS = 'https://www.googleapis.com/auth/calendar.events.readonly'
-BOTH = f'{SCOPE_LIST} {SCOPE_EVENTS}'
+BOTH = f'openid {SCOPE_LIST} {SCOPE_EVENTS}'
+CLIENT_ID = 'abc.apps.googleusercontent.com'
 TOKEN_URL = 'https://oauth2.googleapis.com/token'
 REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
+CERTS_URL = 'https://www.googleapis.com/oauth2/v1/certs'
 LIST_URL = 'https://www.googleapis.com/calendar/v3/users/me/calendarList'
+KEY_ID = 'test-signing-key'
 CANARIES = (REFRESH_TOKEN, ACCESS_TOKEN, CODE)
+
+
+@functools.cache
+def _signing_pair(which: str) -> tuple[bytes, str]:
+    """``(private key PEM, certificate PEM)`` of a throwaway RSA key, as Google's certs endpoint serves."""
+    key = rsa.generate_private_key(65537, 2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f'test-{which}')])
+    now = dt.datetime.now(dt.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(days=1))
+        .not_valid_after(now + dt.timedelta(days=30))
+        .sign(key, hashes.SHA256())
+    )
+    pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    )
+    return pem, cert.public_bytes(serialization.Encoding.PEM).decode()
 
 
 def secrets_folder(folder: Path, monkeypatch: pytest.MonkeyPatch, *, client: bool = True) -> bytes:
@@ -56,7 +92,7 @@ def secrets_folder(folder: Path, monkeypatch: pytest.MonkeyPatch, *, client: boo
             json.dumps(
                 {
                     'installed': {
-                        'client_id': 'abc.apps.googleusercontent.com',
+                        'client_id': CLIENT_ID,
                         'client_secret': 'desktop-secret',
                         'auth_uri': 'https://accounts.google.com/o/oauth2/auth',
                         'token_uri': TOKEN_URL,
@@ -109,6 +145,35 @@ class GoogleWorld:
         self.revoke_status = 200
         self.revoke_body: dict[str, Any] | None = None
         self.unreachable = False
+        self.subject = 'sub-anna@example.org'
+        self.send_id_token = True
+        self.id_token_fault: str | None = None
+        """``wrong_key``, ``wrong_audience``, ``wrong_issuer``, ``expired`` or ``no_subject``."""
+
+    def as_person(self, email: str) -> GoogleWorld:
+        """The next sign-in is of the person whose primary calendar is ``email`` (``sub-<email>``)."""
+        self.subject = f'sub-{email}'
+        self.calendars = [dict(self.calendars[0], id=email, summary=email), *self.calendars[1:]]
+        return self
+
+    def id_token(self) -> str:
+        """The ``id_token`` of the token answer, signed like Google's (``jwt.encode`` with a cert on the
+        certs endpoint); ``id_token_fault`` makes it one the verifier must refuse."""
+        fault = self.id_token_fault
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            'iss': 'https://evil.example'
+            if fault == 'wrong_issuer'
+            else 'https://accounts.google.com',
+            'aud': 'someone-else' if fault == 'wrong_audience' else CLIENT_ID,
+            'iat': now - (7200 if fault == 'expired' else 0),
+            'exp': now - 3600 if fault == 'expired' else now + 3600,
+        }
+        if fault != 'no_subject':
+            claims['sub'] = self.subject
+        pem, _ = _signing_pair('other' if fault == 'wrong_key' else 'google')
+        signer = crypt.RSASigner.from_string(pem, KEY_ID)
+        return jwt.encode(signer, claims).decode()
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> GoogleWorld:
         world = self
@@ -146,6 +211,8 @@ class GoogleWorld:
             return self._token(call)
         if self.unreachable:
             raise requests.ConnectionError('the network is down')
+        if call.url == CERTS_URL:
+            return response(200, {KEY_ID: _signing_pair('google')[1]})
         if call.url == REVOKE_URL:
             self.revoked.append(call.form['token'])
             return response(self.revoke_status, self.revoke_body)
@@ -162,8 +229,11 @@ class GoogleWorld:
             'token_type': 'Bearer',
             'scope': self.granted,
         }
-        if call.form.get('grant_type') == 'authorization_code' and self.refresh_token:
-            answer['refresh_token'] = self.refresh_token
+        if call.form.get('grant_type') == 'authorization_code':
+            if self.refresh_token:
+                answer['refresh_token'] = self.refresh_token
+            if self.send_id_token:
+                answer['id_token'] = self.id_token()
         return response(200, answer)
 
 
@@ -196,6 +266,25 @@ class FakeValkey:
             import redis
 
             raise redis.ConnectionError('valkey is down')
+
+
+@asynccontextmanager
+async def _no_session() -> AsyncIterator[None]:
+    yield None
+
+
+@asynccontextmanager
+async def _no_deployment_tx(session: Any, reason: str) -> AsyncIterator[Any]:
+    yield session
+
+
+def install_grants(monkeypatch: pytest.MonkeyPatch, repo: FakeRepo) -> None:
+    """``grants`` (the deployment-wide check before a revoke) over ``repo``, with no database session."""
+    from src.services.library.calendar import grants
+
+    monkeypatch.setattr(grants, 'repo', repo)
+    monkeypatch.setattr(grants, 'async_session_factory', lambda: _no_session)
+    monkeypatch.setattr(grants, 'deployment_tx', _no_deployment_tx)
 
 
 class FakeTx:
@@ -241,6 +330,7 @@ class FakeRepo:
         session: Any,
         project: uuid.UUID,
         *,
+        subject: str,
         display_name: str,
         ciphertext: bytes,
         key_id: str,
@@ -249,16 +339,24 @@ class FakeRepo:
         found = [
             r
             for r in self.rows.values()
-            if r.provider == 'google' and r.display_name == display_name
+            if r.provider == 'google' and r.provider_subject == subject
         ]
         if found:
             key = found[0].account_key
             await self.replace_secret(
-                session, project, key, ciphertext=ciphertext, key_id=key_id, scopes=scopes
+                session,
+                project,
+                key,
+                display_name=display_name,
+                ciphertext=ciphertext,
+                key_id=key_id,
+                scopes=scopes,
             )
             return self._shown(self.rows[key])
         key = next(self._keys)
-        row = AccountRow(key, uuid.uuid4(), 'google', display_name, 'active', None, None, 0)
+        row = AccountRow(
+            key, uuid.uuid4(), 'google', display_name, 'active', None, None, 0, subject
+        )
         self.rows[key] = row
         self.secrets[key] = (ciphertext, key_id)
         self.scopes[key] = list(scopes)
@@ -270,12 +368,13 @@ class FakeRepo:
         project: uuid.UUID,
         account_key: int,
         *,
+        display_name: str,
         ciphertext: bytes,
         key_id: str,
         scopes: Any,
     ) -> None:
         self.rows[account_key] = dataclasses.replace(
-            self.rows[account_key], status='active', last_error=None
+            self.rows[account_key], status='active', last_error=None, display_name=display_name
         )
         self.secrets[account_key] = (ciphertext, key_id)
         self.scopes[account_key] = list(scopes)
@@ -325,10 +424,41 @@ class FakeRepo:
     def _shown(self, row: AccountRow) -> AccountRow:
         return dataclasses.replace(row, sources_enabled=0)
 
+    async def subject_is_held(self, session: Any, subject: str, account_key: int | None) -> bool:
+        """The deployment-wide lookup: another account with this subject still holds a live grant."""
+        return any(
+            r.provider == 'google'
+            and r.provider_subject == subject
+            and r.account_key != account_key
+            and r.status != 'disabled'
+            and self.secrets.get(r.account_key, (None, None))[0] is not None
+            for r in self.rows.values()
+        )
+
     def put_account(
-        self, name: str = 'anna@example.org', provider: str = 'google', status: str = 'active'
+        self,
+        name: str = 'anna@example.org',
+        provider: str = 'google',
+        status: str = 'active',
+        subject: str | None = None,
     ) -> AccountRow:
+        """An account; its subject is ``sub-<name>`` (what ``GoogleWorld.as_person`` signs in as)."""
         key = next(self._keys)
-        row = AccountRow(key, uuid.uuid4(), provider, name, status, None, None, 0)
+        row = AccountRow(
+            key,
+            uuid.uuid4(),
+            provider,
+            name,
+            status,
+            None,
+            None,
+            0,
+            subject or (f'sub-{name}' if provider == 'google' else None),
+        )
         self.rows[key] = row
         return row
+
+    def put_grant(self, row: AccountRow) -> None:
+        """Give ``row`` a sealed secret (the account holds a grant at Google)."""
+        sealed = calendar_secrets.seal(REFRESH_TOKEN)
+        self.secrets[row.account_key] = (sealed.ciphertext, sealed.key_id)

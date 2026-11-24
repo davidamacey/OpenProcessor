@@ -32,7 +32,7 @@ import redis
 from src.config.library_secrets import redirect_uri as loopback_redirect_uri
 from src.core.logging import get_logger
 from src.core.request_origin import current_origin
-from src.services.library.calendar import google_api
+from src.services.library.calendar import google_api, grants
 from src.services.library.calendar.secrets import (
     GoogleClient,
     GoogleClientError,
@@ -235,7 +235,8 @@ async def exchange(client: GoogleClient, kept: SignInState, code: str) -> google
     """Trade ``code`` for the refresh token (in a thread, with timeouts) and check the scopes.
 
     Raises:
-        RequestRejectedError: ``400 oauth_scope_missing`` (the grant is revoked at Google again);
+        RequestRejectedError: ``400 oauth_scope_missing`` (the grant is revoked at Google again,
+            unless another stored account holds the same person: :mod:`grants`);
             ``502 oauth_exchange_failed`` when Google refuses the code or does not answer.
     """
     try:
@@ -250,7 +251,7 @@ async def exchange(client: GoogleClient, kept: SignInState, code: str) -> google
             'Google did not accept the sign-in; start the connection again',
         ) from None
     if google_api.missing_scopes(grant.scopes):
-        await asyncio.to_thread(google_api.revoke, grant.refresh_token)
+        await grants.revoke_unless_held(grant.subject, grant.refresh_token)
         refuse_missing_scopes(grant.scopes)
     return grant
 

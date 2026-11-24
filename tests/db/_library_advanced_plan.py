@@ -61,8 +61,8 @@ COLUMNS = {
     'featured_log': ('project_id', 'featured_on', 'photo_key'),
     'memory_timelines': ('entity_key', 'project_id', 'timeline', 'revision'),
     'calendar_accounts': (
-        'account_key', 'project_id', 'account_id', 'provider', 'display_name', 'status',
-        'secret_ciphertext', 'secret_key_id', 'scopes', 'last_sync_at', 'last_error', 'created_at',
+        'account_key', 'project_id', 'account_id', 'provider', 'display_name', 'provider_subject',
+        'status', 'secret_ciphertext', 'secret_key_id', 'scopes', 'last_sync_at', 'last_error', 'created_at',
     ),
     'calendar_sources': (
         'source_key', 'project_id', 'source_id', 'account_key', 'external_id', 'title', 'enabled',

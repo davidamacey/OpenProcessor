@@ -563,8 +563,17 @@ so a backup of it is useless without the key file; back the key file up apart fr
 without the key file cannot read any account: they all ask to be reconnected. To rotate the key, put a new
 Fernet key on the first line of `token_key` and keep the old lines below it.
 
+**Who is connected.** The sign-in also asks for the basic `openid` scope. Google then sends a signed
+identity token, which OpenProcessor checks against Google's published certificates, and an account is the
+person's stable Google id in it (`sub`), not the calendar address: an address change at Google keeps the same
+account, and the reconnect of one account by another person is refused (`409 oauth_account_mismatch`). A
+sign-in whose identity token is missing or does not check out is refused (`502 oauth_exchange_failed`).
+
 **Disconnect.** `DELETE {L}/calendar/accounts/{account_id}` revokes the grant at Google and deletes the
-secret; the stored entries stay as a frozen snapshot. With `purge=true` it also deletes the account's
+secret; the stored entries stay as a frozen snapshot. Google's revoke ends every connection of that person
+for the app, so when the same Google person is also connected in another library (or another account), no
+revoke is sent: only the local secret is deleted and the answer says `revoked: false`; the last connection
+of the person sends it. With `purge=true` it also deletes the account's
 calendars, entries and matches and answers how many it deleted. `dry_run=true` deletes nothing and
 answers the counts a purge would delete, for the confirmation. `revoked: false` means Google could not be
 reached: the local secret is gone either way, and you can remove the app in your Google account's

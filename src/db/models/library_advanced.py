@@ -306,15 +306,19 @@ class MemoryTimeline(Base):
 
 
 class CalendarAccount(Base):
-    """A connected calendar account; the secret is sealed (``secret_key_id`` names the key)."""
+    """A connected calendar account; the secret is sealed (``secret_key_id`` names the key).
+
+    ``provider_subject`` is the provider's stable id of the person (Google's OpenID ``sub``) and is what
+    makes two sign-ins one account; ``display_name`` is the address, shown and never compared.
+    """
 
     __tablename__ = 'calendar_accounts'
     __table_args__ = (
         UniqueConstraint('project_id', 'account_id', name='uq_calendar_accounts_account_id'),
         Index(
             'uq_calendar_accounts_google_identity',
+            'provider_subject',
             'project_id',
-            'display_name',
             unique=True,
             postgresql_where=text("provider = 'google'"),
         ),
@@ -327,6 +331,7 @@ class CalendarAccount(Base):
     account_id: Mapped[uuid.UUID] = mapped_column(server_default=UUIDV7)
     provider: Mapped[str]
     display_name: Mapped[str]
+    provider_subject: Mapped[str | None]
     status: Mapped[str]
     secret_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
     secret_key_id: Mapped[str | None]

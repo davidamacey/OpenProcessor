@@ -29,7 +29,12 @@ from src.schemas.curation.library_create import (
     CalendarLabels,
     OAuthStart,
 )
-from src.services.library.calendar import google_api, google_auth, secrets as calendar_secrets
+from src.services.library.calendar import (
+    google_api,
+    google_auth,
+    grants,
+    secrets as calendar_secrets,
+)
 from src.services.rejections import rejection
 
 
@@ -164,7 +169,7 @@ async def complete_google(
     try:
         return await _store_grant(session, project, client, grant, kept.account_id)
     except Exception:
-        await asyncio.to_thread(google_api.revoke, grant.refresh_token)
+        await grants.revoke_unless_held(grant.subject, grant.refresh_token)
         raise
 
 
@@ -190,17 +195,19 @@ async def _store_grant(
             row = await repo.upsert_google_account(
                 session,
                 project,
+                subject=grant.subject,
                 display_name=name,
                 ciphertext=sealed.ciphertext,
                 key_id=sealed.key_id,
                 scopes=scopes,
             )
         else:
-            row = await _reconnected_account(session, project, name, reconnect_id)
+            row = await _reconnected_account(session, project, grant.subject, name, reconnect_id)
             await repo.replace_secret(
                 session,
                 project,
                 row.account_key,
+                display_name=name,
                 ciphertext=sealed.ciphertext,
                 key_id=sealed.key_id,
                 scopes=scopes,
@@ -212,13 +219,14 @@ async def _store_grant(
 
 
 async def _reconnected_account(
-    session: AsyncSession, project: uuid.UUID, name: str, reconnect_id: str
+    session: AsyncSession, project: uuid.UUID, subject: str, name: str, reconnect_id: str
 ) -> repo.AccountRow:
-    """The account being reconnected, which the signed-in Google account must be."""
+    """The account being reconnected, which the signed-in Google account (same OpenID ``sub``, not the
+    same address: an address can change) must be."""
     row = await repo.get_account(session, project, account_uuid(reconnect_id))
     if row is None:
         raise not_found(reconnect_id)
-    if row.display_name != name:
+    if row.provider_subject != subject:
         raise rejection(
             409,
             'oauth_account_mismatch',
@@ -227,17 +235,18 @@ async def _reconnected_account(
     return row
 
 
-async def _revoke_at_google(ciphertext: bytes | None) -> bool:
-    """Revoke the grant the sealed token stands for. ``False`` when there is none, when no key opens it
-    or when Google cannot be reached; the person's disconnect goes ahead either way, and the account
-    page of Google still lists the app to remove by hand."""
+async def _revoke_at_google(ciphertext: bytes | None, row: repo.AccountRow) -> bool:
+    """Revoke the grant the sealed token stands for. ``False`` when there is none, when no key opens it,
+    when another stored account holds the same Google person (Google's revoke would end that grant
+    too, so only the local secret goes) or when Google cannot be reached; the person's disconnect goes
+    ahead either way, and the account page of Google still lists the app to remove by hand."""
     if ciphertext is None:
         return False
     try:
         token = await asyncio.to_thread(calendar_secrets.unseal, ciphertext)
     except (calendar_secrets.TokenKeyError, calendar_secrets.UnreadableSecretError):
         return False
-    return await asyncio.to_thread(google_api.revoke, token)
+    return await grants.revoke_unless_held(row.provider_subject, token, account_key=row.account_key)
 
 
 async def disconnect(
@@ -272,7 +281,7 @@ async def disconnect(
         # a sync running now writes nothing after this commit, and the revoke that follows cannot
         # make it report a lost grant (it checks the account is active before each write)
         await repo.claim_disconnect(session, project, row.account_key)
-    revoked = await _revoke_at_google(ciphertext)
+    revoked = await _revoke_at_google(ciphertext, row)
     async with project_tx(session, project):
         if purge:
             deleted = await repo.counts_of(session, project, row.account_key)

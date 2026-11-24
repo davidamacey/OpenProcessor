@@ -20,6 +20,7 @@ from _calendar_fakes import (
     FakeRepo,
     FakeTx,
     GoogleWorld,
+    install_grants,
     secrets_folder,
 )
 from cryptography.fernet import Fernet
@@ -66,6 +67,7 @@ def setup(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Setup:
     repo, tx = FakeRepo(), FakeTx()
     monkeypatch.setattr(accounts, 'repo', repo)
     monkeypatch.setattr(accounts, 'project_tx', tx)
+    install_grants(monkeypatch, repo)
     return Setup(GoogleWorld().install(monkeypatch), repo, tx, key)
 
 
@@ -80,6 +82,37 @@ def test_a_disconnect_without_purge_revokes_and_deletes_only_the_secret(setup: S
     assert setup.repo.events[key] == 5  # the frozen snapshot stays
     assert setup.repo.matches[key] == 2
     assert key in setup.repo.sources
+
+
+def _twin(setup: Setup):
+    """Another account of the same Google person (in another library), holding its own grant."""
+    twin = setup.repo.put_account(subject=setup.account.provider_subject)
+    setup.repo.put_grant(twin)
+    return twin
+
+
+def test_a_disconnect_does_not_revoke_while_another_account_holds_the_same_person(
+    setup: Setup,
+) -> None:
+    twin = _twin(setup)
+    done = setup.disconnect()
+    assert done.revoked is False  # Google's revoke would have ended the other account's grant too
+    assert setup.google.revoked == []
+    assert setup.repo.secrets[setup.account.account_key] == (None, None)  # the local secret is gone
+    assert setup.repo.secrets[twin.account_key][0] is not None
+    # the last holder's disconnect does revoke
+    last = setup.disconnect(str(twin.account_id))
+    assert last.revoked is True
+    assert setup.google.revoked == [REFRESH_TOKEN]
+
+
+def test_a_purge_does_not_revoke_while_another_account_holds_the_same_person(setup: Setup) -> None:
+    twin = _twin(setup)
+    done = setup.disconnect(purge=True)
+    assert (done.revoked, done.n_events_deleted) == (False, 5)
+    assert setup.google.revoked == []
+    assert setup.account.account_key not in setup.repo.rows
+    assert setup.repo.secrets[twin.account_key][0] is not None
 
 
 def test_a_purge_counts_first_then_deletes_everything_of_the_account(setup: Setup) -> None:

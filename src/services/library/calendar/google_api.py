@@ -23,8 +23,9 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from urllib.parse import quote
 
 import requests
-from google.auth.exceptions import GoogleAuthError, RefreshError
-from google.auth.transport.requests import AuthorizedSession
+from google.auth.exceptions import GoogleAuthError, RefreshError, TransportError
+from google.auth.transport.requests import AuthorizedSession, Request
+from google.oauth2 import id_token
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from oauthlib.oauth2.rfc6749.errors import OAuth2Error
@@ -40,7 +41,11 @@ if TYPE_CHECKING:
 
 SCOPE_CALENDAR_LIST: Final = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'
 SCOPE_EVENTS: Final = 'https://www.googleapis.com/auth/calendar.events.readonly'
-SCOPES: Final = (SCOPE_CALENDAR_LIST, SCOPE_EVENTS)
+SCOPE_OPENID: Final = 'openid'
+CALENDAR_SCOPES: Final = (SCOPE_CALENDAR_LIST, SCOPE_EVENTS)
+SCOPES: Final = (SCOPE_OPENID, *CALENDAR_SCOPES)
+"""What sign-in asks for: ``openid`` makes Google send the ``id_token`` whose ``sub`` names the person."""
+ID_TOKEN_SKEW_S: Final = 10
 CALENDAR_API: Final = 'https://www.googleapis.com/calendar/v3'
 REVOKE_URL: Final = 'https://oauth2.googleapis.com/revoke'
 TIMEOUT_S: Final = (10.0, 30.0)
@@ -78,6 +83,8 @@ class TokenGrant:
 
     refresh_token: str
     scopes: frozenset[str]
+    subject: str
+    """The OpenID ``sub``: Google's stable id of the person, from a verified ``id_token``."""
 
 
 def missing_scopes(granted: frozenset[str] | set[str]) -> list[str]:
@@ -116,11 +123,11 @@ def authorization_url(client: GoogleClient, redirect_uri: str, state: str) -> tu
 def exchange_code(
     client: GoogleClient, redirect_uri: str, code_verifier: str, code: str
 ) -> TokenGrant:
-    """Trade the one-time ``code`` for the refresh token.
+    """Trade the one-time ``code`` for the refresh token and the person's verified OpenID ``sub``.
 
     Raises:
         GoogleError: Google refused the code (``refused``), or did not answer (``unavailable``), or
-            sent no refresh token (``refused``).
+            sent no refresh token or no verifiable ``id_token`` (``refused``).
     """
     flow = flow_for(client, redirect_uri, code_verifier)
     try:
@@ -138,7 +145,48 @@ def exchange_code(
     refresh = token.get('refresh_token')
     if not isinstance(refresh, str) or not refresh:
         raise GoogleError('refused')
-    return TokenGrant(refresh, scopes)
+    return TokenGrant(refresh, scopes, _verified_subject(token.get('id_token'), client))
+
+
+class _BoundedRequest(Request):
+    """``google.auth``'s requests transport with a bounded default timeout (its own default is 120 s):
+    ``id_token.verify_oauth2_token`` calls it for Google's certificates without passing one."""
+
+    def __call__(  # type: ignore[no-untyped-def]
+        self, url, method='GET', body=None, headers=None, timeout=TIMEOUT_S[1], **kwargs
+    ):
+        return super().__call__(url, method, body, headers, timeout, **kwargs)
+
+
+def _verified_subject(id_token_text: Any, client: GoogleClient) -> str:
+    """The ``sub`` of the ``id_token``, after google-auth's documented verifier checked the signature
+    against Google's published certificates, the audience (this client), the issuer and the expiry
+    (https://google-auth.readthedocs.io/en/latest/reference/google.oauth2.id_token.html).
+
+    Raises:
+        GoogleError: ``refused`` when there is no token, it is not vouched for, or it has no ``sub``;
+            ``unavailable`` when the certificates cannot be fetched.
+    """
+    if not isinstance(id_token_text, str) or not id_token_text:
+        raise GoogleError('refused')
+    session = requests.Session()
+    try:
+        claims = id_token.verify_oauth2_token(
+            id_token_text,
+            _BoundedRequest(session),
+            audience=client.parameters['client_id'],
+            clock_skew_in_seconds=ID_TOKEN_SKEW_S,
+        )
+    except TransportError:
+        raise GoogleError('unavailable') from None
+    except (ValueError, GoogleAuthError):
+        raise GoogleError('refused') from None
+    finally:
+        session.close()
+    subject = claims.get('sub')
+    if not isinstance(subject, str) or not subject:
+        raise GoogleError('refused')
+    return subject
 
 
 def revoke(token: str) -> bool:
@@ -176,7 +224,7 @@ class GoogleApi:
             token_uri=parameters['token_uri'],
             client_id=parameters['client_id'],
             client_secret=parameters['client_secret'],
-            scopes=list(SCOPES),
+            scopes=list(CALENDAR_SCOPES),
         )
         self._session = AuthorizedSession(credentials, refresh_timeout=TIMEOUT_S[1])
 

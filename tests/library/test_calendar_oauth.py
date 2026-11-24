@@ -21,7 +21,9 @@ import pytest
 from _calendar_fakes import (
     BOTH,
     CANARIES,
+    CERTS_URL,
     CODE,
+    LIST_URL,
     NO_SESSION,
     PROJECT,
     REFRESH_TOKEN,
@@ -33,6 +35,7 @@ from _calendar_fakes import (
     FakeTx,
     FakeValkey,
     GoogleWorld,
+    install_grants,
     secrets_folder,
 )
 from structlog.testing import capture_logs
@@ -76,6 +79,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(google_auth, 'valkey_client', valkey)
     monkeypatch.setattr(accounts, 'repo', repo)
     monkeypatch.setattr(accounts, 'project_tx', tx)
+    install_grants(monkeypatch, repo)
     return World(key, google, valkey, repo, tx, seen)
 
 
@@ -115,7 +119,7 @@ def test_the_consent_address_asks_for_offline_access_with_an_s256_challenge(worl
     assert query['access_type'] == 'offline'
     assert query['prompt'] == 'consent'
     assert query['state'] == started.state
-    assert set(query['scope'].split()) == {SCOPE_LIST, SCOPE_EVENTS}
+    assert set(query['scope'].split()) == {'openid', SCOPE_LIST, SCOPE_EVENTS}
     assert query['redirect_uri'] == started.redirect_uri == 'http://127.0.0.1:5184/'
     assert query['client_id'] == 'abc.apps.googleusercontent.com'
     assert query['response_type'] == 'code'
@@ -207,7 +211,7 @@ def test_complete_exchanges_the_code_with_the_verifier_and_stores_only_a_sealed_
     assert calendar_secrets.unseal(ciphertext) == REFRESH_TOKEN
     (calendars,) = world.repo.sources.values()
     assert set(calendars) == {'anna@example.org', 'family@group.calendar.google.com'}
-    assert world.repo.scopes[1] == sorted([SCOPE_LIST, SCOPE_EVENTS])
+    assert world.repo.scopes[1] == sorted(['openid', SCOPE_LIST, SCOPE_EVENTS])
 
 
 def test_the_access_token_is_never_stored(world: World) -> None:
@@ -330,6 +334,69 @@ def test_signing_in_again_to_the_same_google_account_reuses_the_account(world: W
     assert len(world.repo.rows) == 1
 
 
+# --- identity: the OpenID subject --------------------------------------------------------
+
+
+def test_the_consent_address_asks_for_openid_so_google_sends_the_subject(world: World) -> None:
+    address = world.start().authorization_url
+    scopes = parse_qs(urlsplit(address).query)['scope'][0].split()
+    assert 'openid' in scopes
+
+
+def test_the_account_is_the_openid_subject_so_a_changed_address_is_the_same_account(
+    world: World,
+) -> None:
+    first = world.complete(world.back(world.start().state))
+    world.google.calendars[0]['id'] = 'anna.new@example.org'  # same person, the address changed
+    second = world.complete(world.back(world.start().state))
+    assert second.account_id == first.account_id
+    assert second.display_name == 'anna.new@example.org'
+    assert len(world.repo.rows) == 1
+
+
+def test_two_people_with_no_primary_calendar_are_two_accounts_not_one(world: World) -> None:
+    world.google.calendars = [{'id': 'x@group', 'summary': 'Shared', 'timeZone': 'UTC'}]
+    first = world.complete(world.back(world.start().state))
+    world.google.subject = 'sub-someone-else'
+    second = world.complete(world.back(world.start().state))
+    assert first.account_id != second.account_id
+    assert len(world.repo.rows) == 2
+
+
+@pytest.mark.parametrize(
+    'fault', ['wrong_key', 'wrong_audience', 'wrong_issuer', 'expired', 'no_subject']
+)
+def test_an_id_token_google_would_not_vouch_for_is_refused_and_nothing_is_stored(
+    world: World, fault: str
+) -> None:
+    world.google.id_token_fault = fault
+    started = world.start()
+    assert code_of(refusal(world.complete, world.back(started.state))) == (
+        502,
+        'oauth_exchange_failed',
+    )
+    assert world.repo.rows == {}
+    assert LIST_URL not in world.google.urls()
+
+
+def test_a_token_answer_without_an_id_token_is_refused(world: World) -> None:
+    world.google.send_id_token = False
+    started = world.start()
+    assert code_of(refusal(world.complete, world.back(started.state))) == (
+        502,
+        'oauth_exchange_failed',
+    )
+    assert world.repo.rows == {}
+
+
+def test_the_id_token_is_checked_against_googles_certificates_with_a_timeout(
+    world: World,
+) -> None:
+    world.complete(world.back(world.start().state))
+    (fetch,) = [c for c in world.google.calls if c.url == CERTS_URL]
+    assert fetch.timeout is not None
+
+
 # --- reconnect -------------------------------------------------------------------------
 
 
@@ -358,6 +425,75 @@ def test_a_reconnect_signed_in_as_another_google_account_is_refused_and_revoked(
     assert world.google.revoked == [REFRESH_TOKEN]
     assert world.repo.rows[row.account_key].status == 'needs_reauth'
     assert row.account_key not in world.repo.secrets
+
+
+# --- a revoke ends every grant of the person, so it is never sent while another account holds one ---
+
+
+def _connected(world: World, email: str) -> int:
+    """A stored, working account of ``email`` (it holds a grant at Google); its key."""
+    row = world.repo.put_account(name=email)
+    world.repo.put_grant(row)
+    return row.account_key
+
+
+def test_a_reconnect_signed_in_as_a_connected_account_leaves_that_grant_alive(
+    world: World,
+) -> None:
+    row = world.repo.put_account(name='anna@example.org', status='needs_reauth')
+    bea = _connected(world, 'bea@example.org')
+    world.google.as_person('bea@example.org')
+    started = world.start(str(row.account_id))
+    assert code_of(refusal(world.complete, world.back(started.state))) == (
+        409,
+        'oauth_account_mismatch',
+    )
+    assert world.google.revoked == []  # Google's revoke would have ended bea's connection too
+    assert world.repo.secrets[bea][0] is not None
+    assert world.repo.rows[bea].status == 'active'
+
+
+def test_a_missing_scope_for_a_connected_account_leaves_that_grant_alive(world: World) -> None:
+    anna = _connected(world, 'anna@example.org')
+    world.google.granted = f'openid {SCOPE_LIST}'
+    started = world.start()
+    url = f'http://127.0.0.1:5184/?state={started.state}&code={quote(CODE)}'
+    assert code_of(refusal(world.complete, url)) == (400, 'oauth_scope_missing')
+    assert world.google.revoked == []
+    assert world.repo.secrets[anna][0] is not None
+
+
+@pytest.mark.parametrize(('held', 'revoked'), [(True, []), (False, [REFRESH_TOKEN])])
+def test_a_failure_after_the_exchange_revokes_the_new_grant_only_when_no_account_holds_the_person(
+    world: World, monkeypatch: pytest.MonkeyPatch, held: bool, revoked: list[str]
+) -> None:
+    if held:
+        _connected(world, 'anna@example.org')
+
+    async def store_fails(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError('the database went away')
+
+    monkeypatch.setattr(world.repo, 'upsert_google_account', store_fails)
+    started = world.start()
+    with pytest.raises(RuntimeError):
+        world.complete(world.back(started.state))
+    assert world.google.revoked == revoked
+
+
+def test_when_the_lookup_cannot_answer_no_revoke_is_sent(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    async def lookup_fails(*_args: object) -> bool:
+        raise OperationalError('select', {}, OSError('connection lost'))
+
+    monkeypatch.setattr(world.repo, 'subject_is_held', lookup_fails)
+    world.google.granted = f'openid {SCOPE_LIST}'
+    started = world.start()
+    url = f'http://127.0.0.1:5184/?state={started.state}&code={quote(CODE)}'
+    assert code_of(refusal(world.complete, url)) == (400, 'oauth_scope_missing')
+    assert world.google.revoked == []  # not knowing is no reason to revoke
 
 
 # --- the list ---------------------------------------------------------------------------

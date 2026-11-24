@@ -49,6 +49,7 @@ class Calendar:
             lambda s: repo.upsert_google_account(
                 s,
                 w.project,
+                subject='sub-anna',
                 display_name='anna@example.org',
                 ciphertext=sealed,
                 key_id='k',

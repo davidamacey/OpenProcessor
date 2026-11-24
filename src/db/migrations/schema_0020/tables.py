@@ -192,6 +192,7 @@ CALENDAR_ACCOUNTS = Table(
         'account_id uuid NOT NULL DEFAULT uuidv7()',
         'provider text NOT NULL',
         'display_name text NOT NULL',
+        'provider_subject text NULL',
         'status text NOT NULL',
         'secret_ciphertext bytea NULL',
         'secret_key_id text NULL',

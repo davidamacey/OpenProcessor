@@ -11,9 +11,11 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _calendar_fakes import REFRESH_TOKEN, GoogleWorld, secrets_folder
 from db._library_people_seed import PeopleWorld, new_people_world
 
 from src.core.exceptions import RequestRejectedError
@@ -26,11 +28,12 @@ from src.schemas.curation.library_create import (
     CalendarSourcesPatch,
     CalendarSourceToggle,
 )
-from src.services.library.calendar import accounts, events, sources
+from src.services.library.calendar import accounts, events, secrets as calendar_secrets, sources
 
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
@@ -57,6 +60,7 @@ def _seed_a(a: PeopleWorld) -> tuple[str, str]:
         lambda s: repo.upsert_google_account(
             s,
             a.project,
+            subject='sub-anna',
             display_name='anna@example.org',
             ciphertext=b'sealed',
             key_id='k',
@@ -123,6 +127,53 @@ def test_another_librarys_account_is_not_found_by_any_calendar_route(
     )
     _refused(b, lambda s: accounts.start_google(s, b.project, 'library-b', account_id), 404)
     assert _held(a) == before
+
+
+def _connect_anna(w: PeopleWorld, subject: str) -> repo.AccountRow:
+    sealed = calendar_secrets.seal(REFRESH_TOKEN)
+    return w.run(
+        lambda s: repo.upsert_google_account(
+            s,
+            w.project,
+            subject=subject,
+            display_name='anna@example.org',
+            ciphertext=sealed.ciphertext,
+            key_id=sealed.key_id,
+            scopes=['s'],
+        )
+    )
+
+
+def test_a_disconnect_does_not_revoke_the_grant_the_same_person_holds_in_another_library(
+    libraries: tuple[PeopleWorld, PeopleWorld], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    secrets_folder(tmp_path, monkeypatch)
+    google = GoogleWorld().install(monkeypatch)
+    a, b = libraries
+    person = f'sub-{uuid.uuid4()}'  # the test database keeps the accounts of earlier tests
+    in_a, in_b = _connect_anna(a, person), _connect_anna(b, person)
+
+    gone = call(
+        a,
+        lambda s: accounts.disconnect(
+            s, a.project, str(in_a.account_id), purge=False, dry_run=False
+        ),
+    )
+
+    assert gone.revoked is False  # Google's revoke would have ended library B's connection too
+    assert google.revoked == []
+    assert b.sql(
+        'SELECT status, secret_ciphertext IS NOT NULL FROM calendar_accounts WHERE project_id = %s',
+        b.project,
+    ) == [('active', True)]
+    last = call(
+        b,
+        lambda s: accounts.disconnect(
+            s, b.project, str(in_b.account_id), purge=False, dry_run=False
+        ),
+    )
+    assert last.revoked is True
+    assert google.revoked == [REFRESH_TOKEN]
 
 
 def test_a_sign_in_state_of_another_library_is_refused_before_anything_is_read(

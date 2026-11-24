@@ -62,6 +62,7 @@ def _account(w: PeopleWorld, name: str) -> tuple[int, uuid.UUID]:
         row = await repo.upsert_google_account(
             session,
             w.project,
+            subject=f'sub-{name}',
             display_name=name,
             ciphertext=sealed.ciphertext,
             key_id=sealed.key_id,

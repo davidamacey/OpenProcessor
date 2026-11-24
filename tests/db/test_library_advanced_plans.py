@@ -139,8 +139,17 @@ CASES: tuple[tuple[str, str, str], ...] = (
     (
         'uq_calendar_accounts_google_identity',
         'calendar_accounts',
+        # the sign-in's INSERT ... ON CONFLICT arbiter
         ('SELECT account_key FROM calendar_accounts WHERE project_id = %(p)s '
-        "AND provider = 'google' AND display_name = 'g-77'"),
+        "AND provider = 'google' AND provider_subject = 'sub-77'"),
+    ),
+    (
+        'uq_calendar_accounts_google_identity',
+        'calendar_accounts',
+        # subject_is_held: the deployment-wide check before a revoke (no project predicate)
+        ("SELECT account_key FROM calendar_accounts WHERE provider = 'google' "
+        "AND provider_subject = 'sub-77' AND secret_ciphertext IS NOT NULL AND status <> 'disabled' "
+        'AND account_key <> 5 LIMIT 1'),
     ),
     (
         'uq_calendar_events_source_external',
@@ -260,8 +269,8 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             "SELECT %(p)s, 'ics_file', 'a' || g, 'active' FROM generate_series(1, 20) g"
         ),
         (
-            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
-            "SELECT %(p)s, 'google', 'g-' || g, 'active' FROM generate_series(1, 5000) g"
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, provider_subject, status) '
+            "SELECT %(p)s, 'google', 'g-' || g, 'sub-' || g, 'active' FROM generate_series(1, 5000) g"
         ),
         (
             'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone) '
