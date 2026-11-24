@@ -12,10 +12,13 @@ from typing import Any
 import psycopg
 import pytest
 from _item_read_support import new_project, seed_items
+from _storage_seed import analyser
 
 from src.db.repos.identity_text_groups import group_rows, group_total, representatives
 from src.db.repos.identity_text_policies import read_policy
 from src.db.repos.item_records import load_item_records
+from src.db.repos.region_text import finish_run, open_run
+from src.db.repos.results import ResultWrite, upsert_results
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import identity_text_groups
 from src.services.curation.list_cursor import CursorError
@@ -158,3 +161,53 @@ async def test_the_route_service_pages_by_cursor_and_holds_no_group_while_off(
         assert last.total == 3
         with pytest.raises(CursorError):
             await identity_text_groups.list_groups(session, project, 'not-a-cursor', 2)
+
+
+@pytest.mark.asyncio
+async def test_a_reading_is_stored_with_its_tier_and_the_finished_pass_that_read_it(
+    world: Any, pg_env: Any
+) -> None:
+    project, keys = world
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        reader = analyser(conn, 'text_reader', 'reader-test')
+        conn.execute(
+            'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
+            "state) VALUES (%s, %s, 'b9', %s, 1, '{0.1,0.1,0.2,0.3}'::real[], 'accepted')",
+            (project, keys[3], reader),
+        )
+    runs = []
+    for _ in range(
+        2
+    ):  # a second pass opens after the first finished: the open-pass index allows it
+        async with async_session_factory()() as session, project_tx(session, project):
+            run = await open_run(
+                session,
+                project,
+                trigger='region_pass',
+                reader='reader-test',
+                reader_version='1',
+                created_by='test',
+            )
+            await finish_run(session, project, run, {'boxes_read': 1, 'partial': 1})
+        runs.append(run)
+    reading = {
+        'item_key': keys[3], 'box_id': 'b9', 'reader': 'ocr', 'analyser_id': reader,
+        'text': 'QW3RT7YU1OP9', 'text_raw': 'QW3RT7YU1OP9', 'text_frame': 'QW3RT7YU1OP9',
+        'invalid': None, 'confidence': 0.9, 'conf_char_min': 0.8, 'tier': 'partial',
+        'run_id': runs[1],
+    }  # fmt: skip
+    async with async_session_factory()() as session, project_tx(session, project):
+        await upsert_results(session, project, [ResultWrite('box_texts', [reading])])
+
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT t.tier, t.run_id, t.conf_char_min FROM box_texts t JOIN region_boxes r '
+            "ON r.box_key = t.box_key WHERE r.project_id = %s AND r.box_id = 'b9'",
+            (project,),
+        ).fetchone()
+        finished = conn.execute(
+            'SELECT count(*) FROM region_text_runs WHERE project_id = %s AND finished_at IS NOT NULL',
+            (project,),
+        ).fetchone()
+    assert row == ('partial', runs[1], pytest.approx(0.8))
+    assert finished == (2,)
