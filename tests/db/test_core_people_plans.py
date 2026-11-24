@@ -94,6 +94,7 @@ def planner(pg):
                 'ks': people.person_keys[:100],
                 'states': list(OWNING),
                 'limit': 1000,
+                'hidden': people.person_keys[:5],
                 'project': people.project,
                 'keys': people.face_keys[:100],
                 'group_kind': 'library_people_group',

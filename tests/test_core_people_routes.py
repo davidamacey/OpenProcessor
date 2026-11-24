@@ -343,6 +343,42 @@ def test_a_person_a_hide_rule_names_is_404_as_in_the_people_list(
     assert seen == []
 
 
+def test_the_cluster_result_counts_no_person_a_hide_rule_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit L4: ``n_persons`` is the people list's count; the run's own stored statistics carry no
+    id and stay as the run wrote them."""
+    asked: list[Any] = []
+    hidden = ViewFilter(hidden_persons=frozenset({9, 5}))
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: object, _p: object) -> Any:
+        yield
+
+    async def status(_s: object, _p: object) -> Any:
+        return SimpleNamespace(faces_total=40, faces_total_capped=False)
+
+    async def last(*_a: Any) -> tuple[str, dt.datetime]:
+        return 'job-9', dt.datetime(2026, 11, 23, 10, tzinfo=dt.UTC)
+
+    async def persons(_s: object, _p: object, skipped: list[int]) -> int:
+        asked.append(skipped)
+        return 6
+
+    async def the_view(_s: object, _p: object) -> ViewFilter:
+        return hidden
+
+    monkeypatch.setattr(core_people, 'project_tx', tx)
+    monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_people, 'view_filter', the_view)
+    monkeypatch.setattr(core_people.grouping, 'status', status)
+    monkeypatch.setattr(core_people.reads, 'last_grouping_job', last)
+    monkeypatch.setattr(core_people.reads, 'persons_with_photos', persons)
+    result = asyncio.run(core_people.grouping_result(None))  # type: ignore[arg-type]
+    assert result is not None
+    assert (result.n_persons, asked) == (6, [[5, 9]])
+
+
 def test_the_person_list_takes_its_covers_and_counts_through_the_view(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

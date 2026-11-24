@@ -288,14 +288,19 @@ async def start_grouping() -> str:
 
 
 async def grouping_result(session: AsyncSession) -> GroupingResult | None:
-    """The last finished grouping run as the core wire shows it, ``None`` before the first run."""
+    """The last finished grouping run as the core wire shows it, ``None`` before the first run.
+
+    ``n_persons`` leaves out the persons a hide rule names, as the people list does. The run's own
+    statistics (the near-duplicate run's group and member counts) are numbers the run wrote, with
+    no id in them: they stay as written."""
     project = current_project_id()
     status = await grouping.status(session, project)
     async with project_tx(session, project):
         last = await reads.last_grouping_job(
             session, project, grouping.GROUP_KIND, grouping.ASSIGN_KIND
         )
-        n_persons = await reads.persons_with_photos(session, project)
+        view = await view_filter(session, project)
+        n_persons = await reads.persons_with_photos(session, project, sorted(view.hidden_persons))
     if last is None:
         return None
     job_id, finished = last

@@ -45,6 +45,9 @@ KIND_FOR_MODE = {'full': 'near_dup_score', 'incremental': 'near_dup_rescore'}
 
 
 def run_view(run: repo.RunRow) -> wire.NearDupRunView:
+    """A run as it was written. Its counts (``dedup_groups``, ``grouped_members``, ``largest_group``)
+    are statistics of the scoring run, not a list: they carry no id and name no photo, so the
+    exclusion rules do not reach them. The groups and members the routes list are in view."""
     return wire.NearDupRunView(
         id=str(run.id), level=run.level, mode=run.mode, status=run.status, space=run.space,
         algorithm_version=run.algorithm_version, profile_revision=run.profile_revision,

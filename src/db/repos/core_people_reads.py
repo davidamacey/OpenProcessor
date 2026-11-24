@@ -59,8 +59,8 @@ _FACES_BY_ID = text(
 ).bindparams(bindparam('ids', type_=ARRAY(Uuid())))
 _PERSONS_WITH_PHOTOS = text(
     "SELECT count(*) FROM entity_state e WHERE e.project_id = :p AND e.kind = 'person' "
-    'AND e.merged_into IS NULL AND e.member_count > 0'
-)
+    'AND e.merged_into IS NULL AND e.member_count > 0 AND e.entity_key <> ALL(:hidden)'
+).bindparams(bindparam('hidden', type_=ARRAY(BigInteger())))
 _LAST_GROUPING = text(
     """SELECT id, finished_at FROM (
   (SELECT id, finished_at FROM jobs WHERE project_id = :p AND kind = :group_kind
@@ -163,10 +163,17 @@ async def faces_by_ids(
     return out
 
 
-async def persons_with_photos(session: AsyncSession, project: uuid.UUID) -> int:
-    """The persons that hold at least one photo (hidden ones included): an index range read over
-    the persons of the project, which are thousands, not millions."""
-    return int((await session.execute(_PERSONS_WITH_PHOTOS, {'p': project})).scalar_one())
+async def persons_with_photos(
+    session: AsyncSession, project: uuid.UUID, hidden: Sequence[int] = ()
+) -> int:
+    """The persons that hold at least one photo, without the ``hidden`` ones (the persons a hide
+    rule names, at most one per rule): an index range read over the persons of the project, which
+    are thousands, not millions."""
+    return int(
+        (
+            await session.execute(_PERSONS_WITH_PHOTOS, {'p': project, 'hidden': list(hidden)})
+        ).scalar_one()
+    )
 
 
 async def last_grouping_job(
