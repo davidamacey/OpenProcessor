@@ -20,6 +20,7 @@ from src.routers.curation._region_profile_models import RegionProfileBody
 from src.routers.curation.config_vocabulary import CHOICE_SOURCES
 from src.services import engine_inference
 from src.services.config_store.profile_field_checks import _check_text_mode
+from src.services.config_store.profile_validation import validate_profile
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 from src.services.detection.region_text import ocr_reader
 from tests._engine_fake import HEIGHT, WIDTH, FakeEngine, install
@@ -170,3 +171,48 @@ def test_a_reading_is_credited_to_the_model_that_read_it() -> None:
         NEUTRAL_REGION_PROFILE.ocr_rec_model, NEUTRAL_REGION_PROFILE.ocr_rec_version
     )
     assert ocr_reader(LINE_READER_PROFILE) == Reader(READER, '1')
+
+
+# ------------------------------------------------ the profile names a model that is present
+
+
+def _index(*names_and_states: tuple[str, str]) -> Any:
+    async def index() -> list[dict[str, Any]]:
+        return [{'name': n, 'state': st, 'version': '1'} for n, st in names_and_states]
+
+    return index
+
+
+def _profile_body(**over: Any) -> dict[str, Any]:
+    raw = dataclasses.asdict(dataclasses.replace(LINE_READER_PROFILE, text_reader='ocr'))
+    raw.pop('name')
+    for key, value in raw.items():
+        if isinstance(value, (frozenset, tuple)):
+            raw[key] = sorted(value) if isinstance(value, frozenset) else list(value)
+    return {**raw, **over}
+
+
+async def _validate(index: Any, *, for_activation: bool = False) -> Any:
+    return await validate_profile(
+        None, _profile_body(), get_repository_index=index, for_activation=for_activation
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_line_reader_profile_is_refused_when_its_model_is_not_in_the_repository() -> None:
+    report = await _validate(_index(('paddleocr_det_trt_uint8', 'READY')))
+    errors = [e for e in report.errors if e.code == 'ocr_model_not_found']
+    assert [(e.field, READER in e.message) for e in errors] == [('text_line_reader_model', True)]
+
+
+@pytest.mark.asyncio
+async def test_a_line_reader_profile_needs_no_detector_or_recogniser() -> None:
+    report = await _validate(_index((READER, 'READY')), for_activation=True)
+    assert [e for e in report.errors if e.code.startswith('ocr_model_')] == []
+
+
+@pytest.mark.asyncio
+async def test_a_line_reader_that_is_loading_blocks_activation() -> None:
+    report = await _validate(_index((READER, 'LOADING')), for_activation=True)
+    errors = [e for e in report.errors if e.code == 'ocr_model_not_ready']
+    assert [e.field for e in errors] == ['text_line_reader_model']

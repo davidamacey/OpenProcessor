@@ -188,20 +188,23 @@ async def _check_ocr_models(
         return issues
     from src.services.engine_inference import OCR_DETECTOR
 
-    # The text runs on the engine's detector and on the recogniser the profile names.
-    if not profile.ocr_rec_model:
-        issues.append(
-            _issue(
-                'ocr_model_not_found',
-                'error',
-                'the profile reads text but names no OCR recogniser (ocr_rec_model is empty)',
-                field='ocr_rec_model',
+    # The text runs on the engine's detector and on the recogniser the profile names, or on the
+    # one line reader it names (a missing name is the field check's error).
+    models: tuple[tuple[str, str], ...]
+    if profile.text_recognizer == 'line_reader':
+        models = ((profile.text_line_reader_model, 'text_line_reader_model'),)
+    else:
+        models = ((profile.ocr_rec_model, 'ocr_rec_model'), (OCR_DETECTOR, 'text_reader'))
+        if not profile.ocr_rec_model:
+            issues.append(
+                _issue(
+                    'ocr_model_not_found',
+                    'error',
+                    'the profile reads text but names no OCR recogniser (ocr_rec_model is empty)',
+                    field='ocr_rec_model',
+                )
             )
-        )
-    for name, field in (
-        (profile.ocr_rec_model, 'ocr_rec_model'),
-        (OCR_DETECTOR, 'text_reader'),
-    ):
+    for name, field in models:
         if not name:
             continue
         if name not in states:
