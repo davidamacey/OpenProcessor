@@ -11,8 +11,10 @@
 from __future__ import annotations
 
 import asyncio
+import datetime as dt
 import uuid
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
@@ -20,9 +22,18 @@ from _library_people_seed import PeopleWorld, new_people_world
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import library_calendar as repo
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.calendar_remote import RemoteCalendar
-from src.services.library.calendar import accounts, google_api, secrets as calendar_secrets
+from src.services.library.calendar import (
+    accounts,
+    google_api,
+    google_sync,
+    secrets as calendar_secrets,
+)
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -165,6 +176,83 @@ def test_a_dry_run_changes_nothing(
     done = _disconnect(w, mine_id, purge=True, dry_run=True)
     assert (done.n_events_deleted, done.n_matches_deleted) == (6, 6)
     assert _held(w, mine) == (2, 6, 6)
+
+
+class _Api:
+    """The Google client of a sync: two pages of one calendar."""
+
+    def list_events(self, calendar_id: str, *, page_token: str | None, **_: Any) -> dict[str, Any]:
+        def item(name: str) -> dict[str, Any]:
+            return {
+                'id': name,
+                'summary': name,
+                'start': {'dateTime': '2026-06-13T20:00:00Z'},
+                'end': {'dateTime': '2026-06-13T21:00:00Z'},
+                'updated': '2026-06-01T10:00:00Z',
+            }
+
+        if page_token is None:
+            return {'items': [item('page-one')], 'nextPageToken': 'two'}
+        return {'items': [item('page-two')], 'nextSyncToken': 'SYNC-TOKEN'}
+
+
+@pytest.mark.parametrize('purge', [False, True])
+def test_a_sync_running_when_the_person_disconnects_writes_nothing_after_it(
+    w: PeopleWorld, key: None, monkeypatch: pytest.MonkeyPatch, purge: bool
+) -> None:
+    monkeypatch.setattr(google_api, 'revoke', lambda token: True)
+    mine, mine_id = _account(w, 'anna@example.org')
+    w.sql('UPDATE calendar_sources SET enabled = true WHERE account_key = %s', mine)
+
+    class Ctx:
+        """The job context: the second write of the sync is preceded by the person's disconnect."""
+
+        def __init__(self) -> None:
+            self.writes = 0
+
+        def cancelled(self) -> bool:
+            return False
+
+        @asynccontextmanager
+        async def session(self) -> AsyncIterator[Any]:
+            self.writes += 1
+            if self.writes == 2:
+                async with async_session_factory()() as other:
+                    await accounts.disconnect(
+                        other, w.project, str(mine_id), purge=purge, dry_run=False
+                    )
+            async with async_session_factory()() as session, project_tx(session, w.project):
+                yield session
+
+    async def go() -> None:
+        with w.bound():
+            async with async_session_factory()() as session, project_tx(session, w.project):
+                (source,) = (await repo.sources_of(session, w.project, mine))[:1]
+            now = dt.datetime.now(dt.UTC)
+            plan = google_sync.Plan(False, now, google_sync.window_for(None, now), mine)
+            with pytest.raises(google_sync.DisconnectedError):
+                await google_sync._pass(Ctx(), w.project, _Api(), source, None, plan)  # type: ignore[arg-type]
+
+    asyncio.run(go())
+
+    def entries(name: str) -> int:
+        return w.sql(
+            'SELECT count(*) FROM calendar_events WHERE project_id = %s AND external_id = %s',
+            w.project,
+            name,
+        )[0][0]
+
+    assert entries('page-one') == (0 if purge else 1)  # written before the disconnect: a snapshot
+    assert entries('page-two') == 0
+    assert (
+        w.sql(
+            'SELECT count(*) FROM calendar_sources WHERE project_id = %s AND sync_token IS NOT NULL',
+            w.project,
+        )[0][0]
+        == 0
+    )
+    status = w.sql('SELECT status FROM calendar_accounts WHERE account_key = %s', mine)
+    assert status == ([] if purge else [('disabled',)])
 
 
 def test_the_secret_column_holds_ciphertext_only(w: PeopleWorld, key: None) -> None:

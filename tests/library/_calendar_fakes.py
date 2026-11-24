@@ -295,6 +295,17 @@ class FakeRepo:
     async def counts_of(self, session: Any, project: uuid.UUID, account_key: int) -> Counts:
         return Counts(self.events.get(account_key, 0), self.matches.get(account_key, 0))
 
+    async def claim_disconnect(self, session: Any, project: uuid.UUID, account_key: int) -> None:
+        self.rows[account_key] = dataclasses.replace(self.rows[account_key], status='disabled')
+
+    async def account_is_active(self, session: Any, project: uuid.UUID, account_key: int) -> bool:
+        row = self.rows.get(account_key)
+        return (
+            row is not None
+            and row.status == 'active'
+            and self.secrets.get(account_key, (None, None))[0] is not None
+        )
+
     async def drop_secret(self, session: Any, project: uuid.UUID, account_key: int) -> None:
         self.rows[account_key] = dataclasses.replace(self.rows[account_key], status='disabled')
         self.secrets[account_key] = (None, None)

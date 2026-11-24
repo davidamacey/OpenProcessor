@@ -268,6 +268,10 @@ async def disconnect(
         ciphertext, _ = await repo.secret_of(session, project, row.account_key)
     if dry_run:
         return _answer(revoked=False, counts=held, purge=purge)
+    async with project_tx(session, project):
+        # a sync running now writes nothing after this commit, and the revoke that follows cannot
+        # make it report a lost grant (it checks the account is active before each write)
+        await repo.claim_disconnect(session, project, row.account_key)
     revoked = await _revoke_at_google(ciphertext)
     async with project_tx(session, project):
         if purge:

@@ -38,6 +38,7 @@ import asyncio
 import datetime as dt
 import functools
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
@@ -54,7 +55,7 @@ from src.tasks.runtime.context import JobResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 
     from src.tasks.runtime.context import JobContext
 
@@ -99,6 +100,25 @@ class Plan:
     now: dt.datetime
     window: tuple[dt.datetime, dt.datetime]
     """The span the occurrences of recurring entries are wanted for."""
+    account_key: int
+
+
+class DisconnectedError(Exception):
+    """The person disconnected the account while the job ran: nothing more is written for it."""
+
+
+@asynccontextmanager
+async def _writing(ctx: JobContext, project: uuid.UUID, account_key: int) -> AsyncIterator[Any]:
+    """A session for a write of this job. The account must still be active, checked in the same
+    transaction with a share lock (a disconnect waits for it), so no write lands after a disconnect.
+
+    Raises:
+        DisconnectedError: the account is no longer active or holds no secret.
+    """
+    async with ctx.session() as session:
+        if not await repo.account_is_active(session, project, account_key):
+            raise DisconnectedError
+        yield session
 
 
 def window_for(first_photo: dt.date | None, now: dt.datetime) -> tuple[dt.datetime, dt.datetime]:
@@ -196,7 +216,7 @@ async def _instances_of(
             and c.row is not None
         ]
         rows = [c.row for c in changes if c.row is not None][: MAX_INSTANCES - len(listed)]
-        async with ctx.session() as session:
+        async with _writing(ctx, project, plan.account_key) as session:
             counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
         listed.extend(r['external_id'] for r in rows)
         page_token = page.get('nextPageToken')
@@ -208,7 +228,7 @@ async def _instances_of(
             break
     else:
         return False
-    async with ctx.session() as session:
+    async with _writing(ctx, project, plan.account_key) as session:
         counts.deleted += await repo.delete_instances_not_in(
             session, project, source.source_key, master_id, listed
         )
@@ -245,7 +265,7 @@ async def _pass(
         ]
         rows = [c.row for c in changes if c.row is not None]
         dropped = [c.external_id for c in changes if c.row is None]
-        async with ctx.session() as session:
+        async with _writing(ctx, project, plan.account_key) as session:
             counts.upserted += await repo.upsert_events(session, project, source.source_key, rows)
             counts.deleted += await repo.delete_events(session, project, source.source_key, dropped)
         seen.update(r['external_id'] for r in rows)
@@ -257,7 +277,7 @@ async def _pass(
     else:
         return counts
     widened = _stale(source, plan)
-    async with ctx.session() as session:
+    async with _writing(ctx, project, plan.account_key) as session:
         if sync_token is None:
             counts.deleted += await repo.delete_events_not_in(
                 session, project, source.source_key, sorted(seen)
@@ -267,7 +287,7 @@ async def _pass(
     for master_id in masters:
         if not await _instances_of(ctx, project, api, source, master_id, plan, counts):
             return counts
-    async with ctx.session() as session:
+    async with _writing(ctx, project, plan.account_key) as session:
         await repo.finish_source(
             session, project, source.source_key, next_token, plan.window if widened else None
         )
@@ -295,7 +315,7 @@ async def _sync_source(
 async def _needs_reauth(
     ctx: JobContext, project: uuid.UUID, target: repo.SyncTarget, reason: str
 ) -> JobResult:
-    async with ctx.session() as session:
+    async with _writing(ctx, project, target.account_key) as session:
         await repo.mark_needs_reauth(session, project, target.account_key, reason)
         await apublish(
             REAUTH_EVENT,
@@ -339,18 +359,32 @@ async def run_account_sync(ctx: JobContext) -> dict[str, Any] | JobResult:
                 (await settings.read_values(session, project)).calendar_store_descriptions,
                 now,
                 window_for(await repo.earliest_capture(session, project), now),
+                target.account_key,
             )
-        opened = await _open_api(target)
-        if isinstance(opened, str):
-            if opened == 'google_client_missing':
-                async with ctx.session() as session:
-                    await repo.finish_account(session, project, target.account_key, opened)
-                return JobResult({'status': 'failed', 'reason': opened}, with_errors=True)
-            return await _needs_reauth(ctx, project, target, opened)
         try:
-            return await _sync_sources(ctx, project, opened, target, sources, plan)
-        finally:
-            await asyncio.to_thread(opened.close)
+            return await _run(ctx, project, target, sources, plan)
+        except DisconnectedError:
+            return {'status': 'disconnected'}
+
+
+async def _run(
+    ctx: JobContext,
+    project: uuid.UUID,
+    target: repo.SyncTarget,
+    sources: Sequence[repo.SourceRow],
+    plan: Plan,
+) -> dict[str, Any] | JobResult:
+    opened = await _open_api(target)
+    if isinstance(opened, str):
+        if opened == 'google_client_missing':
+            async with _writing(ctx, project, target.account_key) as session:
+                await repo.finish_account(session, project, target.account_key, opened)
+            return JobResult({'status': 'failed', 'reason': opened}, with_errors=True)
+        return await _needs_reauth(ctx, project, target, opened)
+    try:
+        return await _sync_sources(ctx, project, opened, target, sources, plan)
+    finally:
+        await asyncio.to_thread(opened.close)
 
 
 async def _sync_sources(
@@ -380,7 +414,7 @@ async def _sync_sources(
         total.sources += got.sources
         total.capped += got.capped
         await ctx.progress(done + 1, len(sources), 'calendars', {'upserted': total.upserted})
-    async with ctx.session() as session:
+    async with _writing(ctx, project, target.account_key) as session:
         await repo.finish_account(session, project, target.account_key, last_error)
     result = {
         'sources': total.sources,

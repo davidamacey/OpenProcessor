@@ -452,6 +452,51 @@ def test_a_calendar_google_refuses_is_reported_and_the_pass_goes_on(setup: Setup
     assert set(setup.stored(setup.family)) == {'f1'}
 
 
+# --- a disconnect while a sync runs --------------------------------------------------------------------
+
+
+def _disconnect_at_events_call(setup: Setup, number: int) -> None:
+    """The person disconnects (the first step of a disconnect) while Google answers the Nth events call."""
+    seen = setup.world.on_call
+    events: list[Any] = []
+
+    def hook(call: Any) -> None:
+        assert seen is not None
+        seen(call)
+        if '/events' in call.url:
+            events.append(call)
+            if len(events) == number:
+                asyncio.run(setup.repo.claim_disconnect(None, PROJECT, setup.account.account_key))
+
+    setup.world.on_call = hook
+
+
+def test_a_sync_running_when_the_person_disconnects_writes_nothing_more(setup: Setup) -> None:
+    setup.family.enabled = False
+    setup.world.script(ANNA, page([timed('a1')], next_page='p2'), page([timed('a2')], sync='T'))
+    _disconnect_at_events_call(setup, 2)
+    done = setup.run()
+    assert done == {'status': 'disconnected'}
+    assert set(setup.stored(setup.anna)) == {'a1'}  # the page written before the disconnect
+    assert setup.anna.sync_token is None
+    assert setup.repo.rows[setup.account.account_key].status == 'disabled'
+    assert setup.repo.account_errors == {}  # no finish_account either
+
+
+def test_a_grant_revoked_after_the_disconnect_does_not_ask_the_person_to_reconnect(
+    setup: Setup,
+) -> None:
+    setup.family.enabled = False
+    # Google answers the revoked token 401, and google-auth refreshes and asks again (twice)
+    setup.world.script(ANNA, page([timed('a1')], next_page='p2'), *[(401, {})] * 3)
+    _disconnect_at_events_call(setup, 2)
+    done = setup.run()
+    assert done == {'status': 'disconnected'}
+    row = setup.repo.rows[setup.account.account_key]
+    assert (row.status, row.last_error) == ('disabled', None)
+    assert setup.published == []  # no calendar.needs_reauth event
+
+
 # --- a revoked grant -----------------------------------------------------------------------------
 
 

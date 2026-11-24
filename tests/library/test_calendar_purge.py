@@ -130,7 +130,16 @@ def test_the_token_goes_in_the_revoke_body_never_in_the_address(setup: Setup) ->
 def test_no_database_transaction_is_open_while_google_is_called(setup: Setup) -> None:
     setup.disconnect(purge=True)
     assert setup.tx_open_at_google == [False]
-    assert setup.tx.opened == 2  # the read, then the delete
+    assert setup.tx.opened == 3  # the read, the claim, then the delete
+
+
+def test_the_account_is_claimed_before_google_is_asked_to_revoke(setup: Setup) -> None:
+    """A sync running now stops writing before the revoke can make it see a lost grant."""
+    key = setup.account.account_key
+    seen: list[str] = []
+    setup.google.on_call = lambda call: seen.append(setup.repo.rows[key].status)
+    setup.disconnect()
+    assert seen == ['disabled']
 
 
 def test_when_google_cannot_be_reached_the_disconnect_goes_ahead_and_says_it_was_not_revoked(

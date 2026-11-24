@@ -149,6 +149,13 @@ CASES: tuple[tuple[str, str, str], ...] = (
         "AND external_id = 'e-5'"),
     ),
     (
+        'pk_calendar_accounts',
+        'calendar_accounts',
+        # account_is_active: the check a sync makes before each write, a share lock on one row
+        ('SELECT account_key FROM calendar_accounts WHERE project_id = %(p)s AND account_key = %(account)s '
+        "AND status = 'active' AND secret_ciphertext IS NOT NULL FOR SHARE"),
+    ),
+    (
         'uq_calendar_sources_account_external',
         'calendar_sources',
         "SELECT source_key FROM calendar_sources WHERE account_key = %(account)s AND external_id = 'c-5'",

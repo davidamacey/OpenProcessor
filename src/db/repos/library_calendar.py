@@ -263,6 +263,39 @@ async def counts_of(session: AsyncSession, project: uuid.UUID, account_key: int)
     return Counts(events=found[0], matches=found[1])
 
 
+async def claim_disconnect(session: AsyncSession, project: uuid.UUID, account_key: int) -> None:
+    """The first step of a disconnect: the account is ``disabled`` (secret still in place, to be revoked)
+    so no running sync writes for it any more (:func:`account_is_active`)."""
+    await session.execute(
+        update(CalendarAccount)
+        .where(CalendarAccount.project_id == project, CalendarAccount.account_key == account_key)
+        .values(status='disabled')
+    )
+
+
+def active_statement(project: uuid.UUID, account_key: int) -> Select[Any]:
+    """The one statement :func:`account_is_active` sends (the plan test reads its plan): one row by the
+    primary key."""
+    return (
+        select(CalendarAccount.account_key)
+        .where(
+            CalendarAccount.project_id == project,
+            CalendarAccount.account_key == account_key,
+            CalendarAccount.status == 'active',
+            CalendarAccount.secret_ciphertext.is_not(None),
+        )
+        .with_for_update(read=True)
+    )
+
+
+async def account_is_active(session: AsyncSession, project: uuid.UUID, account_key: int) -> bool:
+    """Whether the account still holds a secret and is ``active``, with a share lock on its row kept to the
+    end of the transaction: a sync write made after this check in the same transaction cannot interleave
+    with a disconnect, whose ``UPDATE`` or ``DELETE`` of the row waits for it."""
+    found = await session.execute(active_statement(project, account_key))
+    return found.first() is not None
+
+
 async def drop_secret(session: AsyncSession, project: uuid.UUID, account_key: int) -> None:
     """A disconnect that keeps the events: the sealed secret and the granted scopes are deleted, the
     account is ``disabled`` and its calendars forget their sync tokens (a reconnect starts with a full
