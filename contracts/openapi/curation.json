@@ -23445,6 +23445,263 @@
         "title": "LibrarySelection",
         "type": "object"
       },
+      "LibrarySettings": {
+        "additionalProperties": false,
+        "description": "``GET {L}/settings``.",
+        "examples": [
+          {
+            "body_link": false,
+            "calendar_store_descriptions": false,
+            "hide_low_quality": false,
+            "holiday_country": "PT",
+            "home_place_suggestion": {
+              "key": "country:PT",
+              "name": "Portugal"
+            },
+            "language": "en",
+            "language_options": [
+              "en"
+            ],
+            "memories_enabled": true,
+            "revision": 3,
+            "vlm_titles": "off"
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "title": "Body Link",
+            "type": "boolean"
+          },
+          "calendar_store_descriptions": {
+            "title": "Calendar Store Descriptions",
+            "type": "boolean"
+          },
+          "hide_low_quality": {
+            "title": "Hide Low Quality",
+            "type": "boolean"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "ISO 3166-1 alpha-2.",
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "home_place_suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlaceRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The most frequent night-time place; read only, set only by the person."
+          },
+          "language": {
+            "description": "A code of `language_options`.",
+            "title": "Language",
+            "type": "string"
+          },
+          "language_options": {
+            "description": "The language codes of the title files this build ships; read only.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Language Options",
+            "type": "array"
+          },
+          "memories_enabled": {
+            "title": "Memories Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "vlm_titles": {
+            "enum": [
+              "off",
+              "hosted_text_only"
+            ],
+            "title": "Vlm Titles",
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "language_options",
+          "home_place",
+          "home_place_suggestion",
+          "holiday_country",
+          "holiday_subdivision",
+          "memories_enabled",
+          "vlm_titles",
+          "calendar_store_descriptions",
+          "hide_low_quality",
+          "body_link",
+          "revision"
+        ],
+        "title": "LibrarySettings",
+        "type": "object"
+      },
+      "LibrarySettingsPatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/settings``: a field left out is unchanged; `home_place`, `holiday_country` and\n`holiday_subdivision` set to null are cleared. A stale `expected_revision` answers 409.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "language": "en",
+            "memories_enabled": false
+          }
+        ],
+        "properties": {
+          "body_link": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Body Link"
+          },
+          "calendar_store_descriptions": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calendar Store Descriptions"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "hide_low_quality": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hide Low Quality"
+          },
+          "holiday_country": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Country"
+          },
+          "holiday_subdivision": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday Subdivision"
+          },
+          "home_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A `place` filter value, or null.",
+            "title": "Home Place"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "minLength": 2,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
+          "memories_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memories Enabled"
+          },
+          "vlm_titles": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "hosted_text_only"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vlm Titles"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "LibrarySettingsPatch",
+        "type": "object"
+      },
       "LibrarySummary": {
         "additionalProperties": false,
         "description": "``GET {L}``: counts and how far each signal has got.",
@@ -75869,6 +76126,102 @@
         "summary": "Send Selection To Project",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/settings": {
+      "get": {
+        "description": "The library's settings with their defaults, the language codes this build ships and the place\nthe photos suggest as home.",
+        "operationId": "get_library_settings_curation_projects__project__library_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Library Settings",
+        "tags": [
+          "Curation",
+          "Library settings"
+        ]
+      },
+      "patch": {
+        "description": "Change the settings named in the body. 422 for a language the build does not ship, a place that\nis not a `place` filter value or a null for a setting that has none; 409 `revision_conflict` when\n`expected_revision` is behind.",
+        "operationId": "patch_library_settings_curation_projects__project__library_settings_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibrarySettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibrarySettings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Library Settings",
+        "tags": [
+          "Curation",
+          "Library settings"
         ]
       }
     },

@@ -502,6 +502,19 @@ tests. Ingest the folder like any other (`POST /ingest/upload` or a bulk ingest)
 (`GET /map/cells`, which also serves `n_located_matching` and `n_unlocated_matching` for the
 current filter) shows the real positions.
 
+## Library settings
+
+A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
+The answer gives every key with its default for a key never set: `language` (default `en`; the answer lists the
+codes this build ships in `language_options`, and any other code is refused with `422`), `home_place`,
+`home_place_suggestion` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
+`vlm_titles` (default `off`), `calendar_store_descriptions`, `hide_low_quality` and `body_link` (default off),
+and the `revision`. A `PATCH` names the keys to change and the `expected_revision` it read; a stale revision
+answers `409 revision_conflict`. `home_place` is set by the person only, as a `place` filter value
+(`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`), and is served with the place's name. The keys live in the
+project's settings row, so its revision is the settings' revision; this route is separate from
+`GET,PUT /curation/settings` (the strategy defaults).
+
 ## Export and training
 
 Freeze a holdout, export, run preflight, train, promote, compare in the bake-off.

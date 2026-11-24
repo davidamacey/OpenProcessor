@@ -70,6 +70,7 @@ import src.routers.curation.library_photos
 import src.routers.curation.library_places
 import src.routers.curation.library_search
 import src.routers.curation.library_send
+import src.routers.curation.library_settings
 import src.routers.curation.library_timeline
 import src.routers.curation.library_tracks
 import src.routers.curation.library_video_playback

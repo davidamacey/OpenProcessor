@@ -620,8 +620,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/exclusions/*/candidates/decide',
   'POST /library/exclusions/reset',
   'GET /library/holidays',
-  'GET /library/settings',
-  'PATCH /library/settings',
   'GET /library/meanings',
   'GET /library/meanings/status',
   'GET /library/meanings/*/photos',
