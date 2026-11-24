@@ -1,4 +1,4 @@
--- alembic revision: 0019e_operations_kind_index
+-- alembic revision: 0019h_drop_core_globals
 --
 -- PostgreSQL database dump
 --
@@ -343,18 +343,7 @@ CREATE FUNCTION public.op_project_delete_allows(pid uuid) RETURNS boolean
 CREATE FUNCTION public.op_scope_allows(pid uuid) RETURNS boolean
     LANGUAGE sql STABLE
     AS $$
-      SELECT op_scope_is_deployment() OR pid = op_scope_project()
-             OR (pid IS NULL AND op_scope_is_core()) $$;
-
-
---
--- Name: op_scope_is_core(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.op_scope_is_core() RETURNS boolean
-    LANGUAGE sql STABLE
-    AS $$
-      SELECT coalesce(current_setting('op.scope', true) = 'core', false) $$;
+  SELECT op_scope_is_deployment() OR pid = op_scope_project() $$;
 
 
 --
@@ -382,9 +371,73 @@ CREATE FUNCTION public.op_scope_project() RETURNS uuid
         END IF;
         RETURN current_setting('op.project_id', true)::uuid;
       WHEN 'deployment' THEN RETURN NULL;
-      WHEN 'core'       THEN RETURN NULL;
       ELSE RAISE EXCEPTION 'scope_not_set' USING ERRCODE = 'insufficient_privilege';
     END CASE;
+  END $$;
+
+
+--
+-- Name: project_data_sizes_apply(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.project_data_sizes_apply() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $_$
+  DECLARE
+    the_slot smallint := (hashtext(TG_TABLE_NAME::text || pg_current_xact_id()::text) & 15)::smallint;
+    row_size text := CASE TG_ARGV[0] WHEN 'items' THEN '8 + 16 + 8 + 16 + 4 + 4 + 4 + 8 + 4 + 2' WHEN 'text_lines' THEN '8 + 16 + 8 + 8 + 4 + 2 + octet_length(r.text) + coalesce(octet_length(r.text_raw), 0) + 4 * cardinality(r.box_norm) + 4 * coalesce(cardinality(r.polygon), 0) + 4 + 4 + 4 + coalesce(octet_length(r.language), 0)' WHEN 'vector' THEN '8 + 16 + 4 + 2 * vector_dims(r.embedding)' END;
+    delta text;
+    changed record;
+  BEGIN
+    IF row_size IS NULL THEN
+      RAISE EXCEPTION 'size counter: no row size named %', TG_ARGV[0];
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+      delta := format('SELECT r.project_id, sum(%s)::bigint AS bytes, count(*) AS rows FROM new_rows r GROUP BY r.project_id', row_size);
+    ELSIF TG_OP = 'DELETE' THEN
+      delta := format('SELECT r.project_id, -sum(%s)::bigint AS bytes, -count(*) AS rows FROM old_rows r GROUP BY r.project_id', row_size);
+    ELSE
+      delta := format(
+        'SELECT u.project_id, sum(u.bytes)::bigint AS bytes, sum(u.rows)::bigint AS rows FROM ('
+        'SELECT r.project_id, (%1$s)::bigint AS bytes, 1 AS rows FROM new_rows r UNION ALL '
+        'SELECT r.project_id, -(%1$s)::bigint, -1 FROM old_rows r) u GROUP BY u.project_id '
+        'HAVING sum(u.bytes) <> 0 OR sum(u.rows) <> 0', row_size);
+    END IF;
+    FOR changed IN EXECUTE format(
+      'SELECT g.* FROM (%s) g WHERE EXISTS (SELECT 1 FROM projects p WHERE p.id = g.project_id) '
+      'ORDER BY g.project_id', delta)
+    LOOP
+      -- a slot row nobody holds: a writer never waits for a lock here, so two transactions that
+      -- touch two counted tables in opposite orders cannot deadlock on the counters
+      UPDATE project_data_sizes d SET bytes = d.bytes + changed.bytes, rows = d.rows + changed.rows
+      WHERE d.project_id = changed.project_id AND d.kind = TG_TABLE_NAME::text AND d.slot = (
+        SELECT s.slot FROM project_data_sizes s
+        WHERE s.project_id = changed.project_id AND s.kind = TG_TABLE_NAME::text
+        ORDER BY s.slot FOR UPDATE SKIP LOCKED LIMIT 1);
+      IF NOT FOUND THEN
+        -- no slot row, or every one is held: take the slot of this transaction (waits only when that
+        -- very row is held)
+        INSERT INTO project_data_sizes AS d (project_id, kind, slot, bytes, rows)
+        VALUES (changed.project_id, TG_TABLE_NAME::text, the_slot, changed.bytes, changed.rows)
+        ON CONFLICT (project_id, kind, slot) DO UPDATE SET bytes = d.bytes + EXCLUDED.bytes, rows = d.rows + EXCLUDED.rows;
+      END IF;
+    END LOOP;
+    RETURN NULL;
+  END $_$;
+
+
+--
+-- Name: project_data_sizes_truncate(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.project_data_sizes_truncate() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'public', 'pg_temp'
+    AS $$
+  BEGIN
+    DELETE FROM project_data_sizes WHERE kind = TG_TABLE_NAME::text;
+    RETURN NULL;
   END $$;
 
 
@@ -1077,7 +1130,7 @@ CREATE TABLE public.class_registries (
     migrated_from text,
     migrated_at timestamp with time zone,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_class_registries_migrated_from CHECK ((migrated_from = ANY (ARRAY['class_registry_file'::text, 'opensearch_registry_doc'::text]))),
+    CONSTRAINT ck_class_registries_migrated_from CHECK ((migrated_from = 'class_registry_file'::text)),
     CONSTRAINT ck_class_registries_next_class_id CHECK ((next_class_id >= 0))
 );
 
@@ -1090,7 +1143,7 @@ ALTER TABLE ONLY public.class_registries FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.cluster_activation_events (
     id bigint NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     target text NOT NULL,
     level text NOT NULL,
     embedding_field text NOT NULL,
@@ -1125,7 +1178,7 @@ ALTER TABLE public.cluster_activation_events ALTER COLUMN id ADD GENERATED ALWAY
 
 CREATE TABLE public.cluster_activations (
     id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     target text NOT NULL,
     level text NOT NULL,
     embedding_field text NOT NULL,
@@ -1166,7 +1219,7 @@ CREATE TABLE public.cluster_backend_validations (
 
 CREATE TABLE public.cluster_calibrations (
     id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     target text NOT NULL,
     level text NOT NULL,
     embedding_field text NOT NULL,
@@ -1192,7 +1245,7 @@ ALTER TABLE ONLY public.cluster_calibrations FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.cluster_identities (
     cluster_uid uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     target text NOT NULL,
     level text NOT NULL,
     name text,
@@ -1218,7 +1271,7 @@ ALTER TABLE ONLY public.cluster_identities FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.cluster_memberships (
     partition_id uuid NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     cluster_uid uuid,
     state text NOT NULL,
     score real,
@@ -1237,7 +1290,7 @@ ALTER TABLE ONLY public.cluster_memberships FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE public.cluster_partitions (
     id uuid DEFAULT uuidv7() NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     target text NOT NULL,
     level text NOT NULL,
     embedding_field text NOT NULL,
@@ -1785,6 +1838,20 @@ ALTER TABLE ONLY public.entity_state FORCE ROW LEVEL SECURITY;
 
 
 --
+-- Name: erased_originals; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.erased_originals (
+    project_id uuid NOT NULL,
+    content_sha256 bytea NOT NULL,
+    size_bytes bigint,
+    erased_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+ALTER TABLE ONLY public.erased_originals FORCE ROW LEVEL SECURITY;
+
+
+--
 -- Name: erasure_jobs; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -1801,7 +1868,7 @@ CREATE TABLE public.erasure_jobs (
     finished_at timestamp with time zone,
     pending_files text[] DEFAULT '{}'::text[] NOT NULL,
     CONSTRAINT ck_erasure_jobs_state CHECK ((state = ANY (ARRAY['running'::text, 'done'::text, 'failed'::text]))),
-    CONSTRAINT ck_erasure_jobs_subject_kind CHECK ((subject_kind = ANY (ARRAY['photo'::text, 'person'::text, 'project'::text, 'identity_text'::text])))
+    CONSTRAINT ck_erasure_jobs_subject_kind CHECK ((subject_kind = ANY (ARRAY['photo'::text, 'person'::text, 'project'::text, 'identity_text'::text, 'faces_all'::text, 'text_all'::text])))
 );
 
 ALTER TABLE ONLY public.erasure_jobs FORCE ROW LEVEL SECURITY;
@@ -1995,42 +2062,6 @@ ALTER TABLE ONLY public.holdout_near_dup_moves FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE public.holdout_near_dup_moves ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
     SEQUENCE NAME public.holdout_near_dup_moves_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1
-);
-
-
---
--- Name: image_contents; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.image_contents (
-    id bigint NOT NULL,
-    imohash text NOT NULL,
-    content_sha256 text,
-    image_id text NOT NULL,
-    image_path text NOT NULL,
-    size_bytes bigint NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    project_id uuid,
-    CONSTRAINT ck_image_contents_core_only CHECK ((project_id IS NULL)),
-    CONSTRAINT ck_image_contents_imohash CHECK ((imohash ~ '^[0-9a-f]{32}$'::text)),
-    CONSTRAINT ck_image_contents_sha256 CHECK (((content_sha256 IS NULL) OR (content_sha256 ~ '^[0-9a-f]{64}$'::text))),
-    CONSTRAINT ck_image_contents_size CHECK ((size_bytes >= 0))
-);
-
-ALTER TABLE ONLY public.image_contents FORCE ROW LEVEL SECURITY;
-
-
---
--- Name: image_contents_id_seq; Type: SEQUENCE; Schema: public; Owner: -
---
-
-ALTER TABLE public.image_contents ALTER COLUMN id ADD GENERATED ALWAYS AS IDENTITY (
-    SEQUENCE NAME public.image_contents_id_seq
     START WITH 1
     INCREMENT BY 1
     NO MINVALUE
@@ -2414,6 +2445,7 @@ CREATE TABLE public.library_videos (
     transfer text,
     frame_rate real,
     rotation_deg smallint,
+    trashed_at timestamp with time zone,
     CONSTRAINT ck_library_videos_rotation_deg CHECK (((rotation_deg IS NULL) OR (rotation_deg = ANY (ARRAY[0, 90, 180, 270])))),
     CONSTRAINT ck_library_videos_source_state CHECK ((source_state = ANY (ARRAY['present'::text, 'moved'::text, 'missing'::text]))),
     CONSTRAINT ck_library_videos_transfer CHECK (((transfer IS NULL) OR (transfer = ANY (ARRAY['sdr'::text, 'hlg'::text, 'pq'::text]))))
@@ -2478,6 +2510,8 @@ CREATE TABLE public.media_tracks (
     simplified jsonb NOT NULL,
     policy_applied text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    trashed_at timestamp with time zone,
+    source_sha256 bytea,
     CONSTRAINT ck_media_tracks_policy_applied CHECK ((policy_applied = ANY (ARRAY['store'::text, 'store_coarse'::text]))),
     CONSTRAINT ck_media_tracks_source_kind CHECK ((source_kind = ANY (ARRAY['video_embedded'::text, 'gpx_file'::text, 'gpx_upload'::text])))
 );
@@ -2607,9 +2641,9 @@ CREATE TABLE public.near_dup_edges (
     kind text NOT NULL,
     score real NOT NULL,
     computed_at timestamp with time zone DEFAULT now() NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     CONSTRAINT ck_near_dup_edges_kind CHECK ((kind = 'embedding'::text)),
-    CONSTRAINT ck_near_dup_edges_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text, 'core'::text]))),
+    CONSTRAINT ck_near_dup_edges_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text]))),
     CONSTRAINT ck_near_dup_edges_ordered CHECK ((a_id < b_id))
 );
 
@@ -2644,7 +2678,7 @@ CREATE TABLE public.near_dup_groups (
     min_cosine_to_rep real NOT NULL,
     has_holdout boolean DEFAULT false NOT NULL,
     run_id uuid NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     CONSTRAINT ck_near_dup_groups_purpose CHECK ((purpose = ANY (ARRAY['dedup'::text, 'leak'::text]))),
     CONSTRAINT ck_near_dup_groups_size CHECK ((member_count >= 2))
 );
@@ -2663,7 +2697,7 @@ CREATE TABLE public.near_dup_members (
     is_representative boolean NOT NULL,
     cosine_to_rep real NOT NULL,
     run_id uuid NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     CONSTRAINT ck_near_dup_members_purpose CHECK ((purpose = ANY (ARRAY['dedup'::text, 'leak'::text])))
 );
 
@@ -2681,8 +2715,8 @@ CREATE TABLE public.near_dup_pending (
     reason text NOT NULL,
     enqueued_at timestamp with time zone DEFAULT now() NOT NULL,
     claimed_by_job_id uuid,
-    project_id uuid,
-    CONSTRAINT ck_near_dup_pending_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text, 'core'::text]))),
+    project_id uuid NOT NULL,
+    CONSTRAINT ck_near_dup_pending_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text]))),
     CONSTRAINT ck_near_dup_pending_reason CHECK ((reason = ANY (ARRAY['added'::text, 'vector_changed'::text, 'boxes_changed'::text, 'deleted'::text, 'group_changed'::text])))
 );
 
@@ -2728,12 +2762,11 @@ CREATE TABLE public.near_dup_runs (
     holdout_absorbed integer DEFAULT 0 NOT NULL,
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
-    project_id uuid,
+    project_id uuid NOT NULL,
     summaries_named_at timestamp with time zone,
     CONSTRAINT ck_near_dup_runs_building_unfinished CHECK (((status = 'building'::text) = (finished_at IS NULL))),
-    CONSTRAINT ck_near_dup_runs_core_has_no_profile CHECK (((level = 'core'::text) = (profile_config_id IS NULL))),
-    CONSTRAINT ck_near_dup_runs_core_has_no_project CHECK (((level = 'core'::text) = (project_id IS NULL))),
-    CONSTRAINT ck_near_dup_runs_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text, 'core'::text]))),
+    CONSTRAINT ck_near_dup_runs_has_profile CHECK ((profile_config_id IS NOT NULL)),
+    CONSTRAINT ck_near_dup_runs_level CHECK ((level = ANY (ARRAY['image'::text, 'item'::text]))),
     CONSTRAINT ck_near_dup_runs_mode CHECK ((mode = ANY (ARRAY['full'::text, 'incremental'::text]))),
     CONSTRAINT ck_near_dup_runs_profile_pair CHECK (((profile_config_id IS NULL) = (profile_revision IS NULL))),
     CONSTRAINT ck_near_dup_runs_status CHECK ((status = ANY (ARRAY['building'::text, 'current'::text, 'superseded'::text, 'failed'::text])))
@@ -2782,7 +2815,7 @@ ALTER TABLE public.orphan_files ALTER COLUMN orphan_key ADD GENERATED ALWAYS AS 
 CREATE TABLE public.partition_clusters (
     partition_id uuid NOT NULL,
     cluster_uid uuid NOT NULL,
-    project_id uuid,
+    project_id uuid NOT NULL,
     display_no integer NOT NULL,
     parent_uid uuid,
     transition text NOT NULL,
@@ -3189,6 +3222,22 @@ CREATE TABLE public.project_classes (
 );
 
 ALTER TABLE ONLY public.project_classes FORCE ROW LEVEL SECURITY;
+
+
+--
+-- Name: project_data_sizes; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.project_data_sizes (
+    project_id uuid NOT NULL,
+    kind text NOT NULL,
+    slot smallint NOT NULL,
+    bytes bigint DEFAULT 0 NOT NULL,
+    rows bigint DEFAULT 0 NOT NULL
+)
+WITH (fillfactor='50', autovacuum_vacuum_scale_factor='0', autovacuum_vacuum_threshold='2000');
+
+ALTER TABLE ONLY public.project_data_sizes FORCE ROW LEVEL SECURITY;
 
 
 --
@@ -4577,6 +4626,14 @@ ALTER TABLE ONLY public.entity_state
 
 
 --
+-- Name: erased_originals pk_erased_originals; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.erased_originals
+    ADD CONSTRAINT pk_erased_originals PRIMARY KEY (project_id, content_sha256);
+
+
+--
 -- Name: erasure_jobs pk_erasure_jobs; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -4646,14 +4703,6 @@ ALTER TABLE ONLY public.holdout_freezes
 
 ALTER TABLE ONLY public.holdout_near_dup_moves
     ADD CONSTRAINT pk_holdout_near_dup_moves PRIMARY KEY (id);
-
-
---
--- Name: image_contents pk_image_contents; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.image_contents
-    ADD CONSTRAINT pk_image_contents PRIMARY KEY (id);
 
 
 --
@@ -4966,6 +5015,14 @@ ALTER TABLE ONLY public.probe_predictions
 
 ALTER TABLE ONLY public.project_classes
     ADD CONSTRAINT pk_project_classes PRIMARY KEY (project_id, class_id);
+
+
+--
+-- Name: project_data_sizes pk_project_data_sizes; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_data_sizes
+    ADD CONSTRAINT pk_project_data_sizes PRIMARY KEY (project_id, kind, slot);
 
 
 --
@@ -5406,14 +5463,6 @@ ALTER TABLE ONLY public.faces
 
 ALTER TABLE ONLY public.holdout_near_dup_moves
     ADD CONSTRAINT uq_holdout_near_dup_moves_item UNIQUE (project_id, item_id);
-
-
---
--- Name: image_contents uq_image_contents_image; Type: CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.image_contents
-    ADD CONSTRAINT uq_image_contents_image UNIQUE NULLS NOT DISTINCT (project_id, image_id);
 
 
 --
@@ -6003,13 +6052,6 @@ CREATE INDEX ix_geo_places_point ON public.geo_places USING gist (point(lon, lat
 
 
 --
--- Name: ix_image_contents_imohash; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE INDEX ix_image_contents_imohash ON public.image_contents USING btree (project_id, imohash);
-
-
---
 -- Name: ix_ingest_source_files_image; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6262,6 +6304,13 @@ CREATE INDEX ix_library_videos_time ON public.library_videos USING btree (projec
 
 
 --
+-- Name: ix_library_videos_trashed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_library_videos_trashed ON public.library_videos USING btree (project_id, trashed_at DESC, video_key DESC) WHERE (trashed_at IS NOT NULL);
+
+
+--
 -- Name: ix_media_track_points_project_id; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6287,6 +6336,13 @@ CREATE INDEX ix_media_tracks_span ON public.media_tracks USING gist (tstzrange(s
 --
 
 CREATE INDEX ix_media_tracks_start ON public.media_tracks USING btree (project_id, start_utc DESC, track_key DESC);
+
+
+--
+-- Name: ix_media_tracks_trashed; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX ix_media_tracks_trashed ON public.media_tracks USING btree (project_id, trashed_at DESC, track_key DESC) WHERE (trashed_at IS NOT NULL);
 
 
 --
@@ -6773,13 +6829,6 @@ CREATE UNIQUE INDEX uq_holdout_current ON public.holdout_freezes USING btree (pr
 
 
 --
--- Name: uq_image_contents_sha256; Type: INDEX; Schema: public; Owner: -
---
-
-CREATE UNIQUE INDEX uq_image_contents_sha256 ON public.image_contents USING btree (project_id, content_sha256) NULLS NOT DISTINCT WHERE (content_sha256 IS NOT NULL);
-
-
---
 -- Name: uq_jobs_idempotency; Type: INDEX; Schema: public; Owner: -
 --
 
@@ -6980,6 +7029,62 @@ CREATE TRIGGER near_dup_children_project_from_run BEFORE INSERT ON public.near_d
 --
 
 CREATE TRIGGER near_dup_children_project_from_run BEFORE INSERT ON public.near_dup_members FOR EACH ROW EXECUTE FUNCTION public.near_dup_children_project_from_run();
+
+
+--
+-- Name: items size_counter_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_delete AFTER DELETE ON public.items REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('items');
+
+
+--
+-- Name: text_lines size_counter_delete; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_delete AFTER DELETE ON public.text_lines REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('text_lines');
+
+
+--
+-- Name: items size_counter_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_insert AFTER INSERT ON public.items REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('items');
+
+
+--
+-- Name: text_lines size_counter_insert; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_insert AFTER INSERT ON public.text_lines REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('text_lines');
+
+
+--
+-- Name: items size_counter_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.items FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate();
+
+
+--
+-- Name: text_lines size_counter_truncate; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_truncate AFTER TRUNCATE ON public.text_lines FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_truncate();
+
+
+--
+-- Name: items size_counter_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_update AFTER UPDATE ON public.items REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('items');
+
+
+--
+-- Name: text_lines size_counter_update; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER size_counter_update AFTER UPDATE ON public.text_lines REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION public.project_data_sizes_apply('text_lines');
 
 
 --
@@ -7815,6 +7920,14 @@ ALTER TABLE ONLY public.entity_state
 
 
 --
+-- Name: erased_originals fk_erased_originals_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.erased_originals
+    ADD CONSTRAINT fk_erased_originals_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
+
+
+--
 -- Name: erasure_jobs fk_erasure_jobs_job_id_jobs; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -7964,14 +8077,6 @@ ALTER TABLE ONLY public.holdout_near_dup_moves
 
 ALTER TABLE ONLY public.holdout_near_dup_moves
     ADD CONSTRAINT fk_holdout_near_dup_moves_run_id_near_dup_runs FOREIGN KEY (run_id) REFERENCES public.near_dup_runs(id) ON DELETE SET NULL;
-
-
---
--- Name: image_contents fk_image_contents_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
---
-
-ALTER TABLE ONLY public.image_contents
-    ADD CONSTRAINT fk_image_contents_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -8676,6 +8781,14 @@ ALTER TABLE ONLY public.project_classes
 
 ALTER TABLE ONLY public.project_classes
     ADD CONSTRAINT fk_project_classes_project_id_merged_into_project_classes FOREIGN KEY (project_id, merged_into) REFERENCES public.project_classes(project_id, class_id);
+
+
+--
+-- Name: project_data_sizes fk_project_data_sizes_project_id_projects; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.project_data_sizes
+    ADD CONSTRAINT fk_project_data_sizes_project_id_projects FOREIGN KEY (project_id) REFERENCES public.projects(id) ON DELETE CASCADE;
 
 
 --
@@ -9429,6 +9542,12 @@ ALTER TABLE public.entity_edges ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.entity_state ENABLE ROW LEVEL SECURITY;
 
 --
+-- Name: erased_originals; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.erased_originals ENABLE ROW LEVEL SECURITY;
+
+--
 -- Name: erasure_jobs; Type: ROW SECURITY; Schema: public; Owner: -
 --
 
@@ -9469,12 +9588,6 @@ ALTER TABLE public.holdout_freezes ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.holdout_near_dup_moves ENABLE ROW LEVEL SECURITY;
-
---
--- Name: image_contents; Type: ROW SECURITY; Schema: public; Owner: -
---
-
-ALTER TABLE public.image_contents ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: ingest_source_files; Type: ROW SECURITY; Schema: public; Owner: -
@@ -9770,49 +9883,42 @@ CREATE POLICY p_class_registries_project ON public.class_registries USING ((( SE
 -- Name: cluster_activation_events p_cluster_activation_events_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_cluster_activation_events_project ON public.cluster_activation_events USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_cluster_activation_events_project ON public.cluster_activation_events USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: cluster_activations p_cluster_activations_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_cluster_activations_project ON public.cluster_activations USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
-
-
---
--- Name: cluster_calibrations p_cluster_calibrations_default_read; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_cluster_calibrations_default_read ON public.cluster_calibrations FOR SELECT USING (((project_id IS NULL) OR public.op_scope_allows(project_id)));
+CREATE POLICY p_cluster_activations_project ON public.cluster_activations USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: cluster_calibrations p_cluster_calibrations_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_cluster_calibrations_project ON public.cluster_calibrations USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_cluster_calibrations_project ON public.cluster_calibrations USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: cluster_identities p_cluster_identities_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_cluster_identities_project ON public.cluster_identities USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_cluster_identities_project ON public.cluster_identities USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: cluster_memberships p_cluster_memberships_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_cluster_memberships_project ON public.cluster_memberships USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_cluster_memberships_project ON public.cluster_memberships USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: cluster_partitions p_cluster_partitions_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_cluster_partitions_project ON public.cluster_partitions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_cluster_partitions_project ON public.cluster_partitions USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -9851,7 +9957,7 @@ CREATE POLICY p_config_activations_project ON public.config_activations USING ((
 -- Name: config_documents p_config_documents_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_config_documents_project ON public.config_documents USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_config_documents_project ON public.config_documents USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -9961,6 +10067,13 @@ CREATE POLICY p_entity_state_project ON public.entity_state USING ((( SELECT pub
 
 
 --
+-- Name: erased_originals p_erased_originals_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_erased_originals_project ON public.erased_originals USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
 -- Name: erasure_jobs p_erasure_jobs_project; Type: POLICY; Schema: public; Owner: -
 --
 
@@ -9971,7 +10084,7 @@ CREATE POLICY p_erasure_jobs_project ON public.erasure_jobs USING ((( SELECT pub
 -- Name: events p_events_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_events_project ON public.events USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_events_project ON public.events USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10011,13 +10124,6 @@ CREATE POLICY p_holdout_freezes_project ON public.holdout_freezes USING ((( SELE
 --
 
 CREATE POLICY p_holdout_near_dup_moves_project ON public.holdout_near_dup_moves USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
-
-
---
--- Name: image_contents p_image_contents_project; Type: POLICY; Schema: public; Owner: -
---
-
-CREATE POLICY p_image_contents_project ON public.image_contents USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
 
 
 --
@@ -10106,7 +10212,7 @@ CREATE POLICY p_job_items_project ON public.job_items USING ((EXISTS ( SELECT 1
 -- Name: jobs p_jobs_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_jobs_project ON public.jobs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_jobs_project ON public.jobs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10178,7 +10284,7 @@ CREATE POLICY p_model_shares_owner ON public.model_shares USING (public.op_scope
 -- Name: models p_models_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_models_project ON public.models USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_models_project ON public.models USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10194,35 +10300,35 @@ CREATE POLICY p_models_shared ON public.models FOR SELECT USING ((EXISTS ( SELEC
 -- Name: near_dup_edges p_near_dup_edges_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_near_dup_edges_project ON public.near_dup_edges USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_near_dup_edges_project ON public.near_dup_edges USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: near_dup_groups p_near_dup_groups_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_near_dup_groups_project ON public.near_dup_groups USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_near_dup_groups_project ON public.near_dup_groups USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: near_dup_members p_near_dup_members_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_near_dup_members_project ON public.near_dup_members USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_near_dup_members_project ON public.near_dup_members USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: near_dup_pending p_near_dup_pending_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_near_dup_pending_project ON public.near_dup_pending USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_near_dup_pending_project ON public.near_dup_pending USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
 -- Name: near_dup_runs p_near_dup_runs_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_near_dup_runs_project ON public.near_dup_runs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_near_dup_runs_project ON public.near_dup_runs USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10236,7 +10342,7 @@ CREATE POLICY p_orphan_files_project ON public.orphan_files USING ((( SELECT pub
 -- Name: partition_clusters p_partition_clusters_project; Type: POLICY; Schema: public; Owner: -
 --
 
-CREATE POLICY p_partition_clusters_project ON public.partition_clusters USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)) OR ((project_id IS NULL) AND ( SELECT public.op_scope_is_core() AS op_scope_is_core))));
+CREATE POLICY p_partition_clusters_project ON public.partition_clusters USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10321,6 +10427,13 @@ CREATE POLICY p_probe_predictions_project ON public.probe_predictions USING ((( 
 --
 
 CREATE POLICY p_project_classes_project ON public.project_classes USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
+
+
+--
+-- Name: project_data_sizes p_project_data_sizes_project; Type: POLICY; Schema: public; Owner: -
+--
+
+CREATE POLICY p_project_data_sizes_project ON public.project_data_sizes USING ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project)))) WITH CHECK ((( SELECT public.op_scope_is_deployment() AS op_scope_is_deployment) OR (project_id = ( SELECT public.op_scope_project() AS op_scope_project))));
 
 
 --
@@ -10614,6 +10727,12 @@ ALTER TABLE public.probe_predictions ENABLE ROW LEVEL SECURITY;
 --
 
 ALTER TABLE public.project_classes ENABLE ROW LEVEL SECURITY;
+
+--
+-- Name: project_data_sizes; Type: ROW SECURITY; Schema: public; Owner: -
+--
+
+ALTER TABLE public.project_data_sizes ENABLE ROW LEVEL SECURITY;
 
 --
 -- Name: project_keymaps; Type: ROW SECURITY; Schema: public; Owner: -
