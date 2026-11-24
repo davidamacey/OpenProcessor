@@ -18,6 +18,7 @@ from src.utils.upstream_errors import UpstreamError
 
 if TYPE_CHECKING:
     from src.config import DetectionProfile
+    from src.domain.frame_engine_line_reader import LineReaderSpec
 
 logger = logging.getLogger(__name__)
 
@@ -107,10 +108,13 @@ class OcrUnavailableError(Exception):
     can succeed. Distinct from a picture with no text, which is an empty list."""
 
 
-def _plan(*, limit: str, side: int, recogniser: str) -> wire.EnginePlan:
+def _plan(
+    *, limit: str, side: int, recogniser: str, line_reader: LineReaderSpec | None = None
+) -> wire.EnginePlan:
     spec = dataclasses.replace(
         engine_inference.ocr_spec(),
         recogniser=recogniser,
+        line_reader=line_reader,
         det_limit=limit,
         det_side=max(_ENGINE_MIN_SIDE, side),
         det_max_side=OCR_DET_MAX_SIDE,
@@ -212,10 +216,25 @@ class PaddleOcrTextRecognizer:
         Region cuts are often a few dozen pixels tall. Stretched straight
         to a fixed detector size the text blurs past what the text
         detector finds, so the engine raises the cut's shorter side to
-        ``min_height`` pixels (never shrinks it). Boxes come back normalized to the cut.
+        ``min_height`` pixels (never shrinks it). Boxes come back normalized to the cut. A profile
+        whose ``text_recognizer`` is ``line_reader`` reads the whole cut as one line with its
+        ``text_line_reader_model`` instead (one box: the cut; no line when the model reads nothing).
         """
-        plan = _plan(limit='min', side=min_height, recogniser=self.profile.ocr_rec_model)
+        plan = _plan(
+            limit='min',
+            side=min_height,
+            recogniser=self.profile.ocr_rec_model,
+            line_reader=self._line_reader(),
+        )
         return await _read(region_jpeg, plan)
+
+    def _line_reader(self) -> LineReaderSpec | None:
+        """The line reader the profile picks for a region cut (``None``: the detector and recogniser)."""
+        if self.profile.text_recognizer != 'line_reader':
+            return None
+        if not self.profile.text_line_reader_model:
+            raise ValueError('text_recognizer is line_reader but text_line_reader_model is empty')
+        return engine_inference.line_reader_spec(self.profile.text_line_reader_model)
 
     def regions_from_lines(self, lines: list[OcrLine]) -> list[OcrRegion]:
         """Apply this recognizer's score floors + canonicalization to raw

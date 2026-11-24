@@ -405,9 +405,10 @@ that serves every model choice a form needs:
 |---|---|
 | `detectors[]` | Triton detector models (`name`, `source`, `ready`, `state`, `versions`, `job_id`, `promoted_at`, `choice`) |
 | `segmenters[]` | segmenter services (`name`, `endpoint`, `status`, `masks`, `default_min_score`, `max_candidates`) |
-| `ocr` | `available`, `det_models[]`, `rec_models[]` |
+| `ocr` | `available`, `det_models[]`, `rec_models[]`, `line_reader_models[]` (the models of the opt-in `identity_text` install group; `state` says whether Triton has it) |
 | `vlm` | `active` and `endpoints[]` from the registry |
 | `text_reader_modes[]` | `none`, `vlm`, `ocr`, `vlm_then_ocr`, `both`, each with `reads_text`, `needs_vlm`, `needs_ocr` |
+| `text_recognizers[]` | `ocr` (the text detector and recogniser) and `line_reader` (one model reads the whole region cut as one line), each with `needs_line_reader_model` |
 | `registry_classes[]` | the project's classes |
 | `prompt_pack_calls[]` | the VLM calls a pack defines |
 | `model_choices[]` | fixed roles with `role`, `label`, `scope` (`per_request`, `per_run`, `region_profile`, `config_store`, `deployment`), `current`, `choices[]`, `settable`, `settable_via`, `reason`, `dims` |
@@ -502,11 +503,17 @@ the optional detector leg, the optional segmenter leg (a text prompt), the
 OCR and text reader, the parent classes it applies to, and
 `max_regions_per_item` (1 to 64; `1` is the default and a single box).
 
+`text_recognizer` picks what reads a region cut: `ocr` (the default: the text detector and
+recogniser, `ocr_rec_model`) or `line_reader`, where `text_line_reader_model` and
+`text_line_reader_version` (both required then, empty otherwise) name one model that reads the whole
+cut as one line. The line reader is built by `./openprocessor models install --only identity_text`
+(opt in; see `ATTRIBUTION.md` for its licence). A profile that does not name it reads as before.
+
 | Method | Path | Body or query | Response | Errors |
 |---|---|---|---|---|
 | GET | `/region_profiles` | `include_templates` | `RegionProfileList`: `profiles[]`, `templates[]`, `active`, `config_revision`, `stale` | |
 | POST | `/region_profiles` | `{name, body, description}` | `201 RegionProfileDoc` | `409 name_conflict`, `422 validation_failed` |
-| GET | `/region_profiles/schema` | | `RegionProfileSchema`: `fields[]`, `groups[]`. A field `type` is one of `string`, `int`, `float`, `bool`, `enum`, `string_list`, `int_list`, `float_pair`, `rgb`. For `type: enum` the choices are in the sibling `enum[]` (static list); a dynamic list names its source in `choices_from` instead (`detectors`, `segmenters`, `ocr_rec_models`, `registry_classes`, `text_reader_modes`) | |
+| GET | `/region_profiles/schema` | | `RegionProfileSchema`: `fields[]`, `groups[]`. A field `type` is one of `string`, `int`, `float`, `bool`, `enum`, `string_list`, `int_list`, `float_pair`, `rgb`. For `type: enum` the choices are in the sibling `enum[]` (static list); a dynamic list names its source in `choices_from` instead (`detectors`, `segmenters`, `ocr_rec_models`, `ocr_line_reader_models`, `text_recognizers`, `registry_classes`, `text_reader_modes`) | |
 | POST | `/region_profiles/validate` | `{body, name}`, query `for_activation` | `ValidationReport` | |
 | POST | `/region_profiles/validate_segmenter_prompt` | `{text_prompt, sole_leg}` | `ValidationReport` | |
 | POST | `/region_profiles/test` | `RegionTestRequest` | `RegionTestResponse` | see [Test on crops](#test-on-crops) |

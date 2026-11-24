@@ -29,6 +29,8 @@ ChoicesFrom = Literal[
     'detectors',
     'segmenters',
     'ocr_rec_models',
+    'ocr_line_reader_models',
+    'text_recognizers',
     'registry_classes',
     'text_reader_modes',
 ]
@@ -67,6 +69,9 @@ class RegionProfileBody(BaseModel):
     human_detector_version: str = '1'
     ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
+    text_recognizer: str = 'ocr'
+    text_line_reader_model: str = ''
+    text_line_reader_version: str = ''
     text_reader: str = 'vlm_then_ocr'
     text_crop_margin: float = 0.05
     text_crop_min_height: int = 56

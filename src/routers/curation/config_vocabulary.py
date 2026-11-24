@@ -41,6 +41,8 @@ CHOICE_SOURCES: dict[str, str] = {
     'detectors': 'detectors',
     'segmenters': 'segmenters',
     'ocr_rec_models': 'ocr.rec_models',
+    'ocr_line_reader_models': 'ocr.line_reader_models',
+    'text_recognizers': 'text_recognizers',
     'registry_classes': 'registry_classes',
     'text_reader_modes': 'text_reader_modes',
 }
@@ -121,6 +123,7 @@ class OcrBlock(BaseModel):
     available: bool
     det_models: list[OcrModelEntry]
     rec_models: list[OcrModelEntry]
+    line_reader_models: list[OcrModelEntry]
 
 
 class TextReaderModeEntry(BaseModel):
@@ -130,6 +133,13 @@ class TextReaderModeEntry(BaseModel):
     reads_text: bool
     needs_vlm: bool
     needs_ocr: bool
+
+
+class TextRecognizerEntry(BaseModel):
+    id: str
+    choice: VocabularyChoice
+    label: str
+    needs_line_reader_model: bool
 
 
 class VocabularyRegistryClass(BaseModel):
@@ -169,6 +179,7 @@ class ConfigVocabularyResponse(BaseModel):
     ocr: OcrBlock
     model_choices: list[ModelChoice] = Field(default_factory=list)
     text_reader_modes: list[TextReaderModeEntry]
+    text_recognizers: list[TextRecognizerEntry]
     registry_classes: list[VocabularyRegistryClass]
     prompt_pack_calls: list[PromptPackCallEntry]
     labels: VocabularyLabels = Field(default_factory=VocabularyLabels)
@@ -181,6 +192,10 @@ _TEXT_READER_LABELS: dict[str, str] = {
     'ocr': 'OCR',
     'vlm_then_ocr': 'VLM, then OCR',
     'both': 'VLM and OCR',
+}
+_TEXT_RECOGNIZER_LABELS: dict[str, str] = {
+    'ocr': 'Text detector and recogniser',
+    'line_reader': 'Line reader (the whole cut is one line)',
 }
 _TEXT_READER_NEEDS_VLM: frozenset[str] = frozenset({'vlm', 'vlm_then_ocr', 'both'})
 _TEXT_READER_NEEDS_OCR: frozenset[str] = frozenset({'ocr', 'vlm_then_ocr', 'both'})
@@ -337,6 +352,7 @@ async def _build_vlm() -> VlmBlock:
 
 async def _build_ocr() -> OcrBlock:
     from src.config.settings import TritonModelConfig
+    from src.services.engine_inference import LINE_READER_MODEL
     from src.services.models.triton_control import TritonControlService
 
     repo = await TritonControlService().get_repository_index()
@@ -357,6 +373,7 @@ async def _build_ocr() -> OcrBlock:
         available=bool(repo),
         det_models=[_entry(TritonModelConfig.OCR_DET_MODEL)],
         rec_models=[_entry(TritonModelConfig.OCR_REC_MODEL)],
+        line_reader_models=[_entry(LINE_READER_MODEL)],
     )
 
 
@@ -373,6 +390,20 @@ def _build_text_reader_modes() -> list[TextReaderModeEntry]:
             needs_ocr=mode in _TEXT_READER_NEEDS_OCR,
         )
         for mode in sorted(TEXT_READER_MODES)
+    ]
+
+
+def _build_text_recognizers() -> list[TextRecognizerEntry]:
+    from src.config.detection_profile import TEXT_RECOGNIZERS
+
+    return [
+        TextRecognizerEntry(
+            id=mode,
+            choice=VocabularyChoice(id=mode, label=_TEXT_RECOGNIZER_LABELS.get(mode, mode)),
+            label=_TEXT_RECOGNIZER_LABELS.get(mode, mode),
+            needs_line_reader_model=mode == 'line_reader',
+        )
+        for mode in TEXT_RECOGNIZERS
     ]
 
 
@@ -422,6 +453,7 @@ async def get_config_vocabulary(include_other_projects: bool = False) -> ConfigV
         ocr=ocr,
         model_choices=_build_model_choices(detectors, ocr),
         text_reader_modes=_build_text_reader_modes(),
+        text_recognizers=_build_text_recognizers(),
         registry_classes=await _build_registry_classes(),
         prompt_pack_calls=_build_prompt_pack_calls(),
         reprocess=ReprocessVocabulary(

@@ -42,6 +42,7 @@ from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOG
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
+from src.domain.frame_engine_line_reader import LineReaderSpec
 from src.domain.processing_plan import BRANCHES, REQUIRES, Branch, PlanRequest, RouteKey, resolve
 from src.services.core_encoder import EncoderUse, core_encoder
 from src.services.models.triton_control import TritonControlService
@@ -74,6 +75,13 @@ FACE_BATCH = 32
 FACE_INPUT_SIZE = 640
 OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
+#: The line reader of the ``ocr`` branch (``export/export_identity_text_reader.py``, whose own copy of
+#: the numbers a test keeps equal to these): the Triton model, its input and its character classes.
+LINE_READER_MODEL = 'identity_text_reader'
+LINE_READER_HEIGHT = 64
+LINE_READER_WIDTH = 128
+LINE_READER_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_'
+LINE_READER_PAD = '_'
 #: How long a detector's input size read from Triton is trusted.
 DETECTOR_SIZE_TTL_S = 30.0
 OCR_DETECTOR = TritonModelConfig.OCR_DET_MODEL
@@ -192,6 +200,17 @@ def ocr_spec() -> wire.OcrSpec:
         box_thresh=0.45,
         unclip_ratio=1.4,
         taps=1,
+    )
+
+
+def line_reader_spec(model: str) -> LineReaderSpec:
+    """The line reader ``model`` (a model of the identity text group) with its input size and classes."""
+    return LineReaderSpec(
+        model=model,
+        height=LINE_READER_HEIGHT,
+        width=LINE_READER_WIDTH,
+        alphabet=LINE_READER_ALPHABET,
+        pad_char=LINE_READER_PAD,
     )
 
 

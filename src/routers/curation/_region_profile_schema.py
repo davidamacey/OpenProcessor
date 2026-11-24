@@ -53,6 +53,11 @@ _CHOICES: dict[str, tuple[ChoicesFrom, RegionProfileChoice | None]] = {
     'detector_model': ('detectors', RegionProfileChoice(id='', label='No detector leg')),
     'segmenter_name': ('segmenters', None),
     'ocr_rec_model': ('ocr_rec_models', RegionProfileChoice(id='', label='No OCR recognizer')),
+    'text_recognizer': ('text_recognizers', None),
+    'text_line_reader_model': (
+        'ocr_line_reader_models',
+        RegionProfileChoice(id='', label='No line reader'),
+    ),
     'text_reader': ('text_reader_modes', None),
 }
 
@@ -86,6 +91,11 @@ _HELP: dict[str, str] = {
     'max_regions_per_item': 'Boxes kept per item. Above 1 enables multi-box regions.',
     'segmenter_text_prompt': 'Text prompt for the segmenter leg (one short line).',
     'text_reader': 'Which reader fills the region text; none stores no text.',
+    'text_recognizer': (
+        'What reads a region cut: the text detector and recogniser, or one model that reads the '
+        'whole cut as one line.'
+    ),
+    'text_line_reader_model': 'The line reader, when the recogniser is the line reader.',
     'text_confusables': (
         'Characters a reader confuses, one per entry (for example O and 0). Used only to '
         'match text; the shown text is never rewritten.'
