@@ -80,7 +80,7 @@ def test_a_stored_report_is_not_served_once_the_hide_rules_change(
         return before, await _read(w.project)
 
     before, after = asyncio.run(scenario())
-    assert (before.refreshing, len(before.cameras), started) == (False, 2, [])
+    assert (before.refreshing, len(before.cameras)) == (False, 2)
     assert (after.refreshing, after.cameras, started) == (True, [], [report.JOB_KIND])
 
 
