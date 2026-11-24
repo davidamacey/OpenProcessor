@@ -98,6 +98,13 @@ NO_FRAME = 'no_frame'
 #: How long a positive readiness verdict is trusted.
 READY_TTL_S = 5.0
 
+#: What a photo the engine refuses for its size says in words: a retry cannot change either, so
+#: the photo fails alone and the person sees why (``huge`` is above ``OP_FRAME_ENGINE_MAX_MEGAPIXELS``,
+#: ``over_budget`` is more than ``OP_FRAME_ENGINE_BUDGET_MIB`` can hold for one photo).
+_SIZE_REFUSALS = {
+    'huge': 'it has more pixels than the engine accepts',
+    'over_budget': "it needs more device memory than the engine's frame budget holds for one photo",
+}
 #: Engine statuses that are the engine's load, not the file: a retry later can succeed.
 _TRANSIENT_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
 
@@ -335,7 +342,9 @@ async def call_engine(
         )
         return EngineFailure(OVERLOADED if exc.overloaded else CALL_FAILED, str(exc))
     if answer.status != wire.STATUS_OK:
-        return EngineFailure(answer.status, f'the engine could not read the image: {answer.status}')
+        why = _SIZE_REFUSALS.get(answer.status)
+        detail = f'the engine could not read the image: {answer.status}'
+        return EngineFailure(answer.status, f'{detail} ({why})' if why else detail)
     if any(state != 'ok' and name not in tolerate for name, (state, _) in answer.branches.items()):
         logger.warning('frame_engine_branch_failed', caller=caller, branches=answer.branches)
         return EngineFailure(BRANCH_FAILED, f'an engine branch failed: {answer.branches}')
