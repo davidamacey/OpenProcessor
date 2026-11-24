@@ -608,6 +608,9 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/calendar/matches',
   'POST /library/calendar/matches/*/accept',
   'POST /library/calendar/matches/*/reject',
+  'GET /library/events',
+  'GET /library/events/*',
+  'POST /library/events/rebuild',
 ]);
 
 function describeCalls(

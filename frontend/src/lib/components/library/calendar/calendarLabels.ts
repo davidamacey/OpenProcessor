@@ -44,6 +44,12 @@ export const EVENT_KIND_LABELS: Record<string, string> = {
   trip: 'Trip',
 };
 
+/** The kind switch of the events list: the same codes, in the plural. */
+export const EVENT_KIND_FILTERS: Record<string, string> = {
+  event: 'Events',
+  trip: 'Trips',
+};
+
 export const VLM_TITLES_LABELS: Record<string, string> = {
   off: 'Templates only',
   hosted_text_only: 'A hosted writing service, sent text only',

@@ -93,6 +93,8 @@ import Video from '@lucide/svelte/icons/video';
 import Calendar from '@lucide/svelte/icons/calendar';
 import Link from '@lucide/svelte/icons/link';
 import Unlink from '@lucide/svelte/icons/unlink';
+import CalendarDays from '@lucide/svelte/icons/calendar-days';
+import Plane from '@lucide/svelte/icons/plane';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -192,6 +194,9 @@ export const ICONS = {
   calendar: Calendar,
   link: Link,
   unlink: Unlink,
+  // Events (a day or an occasion) and trips (a journey away from home).
+  events: CalendarDays,
+  trip: Plane,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

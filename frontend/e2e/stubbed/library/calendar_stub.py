@@ -23,6 +23,7 @@ from fixtures.contract import job
 # The shared library stub sits beside this file; the audit loads this module as `library.calendar_stub`.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from stub_data import LIBRARY_PREFIX, serve_library
+from stub_places_search import suggestions
 from stub_video import model
 
 
@@ -35,6 +36,10 @@ SOURCE_WORK = 'src-work'
 SENTENCE_STALE_SIGN_IN = 'That sign-in has expired. Press Connect Google Calendar to start again.'
 SENTENCE_STALE_SETTINGS = 'The settings changed since you opened them. Reload and try again.'
 
+PLACE_NAMES = {
+    'country:PT': {'key': 'country:PT', 'name': 'Portugal'},
+    'country:ES': {'key': 'country:ES', 'name': 'Spain'},
+}
 TRIP_TITLES = ('Trip to Porto', 'Easter in Faro', 'Week in the Algarve', 'Autumn in Coimbra')
 EVENT_TITLES = (
     'Saturday in Sintra',
@@ -387,9 +392,7 @@ def _serve_settings(stub: Any, data: CalendarData) -> None:
             return (409, {'detail': SENTENCE_STALE_SETTINGS})
         place = body.pop('home_place', ...)
         if place is not ...:
-            data.settings['home_place'] = (
-                None if place is None else {'key': place, 'name': place.split(':')[-1].title()}
-            )
+            data.settings['home_place'] = None if place is None else PLACE_NAMES[place]
         data.settings.update(body)
         data.settings['revision'] += 1
         return data.settings
@@ -397,3 +400,10 @@ def _serve_settings(stub: Any, data: CalendarData) -> None:
     stub.on('GET', r'/library/settings$', read)
     stub.on('PATCH', r'/library/settings$', patch)
     stub.on('GET', r'/library/meanings/status$', lambda *_: data.things)
+    stub.on(
+        'GET',
+        r'/library/search/suggest$',
+        lambda request, _match: {
+            'items': suggestions(parse_qs(urlparse(request.url).query)['q'][0])
+        },
+    )

@@ -22,6 +22,7 @@ describe('the library sidebar entries', () => {
       'trash',
       'metadata',
       'calendars',
+      'events',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
     const groups: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);

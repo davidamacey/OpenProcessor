@@ -143,6 +143,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     icon: 'calendar',
     group: 'create',
   },
+  {
+    id: 'events',
+    label: 'Events and trips',
+    path: '/library/events',
+    icon: 'events',
+    group: 'create',
+  },
 ];
 
 /** The entry a library path belongs to: the one whose path is the longest prefix of it, so

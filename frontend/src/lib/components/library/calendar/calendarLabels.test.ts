@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
+  EVENT_KIND_FILTERS,
   EVENT_KIND_LABELS,
   MATCH_STATE_LABELS,
   PROVIDER_LABELS,
@@ -34,6 +35,7 @@ describe('the words of the codes the server names', () => {
     ['account states', STATUS_LABELS, 'CalendarAccount', 'status'],
     ['match states', MATCH_STATE_LABELS, 'CalendarMatchesQuery', 'state'],
     ['event kinds', EVENT_KIND_LABELS, 'EventCard', 'kind'],
+    ['event kind filters', EVENT_KIND_FILTERS, 'EventCard', 'kind'],
     ['title writers', VLM_TITLES_LABELS, 'LibrarySettings', 'vlm_titles'],
   ])(
     '%s: one word for every code of the contract, and no other',

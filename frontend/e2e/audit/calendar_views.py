@@ -1,7 +1,7 @@
 """Views of the create screens of lane L-CF1, on `library/calendar_stub.py`: Calendars (connected
-accounts, the connect and disconnect dialogs, the reconnect banner, the matches). The screen has
-its loading, empty, failed and full states; dialogs and open panels are states of their screen,
-shown by a reveal. `build()` is called by
+accounts, the connect and disconnect dialogs, the reconnect banner, the matches), Events and
+trips, and one event. Each screen has its loading, empty, failed and full states; dialogs and open
+panels are states of their screen, shown by a reveal. `build()` is called by
 `states.all_views()`; it imports `states` at call time because `states` imports this module.
 """
 
@@ -121,4 +121,51 @@ def build() -> list[Any]:
         ),
     )
 
-    return [calendars]
+    events = View(
+        'library-events',
+        f'{url}/events',
+        (
+            State('full', served(), '[data-testid=event-card]'),
+            State('empty', served(n_events=0, n_trips=0), '[data-testid=empty-state]'),
+            State(
+                'loading',
+                held(r'/library/events$', fail=False),
+                '[data-testid=events-loading]',
+            ),
+            State(
+                'failed',
+                held(r'/library/events$', fail=True),
+                '[data-testid=error-state]',
+                expects_failures=True,
+            ),
+            State('many', served(n_events=120, n_trips=30), '[data-testid=event-card]'),
+        ),
+    )
+
+    one = cal.event_card(0)['event_id']
+
+    def matched(stub: Any) -> None:
+        data = cal.serve_calendar(stub)
+        data.events[0]['calendar_match'] = {'summary': 'Anna`s birthday', 'state': 'accepted'}
+
+    event = View(
+        'library-event',
+        f'{url}/events/{one}',
+        (
+            State('full', served(), '[data-testid=event-chapters]'),
+            State('with-calendar-entry', matched, '[data-testid=event-chapters]'),
+            State(
+                'loading',
+                held(rf'/library/events/{one}$', fail=False),
+                '[data-testid=event-loading]',
+            ),
+            State(
+                'failed',
+                held(rf'/library/events/{one}$', fail=True),
+                '[data-testid=error-state]',
+                expects_failures=True,
+            ),
+        ),
+    )
+
+    return [calendars, events, event]

@@ -1,6 +1,7 @@
 /**
  * The library's create-phase routes (`{prefix}/library/...`): calendar accounts and their
- * sign-in, the calendars of an account, and the matches between calendar entries and events.
+ * sign-in, the calendars of an account, the matches between calendar entries and events, and
+ * events and trips.
  * Wire models are the generated `contracts/ts/libraryWire.ts`. No answer carries a secret or a
  * token, and nothing here keeps one.
  */
@@ -15,12 +16,19 @@ import type {
   CalendarMatchesQuery,
   CalendarSources,
   CalendarSourcesPatch,
+  Event,
+  Events,
+  EventsQuery,
+  EventsRebuildRequest,
   GoogleCompleteRequest,
   GoogleStartRequest,
   IcsUrlRequest,
   JobRefWire,
   OAuthStart,
 } from '$contracts/ts/libraryWire';
+
+/** One page of events is at most this many. */
+export const EVENTS_PAGE_LIMIT = 48;
 
 /** One page of matches is at most this many. */
 export const MATCHES_PAGE_LIMIT = 50;
@@ -154,4 +162,36 @@ export function rejectMatch(matchId: string): Promise<CalendarMatchResult> {
     `${scoped()}/library/calendar/matches/${encodeURIComponent(matchId)}/reject`,
     { method: 'POST' },
   );
+}
+
+/** `GET {L}/events`: events and trips, newest first as served, cursor paged. `kind` narrows to
+ *  one; null lists both. */
+export function getEvents(
+  query: Pick<EventsQuery, 'kind' | 'cursor'>,
+  signal?: AbortSignal,
+): Promise<Events> {
+  return apiFetch<Events>(
+    `${scoped()}/library/events${qs({ ...query, limit: EVENTS_PAGE_LIMIT })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/events/{event_id}`: one event with its chapters and the things its photos show. */
+export function getEvent(eventId: string, signal?: AbortSignal): Promise<Event> {
+  return apiFetch<Event>(
+    `${scoped()}/library/events/${encodeURIComponent(eventId)}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/events/rebuild`: looks for events again, in the new photos only or in all; the
+ *  answer is the job to follow. */
+export function rebuildEvents(scope: EventsRebuildRequest['scope']): Promise<JobRefWire> {
+  const body: EventsRebuildRequest = { scope };
+  return apiFetch<JobRefWire>(`${scoped()}/library/events/rebuild`, {
+    method: 'POST',
+    ...json(body),
+  });
 }
