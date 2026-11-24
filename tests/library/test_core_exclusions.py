@@ -8,7 +8,7 @@ Pending the wave run (``-m db``): they need the test database.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _exclusion_worlds import _hide_june_first, _shown
@@ -27,11 +27,19 @@ from src.services.library.exclusion_filters import view_filter
 from src.services.vector_index.search import search_space
 
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
 pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def world(pg: Any, bound_async_engine: Any) -> PeopleWorld:
+def world(
+    pg: Any, bound_async_engine: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> PeopleWorld:
+    # The core person routes read the stored face crops: an empty store holds none.
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{tmp_path}')
     return new_people_world(pg)
 
 
