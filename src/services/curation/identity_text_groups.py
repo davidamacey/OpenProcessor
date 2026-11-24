@@ -1,0 +1,107 @@
+"""The groups of text on an object: one folded text per group, in folded-text order.
+
+A group holds the readings of tier ``partial`` or ``confident`` (``GROUP_TIERS``); the tier of
+each box stays on the box (``RegionBox.text_tier``) of the opened group. A group opens through the
+crops list with ``same_text_as``, the box the group's representative names. While the library's
+effective mode is ``off`` the answer holds no group.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from src.config.project_context import project_api_base
+from src.db.repos.identity_text_groups import (
+    GroupRow,
+    RepresentativeRow,
+    group_rows,
+    group_total,
+    representatives,
+)
+from src.db.session import project_tx
+from src.domain.wire_ids import to_wire
+from src.schemas.curation.library_identity_text import (
+    IdentityTextGroup,
+    IdentityTextGroups,
+    RepresentativeBox,
+)
+from src.services.curation.identity_text_mode import project_mode, text_admitted
+from src.services.curation.list_cursor import (
+    CursorError,
+    cursor_carry,
+    decode_cursor,
+    encode_cursor,
+)
+from src.services.curation.wire import box_thumbnail_url
+
+
+if TYPE_CHECKING:
+    import uuid
+    from typing import Any
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+SORT_ID = 'identity_text_groups'
+
+
+def _after(cursor: str | None) -> str | None:
+    if cursor is None:
+        return None
+    after = decode_cursor(cursor, sort_id=SORT_ID)
+    if len(after) != 1 or not isinstance(after[0], str):
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg)
+    return after[0]
+
+
+def _total(cursor: str | None) -> tuple[int, bool] | None:
+    carry = None if cursor is None else cursor_carry(cursor, sort_id=SORT_ID)
+    if carry is None:
+        return None
+    return int(carry['total']), bool(carry['capped'])
+
+
+def _group(row: GroupRow, rep: RepresentativeRow, prefix: str) -> IdentityTextGroup:
+    crop_id = to_wire(rep.crop_id)
+    return IdentityTextGroup(
+        text=row.text_fold,
+        n_items=row.n_items,
+        first_indexed_at=row.first_at.isoformat(),
+        last_indexed_at=row.last_at.isoformat(),
+        representative=RepresentativeBox(
+            crop_id=crop_id,
+            box_id=rep.box_id,
+            bbox_norm=rep.bbox,
+            thumbnail_url=box_thumbnail_url(prefix, crop_id, rep.box_id),
+            same_text_as=f'{crop_id}:{rep.box_id}',
+        ),
+    )
+
+
+async def list_groups(
+    session: AsyncSession, project: uuid.UUID, cursor: str | None, limit: int
+) -> IdentityTextGroups:
+    """One page of groups after ``cursor``; no group while the effective mode is ``off``.
+
+    Raises:
+        CursorError: the cursor is garbage or belongs to another list (400).
+    """
+    after = _after(cursor)
+    async with project_tx(session, project):
+        mode = await project_mode(session, project)
+        if not text_admitted(mode, marked=True):
+            return IdentityTextGroups(next_cursor=None, total=0, effective_mode=mode, groups=[])
+        rows = await group_rows(session, project, after, limit + 1)
+        page = rows[:limit]
+        reps = await representatives(session, project, [r.text_fold for r in page])
+        total, capped = _total(cursor) or await group_total(session, project)
+    prefix = project_api_base()
+    more = len(rows) > limit
+    carry: dict[str, Any] = {'total': total, 'capped': capped}
+    return IdentityTextGroups(
+        next_cursor=encode_cursor(SORT_ID, [page[-1].text_fold], carry) if more else None,
+        total=total,
+        total_capped=capped,
+        effective_mode=mode,
+        groups=[_group(r, reps[r.text_fold], prefix) for r in page],
+    )

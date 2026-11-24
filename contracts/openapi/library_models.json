@@ -6004,7 +6004,7 @@
       },
       "IdentityTextGroup": {
         "additionalProperties": false,
-        "description": "The items whose boxes carry one folded text (confident readings only).",
+        "description": "The items whose boxes carry one folded text (readings of tier partial or confident).",
         "examples": [
           {
             "first_indexed_at": "2026-06-02T08:14:00Z",
@@ -6067,7 +6067,7 @@
       },
       "IdentityTextGroups": {
         "additionalProperties": false,
-        "description": "``GET {P}/identity_text/groups``: a page of groups, largest first; the page query is ``PageQuery``.",
+        "description": "``GET {P}/identity_text/groups``: a page of groups in folded-text order; the page query is ``PageQuery``.",
         "examples": [
           {
             "effective_mode": "raw",

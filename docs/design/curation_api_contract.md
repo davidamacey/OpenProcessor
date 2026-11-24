@@ -3057,7 +3057,7 @@ A calendar account answer never carries a secret or a token; a CalDAV password i
 ## Text on an object: wire models and routes
 
 The models are in `src/schemas/curation/library_identity_text.py`; the routes are workspace routes under
-`/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library), and none of them is built yet. The
+`/curation/projects/{project}/...` (the readings belong to workspace projects, not to a library); `GET identity_text/groups` is built, the others are not yet. The
 modes are `off` and `raw`. Nothing is read, stored, shown, searched or exported while the effective mode (the lower of the project's
 mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project with no policy row reads as `off`.
 
@@ -3065,13 +3065,13 @@ mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project
 |---|---|---|
 | `GET identity_text/policy` | none | `IdentityTextPolicy`: `mode`, `ceiling`, `effective_mode`, `modes_offered`, `raw_retention_days`, `revision` (0 while the project has no policy row) |
 | `PUT identity_text/policy` | `IdentityTextPolicyUpdate`: `mode`, `raw_retention_days`, `expected_revision` (required) | `IdentityTextPolicy`; `409 revision_conflict` and `422 identity_text_mode_above_ceiling` carry `IdentityTextErrorDetail`; the first call of a project creates its row |
-| `GET identity_text/groups` | `PageQuery` | `IdentityTextGroups`: `effective_mode` and the `groups` (folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); only confident readings; no group while the effective mode is `off` |
+| `GET identity_text/groups` | `PageQuery` | `IdentityTextGroups`: `effective_mode` and the `groups` in folded-text order (a keyset on `ix_box_state_text`; folded `text`, `n_items`, `first_indexed_at`, `last_indexed_at`, a `representative` box with the `same_text_as` that opens the group in the crops list); readings of tier `partial` or `confident` (each box of an opened group carries its `text_tier`); no group while the effective mode is `off` |
 | `POST region_text/reread` | `RegionTextRereadRequest`: an optional item `filter` and an optional `reader` mode; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `POST region_text/vote` | `RegionTextVoteRequest`: an optional item `filter`; `Idempotency-Key` accepted | `202` `JobRefWire` |
 | `GET region_text/runs` | `PageQuery` | `RegionTextRuns`: runs with codes and counts, never a reading |
 
-A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`. The box wire (`region_boxes[]` and a
-test-run candidate) gains `text_tier`, `text_frames`, `text_frames_agree` and `text_vote_id`, all `null` until a vote fills them;
+A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`, and answers `400 identity_text_off` to a text search while the effective mode is `off` for a project whose active region profile has `identity_text` set. The box wire (`region_boxes[]` and a
+test-run candidate) gains `text_tier` (`partial` or `none` today: no profile ships a confident cut), `text_frames`, `text_frames_agree` and `text_vote_id` (the last three `null` until a vote fills them), and carries no `text*` field at all while the effective mode is `off` for such a project;
 `text_norm` and `text_fold` stay storage-only.
 
 ## Library wire models: curate (lane W-B, chapter 5)

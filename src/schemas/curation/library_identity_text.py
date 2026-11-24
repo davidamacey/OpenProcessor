@@ -148,7 +148,7 @@ class RepresentativeBox(LibraryResponse):
 
 
 class IdentityTextGroup(LibraryResponse):
-    """The items whose boxes carry one folded text (confident readings only)."""
+    """The items whose boxes carry one folded text (readings of tier partial or confident)."""
 
     model_config = example(
         text='AB0112XYZ987',
@@ -168,7 +168,7 @@ class IdentityTextGroup(LibraryResponse):
 
 
 class IdentityTextGroups(CountedPage):
-    """``GET {P}/identity_text/groups``: a page of groups, largest first; the page query is ``PageQuery``."""
+    """``GET {P}/identity_text/groups``: a page of groups in folded-text order; the page query is ``PageQuery``."""
 
     model_config = page_example(effective_mode='raw', groups=[sample(IdentityTextGroup)])
 

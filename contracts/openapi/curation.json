@@ -16073,6 +16073,158 @@
         "title": "HoldoutStats",
         "type": "object"
       },
+      "IdentityTextGroup": {
+        "additionalProperties": false,
+        "description": "The items whose boxes carry one folded text (readings of tier partial or confident).",
+        "examples": [
+          {
+            "first_indexed_at": "2026-06-02T08:14:00Z",
+            "last_indexed_at": "2026-06-02T08:16:30Z",
+            "n_items": 14,
+            "representative": {
+              "bbox_norm": [
+                0.42,
+                0.55,
+                0.61,
+                0.63
+              ],
+              "box_id": "b2",
+              "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+              "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+              "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+            },
+            "text": "AB0112XYZ987"
+          }
+        ],
+        "properties": {
+          "first_indexed_at": {
+            "title": "First Indexed At",
+            "type": "string"
+          },
+          "last_indexed_at": {
+            "title": "Last Indexed At",
+            "type": "string"
+          },
+          "n_items": {
+            "description": "Items with a box of this text.",
+            "title": "N Items",
+            "type": "integer"
+          },
+          "representative": {
+            "$ref": "#/components/schemas/RepresentativeBox"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folded text; null unless the effective mode is `raw`.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "text",
+          "n_items",
+          "first_indexed_at",
+          "last_indexed_at",
+          "representative"
+        ],
+        "title": "IdentityTextGroup",
+        "type": "object"
+      },
+      "IdentityTextGroups": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/groups``: a page of groups in folded-text order; the page query is ``PageQuery``.",
+        "examples": [
+          {
+            "effective_mode": "raw",
+            "groups": [
+              {
+                "first_indexed_at": "2026-06-02T08:14:00Z",
+                "last_indexed_at": "2026-06-02T08:16:30Z",
+                "n_items": 14,
+                "representative": {
+                  "bbox_norm": [
+                    0.42,
+                    0.55,
+                    0.61,
+                    0.63
+                  ],
+                  "box_id": "b2",
+                  "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+                  "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+                  "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+                },
+                "text": "AB0112XYZ987"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "effective_mode": {
+            "description": "The mode the page was read under; `off` answers no group.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Groups in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "effective_mode",
+          "groups"
+        ],
+        "title": "IdentityTextGroups",
+        "type": "object"
+      },
       "ImageCard": {
         "properties": {
           "boxes": {
@@ -39047,6 +39199,63 @@
           "status"
         ],
         "title": "ReloadPromotedResponse",
+        "type": "object"
+      },
+      "RepresentativeBox": {
+        "additionalProperties": false,
+        "description": "One box that stands for a group: where to draw it and how to open the group.",
+        "examples": [
+          {
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "box_id": "b2",
+            "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+            "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+            "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+          }
+        ],
+        "properties": {
+          "bbox_norm": {
+            "description": "[x1, y1, x2, y2], normalised 0..1 in the source image.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "crop_id": {
+            "description": "The item the box belongs to.",
+            "title": "Crop Id",
+            "type": "string"
+          },
+          "same_text_as": {
+            "description": "`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.",
+            "title": "Same Text As",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "crop_id",
+          "box_id",
+          "bbox_norm",
+          "thumbnail_url",
+          "same_text_as"
+        ],
+        "title": "RepresentativeBox",
         "type": "object"
       },
       "ReprocessFilter": {
@@ -65520,6 +65729,80 @@
         "summary": "Curation Health",
         "tags": [
           "Curation"
+        ]
+      }
+    },
+    "/curation/projects/{project}/identity_text/groups": {
+      "get": {
+        "description": "The groups of one folded text each, in folded-text order, holding readings of tier partial\nor confident. A group opens through the crops list with its representative's `same_text_as`.\nNo group while the effective mode is `off`.",
+        "operationId": "list_identity_text_groups_curation_projects__project__identity_text_groups_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextGroups"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Identity Text Groups",
+        "tags": [
+          "Curation",
+          "Text on objects"
         ]
       }
     },
