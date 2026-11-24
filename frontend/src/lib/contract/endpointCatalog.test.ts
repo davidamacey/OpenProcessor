@@ -600,7 +600,6 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/calendar/accounts/google/complete',
   'GET /library/calendar/accounts',
   'POST /library/calendar/accounts/google/start',
-  'POST /library/calendar/accounts/*/reconnect',
   'POST /library/calendar/accounts/ics',
   'DELETE /library/calendar/accounts/*',
   'GET /library/calendar/accounts/*/sources',

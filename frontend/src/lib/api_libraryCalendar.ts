@@ -37,7 +37,8 @@ export function getCalendarAccounts(signal?: AbortSignal): Promise<CalendarAccou
 }
 
 /** `POST {L}/calendar/accounts/google/start`: begins a Google sign-in; the answer says where to
- *  send the browser and how it comes back (`loopback` or `paste`). */
+ *  send the browser and how it comes back (`loopback` or `paste`). With an account id it
+ *  reconnects that account, whose grant stopped working; its events and sync state stay. */
 export function startGoogle(accountId: string | null): Promise<OAuthStart> {
   const body: GoogleStartRequest = { account_id: accountId };
   return apiFetch<OAuthStart>(`${scoped()}/library/calendar/accounts/google/start`, {
@@ -60,15 +61,6 @@ export function completeGoogle(
     { method: 'POST', ...json(body) },
     undefined,
     { global: true },
-  );
-}
-
-/** `POST {L}/calendar/accounts/{account_id}/reconnect`: the same sign-in for an account whose
- *  grant stopped working; its events and sync state stay. */
-export function reconnectAccount(accountId: string): Promise<OAuthStart> {
-  return apiFetch<OAuthStart>(
-    `${scoped()}/library/calendar/accounts/${encodeURIComponent(accountId)}/reconnect`,
-    { method: 'POST' },
   );
 }
 

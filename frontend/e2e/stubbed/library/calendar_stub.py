@@ -295,14 +295,10 @@ def _serve_accounts(stub: Any, data: CalendarData) -> None:
             },
         )
 
-    def reconnect(_request: Any, _match: Any) -> Any:
-        return _oauth_start(data)
-
     stub.on('GET', rf'{base}$', listing)
     stub.on('POST', rf'{base}/google/start$', lambda *_: _oauth_start(data))
     stub.on('POST', rf'{base}/google/complete$', complete)
     stub.on('POST', rf'{base}/ics$', ics)
-    stub.on('POST', rf'{base}/(?P<id>[^/]+)/reconnect$', reconnect)
     stub.on('DELETE', rf'{base}/(?P<id>[^/]+)$', disconnect)
     stub.on('GET', rf'{base}/(?P<id>[^/]+)/sources$', sources)
     stub.on('PATCH', rf'{base}/(?P<id>[^/]+)/sources$', toggle)

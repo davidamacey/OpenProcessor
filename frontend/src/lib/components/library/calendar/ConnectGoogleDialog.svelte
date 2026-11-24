@@ -10,11 +10,7 @@
   import Button from '$components/ui/Button.svelte';
   import type { CalendarAccount } from '$contracts/ts/libraryWire';
   import { apiErrorText } from '$lib/api_errors';
-  import {
-    completeGoogle,
-    reconnectAccount,
-    startGoogle,
-  } from '$lib/api_libraryCalendar';
+  import { completeGoogle, startGoogle } from '$lib/api_libraryCalendar';
   import { projectsStore } from '$stores/projects.svelte';
   import { toastStore } from '$stores/toast.svelte';
 
@@ -38,9 +34,7 @@
     phase = 'starting';
     error = null;
     try {
-      const begun = await (account
-        ? reconnectAccount(account.account_id)
-        : startGoogle(null));
+      const begun = await startGoogle(account?.account_id ?? null);
       if (begun.browser_hint === 'paste') {
         window.open(begun.authorization_url, '_blank', 'noopener');
         phase = 'paste';

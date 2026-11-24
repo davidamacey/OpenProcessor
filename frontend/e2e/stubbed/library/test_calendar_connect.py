@@ -181,8 +181,8 @@ def test_a_connection_that_needs_reconnecting_shows_a_banner_with_one_primary(st
     page.wait_for_url(f'{GOOGLE_AUTH_HOST}/**', timeout=ACTION_TIMEOUT_MS)
     assert google
     assert _writes(stub, 'POST')[0] == (
-        f'/curation/projects/holiday/library/calendar/accounts/{GOOGLE_ID}/reconnect',
-        None,
+        '/curation/projects/holiday/library/calendar/accounts/google/start',
+        {'account_id': GOOGLE_ID},
     )
 
 
