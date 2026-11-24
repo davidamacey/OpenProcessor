@@ -9,7 +9,8 @@ calendars.
 
 No database session is held across a call to Google: the account is read and released, Google is
 called in a thread, and the rows are written in a second transaction. A failure after Google issued
-a grant revokes it again, so no grant is left that nothing stores.
+a grant revokes it again (a cancelled request too), so no grant is left that nothing stores, unless
+another stored account holds the same Google person (:mod:`grants`).
 """
 
 from __future__ import annotations
@@ -168,8 +169,10 @@ async def complete_google(
     grant = await google_auth.exchange(client, kept, returned.code)
     try:
         return await _store_grant(session, project, client, grant, kept.account_id)
-    except Exception:
-        await grants.revoke_unless_held(grant.subject, grant.refresh_token)
+    except BaseException:
+        # a cancelled request (the client went away, a worker is stopping) must not leave a grant that
+        # nothing stores: the shield lets the revoke finish even if the cancel arrives a second time
+        await asyncio.shield(grants.revoke_unless_held(grant.subject, grant.refresh_token))
         raise
 
 

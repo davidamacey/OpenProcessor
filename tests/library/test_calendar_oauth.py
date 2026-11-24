@@ -480,6 +480,34 @@ def test_a_failure_after_the_exchange_revokes_the_new_grant_only_when_no_account
     assert world.google.revoked == revoked
 
 
+@pytest.mark.parametrize(('held', 'revoked'), [(False, [REFRESH_TOKEN]), (True, [])])
+def test_a_cancel_between_the_exchange_and_the_store_revokes_the_fresh_grant_unless_held(
+    world: World, monkeypatch: pytest.MonkeyPatch, held: bool, revoked: list[str]
+) -> None:
+    if held:
+        _connected(world, 'anna@example.org')
+    storing = asyncio.Event()
+
+    async def hangs_in_the_store(*_args: object, **_kwargs: object) -> None:
+        storing.set()
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(world.repo, 'upsert_google_account', hangs_in_the_store)
+    state = world.start().state
+
+    async def cancelled_mid_store() -> None:
+        task = asyncio.create_task(
+            accounts.complete_google(NO_SESSION, PROJECT, SLUG, world.back(state))
+        )
+        await storing.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancelled_mid_store())
+    assert world.google.revoked == revoked
+
+
 def test_when_the_lookup_cannot_answer_no_revoke_is_sent(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
