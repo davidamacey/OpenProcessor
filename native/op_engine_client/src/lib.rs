@@ -31,7 +31,7 @@ pub mod settings;
 pub use answer::{
     Answer, AnswerError, BranchError, BranchName, BranchState, CpuReason, CropEmbeddings,
     DecodeRoute, Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Matrix,
-    PhotoStatus, Regions, TextLines,
+    PhotoStatus, QualitySums, Regions, TextLines,
 };
 pub use client::{EngineClient, MODEL, Readiness};
 pub use error::{ConfigError, EngineError};

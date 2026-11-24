@@ -21,8 +21,8 @@ pub use self::branches::{
 };
 pub use self::error::AnswerError;
 pub use self::outputs::{
-    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Regions, TextLines,
-    expected_outputs,
+    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, QualitySums, Regions,
+    TextLines, expected_outputs,
 };
 pub use self::tensor::Matrix;
 use self::tensor::Outputs;
@@ -61,6 +61,8 @@ pub struct Answer {
     pub text: Option<TextLines>,
     /// `region`: the boxes found inside each given box.
     pub regions: Option<Regions>,
+    /// `signals`: the five sums of the photo's quality picture.
+    pub quality: Option<QualitySums>,
     /// `derivatives`: one JPEG per rendition, in the plan's order.
     pub derivative_jpegs: Option<Vec<Bytes>>,
 }
@@ -118,6 +120,7 @@ impl Answer {
             face_embeddings: None,
             text: None,
             regions: None,
+            quality: None,
             derivative_jpegs: None,
         };
         if status != PhotoStatus::Ok {

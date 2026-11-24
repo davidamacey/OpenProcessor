@@ -58,6 +58,18 @@ def test_the_engine_branches_are_the_plan_vocabulary_minus_api_branches() -> Non
     assert set(wire.ENGINE_BRANCHES) <= set(BRANCHES)
     assert set(BRANCHES) - set(wire.ENGINE_BRANCHES) == {'near_duplicates'}
     assert set(wire.ENGINE_BRANCHES) >= wire.BUILT_BRANCHES - {wire.DERIVATIVES}
+    assert {'signals'} <= set(wire.ENGINE_BRANCHES)
+
+
+def test_a_signals_plan_answers_one_int64_row_of_five_sums() -> None:
+    plan = wire.parse_plan(
+        _plan(branches=['signals'], detector=None, embed=None, crops='none'), has_boxes=False
+    )
+    assert plan.branches == ('signals',)
+    assert wire.expected_outputs(plan) == (wire.QUALITY_SUMS,)
+    assert wire.QUALITY_SUMS == 'quality_sums'
+    assert wire.OUTPUT_DATATYPES[wire.QUALITY_SUMS] == 'INT64'
+    assert 'signals' in wire.BUILT_BRANCHES
 
 
 @pytest.mark.parametrize(

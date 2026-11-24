@@ -29,6 +29,7 @@ Branch = Literal[
     'ocr',
     'near_duplicates',
     'region',
+    'signals',
 ]
 RouteKey = Literal['analyze', 'analyze_batch', 'ingest_core', 'curation_ingest']
 PlanErrorReason = Literal[

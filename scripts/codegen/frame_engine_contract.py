@@ -93,6 +93,7 @@ SHAPES: dict[str, list[int]] = {
     'derivative_jpegs': [-1],
     'derived_names': [-1],
     'thumbhash': [-1],
+    'quality_sums': [1, 5],
 }
 
 #: ``ModelInfer`` checks in the order the engine's front (``native/frame_engine/src/front/mod.rs``) runs them; the first that fails
@@ -167,7 +168,7 @@ STAGES: list[str] = [
     'queue', 'budget', 'decode', 'letterbox', 'detect', 'embed_frame', 'embed_crops', 'embed_pe',
     'crop_copy', 'crop_jpeg', 'blur', 'face_letterbox', 'face_detect', 'face_align', 'face_embed',
     'face_blur', 'ocr_prep', 'ocr_detect', 'ocr_boxes', 'ocr_crops', 'ocr_rec', 'ocr_decode',
-    'derivative_render', 'derivative_jpeg',
+    'derivative_render', 'derivative_jpeg', 'signals',
 ]  # fmt: skip
 
 #: Every series of the engine's metrics endpoint (``native/frame_engine/src/metrics.rs``):

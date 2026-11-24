@@ -261,7 +261,7 @@ fn encode_fault(e: &EncodeError) -> GpuFault {
 }
 
 /// The planar resample and its interleave, queued on the encoder's stream.
-fn render_one(
+pub(crate) fn render_one(
     t: &mut RenderTools<'_>,
     frame: &dyn FrameRef,
     r: &Resample,

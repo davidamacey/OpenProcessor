@@ -45,6 +45,7 @@ pub mod device;
 mod faces;
 pub mod late;
 mod phases;
+mod quality;
 pub mod read;
 mod region;
 mod renditions;
@@ -68,7 +69,7 @@ use self::rounds::Work;
 use self::source::Source;
 use crate::admission::FrameBudget;
 use crate::branches::ocr::{self, ctc::CtcDecoder};
-use crate::branches::{BUILT, derivatives};
+use crate::branches::{BUILT, derivatives, signals};
 use crate::colour::{Colour, ColourError, ColourStep, Table, Upload};
 use crate::fault::{GpuFault, job_failed, note_memory_failure};
 use crate::jpeg_header::route;
@@ -181,6 +182,7 @@ struct Runs {
     face_embed: bool,
     ocr: bool,
     derivatives: bool,
+    signals: bool,
 }
 
 impl Runs {
@@ -195,6 +197,7 @@ impl Runs {
             face_embed: plan.runs("face_embed") && plan.faces.is_some(),
             ocr: plan.runs("ocr") && plan.ocr.is_some(),
             derivatives: !plan.derivatives.is_empty(),
+            signals: plan.runs("signals"),
         }
     }
 
@@ -222,6 +225,12 @@ impl Runs {
             && let Ok((input, _)) = ocr::det_canvas(o, w, h)
         {
             out.push(u32::try_from(input.shape[3]).unwrap_or(u32::MAX));
+        }
+        if self.signals
+            && let Ok(picture) = signals::plan(w, h)
+            && picture.resample.is_some()
+        {
+            out.push(picture.size.0);
         }
         out
     }
@@ -271,6 +280,7 @@ impl Answers {
                 "face_embed" => runs.face_embed,
                 "ocr" => runs.ocr,
                 "derivatives" => runs.derivatives,
+                "signals" => runs.signals,
                 _ => false,
             };
             if built && self.running(name) {

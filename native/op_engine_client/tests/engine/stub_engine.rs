@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use op_engine_client::{
     Branch, CropVectors, CropsMode, DecodeRoute, DetectorOutput, DetectorSpec, EncoderModels,
     EngineClient, EngineError, EnginePlan, ExtraDetectorSpec, FaceSpec, IngestPlan, MODEL, OcrSpec,
-    PhotoStatus, ProbeOutcome, RegionDetectorSpec, RenditionSpec,
+    PhotoStatus, ProbeOutcome, QualitySums, RegionDetectorSpec, RenditionSpec,
 };
 use tonic::Code;
 
@@ -412,4 +412,28 @@ async fn the_branch_region_answers_one_detection_inside_each_given_box() {
     assert_eq!(regions.counts, [1, 1]);
     assert_eq!(regions.boxes.len(), 2);
     assert_eq!((regions.scores.len(), regions.classes.len()), (2, 2));
+}
+
+#[tokio::test]
+async fn the_branch_signals_answers_one_row_of_five_sums_and_needs_no_other_branch() {
+    let stub = Stub::start(None, 8).await;
+    let (client, _) = client(&stub).await;
+    let plan = EnginePlan {
+        branches: BTreeSet::from([Branch::Signals]),
+        ..EnginePlan::default()
+    };
+    let answer = client.process(PHOTO, &plan, None).await.unwrap();
+    assert!(answer.ok());
+    let quality = answer.quality.unwrap();
+    // the stub's frame is 96 x 64; one grey value in 16 is dark and one in 32 bright
+    assert_eq!(
+        quality,
+        QualitySums {
+            pixels: 6144,
+            laplacian_sum: 8 * 6144,
+            laplacian_squares: 100 * 6144,
+            dark: 6144 / 16,
+            bright: 6144 / 32,
+        }
+    );
 }

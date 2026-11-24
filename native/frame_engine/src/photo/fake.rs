@@ -24,7 +24,7 @@ use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Pixels, Rendered, RenditionJob};
 use crate::branches::faces::scrfd::{FPN_STRIDES, OUTPUT_NAMES};
 use crate::fault::GpuFault;
-use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER};
+use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER, SIGNALS};
 
 /// What the fake does, set by each test.
 #[derive(Default)]
@@ -40,6 +40,8 @@ pub struct Script {
     pub refuse: Option<&'static str>,
     pub decode_fault: Option<GpuFault>,
     pub launch_fault: Option<GpuFault>,
+    /// A launch that carries a `signals` picture fails with this fault.
+    pub signals_fault: Option<GpuFault>,
     /// The rendition job fails with this fault (an encode that failed).
     pub encode_fault: Option<GpuFault>,
     /// The rendition job reads no placeholder back (a picture the card could not give).
@@ -137,6 +139,9 @@ pub struct Fake {
     pub log: Mutex<Vec<Event>>,
     /// The variant cuts asked of the device, in order.
     pub cuts: Mutex<Vec<CutSpec>>,
+    /// The `signals` pictures asked of the device, in order: their size and whether a resample
+    /// makes them.
+    pub pictures: Mutex<Vec<((u32, u32), bool)>>,
     pub frames: Arc<AtomicUsize>,
     pub lost: AtomicBool,
     pub wakes: AtomicUsize,
@@ -156,6 +161,7 @@ impl Fake {
             script: Mutex::new(Script::default()),
             log: Mutex::new(Vec::new()),
             cuts: Mutex::new(Vec::new()),
+            pictures: Mutex::new(Vec::new()),
             frames: Arc::new(AtomicUsize::new(0)),
             lost: AtomicBool::new(false),
             wakes: AtomicUsize::new(0),
@@ -357,7 +363,17 @@ impl Device for Fake {
         job: LaunchJob<Frame, Slice>,
         cancel: &CancelToken,
     ) -> JobResult<Launched<Slice>> {
-        let fault = self.script.lock().expect("script").launch_fault.clone();
+        let (launch_fault, signals_fault) = {
+            let script = self.script.lock().expect("script");
+            (script.launch_fault.clone(), script.signals_fault.clone())
+        };
+        let fault = launch_fault.or_else(|| job.signals.as_ref().and(signals_fault));
+        if let Some(p) = &job.signals {
+            self.pictures
+                .lock()
+                .expect("pictures")
+                .push((p.size, p.resample.is_some()));
+        }
         self.note(Event::Launch {
             writes: job.writes.len(),
             blur: job.blur.len(),
@@ -380,8 +396,15 @@ impl Device for Fake {
             if !job.blur.is_empty() {
                 stages.push((job.blur_stage, 0.001));
             }
+            if job.signals.is_some() {
+                stages.push((SIGNALS, 0.001));
+            }
             Ok(Launched {
                 blur: job.blur.iter().map(|[x1, _, x2, _]| [*x1, *x2]).collect(),
+                signals: job.signals.as_ref().map(|p| {
+                    let pixels = i64::from(p.size.0) * i64::from(p.size.1);
+                    [pixels, 7, 49, 1, 2]
+                }),
                 inputs: job.writes.into_iter().map(|w| w.input).collect(),
                 warped: job.warps.into_iter().map(|w| w.input).collect(),
                 stages,

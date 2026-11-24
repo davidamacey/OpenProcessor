@@ -186,6 +186,7 @@ impl<D: Device> Work<'_, D> {
             warps: Vec::new(),
             blur: Vec::new(),
             blur_stage: BLUR,
+            signals: None,
             request: Arc::clone(&self.request),
         };
         let launched = self.launch_waited(stage, job).await?;

@@ -111,6 +111,9 @@ impl<D: Device> Work<'_, D> {
             .settle_conditional(plan, &mut round1.faces, &sent, |b| !early(b))
             .await?;
         let then = self.round2_conditional(plan, runs, settled, &frame).await?;
+        if runs.signals {
+            self.run_signals(&frame).await?;
+        }
         drop(frame);
         Ok(Later {
             cut: cut.is_some(),

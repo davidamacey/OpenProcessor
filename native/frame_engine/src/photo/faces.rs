@@ -177,6 +177,7 @@ impl<D: Device> Work<'_, D> {
             warps,
             blur: blur.unwrap_or_default(),
             blur_stage: FACE_BLUR,
+            signals: None,
             request: Arc::clone(&self.request),
         };
         let launched = self.launch_waited(stage, job).await?;
