@@ -84,7 +84,9 @@ PROGRESS = {'discovered': 4, 'failed': 0, 'ingested': 4, 'processed': 4}
 
 def run_routes(statuses: list[dict[str, Any]], **extra: Any) -> dict[tuple[str, str], Any]:
     return {
-        ('GET', '/curation/projects?'): {'projects': [{'slug': 'lib', 'prefix': PREFIX}]},
+        ('GET', '/curation/projects?'): {
+            'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active'}]
+        },
         ('GET', f'{PREFIX}/ingest/sources'): {'items': []},
         ('POST', f'{PREFIX}/ingest/sources/s1/run'): {'run_id': 'r1'},
         ('POST', f'{PREFIX}/ingest/sources'): {
@@ -217,13 +219,71 @@ def test_a_missing_project_is_an_error_unless_the_run_may_create_it():
     routes[('GET', '/curation/projects?')] = {'projects': []}
     with pytest.raises(live_api.ApiError, match='no project'):
         load.run_folder(FakeApi(routes), args_of())
-    routes[('POST', '/curation/projects')] = {'project': {'slug': 'lib', 'prefix': PREFIX}}
+    row = {'slug': 'lib', 'prefix': PREFIX, 'status': 'active'}
+    routes[('GET', '/curation/projects?')] = [{'projects': []}, {'projects': [row]}]
+    routes[('POST', '/curation/projects')] = {
+        'project': {'slug': 'lib', 'prefix': PREFIX, 'status': 'building'}
+    }
     api = FakeApi(routes)
     _report, code = load.run_folder(api, args_of(create='library'))
     assert code == 0
     create = next(c for c in api.calls if c[0] == 'POST' and c[1] == '/curation/projects')
     assert create[2]['kind'] == 'library'
     assert create[3]['Idempotency-Key']
+
+
+def _project_rows(*statuses: str) -> dict[tuple[str, str], Any]:
+    rows = [
+        {'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': status}]} for status in statuses
+    ]
+    return {('GET', '/curation/projects?'): rows}
+
+
+def test_a_project_that_is_still_building_is_waited_for_until_it_is_active():
+    api = FakeApi(_project_rows('building', 'building', 'active'))
+    naps: list[float] = []
+    row = load.wait_active(api, 'lib', 60.0, sleep=naps.append)
+    assert row['status'] == 'active'
+    assert naps == [load.ACTIVE_POLL_S] * 2
+
+
+def test_the_wait_for_active_is_bounded_and_a_failed_project_is_refused_at_once():
+    ticks = iter(range(0, 1000, 100))
+    with pytest.raises(live_api.ApiError, match="'building'"):
+        load.wait_active(
+            FakeApi(_project_rows('building')),
+            'lib',
+            250.0,
+            clock=lambda: next(ticks),
+            sleep=lambda _s: None,
+        )
+    naps: list[float] = []
+    with pytest.raises(live_api.ApiError, match="'failed'"):
+        load.wait_active(FakeApi(_project_rows('failed')), 'lib', 60.0, sleep=naps.append)
+    assert naps == []
+
+
+def test_a_run_into_a_project_that_was_just_created_waits_for_it_to_be_active(monkeypatch):
+    routes = run_routes([{'status': 'completed', 'progress': PROGRESS}])
+    routes[('POST', '/curation/projects')] = {
+        'project': {'slug': 'lib', 'prefix': PREFIX, 'status': 'building'}
+    }
+    building = {'slug': 'lib', 'prefix': PREFIX, 'status': 'building'}
+    active = {**building, 'status': 'active'}
+    routes[('GET', '/curation/projects?')] = [
+        {'projects': []},
+        {'projects': [building]},
+        {'projects': [active]},
+    ]
+    api = FakeApi(routes)
+    monkeypatch.setattr(load.time, 'sleep', lambda _s: None)  # the poll pause only
+    _report, code = load.run_folder(api, args_of(create='library'))
+    assert code == 0
+    first_source_call = next(i for i, c in enumerate(api.calls) if 'ingest/sources' in c[1])
+    last_project_read = max(
+        i for i, c in enumerate(api.calls) if c[1].startswith('/curation/projects?')
+    )
+    assert last_project_read < first_source_call
 
 
 def test_the_idempotency_key_is_the_same_for_the_same_project_so_a_repeat_is_safe():
@@ -258,7 +318,9 @@ def test_send_takes_the_first_photos_of_the_timeline_page_by_page_and_dry_runs_o
     ]
     api = FakeApi(
         {
-            ('GET', '/curation/projects?'): {'projects': [{'slug': 'lib', 'prefix': PREFIX}]},
+            ('GET', '/curation/projects?'): {
+                'projects': [{'slug': 'lib', 'prefix': PREFIX, 'status': 'active'}]
+            },
             ('GET', f'{PREFIX}/library/timeline/buckets'): {
                 'buckets': [{'key': '2026-07', 'count': 6}]
             },

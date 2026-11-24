@@ -31,8 +31,11 @@ import requests
 # G-26: read the ports THIS deployment's docker-compose.yml/.env actually
 # publish, not hardcoded defaults -- a remapped API_PORT (e.g. a second
 # isolated stack) must not silently test the wrong stack. Override via
-# real environment variables: API_PORT, TRITON_HTTP_PORT.
-API_BASE = f'http://localhost:{os.environ.get("API_PORT", "4603")}'
+# real environment variables: API_PORT, TRITON_HTTP_PORT, or OP_API for the API's whole origin
+# (the name the chapter 4 gate scripts and the live harness use; it wins over API_PORT).
+API_BASE = os.environ.get('OP_API', '').rstrip('/') or (
+    f'http://localhost:{os.environ.get("API_PORT", "4603")}'
+)
 TRITON_BASE = f'http://localhost:{os.environ.get("TRITON_HTTP_PORT", "4600")}'
 
 REPO_ROOT = Path(__file__).resolve().parent.parent

@@ -1,0 +1,123 @@
+"""The served side of the metadata parity harness: the media ids come from the API, the wire names are
+the product's, a served sub-second is compared at the reference's precision, and the script runs the
+way the runbook runs it (`python -I`)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.bench import library_metadata_parity as par
+from scripts.bench.library_parity_api import ApiParityError, ApiSource, match_local
+
+
+REPO = Path(__file__).resolve().parents[2]
+LIB = '/curation/projects/lib/library'
+
+
+class FakeApi:
+    def __init__(self, answers: dict[str, dict[str, Any]]) -> None:
+        self.answers = answers
+        self.asked: list[str] = []
+
+    def get(self, path: str) -> dict[str, Any]:
+        self.asked.append(path)
+        key = path.split('&cursor=', maxsplit=1)[0]
+        return self.answers[key]
+
+
+def _photo_api() -> FakeApi:
+    meta = {'read': {'camera_model': 'X'}, 'effective': {'camera_model': 'X'}}
+    return FakeApi(
+        {
+            f'{LIB}/timeline/buckets?granularity=month': {
+                'buckets': [{'key': '2024-05', 'count': 1}, {'key': '2024-06', 'count': 0}],
+                'undated_count': 1,
+            },
+            f'{LIB}/timeline/photos?bucket=2024-05&limit=500': {
+                'photos': [{'image_id': 'a'}],
+                'next_cursor': None,
+            },
+            f'{LIB}/timeline/photos?bucket=undated&limit=500': {
+                'photos': [{'image_id': 'b'}],
+                'next_cursor': None,
+            },
+            f'{LIB}/photos/a': {'folder': 'd1', 'file_name': 'x.jpg'},
+            f'{LIB}/photos/b': {'folder': '', 'file_name': 'y.jpg'},
+            f'{LIB}/media/a/metadata': meta,
+            f'{LIB}/media/b/metadata': meta,
+        }
+    )
+
+
+def test_photo_media_ids_are_found_through_the_timeline_and_matched_by_path() -> None:
+    api = _photo_api()
+    source = ApiSource(api, 'lib', ['d1/x.jpg', 'y.jpg'])  # type: ignore[arg-type]
+    served = source.photos()
+    assert sorted(served) == ['d1/x.jpg', 'y.jpg']
+    assert served['y.jpg']['read'] == {'camera_model': 'X'}
+
+
+def test_a_name_that_matches_two_files_or_none_stops_the_run() -> None:
+    with pytest.raises(ApiParityError, match='matches 2'):
+        match_local(['a/x.jpg', 'b/x.jpg'], '', 'x.jpg')
+    with pytest.raises(ApiParityError, match='matches no file'):
+        match_local(['a/x.jpg'], 'c', 'x.jpg')
+    assert match_local(['a/x.jpg', 'b/x.jpg'], 'b', 'x.jpg') == 'b/x.jpg'
+
+
+def test_a_video_is_read_from_the_tracks_list_its_detail_and_every_points_page() -> None:
+    api = FakeApi(
+        {
+            f'{LIB}/tracks?limit=500': {
+                'tracks': [
+                    {'track_id': 't1', 'video_id': 'v1'},
+                    {'track_id': 't2', 'video_id': None},
+                ],
+                'next_cursor': None,
+            },
+            f'{LIB}/videos/v1': {'file_name': 'clip.mp4', 'start_utc': '2019-11-18T23:42:08Z'},
+            f'{LIB}/tracks/t1?limit=2000': {
+                'points': [{'t_utc': 'a', 'lat': 1.0, 'lon': 2.0}],
+                'next_points_cursor': 'c2',
+            },
+            f'{LIB}/tracks/t1?limit=2000&points_cursor=c2': {
+                'points': [{'t_utc': 'b', 'lat': 1.5, 'lon': 2.5}],
+                'next_points_cursor': None,
+            },
+        }
+    )
+    served = ApiSource(api, 'lib', ['sub/clip.mp4']).videos()  # type: ignore[arg-type]
+    assert served['sub/clip.mp4']['read'] == {'taken_utc': '2019-11-18T23:42:08Z'}
+    assert [p['t_utc'] for p in served['sub/clip.mp4']['track']] == ['a', 'b']
+
+
+def test_the_served_wire_names_and_a_sub_second_compare_at_the_references_precision() -> None:
+    entry = {
+        'read': {
+            'taken_local': '2024-05-01T10:20:30.45',
+            'taken_utc': '2024-05-01T08:20:30.45Z',
+            'location': {'latitude': 1.5, 'longitude': 2.5},
+        }
+    }
+    got = par.served_fields(entry)
+    assert (got['lat'], got['lon']) == (1.5, 2.5)
+    assert got['taken_local'] == '2024-05-01T10:20:30'
+    assert got['taken_utc'] == '2024-05-01T08:20:30'
+
+
+def test_the_script_runs_with_isolated_python_from_any_directory(tmp_path: Path) -> None:
+    done = subprocess.run(  # nosec B603  fixed argv
+        [sys.executable, '-I', str(REPO / 'scripts/bench/library_metadata_parity.py'), '--help'],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert '--media-ids' not in done.stdout

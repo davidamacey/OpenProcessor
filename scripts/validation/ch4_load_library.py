@@ -12,9 +12,9 @@ reads the database; it calls the routes `contracts/openapi/curation.json` lists.
 
 `create` makes a project of the kind (POST /curation/projects, with an idempotency key, so a repeat is
 safe) and prints its row. `run` adds a folder source to the project (`--create KIND` makes the project
-first if it is missing), starts it, waits for its run, then prints counts and every failure as
-JSON: `{"status", "progress", "failures", "failures_total", "elapsed_s", "timed_out",
-"metadata_scan"}`. A library's run starts job `library_metadata_scan` (the videos, GPX tracks and
+first if it is missing, and waits up to 300 s for it to be `active`), starts it, waits for its run,
+then prints counts and every failure as JSON: `{"status", "progress", "failures", "failures_total",
+"elapsed_s", "timed_out", "metadata_scan"}`. A library's run starts job `library_metadata_scan` (the videos, GPX tracks and
 members of its folders) when it ends; `run` waits for that job too and reports it as
 `"metadata_scan": {"job_id", "status", "result", "timed_out"}` with the library's `"library":
 {"videos_total", "tracks_total"}` (`"metadata_scan": null` when no scan was started). `send` picks
@@ -62,12 +62,38 @@ MAX_FAILURES: Final = 2000
 PHOTO_PAGE: Final = 500
 MAX_SEND: Final = 5000  # `LibrarySelection.image_ids` takes at most this many
 PROJECT_LIMIT: Final = 200
+ACTIVE_POLL_S: Final = 2.0
+ACTIVE_TIMEOUT_S: Final = 300.0  # a project builds its tables and vector spaces first
 
 
 def project_row(api: LiveApi, slug: str) -> dict[str, Any] | None:
     """The served row of project `slug`, or None."""
     payload = api.get(f'{API_PREFIX}/projects?limit={PROJECT_LIMIT}&include_archived=true')
     return next((p for p in payload['projects'] if p['slug'] == slug), None)
+
+
+def wait_active(
+    api: LiveApi,
+    slug: str,
+    timeout_s: float = ACTIVE_TIMEOUT_S,
+    clock: Any = time.monotonic,
+    sleep: Any = time.sleep,
+) -> dict[str, Any]:
+    """The row of project `slug` once its status is `active`; a `building` project is waited for
+    (the source routes answer `409 project_building` until then). Bounded by `timeout_s`; a project
+    that failed, or never becomes active, is an error naming its status."""
+    deadline = clock() + timeout_s
+    while True:
+        row = project_row(api, slug)
+        if row is None:
+            raise ApiError(404, 'GET', f'{API_PREFIX}/projects', f'no project {slug!r}')
+        if row['status'] == 'active':
+            return row
+        if row['status'] != 'building' or clock() >= deadline:
+            raise ApiError(
+                409, 'GET', f'{API_PREFIX}/projects', f'project {slug!r} is {row["status"]!r}'
+            )
+        sleep(ACTIVE_POLL_S)
 
 
 def create_project(api: LiveApi, slug: str, kind: str, display_name: str | None) -> dict[str, Any]:
@@ -173,6 +199,8 @@ def run_folder(
         row = create_project(api, args.project, args.create, None)
     if row is None:
         raise ApiError(404, 'GET', f'{API_PREFIX}/projects', f'no project {args.project!r}')
+    if row['status'] != 'active':
+        row = wait_active(api, args.project)
     prefix = row['prefix']
     name = args.name or Path(args.folder).name or 'folder'
     source = ensure_source(api, prefix, name, args.folder, args.extensions)

@@ -43,7 +43,7 @@ def _served(i: int, lat: float = -48.123456789) -> dict[str, object]:
             'taken_local': '2024-05-01T10:20:30',
             'offset_minutes': 120,
             'taken_utc': '2024-05-01T08:20:30',
-            'location': {'lat': lat, 'lon': 11.5},
+            'location': {'latitude': lat, 'longitude': 11.5},
         }
     }
 
@@ -102,8 +102,8 @@ def test_geotag_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     (tmp_path / 'a.jpg').write_bytes(b'x')
     monkeypatch.setattr(par, 'reference_geotag', lambda *a: {'lat': 10.0, 'lon': 20.0})
     cases = [{'file': 'a.jpg', 'gpx': 'x.gpx'}]
-    good = {'a.jpg': {'effective': {'location': {'lat': 10.0000005, 'lon': 20.0}}}}
-    bad = {'a.jpg': {'effective': {'location': {'lat': 10.00001, 'lon': 20.0}}}}
+    good = {'a.jpg': {'effective': {'location': {'latitude': 10.0000005, 'longitude': 20.0}}}}
+    bad = {'a.jpg': {'effective': {'location': {'latitude': 10.00001, 'longitude': 20.0}}}}
     assert par.score_geotag(cases, tmp_path, good)['failed'] == 0
     assert par.score_geotag(cases, tmp_path, bad)['failed'] == 1
 
@@ -112,7 +112,7 @@ def test_roundtrip_mode() -> None:
     eff = {
         'taken_local': 'T',
         'offset_minutes': 60,
-        'location': {'lat': 1, 'lon': 2},
+        'location': {'latitude': 1, 'longitude': 2},
         'title': 't',
         'keywords': ['b', 'a'],
     }

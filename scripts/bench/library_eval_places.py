@@ -15,7 +15,8 @@ the photos' own EXIF positions with the country of the site they were found at. 
     library_eval_places.py --commons-manifest pin.json --site-country Lisbon=PT --site-country Paris=FR
 
 Run it against a database that holds the loaded data set (``python -m
-src.services.library.places_load``); it only reads ``geo_places``.
+src.services.library.places_load``); it only reads ``geo_places``, as the app role through the product's
+``OP_DB_*`` settings (the same ones the API reads), never the superuser.
 """
 
 from __future__ import annotations
@@ -102,6 +103,19 @@ def lookup(conn: Any, labels: Sequence[Label]) -> list[str | None]:
     return [found.get(i) for i in range(len(labels))]
 
 
+def lookup_as_app(labels: Sequence[Label]) -> list[str | None]:
+    """``lookup`` on a connection of the product's own app role (``OP_DB_*`` settings); ``geo_places``
+    holds no project data, so no superuser and no secrets file beyond the app's own are needed."""
+    from src.db.engine import one_off_connection
+
+    with one_off_connection('app', 'op-places-eval') as sa:
+        conn = sa.connection.driver_connection
+        if conn is None:
+            raise SystemExit('no database connection')
+        conn.autocommit = True
+        return lookup(conn, labels)
+
+
 def report(labels: Sequence[Label], named: Sequence[str | None]) -> dict[str, Any]:
     hits = sum(1 for (_, _, truth), got in zip(labels, named, strict=True) if truth == got)
     misses = Counter(
@@ -138,12 +152,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.labels
         else read_commons(args.commons_manifest, dict(s.split('=', 1) for s in args.site_country))
     )
-    from scripts.validation.ch2_seed_rows import connect_super, raw_of
-
-    with connect_super() as sa:
-        conn = raw_of(sa)
-        conn.autocommit = True
-        named = lookup(conn, labels)
+    named = lookup_as_app(labels)
     result = report(labels, named)
     print(json.dumps(result, indent=2, sort_keys=True))
     if len(labels) < MIN_PHOTOS:
