@@ -84,13 +84,9 @@ curl -X POST "http://localhost:4603/search/text?text=sunset+beach&top_k=10"
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/clusters/train/{index}` | Train FAISS clustering for an index (`n_clusters`, `max_samples`) |
-| POST | `/clusters/assign/{index}` | Assign vectors to clusters |
-| GET | `/clusters/stats/{index}` | Cluster statistics |
-| GET | `/clusters/{index}/{cluster_id}` | Cluster members (`page`, `size`) |
-| POST | `/clusters/rebalance/{index}` | Force a rebalance |
-| GET | `/clusters/balance/{index}` | Check whether clusters are balanced |
-| GET | `/clusters/albums` | Auto-generated albums (`min_size`) |
+| GET | `/clusters/stats/{index}` | Statistics of the clustering run that serves `vehicles` or `people` |
+| GET | `/clusters/{index}/{cluster_id}` | Cluster members, best score first (`page`, `size`) |
+| GET | `/clusters/balance/{index}` | Whether the serving run still fits the index |
 | GET | `/query/stats` | Statistics for every index |
 | GET, DELETE | `/query/image/{image_id}` | Stored image data (`include_embedding`) / delete from all indexes |
 | GET | `/query/duplicates`, `/query/duplicates/stats`, `/query/duplicates/{group_id}` | Duplicate groups |

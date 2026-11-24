@@ -155,4 +155,4 @@ OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
 - **Every call has a deadline**, and a branch failure never fails the others.
 - **Settings are read once** in `native/frame_engine/src/settings.rs`; a malformed value refuses startup.
 - A run that waits for a transient cause must not use an attempt; do not add file locks or
-  in-process locks for shared state (leases, OCC, the database).
+  in-process locks for shared state (leases, the database).

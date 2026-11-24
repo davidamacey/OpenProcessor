@@ -6,7 +6,7 @@
       {
         "id": "system-overview",
         "title": "System Overview",
-        "description": "Every service in docker-compose.yml and how they talk: clients reach api, which calls Triton over gRPC and OpenSearch; the opt-in profiles add the multi-project curation workers, segmenter, VLM endpoints, trainer, evaluator, MLflow and monitoring. Start here.",
+        "description": "Every service in docker-compose.yml and how they talk: clients reach api, which calls Triton over gRPC and keeps its record in PostgreSQL; the opt-in profiles add the multi-project curation workers, segmenter, VLM endpoints, trainer, evaluator, MLflow and monitoring. Start here.",
         "height": 1000
       },
       {
@@ -18,7 +18,7 @@
       {
         "id": "data-model",
         "title": "Data Model",
-        "description": "The OpenSearch indexes: each project's six curation indexes (images, items with their region_boxes, classes, UMAP state, configs, legacy labels) plus its class registry and exports, the global project and config indexes, and the separate visual-search indexes the core /ingest route writes.",
+        "description": "The PostgreSQL record: photos, items, machine results and the claims that win over them, the folded current state, one vector table per embedding space, and the control data (projects, class registries, config documents, jobs).",
         "height": 1150
       }
     ]

@@ -448,7 +448,7 @@ photos that have none, such as a photo whose ingest-time read met a reader outag
 ### Map
 
 The Cropwright Map view of the Workspace shows where the photos were taken when the project has stored positions and
-its policy serves them (`GET /map` is `available`). The server aggregates positions in OpenSearch
+its policy serves them (`GET /map` is `available`). The server aggregates positions in PostgreSQL
 (one grouped read over the stored position, a marker at each cell's centroid, at most 5000 cells per response),
 so a large project never ships its points: `GET /map/cells` answers a GeoJSON FeatureCollection
 (`application/geo+json`) for a zoom and a bounding box; a cell's photos are listed with `GET /images?geo_bbox=` and
@@ -644,8 +644,7 @@ settings live in the config store and change at runtime.
 
 ## Wire naming
 
-OpenSearch fields default to `region_*`, `vlm_*` and `classifier_*` names, and the wire
-uses one generic vocabulary whatever the storage names are
+The wire uses one generic vocabulary (`region_*`, `vlm_*` and `classifier_*` names) whatever the storage names are
 ([`design/curation_api_contract.md`](design/curation_api_contract.md)). Retired
 environment-variable prefixes are rejected at startup by
 `src/config/retired_env.py`.

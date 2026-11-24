@@ -76,10 +76,11 @@ ARCFACE_REF_LANDMARKS = [
 
 ---
 
-## OpenSearch Faces Index
+## Where faces are stored
 
-The `visual_search_faces` index (512-d ArcFace `embedding`, HNSW `ef_construction` 1024, `m` 32, `ef_search` 512)
-is described field by field in [opensearch_schema_design.md](opensearch_schema_design.md#fields).
+A face is a row of `faces` in the record of its project (the core project for `/ingest`): the box, the five
+landmarks, the detection score and the quality, with its 512-d ArcFace embedding in the face space's vector table.
+The tables are described in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
 **Persons.** `POST /persons/cluster` gives every face a person and keeps ids stable across re-runs. A person
 that was named or merged is locked: the clusterer never moves its faces. The routes are under `/persons`.
@@ -118,7 +119,7 @@ Compare two face images and return match/no-match with similarity score.
 POST /faces/search
 POST /v1/faces/search
 ```
-Find matching identities for a face in OpenSearch.
+Find matching identities for a face among the stored faces.
 
 ### Face Identification (1:N)
 ```

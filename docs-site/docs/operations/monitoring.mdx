@@ -24,6 +24,8 @@ make up-monitoring
 | `alloy` | none | | Grafana Alloy: discovers the stack's containers on the Docker socket and ships their logs to Loki. |
 | `node-exporter` | none | | Host CPU, memory and load metrics. |
 | `dcgm-exporter` | none | | NVIDIA DCGM GPU metrics (utilization, memory, power, temperature). It reads every GPU on the host. |
+| `valkey-exporter` | none | `VALKEY_EXPORTER_IMAGE` | Turns Valkey's `INFO` into Prometheus series (memory, clients, keys) for the queue's memory alert. |
+| `flower` | 4613 | | The Celery monitor: workers, queues and tasks. Bound to `OP_BIND_ADDRESS`, login from `secrets/flower/`; not a Grafana-style UI, so `OP_UI_BIND_ADDRESS` does not open it. |
 
 :::warning[Change the Grafana admin password]
 Grafana's admin password is set by `GF_SECURITY_ADMIN_PASSWORD` in
@@ -42,6 +44,9 @@ run without authentication, like the API.
 | `frame-engine` | `frame-engine:8002` | The frame engine's `op_frame_engine_*` series: stage timing, requests in flight, shared-memory region use, budget waits, overloads, region registrations, failed model calls and image outcomes ([Ingest stage timing](./ingest-stage-timing.mdx)). |
 | `api` | `api-py:4613` | The Python API's `/metrics`: `http_request_duration_seconds` of every request it answers, which is every request except the ones the Rust front answers itself. The same text is served on the API port at `/metrics` (the front forwards it), so a script that reads `http://localhost:4603/metrics` gets the Python series as before. |
 | `api-front` | `api:8000`, path `/metrics/front` | The Rust front's own registry: the same histogram for the routes it answers itself, `op_api_forward_failures_total` by `reason` (`connect` and `upstream`: the Python API could not answer; `client_aborted`: the client gave up on its upload, which is not a fault of the API) and `op_api_requests_shed_total` (503 at the concurrency limit). |
+| `curation-auto-label-worker` | `curation-auto-label-worker:4611` | The auto-label worker's own `op_*` series. |
+| `celery-workers` | one target per replica of each Celery worker service, port `OP_WORKER_METRICS_PORT` | The workers' merged multiprocess registry: task counts and durations, job gauges. |
+| `valkey` | `valkey-exporter:9121` | Valkey memory, clients and key counts. |
 | `node` | `node-exporter:9100` | Host CPU, memory, load. |
 | `dcgm` | `dcgm-exporter:9400` | Per-GPU `DCGM_FI_DEV_*` series. |
 | `loki` | `loki:3100` | Loki's own health. |
@@ -100,7 +105,7 @@ the `openprocessor` tag. Every dashboard has a data-source variable, a
 | Dashboard | Use it to | Metrics |
 |---|---|---|
 | **Overview** (`overview.json`) | See service health at a glance: scrape targets, API rate/5xx/p95, Triton failures, firing alerts, queue backlog, worker liveness, GPU and host load | `up`, `http_request_duration_seconds_*`, `nv_inference_*`, `ALERTS`, `DCGM_FI_DEV_*`, `node_*`, `op_queue_depth`, `op_worker_*` |
-| **Ingest pipeline** (`ingest-pipeline.json`) | Find the slow ingest stage; watch decode, prefetch, write conflicts; per-project images, items, failures and queue depth | `op_pipeline_stage_seconds_*`, `op_pipeline_stage_bytes_total`, `op_source_image_*`, `op_open_vocab_items_written_total`, `op_ingest_occ_final_conflict_total`, `op_ingest_*`, `op_queue_depth` |
+| **Ingest pipeline** (`ingest-pipeline.json`) | Find the slow ingest stage; watch decode, prefetch and writes; per-project images, items, failures and queue depth | `op_pipeline_stage_seconds_*`, `op_pipeline_stage_bytes_total`, `op_source_image_*`, `op_open_vocab_items_written_total`, `op_ingest_*`, `op_queue_depth` |
 | **API and labeling** (`api-curation.json`) | Per-route traffic, errors, latency; VLM call mix, parse failures, tokens and latency; segmenter hit ratio and latency; detection worker items | `http_request_duration_seconds_*`, `op_vlm_*`, `op_region_segmenter_request*`, `op_detection_worker_items_total` |
 | **OpenProcessor Triton Dashboard** (`triton-unified-dashboard.json`) | Per-model throughput, latency, batching, queue time | `nv_inference_*`, `nv_gpu_*`, `node_*` |
 | **GPUs** (`gpu-metrics-dashboard.json`) | Per-card utilization, VRAM, power, temperature, clocks, codecs, XID errors (`gpu` variable) | `DCGM_FI_DEV_*`, `nv_gpu_*` |
@@ -186,7 +191,7 @@ previous value in place.
 | `op_worker_up` | gauge | `worker` (same values) | 1 when every sub-task reported alive on the last heartbeat, else 0. |
 | `op_region_segmenter_requests_total` | counter | `outcome` (`hit`, `miss`, `error`) | Crop-stage segmenter requests made by the detection worker. |
 | `op_region_segmenter_request_seconds` | histogram | `outcome` | Duration of those requests. |
-| `op_detection_worker_items_total` | counter | `outcome` (`ok`, `skipped`, `failed`) | Items the detection worker finished: written, skipped on an OCC conflict, or lost to a bulk-write error. |
+| `op_detection_worker_items_total` | counter | `outcome` (`ok`, `skipped`, `failed`) | Items the detection worker finished: written, skipped (the item changed meanwhile), or lost to a write error. |
 | `op_vlm_tokens_total` | counter | `direction` (`prompt`, `completion`), `model` | Tokens from the VLM endpoint's `usage` block; endpoints that omit it add nothing. |
 | `op_vlm_request_seconds` | histogram | `model`, `outcome` (`ok`, `error`) | Duration of VLM chat-completion requests (retries included). |
 

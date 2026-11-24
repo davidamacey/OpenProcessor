@@ -34,9 +34,9 @@ validation is never silently rendered broken.
 
 | Group     | id                  | Type         | What it shows |
 | --------- | ------------------- | ------------ | ------------- |
-| System    | `system-overview`   | architecture | Every compose service and profile: clients, api, Triton, OpenSearch, the job volumes, the multi-project curation workers, segmenter, VLM endpoints, the host CLI, trainer, evaluator, MLflow and monitoring. |
+| System    | `system-overview`   | architecture | Every compose service and profile: clients, api, Triton, PostgreSQL, the job volumes, the multi-project curation workers, segmenter, VLM endpoints, the host CLI, trainer, evaluator, MLflow and monitoring. |
 | System    | `backend-modules`   | architecture | `src/main.py`, core and project-scoped curation routers, the core/curation/detection/labeling/training/projects services, the config store, clients, `src/config/`, and the workers that import the services. |
-| System    | `data-model`        | architecture | A project's six indexes (items carry `region_boxes`) and its class registry and exports, the global `op_projects` and `op_global_configs` indexes, and the separate visual-search indexes. |
+| System    | `data-model`        | architecture | The PostgreSQL record: photos, items, results, claims and the folded state, the per-space vector tables, and the control data (projects, class registries, config documents, jobs). |
 | Workflows | `core-inference`    | workflow     | `/detect`, `/faces`, `/embed` and `/ocr`: CPU preprocessing in the API, TensorRT models in Triton, and the frame engine's OCR branch. |
 | Workflows | `curation-pipeline` | workflow     | Project → ingest or import → embed → cluster → VLM → review → reprocess → export → train → bake-off → promote → probe. |
 | Workflows | `region-cascade`    | workflow     | Region detector → segmenter leg → OCR text hint → box selection (`max_regions_per_item`) → VLM verify → per-box text, and the terminal statuses. |

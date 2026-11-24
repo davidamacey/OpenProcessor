@@ -1,7 +1,7 @@
 [
   {"step": "Export models", "route": "make download-models export-models", "desc": "Fetch base weights and compile them to TensorRT engines once; Triton loads the cached engines on every later start."},
   {"step": "Run inference", "route": "/detect /faces /embed /ocr /analyze", "desc": "Stateless core routes: send an image, get normalized boxes, landmarks, 512-dim embeddings or text back."},
-  {"step": "Ingest and index", "route": "/ingest, /curation/ingest/*", "desc": "Index images into OpenSearch for search, or into the curation item pool, where an item detector proposes crops."},
+  {"step": "Ingest and index", "route": "/ingest, /curation/ingest/*", "desc": "Store images in the core library for search, or into the curation item pool, where an item detector proposes crops."},
   {"step": "Cluster and review", "route": "/curation/clusters, /curation/review/{tab}", "desc": "Group crops by PE-Core embedding similarity and work active-learning review queues, most-uncertain first."},
   {"step": "Label", "route": "/curation/crops/*, /curation/vlm/*", "desc": "Label by hand or with an OpenAI-compatible VLM's suggestions; every write is undoable and keeps its provenance."},
   {"step": "Export", "route": "/curation/export/yolo", "desc": "Freeze a test holdout and write a deterministic YOLO-format dataset with a checksummed manifest."},

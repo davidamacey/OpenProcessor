@@ -190,13 +190,14 @@ body. The core route list is in [README.md](README.md#api-endpoints).
 - **Regions are lists.** `region_boxes` is a nested list per item; one region
   is a list of one. Box elements have fixed keys (`box_id`, `bbox_norm`, `state`,
   `score`, `detector`, `text*`, `cluster_*`). Writes go through
-  `src/domain/region_boxes.py` and the OCC helpers. Per-box vectors
-  live in the sibling `region_box_embeddings`. `tests/test_no_legacy_region_scalars.py`
+  `src/domain/region_boxes.py` and the claim log. Per-box vectors
+  live in the vector tables. `tests/test_no_legacy_region_scalars.py`
   guards against single-box scalar fields.
 - **Lock rule.** Automated writers never overwrite a human- or
-  import-validated class or box, or an item in the frozen test holdout
-  (`src/clients/occ_locks.py`). Use the OCC read/merge/write helpers, not a
-  blind update.
+  import-validated class or box, or an item in the frozen test holdout: a
+  person's decision is a claim and a machine write is a machine result, so the
+  fold keeps the claim. Write through the record's repositories, not a blind
+  update.
 - **Jobs and Celery.** A job is a row in the `jobs` table (`src/db/repos/jobs.py`)
   run by a Celery worker; the cross-process claim is the fenced claim of that row
   or a Postgres advisory lock (`src/config/advisory_locks.py`), never a file lock:

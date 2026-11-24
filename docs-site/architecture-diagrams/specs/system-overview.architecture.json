@@ -14,20 +14,20 @@
           "client",
           "api",
           "triton",
-          "opensearch"
+          "postgres"
         ],
-        "note": "The core services: the API calls Triton over gRPC and indexes into OpenSearch."
+        "note": "The core services: the API calls Triton over gRPC and stores the record and its vectors in PostgreSQL."
       },
       {
         "id": "projects",
         "label": "Projects",
         "focus": [
           "api",
-          "opensearch",
+          "postgres",
           "jobs",
           "workers"
         ],
-        "note": "Each request binds one project. Every project has its own indexes and job directories; workers visit them in turn."
+        "note": "Each request binds one project. Every project has its own rows and job directories; workers visit them in turn."
       },
       {
         "id": "curation-workers",
@@ -35,7 +35,7 @@
         "focus": [
           "workers",
           "triton",
-          "opensearch",
+          "postgres",
           "segmenter",
           "vlm"
         ],
@@ -128,10 +128,10 @@
       "tag": "GPU"
     },
     {
-      "id": "opensearch",
+      "id": "postgres",
       "type": "database",
-      "label": "OpenSearch",
-      "sublabel": "k-NN :4607",
+      "label": "PostgreSQL",
+      "sublabel": "record + vectors",
       "pos": [
         540,
         250
@@ -279,10 +279,10 @@
       "toSide": "left"
     },
     {
-      "id": "api-opensearch",
+      "id": "api-postgres",
       "from": "api",
-      "to": "opensearch",
-      "label": "index + k-NN + config"
+      "to": "postgres",
+      "label": "record + vectors"
     },
     {
       "id": "api-jobs",
@@ -299,9 +299,9 @@
       "labelDy": 24
     },
     {
-      "id": "workers-opensearch",
+      "id": "workers-postgres",
       "from": "workers",
-      "to": "opensearch",
+      "to": "postgres",
       "label": "items per project"
     },
     {
@@ -360,7 +360,7 @@
       "dot": "cyan",
       "title": "Core (always on)",
       "items": [
-        "api, triton-server and opensearch are the only services without a compose profile",
+        "api, triton-server, postgres and valkey are among the services without a compose profile",
         "One shared Triton gRPC client lets Triton's dynamic batcher form batches",
         "No authentication on any route: run behind your own proxy"
       ]

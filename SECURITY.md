@@ -26,8 +26,8 @@ access control:
 The `curation` subsystem (see [`docs/CURATION.md`](docs/CURATION.md), opt-in
 behind the `curation` compose profile) adds about 310 operations, about 165 of
 them writes, all under the same no-authentication model. Projects isolate data
-from each other inside the application (an OpenSearch request guard refuses
-cross-project access), but that is a correctness boundary, not an access
+from each other inside the application (row-level security in PostgreSQL refuses
+cross-project reads and writes), but that is a correctness boundary, not an access
 control: any caller can address any project.
 
 Within that boundary, image bytes are authorized per object (OWASP API1:2023,
@@ -56,7 +56,7 @@ everything on 127.0.0.1.**
 (homelab, small office). With the `cropwright` tier, the Cropwright web UI
 is published on all interfaces (`OP_CROPWRIGHT_BIND_ADDRESS=0.0.0.0`) so other
 computers on the LAN can open it; its nginx proxies to the API over the
-Docker network. Every backend port (API, Triton, OpenSearch, ...) stays
+Docker network. Every backend port (API, Triton, ...) stays
 bound to `127.0.0.1` unless you pass `--bind` and confirm it. A specific
 `--bind` address (say `10.0.0.5`) also narrows Cropwright to that one
 interface; `--local-only` always keeps it on `127.0.0.1`.
@@ -117,15 +117,9 @@ the files it covers. Release signing is follow-up work.
   adds no login. Publish the gateway only on a trusted network or behind an
   authenticating reverse proxy. Gateway mode also refuses to start the four UIs
   when they are published beyond loopback.
-- **OpenSearch** ships with its security plugin disabled by default
-  (`DISABLE_SECURITY_PLUGIN=true` / `DISABLE_SECURITY_DASHBOARDS_PLUGIN=true`
-  in `docker-compose.yml`, commented "Disable security for dev (enable
-  in production)"). There is no authentication on the OpenSearch or
-  OpenSearch Dashboards ports either. Enable OpenSearch's security
-  plugin before any production or multi-tenant deployment.
 - **Saved clustering state.** The saved FAISS index and its metadata (JSON) are plain
   data. The stored UMAP reducer is a Python serialized object, so treat write access to
-  the OpenSearch settings index and to the saved-state directory as trusted.
+  the database and to the saved-state directory as trusted.
 
 ### VLM endpoints and server-side requests
 
@@ -169,13 +163,12 @@ don't trust.
 ## Privacy: face data
 
 Face embeddings, person ids and person names are biometric and personal data. They are
-stored deployment-wide, outside project isolation: the `visual_search_faces` OpenSearch
-index (person ids and names are fields on its documents), a face link on
-`visual_search_people` documents, and the face cluster files `data/faiss_indexes/faces.*`.
+stored in the record of the library that ingested them: the `faces` rows, their ArcFace vectors, and the
+person ids and names on the person items.
 
 - **Switch the face models off.** `OP_FACES_ENABLED=false` in `.env` (or `--no-faces` at
   install) stops all face detection and embedding: the `/faces`, `/persons` and `/search/face`
-  routes and the `faces` cluster index answer `400` with `error: faces_disabled`, ingest and
+  routes answer `400` with `error: faces_disabled`, ingest and
   analyze skip faces and report `faces_enabled: false`, Triton does not preload SCRFD and
   ArcFace (the CLI adds `docker-compose.faces-off.yml`), and `/health` stops requiring them.
   A malformed value refuses startup.
@@ -183,13 +176,12 @@ index (person ids and names are fields on its documents), a face link on
   stored, the API logs `faces_disabled_with_stored_data` at startup and `/health`
   `services.faces` reports the counts (never ids, names or vectors). `/ready` stays ready.
 - **Delete it.** `./openprocessor faces purge --dry-run` prints the counts;
-  `./openprocessor faces purge --yes` deletes the face index (embeddings, person ids and
-  names), the face FAISS files and the face link on people documents, and writes a counts-only
-  row to the `privacy_purges` table. The purge refuses to run while faces are on, so
-  nothing writes new face data meanwhile. It is a command line action only: the API has no
-  authentication, so it has no purge route. The `visual_search_people` documents themselves
-  (whole-body crops) are not deleted.
-- **What the purge does not reach:** OpenSearch snapshots you took yourself, backups of
+  `./openprocessor faces purge --yes` deletes every stored face (rows, embeddings, person ids and
+  names) of every project through the erasure runner (a job per project, so the library workers must
+  be running) and writes a counts-only row to the `privacy_purges` table. The purge refuses to run
+  while faces are on, so nothing writes new face data meanwhile. It is a command line action only: the API has no
+  authentication, so it has no purge route. The whole-body crops of people are not deleted.
+- **What the purge does not reach:** database dumps you took yourself, backups of
   `data/`, container or Loki logs written by older versions (a person rename used to log the
   name), and copies a client already downloaded.
 
@@ -237,7 +229,7 @@ map their ports, and do not add a service to their network that you do not trust
 `secrets/` with the same care as the data. Flower (the `monitoring` profile) answers on
 `OP_BIND_ADDRESS` with a login from `secrets/flower/`; bind it to loopback unless you need it on
 the network. Row-level security in PostgreSQL keeps one project's transaction from reading
-another's rows; like the OpenSearch guard it protects against a bug in the application, not
+another's rows; it protects against a bug in the application, not
 against a caller of the API.
 
 ## Monitoring profile and the container runtime socket

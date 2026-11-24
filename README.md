@@ -32,9 +32,9 @@ README is the overview, the install and a first result.
 
 - Object detection (YOLO11 and YOLO26 side by side), batch up to 64 images.
 - Face detection, ArcFace embeddings, 1:1 verify, search and 1:N identify.
-- Image and text embeddings of the core routes (PE-Core by default, MobileCLIP on request with `OP_CORE_ENCODER`), visual search over OpenSearch k-NN.
+- Image and text embeddings of the core routes (PE-Core by default, MobileCLIP on request with `OP_CORE_ENCODER`), visual search over the vectors stored in PostgreSQL.
 - PP-OCRv6 text detection and recognition.
-- Combined analysis, ingest into the visual-search indexes, FAISS clustering
+- Combined analysis, ingest into the core library, clustering
   and albums.
 
 **Curation and training** (`/curation`, all project scoped)
@@ -98,7 +98,7 @@ pulls and TensorRT export. Full prerequisites:
 ### Tiers
 
 Six tiers, chosen by the installer or `--tiers`: `core` (Triton, the API on
-port 4603, OpenSearch), `curation`, `segmenter`, `vlm`, `trainer` and
+port 4603, PostgreSQL, the task queue), `curation`, `segmenter`, `vlm`, `trainer` and
 `cropwright`. Each adds images and needs VRAM; `core` needs about 50 GB of disk
 and a 16 GB card (`--profile minimal` for 6-8 GB cards). The size and VRAM
 table per tier is in
@@ -310,7 +310,7 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | Models | `/models` | GET | Models in the Triton repository |
 | | `/models/{model_name}/load`, `/unload` | POST | Runtime load and unload (loading a model that is already loaded unloads it first and waits, so that model answers unavailable for a second or two) |
 | Health | `/health` | GET | Service health |
-| | `/ready` | GET | Readiness: Triton, its required models and OpenSearch; `503` names any model not `READY` |
+| | `/ready` | GET | Readiness: the database, the task queue, Triton and its required models; `503` names any model not `READY` |
 
 Persons, model upload and export, and the remaining query routes are in
 [Core routes](docs-site/docs/api-reference/core.mdx). With
@@ -401,7 +401,7 @@ default detector (`YOLO_MODEL`) and uploading your own checkpoint:
 ## Architecture
 
 A Rust front (`api`, port 4603) forwards what it does not answer itself to the FastAPI `api-py` service, which calls Triton for GPU inference and
-OpenSearch for the core k-NN search and PostgreSQL for the record; optional curation
+PostgreSQL for the record, the vectors and the search; optional curation
 workers run the region cascade, VLM loop, auto-label driver and clustering
 refresh. Services, compose profiles and ports:
 [Compose profiles](docs-site/docs/getting-started/compose-profiles.mdx); roles
@@ -438,7 +438,7 @@ Every setting is in `.env` (template: [`env.template`](env.template), with a
 - **[docs/design/v070_rebuild/00_master_plan.md](docs/design/v070_rebuild/00_master_plan.md)**: what to do next (the backend rebuild plans for the next release, in order)
 - **[docs/design/curation_api_contract.md](docs/design/curation_api_contract.md)**: route and wire-model reference
 - **[docs/VISION_AND_GOALS.md](docs/VISION_AND_GOALS.md)**: scope and standards
-- **[docs/opensearch_schema_design.md](docs/opensearch_schema_design.md)**, **[docs/OCR.md](docs/OCR.md)**, **[docs/FACE_RECOGNITION_IMPLEMENTATION.md](docs/FACE_RECOGNITION_IMPLEMENTATION.md)**: index schemas, OCR and face details
+- **[docs/OCR.md](docs/OCR.md)**, **[docs/FACE_RECOGNITION_IMPLEMENTATION.md](docs/FACE_RECOGNITION_IMPLEMENTATION.md)**: OCR and face details
 - **[contracts/](contracts/)**: generated OpenAPI and TypeScript types
 - **[export/README.md](export/README.md)**, **[scripts/README.md](scripts/README.md)**, **[benchmarks/README.md](benchmarks/README.md)**: model export, scripts, benchmark tools
 - **[CLAUDE.md](CLAUDE.md)**: orientation for AI coding agents
