@@ -23,6 +23,7 @@ from _item_read_support import (
     seeded_project,
     sorted_rows,
 )
+from psycopg import sql
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
 from src.db.queries.item_filter.core import PENDING_REVIEW
@@ -79,7 +80,8 @@ def _no_scan_of_the_item_table(plans: list[str]) -> None:
 IN_REVIEW = [*EXTRA, PENDING_REVIEW]
 # (sort, extra clauses, the index the walk reads): X28, X29, X30 on ``items``; the detector's own
 # confidence, a fold output kept on ``item_state``, on its index; a confidence list inside the
-# review predicate on X4 (15b section 7)
+# review predicate on X4 and outside it on the index of the rows with a confidence; the detector's
+# class name on its own (15b section 7, 0019i)
 _ON_AN_INDEX = [
     ('updated_at:desc', EXTRA, 'ix_item_state_updated'),
     ('updated_at:asc', EXTRA, 'ix_item_state_updated'),
@@ -90,35 +92,19 @@ _ON_AN_INDEX = [
     ('detector_confidence:asc', EXTRA, 'ix_item_state_detector_confidence'),
     ('confidence:asc', IN_REVIEW, 'ix_item_state_review_confidence'),
     ('confidence:desc', IN_REVIEW, 'ix_item_state_review_confidence'),
+    ('confidence:asc', EXTRA, 'ix_item_state_class_confidence'),
+    ('confidence:desc', EXTRA, 'ix_item_state_class_confidence'),
+    ('detector_class_name:asc', EXTRA, 'ix_item_state_detector_class'),
+    ('detector_class_name:desc', EXTRA, 'ix_item_state_detector_class'),
 ]
-# Sorts with no index to walk. Both are decided at the gate (the sort over the bounded sort path
-# against the write cost of one more B-tree on item_state), so each stays a strict xfail.
-_GATE_ITEMS = [
-    pytest.param(
-        'confidence:asc', EXTRA, None, id='confidence:asc-outside-review',
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason='FX-IX (gate item, plan 15b section 14.3 question 2): a confidence sort outside '
-            'the review predicate has no index; X4 is partial on NOT class_validated',
-        ),
-    ),
-    pytest.param(
-        'detector_class_name:asc', EXTRA, None, id='detector_class_name:asc',
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason='FX-IX (gate item): item_state has no index on detector_class_name; the gate '
-            'weighs the bounded sort against the write cost of one more index',
-        ),
-    ),
-]  # fmt: skip
 
 
 @pytest.mark.parametrize(
     ('sort_id', 'extra', 'index'),
-    [pytest.param(*c, id=f'{c[0]}-{c[2]}') for c in _ON_AN_INDEX] + _GATE_ITEMS,
+    [pytest.param(*c, id=f'{c[0]}-{c[2]}') for c in _ON_AN_INDEX],
 )
 def test_a_page_on_every_state_sort_uses_an_index(
-    plan_db, sort_id: str, extra: list[str], index: str | None
+    plan_db, sort_id: str, extra: list[str], index: str
 ) -> None:
     conn, project = plan_db
     session = PlanSession(conn)
@@ -129,37 +115,59 @@ def test_a_page_on_every_state_sort_uses_an_index(
         )
     )  # fmt: skip
     _no_scan_of_the_item_table(session.plans)
-    if index is not None:
-        assert f'using {index} ' in session.plans[0], session.plans[0]
+    assert f'using {index} ' in session.plans[0], session.plans[0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason='FX-IX (gate item): the missing segment of the detector confidence reads the null block '
-    'of ix_item_state_detector_confidence (project_id, detector_confidence IS NULL, item_key > ...) '
-    'but the planner does not take IS NULL as an equality for the item_key order and sorts the '
-    "project's missing rows (a top-N Sort over every row with no confidence); only a partial index "
-    'WHERE detector_confidence IS NULL gives the order',
+# column -> (the index of its missing segment, the key that segment is ordered by): the rows with no
+# value come after the present ones, in tiebreak order. The planner does not take ``col IS NULL`` as an
+# equality for the next column's order, so a partial index ``WHERE col IS NULL`` gives the order (0019i).
+_MISSING_INDEX = {
+    'detector_confidence': ('ix_item_state_detector_confidence_missing', 'item_key'),
+    'class_confidence': ('ix_item_state_class_confidence_missing', 'crop_id'),
+    'detector_class_name': ('ix_item_state_detector_class_missing', 'crop_id'),
+}
+_MISSING_SEGMENTS = [
+    ('detector_confidence:desc', 'detector_confidence'),
+    ('detector_confidence:asc', 'detector_confidence'),
+    ('confidence:asc', 'class_confidence'),
+    ('confidence:desc', 'class_confidence'),
+    ('detector_class_name:asc', 'detector_class_name'),
+    ('detector_class_name:desc', 'detector_class_name'),
+]
+
+
+@pytest.mark.parametrize(
+    ('sort_id', 'column'), [pytest.param(*c, id=c[0]) for c in _MISSING_SEGMENTS]
 )
-def test_the_detector_confidence_walk_reads_its_missing_segment_on_the_same_index(plan_db) -> None:
-    """Items the detector gave no confidence come after the present ones, in item key order: the
-    null block of ``ix_item_state_detector_confidence``."""
+def test_a_walk_reads_its_missing_segment_on_the_partial_index(
+    plan_db, sort_id: str, column: str
+) -> None:
+    """Items with no value of the sort's key come after the present ones, in tiebreak order: the
+    partial index of the rows without one. The cursor stands on the first of them in the sort's own
+    direction, so the page reads the rest."""
     conn, project = plan_db
+    index, tiebreak = _MISSING_INDEX[column]
+    sort = object_sort(sort_id)
+    way = 'ASC' if sort.spec.keys[-1].direction == 'asc' else 'DESC'
     first_missing = conn.execute(
-        'SELECT min(item_key) FROM item_state WHERE project_id = %s AND detector_confidence IS NULL',
+        sql.SQL(
+            'SELECT {tiebreak} FROM item_state WHERE project_id = %s AND {column} IS NULL '
+            'ORDER BY {tiebreak} {way} LIMIT 1'
+        ).format(
+            tiebreak=sql.Identifier(tiebreak), column=sql.Identifier(column), way=sql.SQL(way)
+        ),
         (project,),
     ).fetchone()[0]
     session = PlanSession(conn)
     asyncio.run(
         read_item_page(
-            session, project, ItemFilter(), FilterScope(), object_sort('detector_confidence:desc'),
+            session, project, ItemFilter(), FilterScope(), sort,
             state=CursorState([None, first_missing], 'n', 'walk'), limit=60,
             total=Total.exact(_visible_rows(conn, project)), extra=EXTRA,
         )
     )  # fmt: skip
     _no_scan_of_the_item_table(session.plans)
-    assert 'using ix_item_state_detector_confidence ' in session.plans[0], session.plans[0]
-    assert 'detector_confidence IS NULL' in session.plans[0], session.plans[0]
+    assert f'using {index} ' in session.plans[0], session.plans[0]
 
 
 def test_a_class_filter_reads_each_branch_on_the_class_index(plan_db) -> None:
@@ -200,26 +208,6 @@ def test_a_first_page_on_a_summary_filter_walks_the_sort_index(plan_db) -> None:
     assert page.path == 'walk'
     _no_scan_of_the_item_table(session.plans)
     assert 'using ix_item_state_updated ' in session.plans[0], session.plans[0]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason='FX-IX (gate item, owner question 4): the capped guard read of a filter no index carries '
-    '(label_source) scans item_state until it has T_SORT + 1 matches; the product path for this '
-    'filter is the exact total above, and a label_source index would add a B-tree that every label '
-    'write updates',
-)
-def test_a_guarded_page_and_a_capped_count_use_an_index(plan_db) -> None:
-    conn, project = plan_db
-    session = PlanSession(conn)
-    asyncio.run(
-        read_item_page(
-            session, project, ItemFilter(label_source='human'), FilterScope(),
-            object_sort('updated_at:desc'), state=None, limit=60,
-            total=Total(TOTAL_CAP, capped=True), extra=EXTRA,
-        )
-    )  # fmt: skip
-    _no_scan_of_the_item_table(session.plans)
 
 
 @pytest.mark.parametrize(
