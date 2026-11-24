@@ -158,16 +158,16 @@ def test_dns_rebinding_shaped_answers_are_denied_when_any_address_is_bad(
 
 
 def test_an_alias_of_an_internal_service_address_is_denied(dns: dict[str, list[str]]) -> None:
-    dns['opensearch'] = ['172.18.0.5']
+    dns['postgres'] = ['172.18.0.5']
     dns['sneaky.example.com'] = ['172.18.0.5']
     denial = url_denial('http://sneaky.example.com/v1')
     assert denial is not None
     assert denial.code == 'vlm_url_denied_internal_service'
     # ...and the literal address itself.
-    literal = url_denial('http://172.18.0.5:9200/v1')
+    literal = url_denial('http://172.18.0.5:5432/v1')
     assert literal is not None
     assert literal.code == 'vlm_url_denied_internal_service'
-    mapped = url_denial('http://[::ffff:172.18.0.5]:9200/v1')
+    mapped = url_denial('http://[::ffff:172.18.0.5]:5432/v1')
     assert mapped is not None
     assert mapped.code == 'vlm_url_denied_internal_service'
     # The address of a service that is NOT denied is fine.

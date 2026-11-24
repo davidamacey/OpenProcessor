@@ -43,7 +43,18 @@ def test_the_runner_counters_fill_the_progress_model_exactly() -> None:
     )
     counters = run.counters(0.0)
     served = set(BulkIngestProgress.model_fields)
-    written = set(counters) - {'stage_s', 'decode_routes'}
+    # The six per-branch counts are read by the core bulk route (``routers/ingest/directory.py``) from
+    # the job's counters; the curation run answer does not carry them.
+    core_only = {
+        'indexed_global',
+        'indexed_vehicles',
+        'indexed_people',
+        'indexed_faces',
+        'indexed_ocr',
+        'near_duplicates',
+    }
+    assert core_only <= set(counters)
+    written = set(counters) - {'stage_s', 'decode_routes'} - core_only
     # elapsed_s, eta_s, images_per_s(_recent) are written; everything served is written.
     # run_wire fills ``processed`` from the job's own counter and ``skipped`` is fixed at 0.
     assert served - {'processed', 'skipped'} == written

@@ -34,6 +34,7 @@ from src.domain.results import DEFAULT_PRECEDENCE
 from src.services.curation import ingest_index
 from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.item_doc import DetectedItem
 from src.services.near_duplicates.content_key import content_image_id
 from src.services.projects.registry import ProjectRegistry, set_project_registry
@@ -64,6 +65,7 @@ def _service() -> Any:
         later_profiles=(),
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
         location_policy=location_policy,
+        recipe=curation_recipe(),
     )
 
 

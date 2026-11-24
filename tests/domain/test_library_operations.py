@@ -14,9 +14,9 @@ from src.domain.library_operations import (
 )
 
 
-def test_the_sixteen_kinds_are_label_operation_kinds() -> None:
-    assert len(LIBRARY_OPERATION_KINDS) == 16
-    assert len(set(LIBRARY_OPERATION_KINDS)) == 16
+def test_the_eighteen_kinds_are_label_operation_kinds() -> None:
+    assert len(LIBRARY_OPERATION_KINDS) == 18
+    assert len(set(LIBRARY_OPERATION_KINDS)) == 18
     assert set(LIBRARY_OPERATION_KINDS) <= set(LABEL_OPERATION_KINDS)
 
 

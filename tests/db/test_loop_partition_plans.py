@@ -76,10 +76,10 @@ def seeded(pg):
         for _ in range(HISTORY + 1):
             partition = make_partition(conn, project)
             conn.execute(
-                'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, '
-                "transition, size) SELECT %s, u.uid, u.n, 'new', 1 "
+                'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
+                "transition, size) SELECT %s, u.uid, %s, u.n, 'new', 1 "
                 'FROM unnest(%s::uuid[]) WITH ORDINALITY AS u(uid, n)',
-                (partition, [str(u) for u in uids]),
+                (partition, project, [str(u) for u in uids]),
             )
             conn.execute(
                 'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, '

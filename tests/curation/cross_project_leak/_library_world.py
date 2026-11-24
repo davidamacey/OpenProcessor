@@ -19,6 +19,7 @@ from typing import Any
 import psycopg
 from integration.ingest_fakes import jpeg_bytes
 
+from curation.cross_project_leak._pg_rows import seed_flat_rows
 from src.domain.wire_ids import to_wire
 
 
@@ -92,6 +93,7 @@ async def _photos(project: uuid.UUID) -> list[int]:
 def _rows(conninfo: str, project: uuid.UUID, keys: list[int]) -> dict[str, Any]:
     rule = {'match': 'all', 'rules': [{'field': 'favourite', 'op': 'is', 'value': True}]}
     with psycopg.connect(conninfo, autocommit=True) as conn:
+        seed_flat_rows(conn, project, LIBRARY_SLUG)
         image_ids = [
             to_wire(r[0])
             for r in conn.execute(

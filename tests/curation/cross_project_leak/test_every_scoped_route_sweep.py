@@ -384,6 +384,9 @@ def _unreached(
     return out
 
 
+# Every route twice, with a snapshot of every table of the other projects per write route: ~600 s
+# measured on a loaded host (the default 400 s timeout cut it off while it was still passing).
+@pytest.mark.timeout(1500)
 @pytest.mark.parametrize(('first', 'second'), [('alpha', 'beta'), ('beta', 'alpha')])
 @pytest.mark.usefixtures('library_world')
 def test_every_scoped_route_stays_inside_the_bound_project(

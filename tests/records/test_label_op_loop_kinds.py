@@ -56,5 +56,5 @@ async def test_the_existing_kinds_still_work_and_an_unknown_kind_is_refused(pg_e
         'assist_loop_propagate', 'assist_loop_review', 'import', 'combine', 'undo',
         'capture_edit', 'location_edit', 'text_edit', 'keyword_edit', 'keyword_tag', 'gpx_geotag',
         'annotate', 'trash', 'restore', 'album_edit', 'album_add', 'album_remove', 'person_edit',
-        'person_merge', 'person_split', 'face_confirm',
+        'person_merge', 'person_split', 'face_confirm', 'media_trash', 'media_restore',
     }  # fmt: skip

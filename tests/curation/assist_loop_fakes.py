@@ -264,11 +264,12 @@ class World:
                 uid = make_identity(conn, env.project)
                 self.uids[number] = uid
                 conn.execute(
-                    'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, '
-                    "transition, size) VALUES (%s, %s, %s, 'new', %s)",
+                    'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, '
+                    "display_no, transition, size) VALUES (%s, %s, %s, %s, 'new', %s)",
                     (
                         partition,
                         uid,
+                        env.project,
                         number,
                         sum(1 for n in self.number_of.values() if n == number),
                     ),

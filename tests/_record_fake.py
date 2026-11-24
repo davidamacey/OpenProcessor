@@ -18,12 +18,14 @@ from typing import TYPE_CHECKING, Any, cast
 
 from src.domain.embedding_spaces import Role, Target
 from src.domain.item_geometry import crop_revision
+from src.routers.curation import ingest as ingest_route
 from src.services.curation import (
     ingest_dedup,
     ingest_index,
     ingest_objects,
     ingest_rerun,
     object_ingest,
+    upload_ingest,
 )
 from src.services.record.attach import AttachOutcome
 
@@ -96,6 +98,10 @@ class Record:
     replaced: dict[str, dict[int, int]] = field(default_factory=dict)
     """Space key to subject key to the ``input_rev`` of a vector written by ``replace_vectors``."""
     deleted_detections: list[str] = field(default_factory=list)
+    erased_shas: set[str] = field(default_factory=set)
+    """SHA-256 (hex) of contents erased from a source folder (the tombstones of owner ruling M13)."""
+    readded: list[str] = field(default_factory=list)
+    """The contents an explicit add cleared the tombstone of."""
     human_boxes: set[int] = field(default_factory=set)
     """Item keys whose box a person set: a re-run leaves their box (and its token) alone."""
     next_key: int = 1
@@ -353,6 +359,19 @@ class Record:
     ) -> None:
         self.events += list(crops)
 
+    async def erased_positions(self, _project: uuid.UUID, files: Sequence[Any]) -> set[int]:
+        return {
+            i
+            for i, f in enumerate(files)
+            if f.key.startswith('source/') and f.content.sha256 in self.erased_shas
+        }
+
+    async def readd(self, _project: uuid.UUID, shas_hex: Sequence[str]) -> int:
+        self.readded += list(shas_hex)
+        cleared = self.erased_shas & set(shas_hex)
+        self.erased_shas -= cleared
+        return len(cleared)
+
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         project = uuid.uuid4()
 
@@ -403,3 +422,7 @@ class Record:
         ):
             monkeypatch.setattr(ingest_rerun, name, getattr(self, name))
         monkeypatch.setattr(ingest_objects, 'get_or_create_analyser', self.get_or_create_analyser)
+        monkeypatch.setattr(upload_ingest, 'bound_project_id', bound)
+        monkeypatch.setattr(upload_ingest, 'readd', self.readd)
+        monkeypatch.setattr(ingest_route, 'current_project_id', lambda: project)
+        monkeypatch.setattr(ingest_route, 'erased_positions', self.erased_positions)
