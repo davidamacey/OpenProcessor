@@ -14,6 +14,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from src.config.project_context import bind_project
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_keywords, library_track_reads
 from src.db.repos.photo_state import store_photo_states
@@ -38,7 +39,7 @@ from src.schemas.curation.library_organise import (
     TimelinePhotosQuery,
     TrashRequest,
 )
-from src.schemas.curation.library_people import FacesQuery, PeopleQuery
+from src.schemas.curation.library_people import FacesQuery, PeopleMergeRequest, PeopleQuery
 from src.services.library import (
     album_members,
     albums,
@@ -52,8 +53,11 @@ from src.services.library import (
     summary,
     timeline,
 )
-from src.services.library.people import faces, listing
+from src.services.library.metadata import report
+from src.services.library.people import edits as people_edits, faces, listing
 from src.services.near_duplicates import status as dup_status
+from src.services.projects.records import record_from_row
+from src.services.projects.store import get_row
 from src.services.record import human
 
 
@@ -418,6 +422,56 @@ async def _decide(world: dict[str, Any], photo: int, kind: Any, rule_id: str) ->
         photo_keys=[photo],
         build_for=builder_for(kind, ExclusionDecision(rule_id=uuid.UUID(rule_id))),
     )
+
+
+async def _served_report(project: uuid.UUID, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The report ``read_report`` serves when the newest stored result is the one the job stores
+    now (the job itself is not started: its start is recorded on the report module)."""
+    stored = await report.stored_result(project)
+
+    async def newest(*_a: Any, **_k: Any) -> dict[str, Any]:
+        return stored
+
+    async def fake_start(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(report.repo, 'newest_result', newest)
+    monkeypatch.setattr(report, 'start_job', fake_start)
+    async with async_session_factory()() as session:
+        return await report.read_report(session, project)
+
+
+async def _still_served(project: uuid.UUID) -> bool:
+    async with async_session_factory()() as session:
+        return not (await report.read_report(session, project)).refreshing
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_decision_or_a_merge_makes_the_stored_report_stale(
+    world: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A report stored under a person rule is not served once a person decides a photo under the
+    rule, nor once another person is merged into the hidden person (both change what the rule
+    hides while its revision stays)."""
+    project, keys = world['project'], world['keys']
+    rule = await create_person_rule(world, 'hide')
+    assert not (await _served_report(project, monkeypatch)).refreshing
+    await _decide(world, keys[5], ClaimKind.EXCLUSION_FORCED, rule.rule_id)
+    after_decision = await _still_served(project)
+    assert not (await _served_report(project, monkeypatch)).refreshing
+    ((slug,),) = _sql(world['pg'], 'SELECT slug FROM projects WHERE id = %s', project)
+    with bind_project(record_from_row(await get_row(slug))):
+        await people_edits.merge_people(
+            project,
+            PeopleMergeRequest(
+                person_ids=[world['bo']],
+                into_person_id=world['ana'],
+                expected_revisions={world['bo']: 1, world['ana']: 1},
+            ),
+        )
+    after_merge = await _still_served(project)
+    assert (after_decision, after_merge) == (False, False)
 
 
 @pytest.mark.db

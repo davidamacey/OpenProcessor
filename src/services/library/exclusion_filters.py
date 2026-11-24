@@ -20,6 +20,7 @@ from sqlalchemy import text
 
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
+    PERSON_MERGES_SQL,
     VIEW_REVISIONS_SQL,
     ExclusionSql,
     rules_of,
@@ -102,13 +103,21 @@ NO_VIEW = ''
 
 
 async def view_digest(session: AsyncSession, project: uuid.UUID) -> str:
-    """The digest of the library's enabled hide-level rules, each rule's id and revision (a stored
-    result computed under the view keeps it: a different digest means the view changed since);
-    :data:`NO_VIEW` while there is none."""
-    found = await session.execute(
-        text(VIEW_REVISIONS_SQL), {'project': project, 'levels': sorted(VIEW_LEVELS)}
-    )
-    parts = [f'{r.rule_id}:{r.revision}' for r in found]
+    """The digest of what the library's enabled hide-level rules cover (a stored result computed
+    under the view keeps it: a different digest means the view changed since); :data:`NO_VIEW` while
+    there is none. Per rule its id, revision and last change, which a person's decision under it
+    moves (``store_photo_exclusions``); while a person rule hides, the fingerprint of the library's
+    person merges, which every merge and every merge undone moves. One read of at most 200 rows and
+    one of the merged persons."""
+    found = (
+        await session.execute(
+            text(VIEW_REVISIONS_SQL), {'project': project, 'levels': sorted(VIEW_LEVELS)}
+        )
+    ).all()
+    parts = [f'{r.rule_id}:{r.revision}:{r.updated_at.isoformat()}' for r in found]
+    if any(r.subject_kind == PERSON_RULE for r in found):
+        merges = await session.execute(text(PERSON_MERGES_SQL), {'project': project})
+        parts.append(f'merges:{merges.scalar_one()}')
     return hashlib.sha256(';'.join(parts).encode()).hexdigest() if parts else NO_VIEW
 
 

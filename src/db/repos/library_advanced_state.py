@@ -58,13 +58,25 @@ _DELETE_STALE_EXCLUSIONS = text(
 WHERE p.project_id = :p AND p.photo_key = ANY(:photos)
   AND NOT EXISTS (
     SELECT 1 FROM unnest(:keep_photos, :keep_rules) AS u(photo_key, rule_key)
-    WHERE u.photo_key = p.photo_key AND u.rule_key = p.rule_key)"""
+    WHERE u.photo_key = p.photo_key AND u.rule_key = p.rule_key)
+RETURNING p.rule_key"""
 ).bindparams(
     bindparam('p', type_=UUID(as_uuid=True)),
     bindparam('photos', type_=_KEYS),
     bindparam('keep_photos', type_=_KEYS),
     bindparam('keep_rules', type_=_KEYS),
 )
+_DECISIONS_MOVED = text(
+    """UPDATE exclusion_rules SET updated_at = now()
+WHERE rule_key IN (
+  SELECT rule_key FROM exclusion_rules WHERE rule_key = ANY(:keys) ORDER BY rule_key
+  FOR NO KEY UPDATE)"""
+).bindparams(bindparam('keys', type_=_KEYS))
+"""Mark the rules whose decisions changed (primary key): a stored result computed under the view keeps
+each rule's ``updated_at``, so a changed decision makes it stale. The rows are locked in key order, so
+two writers that change decisions under the same rules never wait on each other in a cycle
+(PostgreSQL 18, 13.3.4 "Deadlocks"); ``FOR NO KEY UPDATE`` does not conflict with the ``FOR KEY SHARE``
+this transaction holds from :func:`load_rule_keys`."""
 
 
 async def load_rule_keys(
@@ -116,8 +128,12 @@ async def store_photo_exclusions(
             'keep_rules': [r['rule_key'] for r in rows],
         },
     )
+    dropped = {int(k) for k in deleted.scalars()}
     written = await upsert_distinct(session, PhotoExclusion, rows, key=('photo_key', 'rule_key'))
-    return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
+    if written or dropped:
+        moved = dropped | {rule for per_rule in decided.values() for rule in per_rule}
+        await session.execute(_DECISIONS_MOVED, {'keys': sorted(moved)})
+    return written + len(dropped)
 
 
 async def load_generator_covers(

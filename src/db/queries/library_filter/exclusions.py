@@ -72,11 +72,19 @@ RULE_SQL = _RULE_ROWS + ' AND r.rule_id = CAST(:rule_id AS uuid)'
 """One rule by its wire id (``uq_exclusion_rules_rule_id``)."""
 RULE_COUNT_SQL = 'SELECT count(*) FROM exclusion_rules WHERE project_id = :project'
 VIEW_REVISIONS_SQL = (
-    'SELECT rule_id, revision FROM exclusion_rules WHERE project_id = :project AND enabled '
-    'AND level = ANY(CAST(:levels AS text[])) ORDER BY rule_id'
+    'SELECT rule_id, revision, updated_at, subject_kind FROM exclusion_rules '
+    'WHERE project_id = :project AND enabled AND level = ANY(CAST(:levels AS text[])) '
+    'ORDER BY rule_id'
 )
-"""The id and revision of each enabled rule of the view levels, in id order (at most 200 rows;
-``uq_exclusion_rules_rule_id``)."""
+"""The id, revision, last change (a PATCH, or a person's decision under the rule) and kind of each
+enabled rule of the view levels, in id order (at most 200 rows; ``uq_exclusion_rules_rule_id``)."""
+PERSON_MERGES_SQL = (
+    "SELECT md5(coalesce(string_agg(entity_key::text || '>' || merged_into::text, ',' "
+    "ORDER BY entity_key), '')) FROM entity_state WHERE project_id = :project "
+    "AND kind = 'person' AND merged_into IS NOT NULL"
+)
+"""A fingerprint of the library's person merges (``ix_entity_state_list``, led by project and kind):
+every merge, and every merge undone, changes it."""
 INSERT_RULE_SQL = (
     'INSERT INTO exclusion_rules (project_id, rule_id, subject_kind, subject, level, enabled, note, '
     'revision) VALUES (:project, COALESCE(CAST(:rule_id AS uuid), uuidv7()), :subject_kind, '
