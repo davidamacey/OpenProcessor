@@ -1,0 +1,316 @@
+"""Subject-aware framing of a slideshow shot (plan 30 section 5.2): crop, pan and zoom, matched cuts.
+
+Pure arithmetic on normalised rectangles ``(x0, y0, x1, y1)`` of the oriented photo; no picture is
+opened. A photo's subject comes from its stored boxes (``PhotoSubject``): the union of its face boxes
+grown to cover hair and chin, else its person boxes, else its largest object boxes, else the whole
+frame. There is no saliency model.
+
+The wire carries no field for "the whole photo on a blurred fill", so it is an encoding of the motion
+rectangles. A rectangle of a shot is a crop of the preset's aspect, so its pixel aspect (width times the
+photo's aspect, over height) equals the preset's. A shot whose rectangles are ``FULL_FRAME`` on a photo
+whose aspect differs from the preset's by more than ``ASPECT_TOLERANCE`` is the whole photo,
+letterboxed on a blurred fill of itself; ``fits_preset`` is the one test of it, and the renderer reads it
+through the same constant.
+
+A matched cut is not marked either: two consecutive items of one chapter (the second has no
+``chapter_title``) joined by ``cut``, both photos with a face. ``frame_timeline`` frames every such join
+so that the subject's centre and height line up across it (the thresholds of the evaluation, lane L-C5,
+``scripts/bench/library_eval_framing.py``), and turns a join that cannot be aligned into a dissolve.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from itertools import pairwise
+from typing import TYPE_CHECKING, Final
+
+from src.domain.memory_timeline import DISSOLVE_S, FULL_FRAME, Motion, Preset, Rect, Shot, Timeline
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+
+PRESET_ASPECT: Final[dict[str, float]] = {
+    'landscape_1080p': 16 / 9,
+    'portrait_1080p': 9 / 16,
+    'square_1080p': 1.0,
+}
+ASPECT_TOLERANCE: Final = 0.02
+"""A rectangle whose pixel aspect differs from the preset's by more than this fraction is not a crop."""
+MAX_ZOOM: Final = 1.12
+FACE_MARGIN: Final = 0.05
+"""Room kept around the grown faces, as a fraction of the rectangle's side."""
+GROW_UP: Final = 0.4
+GROW_SIDE: Final = 0.2
+CENTRE_MAX: Final = 0.05
+"""Across a matched cut the subject centre moves at most this much of the frame width."""
+HEIGHT_RATIO: Final = (0.85, 1.18)
+"""... and the subject's height in the frame changes by a ratio inside this range."""
+OBJECT_SHARE: Final = 0.5
+"""An object box counts as one of the largest when its area is at least this share of the largest."""
+_EPS: Final = 1e-9
+_PRECISION: Final = 9
+
+
+@dataclass(frozen=True)
+class PhotoSubject:
+    """The stored boxes of one photo, normalised, and its stored pixel size."""
+
+    width: int
+    height: int
+    faces: tuple[Rect, ...] = ()
+    persons: tuple[Rect, ...] = ()
+    objects: tuple[Rect, ...] = ()
+
+    @property
+    def aspect(self) -> float:
+        return self.width / self.height
+
+
+@dataclass(frozen=True)
+class Framed:
+    """A shot's framing: its crop (``None``: the whole photo on a blurred fill), the union of its
+    grown faces and its motion."""
+
+    crop: Rect | None
+    face: Rect | None
+    motion: Motion
+    zoom_max: float = 1.0
+
+
+def grow_face(box: Sequence[float]) -> Rect:
+    """A face box grown ``GROW_UP`` of its height upward and ``GROW_SIDE`` of its width to each side,
+    within the photo."""
+    x0, y0, x1, y1 = box
+    w, h = x1 - x0, y1 - y0
+    return (
+        max(x0 - GROW_SIDE * w, 0.0),
+        max(y0 - GROW_UP * h, 0.0),
+        min(x1 + GROW_SIDE * w, 1.0),
+        y1,
+    )
+
+
+def _union(rects: Sequence[Sequence[float]]) -> Rect:
+    return (
+        min(r[0] for r in rects),
+        min(r[1] for r in rects),
+        max(r[2] for r in rects),
+        max(r[3] for r in rects),
+    )
+
+
+def _area(r: Sequence[float]) -> float:
+    return (r[2] - r[0]) * (r[3] - r[1])
+
+
+def face_union(subject: PhotoSubject) -> Rect | None:
+    """The union of the grown face boxes, or ``None`` for a photo with no face."""
+    return _union([grow_face(f) for f in subject.faces]) if subject.faces else None
+
+
+def subject_box(subject: PhotoSubject) -> Rect:
+    """The faces, else the persons, else the largest objects, else the whole frame."""
+    if subject.faces:
+        return face_union(subject) or FULL_FRAME
+    if subject.persons:
+        return _union(subject.persons)
+    if subject.objects:
+        top = max(_area(o) for o in subject.objects)
+        return _union([o for o in subject.objects if _area(o) >= OBJECT_SHARE * top])
+    return FULL_FRAME
+
+
+def rect_pixel_aspect(rect: Sequence[float], photo_aspect: float) -> float:
+    """Width over height, in pixels, of a normalised rectangle of a photo of ``photo_aspect``."""
+    return (rect[2] - rect[0]) / (rect[3] - rect[1]) * photo_aspect
+
+
+def fits_preset(rect: Sequence[float], photo_aspect: float, preset: str) -> bool:
+    """Whether ``rect`` is a crop of the preset's aspect; a ``FULL_FRAME`` that is not one is the
+    whole photo on a blurred fill."""
+    target = PRESET_ASPECT[preset]
+    return abs(rect_pixel_aspect(rect, photo_aspect) - target) <= ASPECT_TOLERANCE * target
+
+
+def _crop_size(photo_aspect: float, target: float) -> tuple[float, float]:
+    """The largest rectangle of the preset's aspect in the photo, normalised."""
+    return (1.0, photo_aspect / target) if target >= photo_aspect else (target / photo_aspect, 1.0)
+
+
+def _origins(
+    lo_edge: float, hi_edge: float, size: float, must: tuple[float, float] | None
+) -> tuple[float, float] | None:
+    """The origins of a ``size`` interval in ``[lo_edge, hi_edge]`` that hold ``must`` with the margin
+    (the margin is dropped where the photo ends first); ``None`` when none does."""
+    if must is None:
+        return lo_edge, hi_edge - size
+    room = FACE_MARGIN * size
+    lo = max(lo_edge, min(hi_edge, must[1] + room) - size)
+    hi = min(hi_edge - size, max(lo_edge, must[0] - room))
+    return (lo, hi) if lo <= hi + _EPS else None
+
+
+def _place(lo: float, hi: float, size: float, subject: tuple[float, float]) -> float:
+    """The origin in ``[lo, hi]`` that holds most of ``subject``; ties go to the one that puts the
+    subject's centre nearest a third line of the rectangle, then to the lower origin."""
+    centre = (subject[0] + subject[1]) / 2
+    guesses = (lo, hi, subject[0], subject[1] - size, centre - size / 3, centre - 2 * size / 3)
+
+    def score(o: float) -> tuple[float, float, float]:
+        covered = max(0.0, min(o + size, subject[1]) - max(o, subject[0]))
+        third = min(abs((centre - o) / size - 1 / 3), abs((centre - o) / size - 2 / 3))
+        return (-round(covered, 9), round(third, 9), o)
+
+    return min((min(max(g, lo), hi) for g in guesses), key=score)
+
+
+def _tidy(rect: Rect) -> Rect:
+    x0, y0, x1, y1 = (min(max(round(v, _PRECISION), 0.0), 1.0) for v in rect)
+    return (x0, y0, x1, y1)
+
+
+def _zoom_limit(face: Rect | None, crop: Rect) -> float:
+    """The most a rectangle may shrink toward the subject and still hold the grown faces with their margin."""
+    if face is None:
+        return MAX_ZOOM
+    room = 1 - 2 * FACE_MARGIN
+    w, h = face[2] - face[0], face[3] - face[1]
+    limit = min((crop[2] - crop[0]) * room / w, (crop[3] - crop[1]) * room / h)
+    return min(MAX_ZOOM, limit) if limit >= 1.005 else 1.0
+
+
+def _rect_in(crop: Rect, zoom: float, face: Rect | None, subject: Rect) -> Rect:
+    w, h = (crop[2] - crop[0]) / zoom, (crop[3] - crop[1]) / zoom
+    xs = _origins(crop[0], crop[2], w, None if face is None else (face[0], face[2]))
+    ys = _origins(crop[1], crop[3], h, None if face is None else (face[1], face[3]))
+    if xs is None or ys is None:
+        return crop
+    x0 = _place(*xs, w, (subject[0], subject[2]))
+    y0 = _place(*ys, h, (subject[1], subject[3]))
+    return _tidy((x0, y0, x0 + w, y0 + h))
+
+
+def frame_shot(subject: PhotoSubject, preset: str, *, zoom_in: bool) -> Framed:
+    """Crop of the preset's aspect that holds every grown face with its margin and as much of the subject
+    as it can; a pan and zoom of at most ``MAX_ZOOM`` inside it, toward the subject (``zoom_in``) or out
+    from it. When no crop can hold the faces: the whole photo on a blurred fill."""
+    face = face_union(subject)
+    whole = Framed(None, face, Motion(FULL_FRAME, FULL_FRAME))
+    cw, ch = _crop_size(subject.aspect, PRESET_ASPECT[preset])
+    xs = _origins(0.0, 1.0, cw, None if face is None else (face[0], face[2]))
+    ys = _origins(0.0, 1.0, ch, None if face is None else (face[1], face[3]))
+    if xs is None or ys is None:
+        return whole
+    aim = subject_box(subject)
+    x0, y0 = _place(*xs, cw, (aim[0], aim[2])), _place(*ys, ch, (aim[1], aim[3]))
+    crop = _tidy((x0, y0, x0 + cw, y0 + ch))
+    zoom = _zoom_limit(face, crop)
+    inner = _rect_in(crop, zoom, face, aim) if zoom > 1.0 else crop
+    motion = Motion(crop, inner) if zoom_in else Motion(inner, crop)
+    return Framed(crop, face, motion, zoom)
+
+
+def _frame_point(face: Rect, rect: Rect, preset: str) -> tuple[float, float, float]:
+    """Centre x and y (both in frame widths) and height (frame heights) of the grown faces in ``rect``."""
+    w, h = rect[2] - rect[0], rect[3] - rect[1]
+    cx = ((face[0] + face[2]) / 2 - rect[0]) / w
+    cy = ((face[1] + face[3]) / 2 - rect[1]) / h
+    return cx, cy / PRESET_ASPECT[preset], (face[3] - face[1]) / h
+
+
+def aligned(a: tuple[float, float, float], b: tuple[float, float, float]) -> bool:
+    """Whether two ``_frame_point`` values are a matched cut."""
+    centre = ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5
+    ratio = b[2] / a[2] if a[2] else 0.0
+    return centre <= CENTRE_MAX and HEIGHT_RATIO[0] <= ratio <= HEIGHT_RATIO[1]
+
+
+def _fraction_range(
+    face: Rect, crop: Rect, size: tuple[float, float]
+) -> tuple[tuple[float, float], tuple[float, float]] | None:
+    """Where the face centre can stand in a frame of ``size`` inside ``crop``, per axis, as a fraction."""
+    out = []
+    for axis, extent in ((0, size[0]), (1, size[1])):
+        origins = _origins(crop[axis], crop[axis + 2], extent, (face[axis], face[axis + 2]))
+        if origins is None:
+            return None
+        centre = (face[axis] + face[axis + 2]) / 2
+        out.append(((centre - origins[1]) / extent, (centre - origins[0]) / extent))
+    return out[0], out[1]
+
+
+def _agree(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+    """One fraction per shot, as close together as the two ranges allow, nearest the middle."""
+    lo, hi = max(a[0], b[0]), min(a[1], b[1])
+    if lo <= hi:
+        mid = min(max(0.5, lo), hi)
+        return mid, mid
+    return (a[1], b[0]) if a[1] < b[0] else (a[0], b[1])
+
+
+def match_cut(a: Framed, b: Framed, preset: str) -> tuple[Rect, Rect] | None:
+    """The end rectangle of ``a`` and the start rectangle of ``b`` that put the subject's centre and
+    height in line across a cut, or ``None`` when no choice inside both crops does."""
+    if a.crop is None or b.crop is None or a.face is None or b.face is None:
+        return None
+    base = (b.face[3] - b.face[1]) / (b.crop[3] - b.crop[1])
+    base /= (a.face[3] - a.face[1]) / (a.crop[3] - a.crop[1])
+    want = min(max(1 / base, 1 / a.zoom_max), b.zoom_max)  # shot a's size over shot b's size
+    k_a, k_b = (1.0, 1 / want) if want >= 1 else (want, 1.0)
+    size_a = ((a.crop[2] - a.crop[0]) * k_a, (a.crop[3] - a.crop[1]) * k_a)
+    size_b = ((b.crop[2] - b.crop[0]) * k_b, (b.crop[3] - b.crop[1]) * k_b)
+    ra, rb = _fraction_range(a.face, a.crop, size_a), _fraction_range(b.face, b.crop, size_b)
+    if ra is None or rb is None:
+        return None
+    fx = _agree(ra[0], rb[0])
+    fy = _agree(ra[1], rb[1])
+    ends = []
+    for face, size, frac in ((a.face, size_a, 0), (b.face, size_b, 1)):
+        cx, cy = (face[0] + face[2]) / 2, (face[1] + face[3]) / 2
+        x0, y0 = cx - fx[frac] * size[0], cy - fy[frac] * size[1]
+        ends.append(_tidy((x0, y0, x0 + size[0], y0 + size[1])))
+    end_a, start_b = ends
+    ok = aligned(_frame_point(a.face, end_a, preset), _frame_point(b.face, start_b, preset))
+    return (end_a, start_b) if ok else None
+
+
+def _demote(shot: Shot, previous_s: float) -> Shot:
+    return replace(
+        shot, transition='dissolve', transition_s=min(DISSOLVE_S, round(previous_s / 2, 6))
+    )
+
+
+def frame_timeline(timeline: Timeline, subjects: Mapping[str, PhotoSubject]) -> Timeline:
+    """``timeline`` with every shot framed from its photo's stored boxes (``subjects`` by ``image_id``).
+
+    A shot with no known subject keeps the whole frame. Every join that is a matched cut (see the module
+    docstring) is aligned, and one that cannot be is turned into a dissolve; its ``start_s`` is kept.
+    Framing a framed timeline again gives the same timeline.
+    """
+    preset: Preset = timeline.preset
+    framed: list[Framed | None] = [
+        None
+        if (subject := subjects.get(s.image_id)) is None
+        else frame_shot(subject, preset, zoom_in=i % 2 == 0)
+        for i, s in enumerate(timeline.items)
+    ]
+    items = [
+        s if f is None else replace(s, motion=f.motion)
+        for s, f in zip(timeline.items, framed, strict=True)
+    ]
+    for i, ((prev, nxt), (fa, fb)) in enumerate(
+        zip(pairwise(timeline.items), pairwise(framed), strict=True), start=1
+    ):
+        if nxt.chapter_title is not None or nxt.transition != 'cut' or fa is None or fb is None:
+            continue
+        if fa.face is None or fb.face is None:
+            continue
+        ends = match_cut(fa, fb, preset)
+        if ends is None:
+            items[i] = _demote(items[i], prev.duration_s)
+            continue
+        items[i - 1] = replace(items[i - 1], motion=Motion(items[i - 1].motion.from_, ends[0]))
+        items[i] = replace(items[i], motion=Motion(ends[1], items[i].motion.to))
+    return replace(timeline, items=tuple(items))

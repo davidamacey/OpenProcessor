@@ -1,0 +1,235 @@
+"""Subject-aware framing: the crop keeps every grown face, the blurred-fill encoding, matched cuts.
+
+The matched-cut and cut-face checks call the formulas of ``scripts/bench/library_eval_framing.py``
+(lane L-C5), so the thresholds are the evaluation's and are not restated here.
+"""
+
+from __future__ import annotations
+
+import random
+from itertools import pairwise
+from pathlib import Path
+
+import pytest
+
+from scripts.bench import library_eval_framing as ev
+from src.domain import framing
+from src.domain.framing import PhotoSubject, frame_timeline, grow_face, subject_box
+from src.domain.memory_timeline import FULL_FRAME, MusicSeed, ShotSeed, Timeline, build_timeline
+
+
+PRESETS = tuple(framing.PRESET_ASPECT)
+# a photo of each common shape: 3:2 landscape, 2:3 portrait, 4:3, 1:1, 16:9
+SIZES = ((6000, 4000), (4000, 6000), (4000, 3000), (3000, 3000), (3840, 2160))
+
+
+def _face(rng: random.Random, sides: tuple[float, float], near: bool) -> list[float]:
+    side = rng.uniform(*sides)
+    if near:  # a portrait-like place in the frame: the centres of two such faces are close
+        x0, y0 = rng.uniform(0.42, 0.5), rng.uniform(0.25, 0.35)
+    else:
+        x0, y0 = rng.uniform(0.0, 1 - side), rng.uniform(0.0, 1 - side)
+    return [x0, y0, x0 + side, y0 + side]
+
+
+def _subject(
+    rng: random.Random,
+    n_faces: int,
+    size: tuple[int, int] | None = None,
+    sides: tuple[float, float] = (0.04, 0.22),
+    near: bool = False,
+) -> PhotoSubject:
+    w, h = size or rng.choice(SIZES)
+    faces = tuple(tuple(_face(rng, sides, near)) for _ in range(n_faces))
+    return PhotoSubject(width=w, height=h, faces=faces)  # type: ignore[arg-type]
+
+
+def _inside(inner: list[float], outer: list[float], eps: float = 1e-6) -> bool:
+    return (
+        inner[0] >= outer[0] - eps
+        and inner[1] >= outer[1] - eps
+        and inner[2] <= outer[2] + eps
+        and inner[3] <= outer[3] + eps
+    )
+
+
+def test_a_face_box_is_grown_forty_percent_up_and_twenty_percent_sideways_within_the_photo() -> (
+    None
+):
+    assert grow_face((0.4, 0.4, 0.5, 0.6)) == pytest.approx((0.38, 0.32, 0.52, 0.6))
+    assert grow_face((0.0, 0.05, 0.1, 0.15)) == pytest.approx((0.0, 0.01, 0.12, 0.15))
+
+
+def test_the_subject_is_the_faces_else_the_persons_else_the_largest_objects_else_the_frame() -> (
+    None
+):
+    faces = ((0.1, 0.4, 0.2, 0.5),)
+    persons = ((0.5, 0.1, 0.9, 0.9),)
+    objects = ((0.0, 0.0, 0.5, 0.5), (0.6, 0.6, 0.65, 0.65))
+    assert subject_box(PhotoSubject(100, 100, faces, persons, objects)) == pytest.approx(
+        grow_face(faces[0])
+    )
+    assert subject_box(PhotoSubject(100, 100, (), persons, objects)) == persons[0]
+    assert subject_box(PhotoSubject(100, 100, (), (), objects)) == objects[0]
+    assert subject_box(PhotoSubject(100, 100)) == FULL_FRAME
+
+
+def _margin_kept(grown: list[list[float]], crop: list[float]) -> None:
+    """Each grown box is 5 percent of the crop's side from its edge, unless the photo ends there."""
+    w, h = crop[2] - crop[0], crop[3] - crop[1]
+    for g in grown:
+        gaps = (
+            (g[0] - crop[0], w, crop[0] <= 1e-6),
+            (g[1] - crop[1], h, crop[1] <= 1e-6),
+            (crop[2] - g[2], w, crop[2] >= 1 - 1e-6),
+            (crop[3] - g[3], h, crop[3] >= 1 - 1e-6),
+        )
+        for gap, side, at_photo_edge in gaps:
+            assert at_photo_edge or gap >= framing.FACE_MARGIN * side - 1e-6, (g, crop)
+
+
+@pytest.mark.parametrize('preset', PRESETS)
+def test_every_crop_and_pan_keeps_every_grown_face_or_the_photo_goes_whole(preset: str) -> None:
+    rng = random.Random(7)
+    whole = crops = 0
+    for i in range(400):
+        subject = _subject(rng, rng.randint(1, 4))
+        framed = framing.frame_shot(subject, preset, zoom_in=i % 2 == 0)
+        grown = [list(grow_face(f)) for f in subject.faces]
+        a_from, a_to = list(framed.motion.from_), list(framed.motion.to)
+        if framed.crop is None:
+            whole += 1
+            assert (a_from, a_to) == (list(FULL_FRAME), list(FULL_FRAME))
+            continue
+        crops += 1
+        _margin_kept(grown, list(framed.crop))
+        for rect in (a_from, a_to):
+            assert all(_inside(g, rect) for g in grown), (subject, rect)
+            assert framing.fits_preset(tuple(rect), subject.width / subject.height, preset)
+            assert all(0.0 <= v <= 1.0 for v in rect)
+            assert rect[0] < rect[2]
+            assert rect[1] < rect[3]
+        zoom = (a_from[2] - a_from[0]) / (a_to[2] - a_to[0])
+        assert max(zoom, 1 / zoom) <= framing.MAX_ZOOM + 1e-6
+    assert crops > 100
+    assert whole >= 1 or preset == 'landscape_1080p'
+
+
+def test_faces_that_no_crop_of_the_aspect_can_hold_put_the_whole_photo_on_a_blurred_fill() -> None:
+    wide = PhotoSubject(6000, 4000, faces=((0.05, 0.3, 0.2, 0.5), (0.8, 0.3, 0.95, 0.5)))
+    framed = framing.frame_shot(wide, 'portrait_1080p', zoom_in=True)
+    assert framed.crop is None
+    assert framed.motion.from_ == framed.motion.to == FULL_FRAME
+    assert not framing.fits_preset(FULL_FRAME, 6000 / 4000, 'portrait_1080p')
+
+
+def test_a_photo_of_the_presets_aspect_is_not_a_fill_and_may_be_the_whole_frame() -> None:
+    assert framing.fits_preset(FULL_FRAME, 16 / 9, 'landscape_1080p')
+    assert framing.fits_preset((0.0, 0.0, 0.5, 0.5 * 1.7778), 1.0, 'landscape_1080p') is False
+
+
+def test_the_zoom_goes_in_on_one_shot_and_out_on_the_next() -> None:
+    subject = PhotoSubject(6000, 4000, faces=((0.45, 0.3, 0.5, 0.4),))
+    zin = framing.frame_shot(subject, 'landscape_1080p', zoom_in=True)
+    zout = framing.frame_shot(subject, 'landscape_1080p', zoom_in=False)
+    assert zin.motion.from_ == zout.motion.to
+    assert zin.motion.to == zout.motion.from_
+    assert zin.motion.to != zin.motion.from_
+
+
+def test_a_photo_with_no_face_or_object_still_gets_a_crop_of_the_aspect() -> None:
+    framed = framing.frame_shot(PhotoSubject(6000, 4000), 'square_1080p', zoom_in=True)
+    assert framed.crop is not None
+    assert framing.fits_preset(framed.crop, 1.5, 'square_1080p')
+
+
+def _chapter(
+    rng: random.Random,
+    n: int,
+    preset: str,
+    sides: tuple[float, float] = (0.04, 0.22),
+    near: bool = False,
+) -> tuple[Timeline, dict[str, PhotoSubject]]:
+    camera = rng.choice(SIZES)  # one chapter, one camera: the photos share a shape
+    subjects = {
+        f'p{i}': _subject(
+            rng,
+            1 if near else rng.randint(1, 3),
+            camera if near else rng.choice(SIZES),
+            sides,
+            near,
+        )
+        for i in range(n)
+    }
+    seeds = [ShotSeed(f'p{i}', 'Day 1' if i == 0 else None) for i in range(n)]
+    return build_timeline(seeds, preset=preset, title='t'), subjects  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize('preset', PRESETS)
+def test_every_cut_between_two_face_shots_of_one_chapter_is_a_matched_cut(preset: str) -> None:
+    rng = random.Random(11)
+    judged = demoted = 0
+    for _ in range(40):
+        timeline, subjects = _chapter(rng, 12, preset, sides=(0.10, 0.12), near=True)
+        framed = frame_timeline(timeline, subjects)
+        items = framed.items
+        for prev, nxt in pairwise(items):
+            if nxt.chapter_title is not None:
+                continue
+            faces_a, faces_b = subjects[prev.image_id].faces, subjects[nxt.image_id].faces
+            if nxt.transition != 'cut':
+                assert nxt.transition == 'dissolve'
+                assert nxt.transition_s > 0
+                demoted += 1
+                continue
+            a = ev.subject_in_frame([list(f) for f in faces_a], list(prev.motion.to), preset)
+            b = ev.subject_in_frame([list(f) for f in faces_b], list(nxt.motion.from_), preset)
+            assert ev.pair_matches(a, b), (a, b)
+            judged += 1
+    assert judged > demoted  # faces of a size and place alike mostly align
+
+
+def test_no_grown_face_is_cut_by_any_frame_of_a_framed_timeline() -> None:
+    rng = random.Random(5)
+    for preset in PRESETS:
+        timeline, subjects = _chapter(rng, 20, preset)
+        framed = frame_timeline(timeline, subjects)
+        for item in framed.items:
+            boxes = [list(f) for f in subjects[item.image_id].faces]
+            motion = {'from': list(item.motion.from_), 'to': list(item.motion.to)}
+            _judged, cut = ev.shot_faces(boxes, motion, preset)
+            assert cut == 0, (preset, item, boxes)
+
+
+def test_a_join_that_cannot_align_becomes_a_dissolve_and_keeps_its_start() -> None:
+    big = PhotoSubject(6000, 4000, faces=((0.1, 0.1, 0.9, 0.95),))  # a face that fills the frame
+    small = PhotoSubject(6000, 4000, faces=((0.45, 0.4, 0.5, 0.48),))
+    seeds = [ShotSeed('a', 'c'), ShotSeed('b')]
+    timeline = build_timeline(seeds, preset='landscape_1080p', title=None, music=MusicSeed('t'))
+    framed = frame_timeline(timeline, {'a': big, 'b': small})
+    assert framed.items[1].transition == 'dissolve'
+    assert framed.items[1].start_s == timeline.items[1].start_s
+
+
+def test_a_photo_without_a_known_subject_is_left_whole_and_its_cut_stays() -> None:
+    timeline = build_timeline(
+        [ShotSeed('a', 'c'), ShotSeed('b')], preset='landscape_1080p', title=None
+    )
+    framed = frame_timeline(timeline, {})
+    assert [i.motion.from_ for i in framed.items] == [FULL_FRAME, FULL_FRAME]
+    assert framed.items[1].transition == timeline.items[1].transition
+
+
+def test_framing_twice_changes_nothing() -> None:
+    rng = random.Random(3)
+    timeline, subjects = _chapter(rng, 10, 'landscape_1080p')
+    once = frame_timeline(timeline, subjects)
+    assert frame_timeline(once, subjects) == once
+
+
+def test_the_framing_modules_read_no_picture() -> None:
+    root = Path(__file__).resolve().parents[2] / 'src' / 'domain'
+    for name in ('framing.py', 'memory_timeline.py'):
+        text = (root / name).read_text()
+        for needle in ('PIL', 'Image.open', 'imread', 'cv2', 'numpy'):
+            assert needle not in text, (name, needle)

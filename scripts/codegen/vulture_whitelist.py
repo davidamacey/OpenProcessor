@@ -220,3 +220,5 @@ _.build_timeline  # src/domain/memory_timeline.py: pure builder of a memory's sl
 _.as_document  # src/domain/memory_timeline.py: the timeline as wire keys: first caller lane L-C4a (chapter 5); entry removed by that lane
 _.from_document  # src/domain/memory_timeline.py: the timeline read back from a stored document: first caller lane L-C4a (chapter 5); entry removed by that lane
 _.music_credit  # src/domain/memory_timeline.py: the end card line of a track: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.frame_timeline  # src/domain/framing.py: crop, pan and zoom and matched cuts of a timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.fits_preset  # src/domain/framing.py: the blurred-fill test the renderer reads: first caller lane L-C4b (chapter 5); entry removed by that lane
