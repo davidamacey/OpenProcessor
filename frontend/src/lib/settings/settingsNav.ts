@@ -5,6 +5,7 @@
  * (`needs`) is absent from the nav, as its card used to be absent from the old page.
  */
 import { PRESET_KINDS, presetPath } from '$lib/presets/presetKinds';
+import { pageFor } from '$lib/projects/projectPanels';
 import type { ProjectSubPath } from '$lib/projectPaths';
 import type { ProjectKind } from '$lib/types';
 
@@ -22,8 +23,6 @@ export interface SettingsSection {
   /** Extra words the sidebar search matches. */
   keywords: string;
   needs?: SettingsNeed;
-  /** The page reads photos through routes the server refuses a library. */
-  workspaceOnly?: true;
   /** Other paths whose pages belong to this section (their objects are listed here). */
   owns?: readonly ProjectSubPath[];
 }
@@ -119,7 +118,6 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: 'labelling',
     scope: 'Project',
     keywords: 'coverage compute scorers',
-    workspaceOnly: true,
   },
   preset('serving_profile'),
   {
@@ -132,9 +130,9 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
 ];
 
-/** The sections a project of `kind` has: a library has none that is `workspaceOnly`. */
+/** The sections a project of `kind` has (a library has none whose page `pageFor` refuses it). */
 export function sectionsFor(kind: ProjectKind): SettingsSection[] {
-  return SETTINGS_SECTIONS.filter((s) => !s.workspaceOnly || kind === 'workspace');
+  return SETTINGS_SECTIONS.filter((s) => pageFor(kind, s.path));
 }
 
 /** The section a pathname belongs to (a sub-page such as `models/vlm/x` belongs to `models`). */

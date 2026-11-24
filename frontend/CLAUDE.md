@@ -119,6 +119,9 @@ prefix>)` and runs every registered reset hook on a project change before loadin
 project_is_library` on the workspace routes that read photos. The nav reads the table, and
   the project layout's load sends a library that opens another section (`sectionRedirect`) to its
   home; `/p/<slug>` lands on `defaultSectionFor(kind)`. A new section picks its kinds in that table.
+  What a library lacks inside Ingest and Settings (the Test panels, the import tab, the
+  clustering panels, the scores page) is the one table in `$lib/projects/projectPanels`
+  (`panelFor`, `pageFor`, `pageRedirect`); no component asks the kind itself.
 - Combine projects and model sharing show served refusals and `class_mapping` verbatim.
   Class identity is the name, never an index.
 

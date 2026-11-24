@@ -40,7 +40,9 @@
   } from '$lib/types_openVocab';
   import type { ProfileFieldValue } from '$lib/types_profiles';
   import { classesStore } from '$stores/classes.svelte';
+  import { panelFor } from '$lib/projects/projectPanels';
   import { keyboardStore } from '$stores/keyboard.svelte';
+  import { projectsStore } from '$stores/projects.svelte';
 
   $effect(() => {
     keyboardStore.setScope('settings');
@@ -258,14 +260,16 @@
         </aside>
       </div>
 
-      {#key setName}
-        <OpenVocabTestPanel
-          targets={shown.targets ?? []}
-          imageMaxSide={shown.image_max_side}
-          dedupIou={shown.dedup_iou}
-          vocabulary={ed.schema.vocabulary}
-        />
-      {/key}
+      {#if panelFor(projectsStore.kind, 'open-vocab-test')}
+        {#key setName}
+          <OpenVocabTestPanel
+            targets={shown.targets ?? []}
+            imageMaxSide={shown.image_max_side}
+            dedupIou={shown.dedup_iou}
+            vocabulary={ed.schema.vocabulary}
+          />
+        {/key}
+      {/if}
     {/if}
   </ConfigGate>
 </div>

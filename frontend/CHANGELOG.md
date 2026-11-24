@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A library's header shows only the sections whose pages use routes a library may call: Library, Ingest, Models and Settings. Dashboard, Classes, Workspace, Data quality, Export, Train and Bake-off are gone from its nav and drawer, and a link to one (a bookmark, or the project switcher carrying the section over from a workspace) opens the library home instead of a page of `409 project_is_library`; `/p/<slug>` opens a library on its photos. One table decides it (`SECTION_TABLE` in `$lib/projectPaths`, a `kinds` entry per section), and the settings sidebar leaves out Curation scores for a library.
 
+- A library's Ingest and Settings leave out the pieces whose routes the server refuses it: no Import dataset tab (the probe of `/datasets/formats` is not made either), no clustering hand-off or cluster run in the Pipeline rail, no Test panel on a prompt pack, region profile or open vocabulary, and no Curation scores in the settings sidebar. A library that opens `/settings/scores`, `/ingest/imports/<id>` or `?tab=import` lands on the settings home or the Ingest tabs. One table decides it (`$lib/projects/projectPanels`).
+
 ### Fixed
 
 - The combine wizard no longer offers a library as a source (the server refuses it with `source_is_library`; a library's photos leave by send to project).
