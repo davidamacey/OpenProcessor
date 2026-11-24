@@ -502,6 +502,35 @@ tests. Ingest the folder like any other (`POST /ingest/upload` or a bulk ingest)
 (`GET /map/cells`, which also serves `n_located_matching` and `n_unlocated_matching` for the
 current filter) shows the real positions.
 
+## Things in a photo library
+
+A library can show what its photos are of: a beach, snow, pets, a city, a hike, a receipt. The
+screens call them things. A thing is a few plain phrases ("a beach", "sand and sea") that the
+library's image model compares with each photo's vector; a photo matches when its best phrase scores
+at least the thing's measured threshold for that model, scores above its contrast phrases, and passes
+its guards (detector class names, no camera make, enough text, no faces). Nothing is stored for
+whether things are on: `GET {L}/meanings/status` answers it from the document and the library's image
+model, with a sentence that says why when it is off.
+
+The things are one document, `default`, of the config kind `meaning_set`
+(`GET`, `PUT` and `DELETE /curation/projects/{project}/meaning_sets/{name}`, the body's schema at
+`.../meaning_sets/schema`). Each entry has a name that never changes, a kind (`theme`, `event_kind`,
+`utility`, `setting`), labels per language (English is required), 2 to 5 phrases, up to 3 contrast
+phrases and thresholds per image model (`<model_key>@<version>`); a document holds at most 300
+things. A thing with no threshold of its own for the model uses the encoder's general limit and is
+served with `threshold: phrase_floor` (the screen can say it is not measured); with neither it is
+not scored. The labels and headings are served in the library's `language`, else English.
+
+`GET {L}/meanings` lists the things that hold photos (themes and settings unless `kind` says
+otherwise) with their counts, `GET {L}/meanings/{meaning_id}` is one of them,
+`GET {L}/meanings/{meaning_id}/photos` lists its photos through the library's filter and views (a
+hidden photo never comes back through a thing), `GET {L}/photos/{photo_id}/meanings` lists what one
+photo was recognised as, and `DELETE {L}/meanings/{meaning_id}/photos/{photo_id}` takes a wrong
+match away as one operation that undo brings back; the removal stays after every re-run. A typed search
+that equals a thing's name, label or phrase also lists that thing's best photos (up to 200). While
+things are on, a photo that is a utility photo (a screenshot, a document, a receipt), or that the
+build has not looked at yet, is kept out of created outputs (memories, featured photos, slideshows).
+
 ## Export and training
 
 Freeze a holdout, export, run preflight, train, promote, compare in the bake-off.
