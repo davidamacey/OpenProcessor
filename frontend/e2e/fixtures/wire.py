@@ -209,7 +209,6 @@ _EXPLICIT: dict[str, Any] = {
         'state': 'assigned',
         'score': 0.81,
         'margin': 0.12,
-        'assigned_by': 'run',
     },
     'class_excluded': False,
     'excluded_reason': None,

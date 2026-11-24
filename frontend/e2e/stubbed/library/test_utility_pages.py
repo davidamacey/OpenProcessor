@@ -91,7 +91,9 @@ def test_trash_shows_days_left_and_restores_the_selection_with_undo(stub, page, 
     c = serve_collections(stub)
     _open(page, app_url, 'trash', 'trash-grid')
     expect(page.get_by_role('heading', level=1)).to_have_text('Trash')
-    expect(page.get_by_text('Photos are erased 30 days after they were trashed.')).to_be_visible()
+    expect(
+        page.get_by_text('Everything in the trash is erased 30 days after it was trashed.')
+    ).to_be_visible()
     photos = page.get_by_test_id('trash-photo')
     expect(photos).to_have_count(8)
     expect(photos.first.get_by_test_id('days-left')).to_have_text('30 days left')
@@ -111,7 +113,9 @@ def test_empty_trash_shows_the_served_counts_and_sentence_and_asks_once(stub, pa
     _open(page, app_url, 'trash', 'trash-grid')
     page.get_by_test_id('empty-trash').click()
     dialog = page.get_by_role('dialog', name='Empty the trash?')
-    expect(dialog).to_contain_text('erases 8 photos for good')
+    expect(dialog).to_contain_text('erases 8 photos, 3 videos and 2 GPS tracks for good')
+    expect(dialog).to_contain_text('with 16 detected objects and 8 faces found in the photos')
+    expect(dialog).to_contain_text('and 20 recorded positions of the tracks')
     expect(dialog.get_by_test_id('kept-for-models')).to_have_text(c.kept['sentence'])
     page.keyboard.press('Escape')
     assert not any(w[0] == 'EMPTY' for w in c.writes)
@@ -120,7 +124,7 @@ def test_empty_trash_shows_the_served_counts_and_sentence_and_asks_once(stub, pa
     expect(page.get_by_test_id('empty-state')).to_contain_text(
         'The trash is empty', timeout=ACTION_TIMEOUT_MS
     )
-    assert c.writes[-1] == ('EMPTY', 'trash', {'dry_run': False, 'confirm_count': 8})
+    assert c.writes[-1] == ('EMPTY', 'trash', {'dry_run': False, 'confirm_count': 13})
 
 
 def test_empty_trash_leaves_out_the_sentence_when_no_model_keeps_copies(stub, page, app_url):

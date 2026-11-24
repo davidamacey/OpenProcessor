@@ -481,6 +481,7 @@ def serve_collections(
             'n_photos': len(c.trash),
             'n_videos': len(c.trash_videos),
             'n_tracks': len(c.trash_tracks),
+            'n_track_points': len(c.trash_tracks) * 10,
             'n_items': len(c.trash) * 2,
             'n_faces': len(c.trash),
             'kept_for_models': c.kept,

@@ -3,7 +3,7 @@ every action runs the server's dry run first (`dry_run: true`, the dialog
 states its `selected`), the real call repeats the same selection with
 `dry_run: false` only after Apply, and the served `updated_ids` go to the
 undo stack so Z reverts the write (a label by operation id through `/label_ops/{op_id}/undo`, an
-ignore via `batch_unexclude`).
+ignore the same way: undo goes through the operation, never back through `batch_unexclude`).
 """
 
 from __future__ import annotations
@@ -43,16 +43,14 @@ def test_ignore_all_matching_dry_runs_first_then_applies_and_z_restores(stub, pa
         bodies.append(body)
         if body.get('dry_run'):
             return (200, {'dry_run': True, 'selected': 2})
-        return (200, {'excluded': 2, 'updated_ids': ['crop-0', 'crop-1'], 'errors': 0})
+        return (
+            200,
+            {'excluded': 2, 'updated_ids': ['crop-0', 'crop-1'], 'errors': 0, 'op_id': 'op-ign-1'},
+        )
 
-    unexclude_bodies: list[dict] = []
-
-    def unexclude_handler(request, _match):
-        unexclude_bodies.append(request.post_data_json or {})
-        return (200, {'unexcluded': 2, 'updated_ids': ['crop-0', 'crop-1'], 'errors': 0})
-
+    undo_bodies: list[dict] = []
     stub.on('POST', r'/crops/batch_exclude$', exclude_handler)
-    stub.on('POST', r'/crops/batch_unexclude$', unexclude_handler)
+    stub_label_op_undo(stub, 'op-ign-1', restored=2, calls=undo_bodies)
     _setup(stub, page, app_url)
 
     with expect_handled(
@@ -97,15 +95,16 @@ def test_ignore_all_matching_dry_runs_first_then_applies_and_z_restores(stub, pa
         'dry_run': False,
     }
 
-    # The served ids reached the undo stack: Z un-ignores exactly them.
+    # The served op_id reached the undo stack: Z undoes that operation, so each object gets back
+    # the reason it had.
     page.get_by_role('button', name='Apply').wait_for(state='detached', timeout=ACTION_TIMEOUT_MS)
     with expect_handled(
         page,
-        lambda r: r.method == 'POST' and r.url.endswith('/crops/batch_unexclude'),
+        lambda r: r.method == 'POST' and r.url.endswith('/label_ops/op-ign-1/undo'),
         timeout=ACTION_TIMEOUT_MS,
-    ) as undo:
+    ):
         page.keyboard.press('z')
-    assert undo.value.post_data_json == {'crop_ids': ['crop-0', 'crop-1']}
+    assert undo_bodies == [{'dry_run': False}]
 
 
 def test_label_all_matching_needs_a_class_and_z_undoes_by_op_id(stub, page, app_url):

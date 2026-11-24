@@ -198,7 +198,6 @@ def item_cluster(uid: str, **over: Any) -> dict[str, Any]:
         'state': 'assigned',
         'score': 0.9,
         'margin': 0.1,
-        'assigned_by': 'run',
     }
     base.update(over)
     return fill('ClusterRef', uid=uid, **base)
