@@ -179,6 +179,11 @@ fn container(key: &[u8; 4], inner: &[u8]) -> Vec<u8> {
 
 /// One `gpmd` sample of `fixes` fixes, one second apart, whose GPSU says year `2000 + year`.
 fn gpmd_sample(year: usize, fixes: usize) -> Vec<u8> {
+    gpmd_sample_with_fix(year, fixes, None)
+}
+
+/// A `gpmd` sample that also says `GPSF`, the GPS fix: 0 no lock, 2 or 3 a 2D or 3D lock.
+fn gpmd_sample_with_fix(year: usize, fixes: usize, gpsf: Option<u32>) -> Vec<u8> {
     let mut gps5 = Vec::new();
     for t in 0..i32::try_from(fixes).expect("fits") {
         for value in [
@@ -203,6 +208,9 @@ fn gpmd_sample(year: usize, fixes: usize) -> Vec<u8> {
         1,
         format!("{year:02}1010120000.000").as_bytes(),
     ));
+    if let Some(gpsf) = gpsf {
+        stream.extend(klv(b"GPSF", b'L', 4, 1, &gpsf.to_be_bytes()));
+    }
     stream.extend(klv(
         b"GPS5",
         b'l',
@@ -303,6 +311,59 @@ fn gpmd_mp4(samples: &[Vec<u8>], ticks: u32) -> Vec<u8> {
         &[mvhd, mp4_box(b"trak", &[tkhd, mdia].concat())].concat(),
     );
     [ftyp, mdat, moov].concat()
+}
+
+/// Seconds since the epoch of `GPSU` 10-10-10 12:00:00 UTC in the year 2000 + `year` (10 to 14).
+const GPSU_EPOCH: [(usize, f64); 5] = [
+    (10, 1_286_712_000.0),
+    (11, 1_318_248_000.0),
+    (12, 1_349_870_400.0),
+    (13, 1_381_406_400.0),
+    (14, 1_412_942_400.0),
+];
+
+#[tokio::test]
+async fn a_sample_with_no_gps_lock_gives_no_fix_and_a_clip_without_a_lock_has_no_track() {
+    // GPSF 0 = no lock (https://github.com/gopro/gpmf-parser). Year 12 has no GPSF of its own and
+    // follows year 11's 0 (sticky); year 10 comes before any GPSF and stays.
+    let modes = [None, Some(3), Some(0), None, Some(2)];
+    let years = [10, 11, 12, 13, 14];
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, samples: Vec<Vec<u8>>| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, gpmd_mp4(&samples, 1_000)).unwrap();
+        path
+    };
+    let mixed = write(
+        "mixed.mp4",
+        years
+            .iter()
+            .zip(modes)
+            .map(|(y, m)| gpmd_sample_with_fix(*y, 1, m))
+            .collect(),
+    );
+    let no_lock = write(
+        "no_lock.mp4",
+        years
+            .iter()
+            .map(|y| gpmd_sample_with_fix(*y, 1, Some(0)))
+            .collect(),
+    );
+    let settings = TracksSettings::from_env(&Env::from_process()).expect("settings");
+    let pool = ExifToolPool::start(settings.pool)
+        .await
+        .expect("a real exiftool starts");
+    let kept = read_tracks(&pool, &mixed, BOUND).await.expect("mixed");
+    let none = read_tracks(&pool, &no_lock, BOUND).await.expect("no lock");
+    pool.close().await;
+
+    let kept_at: Vec<f64> = kept.segments.concat().iter().map(|p| p.t_utc).collect();
+    let expected: Vec<f64> = [10, 11, 14]
+        .iter()
+        .map(|y| GPSU_EPOCH.iter().find(|(k, _)| k == y).unwrap().1)
+        .collect();
+    assert_eq!(kept_at, expected);
+    assert!(!none.has_track && none.segments.is_empty());
 }
 
 /// 64 samples of 3,000 fixes one second apart is 192,000 points after thinning: 54 segments, more
