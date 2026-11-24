@@ -59743,7 +59743,7 @@
             }
           },
           {
-            "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+            "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "region_text",
             "required": false,
@@ -59757,7 +59757,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+              "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Region Text"
             }
           },
@@ -59779,7 +59779,7 @@
             }
           },
           {
-            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "same_text_as",
             "required": false,
@@ -59792,7 +59792,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Same Text As"
             }
           },
@@ -61167,7 +61167,7 @@
             }
           },
           {
-            "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+            "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "region_text",
             "required": false,
@@ -61181,7 +61181,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Plate text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says.",
+              "description": "Text on a box: the item has a box whose folded text matches this (letters and digits only, confusables folded), as `region_text_match` says. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Region Text"
             }
           },
@@ -61203,7 +61203,7 @@
             }
           },
           {
-            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+            "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
             "in": "query",
             "name": "same_text_as",
             "required": false,
@@ -61216,7 +61216,7 @@
                   "type": "null"
                 }
               ],
-              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`.",
+              "description": "`<item_id>:<box_id>`: items with a box whose folded text equals that box's. Exclusive with `region_text`. Refused (400 `identity_text_off`) while the mode of text on an object is off.",
               "title": "Same Text As"
             }
           },

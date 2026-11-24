@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from src.config.identity_text import effective_mode
 from src.db.repos.identity_text_policies import read_policy
+from src.db.session import project_tx
 
 
 if TYPE_CHECKING:
@@ -66,6 +67,17 @@ def require_text_admitted(mode: IdentityTextMode, *, marked: bool) -> None:
         raise IdentityTextOffError
 
 
+async def require_search_allowed(session: AsyncSession, project_id: uuid.UUID) -> None:
+    """Refuse a search of text on an object while the mode is ``off`` for the active profile.
+
+    Raises:
+        IdentityTextOffError: the mode is ``off`` for identity text.
+    """
+    async with project_tx(session, project_id):
+        mode = await project_mode(session, project_id)
+    require_text_admitted(mode, marked=active_profile_marks_identity_text())
+
+
 def active_profile_marks_identity_text() -> bool:
     """:func:`marks_identity_text` of the bound project's active region profile."""
     from src.services.detection.profile_registry import get_active_region_profile
@@ -79,6 +91,7 @@ __all__ = [
     'admitted_readings',
     'marks_identity_text',
     'project_mode',
+    'require_search_allowed',
     'require_text_admitted',
     'text_admitted',
 ]
