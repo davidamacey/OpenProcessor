@@ -4,7 +4,7 @@
 //! (`photo.rs`) schedules them and the device runs their kernels.
 //!
 //! Built: `detect`, `embed_frame` and `embed_crops` with `crops: inline` (N0), `faces` and
-//! `face_embed` (N1b), `ocr` and the renditions (`derivatives`, N1c); every other branch the protocol knows answers `unsupported_branch`.
+//! `face_embed` (N1b), `ocr` and the renditions (`derivatives`, N1c), `signals` (the quality sums); every other branch the protocol knows answers `unsupported_branch`.
 
 pub mod area;
 pub mod crops;
@@ -20,7 +20,7 @@ pub mod signals;
 use gpu_frame::OutputTensor;
 
 /// The branches this engine builds, each a `branch_status` entry.
-pub const BUILT: [&str; 8] = [
+pub const BUILT: [&str; 9] = [
     "detect",
     "embed_frame",
     "embed_crops",
@@ -29,6 +29,7 @@ pub const BUILT: [&str; 8] = [
     "ocr",
     "region",
     "derivatives",
+    "signals",
 ];
 
 /// One model call's input tensor as the model server is told it: a uint8 CHW batch.

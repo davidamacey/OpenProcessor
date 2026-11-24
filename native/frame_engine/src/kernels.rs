@@ -27,6 +27,7 @@ use gpu_frame::{
     PinnedBuf, Stream,
 };
 
+use crate::branches::signals;
 use crate::fault::GpuFault;
 use crate::geometry::{self, GeometryError};
 
@@ -36,6 +37,8 @@ pub const PREP_SOURCE: &str = include_str!("../kernels/prep.cu");
 pub const ORIENT_SOURCE: &str = include_str!("../kernels/orient.cu");
 /// CUDA source of the colour gather (`colour.py`'s `icc_gather`), compiled at start.
 pub const COLOUR_SOURCE: &str = include_str!("../kernels/colour.cu");
+/// CUDA source of the exposure counts of the `signals` branch (this engine's own), compiled at start.
+pub const SIGNALS_SOURCE: &str = include_str!("../kernels/signals.cu");
 /// `icc_gather`: threads per block and the most blocks (`ColourStep.apply`).
 const COLOUR_THREADS: u32 = 256;
 const COLOUR_BLOCKS: u64 = 4096;
@@ -598,6 +601,7 @@ pub struct PrepKernels {
     lap_sums: Kernel,
     orient: Kernel,
     icc_gather: Kernel,
+    exposure_counts: Kernel,
 }
 
 impl PrepKernels {
@@ -610,12 +614,14 @@ impl PrepKernels {
         let prep = kernels.load("prep.cu", PREP_SOURCE)?;
         let orient = kernels.load("orient.cu", ORIENT_SOURCE)?;
         let colour = kernels.load("colour.cu", COLOUR_SOURCE)?;
+        let signals = kernels.load("signals.cu", SIGNALS_SOURCE)?;
         Ok(Self {
             resample_h: prep.function("resample_h")?,
             resample_v: prep.function("resample_v")?,
             lap_sums: prep.function("lap_sums")?,
             orient: orient.function("orient")?,
             icc_gather: colour.function("icc_gather")?,
+            exposure_counts: signals.function("exposure_counts")?,
         })
     }
 
@@ -700,6 +706,47 @@ impl PrepKernels {
         let pinned = staging.at_least(out.len())?;
         let bytes = stream.copy_to_pinned(&out, 0, pinned, out.len())?.wait()?;
         Ok(lap_values(bytes))
+    }
+
+    /// The `quality_sums` of an interleaved RGB picture: the Laplacian sums of the whole picture
+    /// (`lap_sums`, row 0 of its rectangles) and the dark and bright counts of `exposure_counts`,
+    /// read back after one wait for the stream (`signals::row`).
+    ///
+    /// # Errors
+    ///
+    /// The picture has no pixel or does not fit 32 bits, or an allocation, copy or launch fails.
+    pub fn quality_sums(
+        &self,
+        pool: &FramePool,
+        stream: &Arc<Stream>,
+        staging: &mut Staging,
+        picture: &dyn FrameRef,
+    ) -> Result<[i64; signals::SUM_COUNT], GpuFault> {
+        let pixels = u64::from(picture.width()) * u64::from(picture.height());
+        let counts = pool.alloc(16, stream)?;
+        stream.memset(&counts, 0, counts.len(), 0)?;
+        let args = [
+            KernelArg::U64(picture.checked_addr(0, usize::try_from(pixels * 3).unwrap_or(0))?),
+            KernelArg::I64(i64::try_from(pixels).map_err(|e| GpuFault::Failed(e.to_string()))?),
+            KernelArg::I32(signals::EXPOSURE_LOW),
+            KernelArg::I32(signals::EXPOSURE_HIGH),
+            KernelArg::U64(counts.device_addr()),
+        ];
+        // the same grid-stride launch as the colour gather: blocks of 256, at most 4096
+        let launch = colour_launch(usize::try_from(pixels).unwrap_or(0))?;
+        self.exposure_counts.launch(&launch, stream, &args)?;
+        let whole = [[
+            0,
+            0,
+            i64::from(picture.width()),
+            i64::from(picture.height()),
+        ]];
+        let laplacian = self.lap_sums(pool, stream, staging, picture, &whole)?;
+        let counts = lap_values(&stream.read_to_host(&counts)?);
+        match (laplacian.first(), counts.first()) {
+            (Some(lap), Some(count)) => Ok(signals::row(pixels, *lap, *count)),
+            _ => Err(GpuFault::Failed("the quality sums came back empty".into())),
+        }
     }
 
     /// The frame `src` (`w x h`) re-oriented by `orientation` into a new buffer, queued on

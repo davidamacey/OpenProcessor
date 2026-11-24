@@ -151,6 +151,7 @@ impl<D: Device> Work<'_, D> {
             warps,
             blur: Vec::new(),
             blur_stage: OCR_CROPS,
+            signals: None,
             request: Arc::clone(&self.request),
         };
         let launched = self.launch_waited(OCR_CROPS, job).await?;

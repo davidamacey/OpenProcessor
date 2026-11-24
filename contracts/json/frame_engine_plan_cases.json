@@ -139,6 +139,38 @@
     },
     {
       "derived_work": false,
+      "has_boxes": false,
+      "id": "signals_alone",
+      "parsed": {
+        "branches": [
+          "signals"
+        ],
+        "crops": "none",
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"signals\"], \"crops\": \"none\"}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "signals_beside_detect",
+      "parsed": {
+        "branches": [
+          "detect",
+          "signals"
+        ],
+        "crops": "none",
+        "detector": {
+          "input_size": 640,
+          "letterbox_fill": 114,
+          "model": "det"
+        },
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [\"detect\", \"signals\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\"}"
+    },
+    {
+      "derived_work": false,
       "has_boxes": true,
       "id": "stored_boxes_embedded",
       "parsed": {

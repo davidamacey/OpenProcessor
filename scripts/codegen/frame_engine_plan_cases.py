@@ -101,6 +101,16 @@ def _valid() -> list[tuple[str, str, bool]]:
             False,
         ),
         ('crops_inline_without_embedding', _plan(branches=['detect'], crops='inline'), False),
+        (
+            'signals_alone',
+            _plan(branches=['signals'], detector=None, embed=None, crops='none'),
+            False,
+        ),
+        (
+            'signals_beside_detect',
+            _plan(branches=['detect', 'signals'], embed=None, crops='none'),
+            False,
+        ),
         ('stored_boxes_embedded', _plan(**boxes_only), True),
         ('stored_boxes_crops_inline', _plan(branches=['embed_frame'], detector=None), True),
         (

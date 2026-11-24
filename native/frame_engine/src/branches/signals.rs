@@ -4,12 +4,33 @@
 //! `(9798 r + 19235 g + 3735 b + 16384) >> 15` (BT.601, the grey of `kernels/prep.cu`'s `lap_sums`),
 //! the 4-neighbour Laplacian with the border mirrored without repeating the edge pixel, and the
 //! exposure counts of grey values at or below [`EXPOSURE_LOW`] and at or above [`EXPOSURE_HIGH`].
-//! [`host_sums`] is the CPU reference the device's sums are checked against
-//! (`tests/golden_signals.rs` holds it to numpy's integers).
+//!
+//! R5 takes them at a long edge of [`LONG_EDGE`] px: a frame that fits is used as it is, a larger
+//! one is resampled with the renditions' Lanczos path into an interleaved picture
+//! (`derivatives::render_one`), which `lap_sums` and `exposure_counts` read unchanged. The device
+//! answers one INT64 `[1, 5]` tensor, [`OUTPUT`]; [`host_sums`] is the CPU reference its numbers are
+//! checked against (`tests/golden_signals.rs` holds it to numpy's integers).
+//!
+//! Reduction, done by the reader of the tensor (`[n, sum, squares, dark, bright]`): sharpness is
+//! `(n * squares - sum^2) / n^2` (R5's `laplacian_variance`, 0.0 for a picture under 2 pixels on a
+//! side); low is `dark / n`, high is `bright / n`, and a photo is badly exposed when
+//! `max(low, high) > 0.25` (R5's `EXPOSURE_SHARE`).
 
+use gpu_frame::{DeviceBuf, DeviceRange};
+
+use crate::branches::derivatives::{self, RenderTools};
+use crate::fault::GpuFault;
+use crate::kernels::{FrameRef, Resample, Staging};
+use crate::pipeline::Tensor;
+use crate::wire::plan::RenditionSpec;
+
+/// The output holding the five sums (`wire.SUM_COUNT`).
+pub const OUTPUT: &str = "quality_sums";
+/// The longest side of the picture the sums are taken from (`LONG_EDGE` of R5).
+pub const LONG_EDGE: u32 = 2048;
 /// Integers in the `quality_sums` output: pixels, Laplacian sum, Laplacian sum of squares, dark
 /// count, bright count.
-pub const QUALITY_SUMS: usize = 5;
+pub const SUM_COUNT: usize = 5;
 /// A grey value at or below this is dark (`EXPOSURE_LOW` of R5).
 pub const EXPOSURE_LOW: i32 = 5;
 /// A grey value at or above this is bright (`EXPOSURE_HIGH` of R5).
@@ -41,7 +62,7 @@ fn mirror(i: i64, n: i64) -> usize {
 /// # Errors
 ///
 /// The picture is empty, or `rgb` is not `w * h * 3` bytes.
-pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; QUALITY_SUMS], String> {
+pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; SUM_COUNT], String> {
     let pixels = w.checked_mul(h).filter(|p| *p > 0);
     let wanted = pixels.and_then(|p| p.checked_mul(3));
     let Some((pixels, wanted)) = pixels.zip(wanted) else {
@@ -73,3 +94,113 @@ pub fn host_sums(rgb: &[u8], w: usize, h: usize) -> Result<[i64; QUALITY_SUMS], 
     }
     Ok([pixels as i64, sum, squares, dark, bright])
 }
+
+/// The picture the sums are taken from: its size and the resample that makes it, none when the
+/// frame itself fits [`LONG_EDGE`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    /// Width and height of the picture.
+    pub size: (u32, u32),
+    /// The Lanczos resample of the whole frame, or `None` when the frame is the picture.
+    pub resample: Option<Resample>,
+}
+
+/// The picture for a `w x h` frame: `Image.thumbnail`'s size for [`LONG_EDGE`] ([`derivatives::plan`]).
+///
+/// # Errors
+///
+/// A size past the kernels' range.
+pub fn plan(w: u32, h: u32) -> Result<Picture, String> {
+    let spec = RenditionSpec {
+        name: OUTPUT.to_owned(),
+        side: LONG_EDGE,
+        quality: 0,
+        format: "jpeg".to_owned(),
+    };
+    let planned = derivatives::plan(w, h, &[spec])?
+        .pop()
+        .ok_or_else(|| format!("no picture planned for {w} x {h}"))?;
+    Ok(Picture {
+        size: planned.size,
+        resample: planned.resample,
+    })
+}
+
+/// The five sums from the Laplacian pair and the exposure pair of `pixels` pixels.
+pub fn row(pixels: u64, lap: [i64; 2], exposure: [i64; 2]) -> [i64; SUM_COUNT] {
+    [
+        i64::try_from(pixels).unwrap_or(i64::MAX),
+        lap[0],
+        lap[1],
+        exposure[0],
+        exposure[1],
+    ]
+}
+
+/// The output tensor of one photo: INT64 `[1, 5]`.
+pub fn output(sums: [i64; SUM_COUNT]) -> (&'static str, Tensor) {
+    (
+        OUTPUT,
+        Tensor::Int64 {
+            shape: vec![1, SUM_COUNT as i64],
+            data: sums.to_vec(),
+        },
+    )
+}
+
+/// An interleaved RGB picture on the card, as the sums' kernels read it.
+struct Interleaved {
+    buf: DeviceBuf,
+    size: (u32, u32),
+}
+
+impl DeviceRange for Interleaved {
+    fn device_addr(&self) -> u64 {
+        self.buf.device_addr()
+    }
+
+    fn byte_len(&self) -> usize {
+        self.buf.byte_len()
+    }
+}
+
+impl FrameRef for Interleaved {
+    fn width(&self) -> u32 {
+        self.size.0
+    }
+
+    fn height(&self) -> u32 {
+        self.size.1
+    }
+}
+
+/// The five sums of `picture` made from `frame`, waited for.
+///
+/// # Errors
+///
+/// An allocation, launch or copy fails.
+pub fn device_sums(
+    tools: &mut RenderTools<'_>,
+    staging: &mut Staging,
+    frame: &dyn FrameRef,
+    picture: &Picture,
+) -> Result<[i64; SUM_COUNT], GpuFault> {
+    let stream = std::sync::Arc::clone(tools.encoder.stream());
+    let Some(resample) = &picture.resample else {
+        return tools
+            .kernels
+            .quality_sums(tools.frames, &stream, staging, frame);
+    };
+    let pixels = picture.size.0 as usize * picture.size.1 as usize;
+    let rgb = Interleaved {
+        buf: derivatives::render_one(tools, frame, resample, pixels)?,
+        size: picture.size,
+    };
+    tools
+        .kernels
+        .quality_sums(tools.frames, &stream, staging, &rgb)
+}
+
+#[cfg(test)]
+#[path = "signals_tests.rs"]
+mod tests;

@@ -72,11 +72,13 @@ pub enum Branch {
     Ocr,
     /// The detector run inside each of the request's `boxes`.
     Region,
+    /// Sharpness and exposure sums of the photo.
+    Signals,
 }
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Branch; 7] = [
+    pub const ALL: [Branch; 8] = [
         Branch::Detect,
         Branch::EmbedFrame,
         Branch::EmbedCrops,
@@ -84,6 +86,7 @@ impl Branch {
         Branch::FaceEmbed,
         Branch::Ocr,
         Branch::Region,
+        Branch::Signals,
     ];
 
     /// The name the plan, the contract and `branch_status` use.
@@ -97,6 +100,7 @@ impl Branch {
             Branch::FaceEmbed => "face_embed",
             Branch::Ocr => "ocr",
             Branch::Region => "region",
+            Branch::Signals => "signals",
         }
     }
 }

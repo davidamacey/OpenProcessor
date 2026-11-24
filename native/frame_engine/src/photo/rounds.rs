@@ -323,6 +323,7 @@ impl<D: Device> Work<'_, D> {
                 warps: Vec::new(),
                 blur: pending_blur.take().unwrap_or_default(),
                 blur_stage: BLUR,
+                signals: None,
                 request: Arc::clone(&self.request),
             };
             self.clock

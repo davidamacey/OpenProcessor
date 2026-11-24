@@ -22,6 +22,7 @@ use crate::branches::crops::CropJpeg;
 use crate::branches::derivatives::{Rendered, RenditionJob};
 use crate::branches::faces::warp::FaceWarps;
 use crate::branches::ocr::LineWarp;
+use crate::branches::signals::{Picture, SUM_COUNT};
 use crate::fault::GpuFault;
 use crate::kernels::Resample;
 use crate::photo::source::Origin;
@@ -97,6 +98,8 @@ pub struct LaunchJob<F, I> {
     pub blur: Vec<[i64; 4]>,
     /// Stage the blur sums' seconds are counted under (`blur`, `face_blur`).
     pub blur_stage: &'static str,
+    /// The picture whose `quality_sums` the job also answers (the `signals` branch), or `None`.
+    pub signals: Option<Picture>,
     /// The request the job belongs to, for its stage and cancel state.
     pub request: Arc<RequestState>,
 }
@@ -109,6 +112,8 @@ pub struct Launched<I> {
     pub warped: Vec<I>,
     /// `(sum, sum of squares)` of the Laplacian for each blur rectangle, in the order sent.
     pub blur: Vec<[i64; 2]>,
+    /// The five sums of the job's `signals` picture, when it had one.
+    pub signals: Option<[i64; SUM_COUNT]>,
     /// Seconds per stage measured inside the job.
     pub stages: Stages,
 }

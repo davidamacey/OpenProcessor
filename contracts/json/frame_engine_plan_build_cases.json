@@ -4492,6 +4492,20 @@
     },
     {
       "derived_work": false,
+      "has_boxes": false,
+      "id": "signals_alone",
+      "input": "{\"version\": 1, \"branches\": [\"signals\"], \"crops\": \"none\"}",
+      "text": "{\"branches\": [\"signals\"], \"crops\": \"none\", \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "signals_beside_detect",
+      "input": "{\"version\": 1, \"branches\": [\"detect\", \"signals\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\"}",
+      "text": "{\"branches\": [\"detect\", \"signals\"], \"crops\": \"none\", \"detector\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"det\"}, \"version\": 1}"
+    },
+    {
+      "derived_work": false,
       "has_boxes": true,
       "id": "stored_boxes_embedded",
       "input": "{\"version\": 1, \"branches\": [\"embed_frame\", \"embed_crops\"], \"crops\": \"none\", \"embed\": {\"model\": \"pe\", \"size\": 336}, \"crop_embed\": {\"model\": \"pe_crop\", \"size\": 224, \"batch\": 32}}",

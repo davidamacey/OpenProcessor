@@ -114,6 +114,13 @@ DERIVED_NAMES = 'derived_names'
 #: One element: the photo's ThumbHash placeholder (at most 100 bytes), made from the frame the
 #: engine holds and answered only with ``derived``; left out when the photo cannot give one.
 THUMBHASH = 'thumbhash'
+#: INT64 ``[1, 5]`` of the branch ``signals``: pixels, Laplacian sum, Laplacian sum of squares, dark
+#: count (grey <= 5) and bright count (grey >= 250) of the photo's picture at a long edge of at
+#: most 2048 px (run R5's definitions, the grey of ``lap_sums``). The reader reduces it: sharpness =
+#: ``(n * squares - sum^2) / n^2`` (0.0 under 2 pixels on a side, as R5's ``laplacian_variance``);
+#: low = dark / n; high = bright / n; exposure = ``max(low, high)``, so ``exposure > 0.25`` is R5's
+#: "exposure bad".
+QUALITY_SUMS = 'quality_sums'
 
 INPUT_DATATYPES: Mapping[str, str] = {
     IMAGE: 'BYTES',
@@ -161,6 +168,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     DERIVATIVE_JPEGS: 'BYTES',
     DERIVED_NAMES: 'BYTES',
     THUMBHASH: 'BYTES',
+    QUALITY_SUMS: 'INT64',
 }
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
@@ -191,7 +199,7 @@ DECODED_GPU = GPU
 DECODED_NONE = 'none'
 
 EngineBranch = Literal[
-    'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region'
+    'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region', 'signals'
 ]
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = cast(
     'tuple[EngineBranch, ...]',
@@ -199,8 +207,9 @@ ENGINE_BRANCHES: tuple[EngineBranch, ...] = cast(
 )
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr', 'region'}
-)
+    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr', 'region',
+     'signals'}
+)  # fmt: skip
 DERIVATIVES = 'derivatives'
 
 BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
@@ -233,6 +242,8 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
     # the given box, a score and a class each, and how many rows each given box has
     'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
+    # the five sums of the photo's quality picture, one row (see ``QUALITY_SUMS``)
+    'signals': (QUALITY_SUMS,),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
 #: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by

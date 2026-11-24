@@ -100,6 +100,13 @@ def _sums_row(pixels: int) -> list[int]:
     return [pixels, 8 * pixels, 100 * pixels]
 
 
+def _quality_row() -> list[int]:
+    """The stub's ``quality_sums`` row (``quality_tensor`` in ``stub.rs``): the blur sums of its
+    frame, then one grey value in 16 dark and one in 32 bright."""
+    pixels = STUB_SIZE[0] * STUB_SIZE[1]
+    return [pixels, *_sums_row(pixels)[1:], pixels // 16, pixels // 32]
+
+
 def _detect_tensors(input_size: int) -> dict[str, Any]:
     """``detections`` of the stub: the boxes in letterboxed canvas pixels, the letterbox, and the
     blur rows of the frame and of each box's rectangle, as ``geometry.rs`` and ``detect.rs`` do."""
@@ -175,6 +182,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.OCR_DET_SCORES: np.full(d, 0.7, np.float32),
         wire.OCR_OVERFLOW: np.zeros(1, np.int32),
         wire.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
+        wire.QUALITY_SUMS: np.array([_quality_row()], np.int64),
     }
     every.update(detect)
     out: dict[str, Any] = {

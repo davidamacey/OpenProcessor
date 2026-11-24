@@ -65,9 +65,11 @@ pub const OCR_DECODE: &str = "ocr_decode";
 pub const DERIVATIVE_RENDER: &str = "derivative_render";
 /// The renditions' JPEG encodes.
 pub const DERIVATIVE_JPEG: &str = "derivative_jpeg";
+/// The `signals` branch: the picture's resample and its five sums, read back.
+pub const SIGNALS: &str = "signals";
 
 /// Every stage this engine records, in the contract's order.
-pub const ALL: [&str; 24] = [
+pub const ALL: [&str; 25] = [
     QUEUE,
     BUDGET,
     DECODE,
@@ -92,6 +94,7 @@ pub const ALL: [&str; 24] = [
     OCR_DECODE,
     DERIVATIVE_RENDER,
     DERIVATIVE_JPEG,
+    SIGNALS,
 ];
 
 /// The kernel stages whose end waits for the stream under `OP_FRAME_ENGINE_STAGE_SYNC`

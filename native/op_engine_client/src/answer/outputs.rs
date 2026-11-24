@@ -72,6 +72,24 @@ pub struct Regions {
     pub counts: Vec<i32>,
 }
 
+/// `signals`: the five integers of the photo's quality picture, at a long edge of at most 2048 px.
+/// A sharpness and an exposure follow from them (the reduction is the reader's, not the engine's):
+/// sharpness is `(pixels * squares - sum^2) / pixels^2` (0.0 under 2 pixels on a side), and the
+/// photo is badly exposed when `max(dark, bright) / pixels` is above 0.25.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QualitySums {
+    /// Pixels of the picture.
+    pub pixels: i64,
+    /// Sum of the 4-neighbour Laplacian of its grey values.
+    pub laplacian_sum: i64,
+    /// Sum of the squares of that Laplacian.
+    pub laplacian_squares: i64,
+    /// Pixels whose grey value is at most 5.
+    pub dark: i64,
+    /// Pixels whose grey value is at least 250.
+    pub bright: i64,
+}
+
 /// `faces`: boxes and five landmarks each, in pixels of the oriented frame, best score first.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Faces {
@@ -150,6 +168,7 @@ const OCR: [&str; 6] = [
     "ocr_det_scores",
     "ocr_overflow",
 ];
+const SIGNALS: [&str; 1] = ["quality_sums"];
 const DERIVATIVES: [&str; 1] = ["derivative_jpegs"];
 
 /// Whether `plan` cuts its crops from the request's `boxes` (it runs `embed_crops` or has `crops:
@@ -173,6 +192,7 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
             Branch::FaceEmbed => FACE_EMBED.as_slice(),
             Branch::Ocr => OCR.as_slice(),
             Branch::Region => REGION.as_slice(),
+            Branch::Signals => SIGNALS.as_slice(),
         });
     }
     if cuts_given_boxes(plan) {
@@ -269,6 +289,23 @@ fn read_regions(t: &Outputs<'_>) -> Result<Regions, AnswerError> {
         classes,
         counts: t.list::<i32>("region_counts")?,
     })
+}
+
+fn read_quality(t: &Outputs<'_>) -> Result<QualitySums, AnswerError> {
+    let rows = t.rows::<i64, 5>("quality_sums")?;
+    match rows.as_slice() {
+        [[pixels, laplacian_sum, laplacian_squares, dark, bright]] => Ok(QualitySums {
+            pixels: *pixels,
+            laplacian_sum: *laplacian_sum,
+            laplacian_squares: *laplacian_squares,
+            dark: *dark,
+            bright: *bright,
+        }),
+        other => Err(AnswerError::Shape {
+            name: "quality_sums",
+            detail: format!("{} rows, expected 1", other.len()),
+        }),
+    }
 }
 
 fn read_faces(t: &Outputs<'_>) -> Result<Faces, AnswerError> {
@@ -372,6 +409,9 @@ pub(super) fn read_into(
     if plan.runs(Branch::Region) {
         answer.regions = group(t, &REGION, || read_regions(t))?;
     }
+    if plan.runs(Branch::Signals) {
+        answer.quality = group(t, &SIGNALS, || read_quality(t))?;
+    }
     if plan.has_derivatives() {
         answer.derivative_jpegs = group(t, &DERIVATIVES, || t.byte_items("derivative_jpegs"))?;
     }
@@ -418,6 +458,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             plan.runs(Branch::Region),
             answer.regions.is_some(),
             REGION[0],
+        ),
+        (
+            plan.runs(Branch::Signals),
+            answer.quality.is_some(),
+            SIGNALS[0],
         ),
         (
             plan.has_derivatives(),

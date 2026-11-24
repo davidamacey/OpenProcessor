@@ -1,7 +1,7 @@
 //! The CPU reference of the `signals` branch against numpy's integer sums
 //! (`tests/golden/signals.json`, `scripts/codegen/frame_engine_signals_goldens.py`).
 
-use frame_engine::branches::signals::{QUALITY_SUMS, host_sums};
+use frame_engine::branches::signals::{SUM_COUNT, host_sums};
 use serde_json::Value;
 
 const SIGNALS: &str = include_str!("golden/signals.json");
@@ -47,7 +47,7 @@ fn host_sums_are_numpys_integer_sums() {
             .iter()
             .map(|v| v.as_i64().expect("an integer"))
             .collect();
-        assert_eq!(want.len(), QUALITY_SUMS, "{w} x {h} {mode}");
+        assert_eq!(want.len(), SUM_COUNT, "{w} x {h} {mode}");
         let got = host_sums(&picture(w, h, mode), w, h).expect("sums");
         assert_eq!(got.to_vec(), want, "{w} x {h} {mode}");
     }

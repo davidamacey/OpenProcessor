@@ -28,9 +28,10 @@ use crate::branches::crops::{self, CropJpeg};
 use crate::branches::derivatives::{self, InterleaveKernel, RenderTools, Rendered, RenditionJob};
 use crate::branches::faces::warp::FaceWarpKernel;
 use crate::branches::ocr::warp::TextWarpKernel;
+use crate::branches::signals::{self, Picture, SUM_COUNT};
 use crate::fault::{GpuFault, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
-use crate::photo::clock::{DECODE, JobClock, SYNCED};
+use crate::photo::clock::{DECODE, JobClock, SIGNALS, SYNCED};
 use crate::photo::device::{
     CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
     Write,
@@ -530,6 +531,7 @@ fn launch_on_thread(
         warps,
         blur,
         blur_stage,
+        signals,
         request,
     } = job;
     let _wait = WaitOnDrop(Arc::clone(&t.stream));
@@ -537,6 +539,12 @@ fn launch_on_thread(
     let sets = weight_sets(shared, &mut t.weights, &t.stream, &writes)?;
     write_inputs(shared, &t.stream, &*frame, &writes, &sets, &mut clock)?;
     warp_inputs(shared, &t.stream, &*frame, &warps, &mut clock)?;
+    let quality = match &signals {
+        Some(picture) => {
+            Some(clock.time(SIGNALS, || quality_on_thread(shared, t, &*frame, picture))?)
+        }
+        None => None,
+    };
     let sums = if blur.is_empty() {
         t.stream.synchronize()?;
         Vec::new()
@@ -552,8 +560,33 @@ fn launch_on_thread(
         inputs: with_body(shared, &t.stream, writes.into_iter().map(|w| w.input))?,
         warped: with_body(shared, &t.stream, warps.into_iter().map(|w| w.input))?,
         blur: sums,
+        signals: quality,
         stages: clock.stages,
     })
+}
+
+/// The five sums of the `signals` picture, on the launch thread's stream (waited for by the
+/// read-back).
+fn quality_on_thread(
+    shared: &Shared,
+    t: &mut LaunchThread,
+    frame: &dyn FrameRef,
+    picture: &Picture,
+) -> Result<[i64; SUM_COUNT], GpuFault> {
+    let LaunchThread {
+        weights,
+        staging,
+        encoder,
+        ..
+    } = t;
+    let mut tools = RenderTools {
+        kernels: &shared.kernels,
+        interleave: &shared.interleave,
+        frames: &shared.frames,
+        weights,
+        encoder,
+    };
+    signals::device_sums(&mut tools, staging, frame, picture)
 }
 
 fn render_on_thread(

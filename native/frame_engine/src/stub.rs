@@ -195,6 +195,17 @@ fn sums_of(pixels: i64) -> [i64; 2] {
     [8 * pixels, 100 * pixels]
 }
 
+/// The `quality_sums` of the stub's photo: the Laplacian sums of a plausible sharp photo
+/// ([`sums_of`]), one grey value in 16 dark and one in 32 bright.
+fn quality_tensor(frame: (u32, u32)) -> Tensor {
+    let pixels = i64::from(frame.0) * i64::from(frame.1);
+    let [sum, squares] = sums_of(pixels);
+    Tensor::Int64 {
+        shape: vec![1, 5],
+        data: vec![pixels, sum, squares, pixels / 16, pixels / 32],
+    }
+}
+
 /// The two faces, in frame pixels inside the frame, five landmarks inside each box, and the
 /// `[pixels, sum, squares]` rows of their rectangles.
 fn face_tensor(name: &str) -> Option<Tensor> {
@@ -317,6 +328,7 @@ fn tensor(
         "ocr_scores" => fp32(&[d], 0.9),
         "ocr_char_min" => fp32(&[d], 0.8),
         "ocr_det_scores" => fp32(&[d], 0.7),
+        "quality_sums" => quality_tensor(frame),
         "derivative_jpegs" => Tensor::Bytes(
             plan.derivatives
                 .iter()

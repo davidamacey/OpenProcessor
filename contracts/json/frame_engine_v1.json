@@ -56,6 +56,9 @@
       "region_scores",
       "region_classes",
       "region_counts"
+    ],
+    "signals": [
+      "quality_sums"
     ]
   },
   "branch_states": [
@@ -70,7 +73,8 @@
     "faces",
     "face_embed",
     "ocr",
-    "region"
+    "region",
+    "signals"
   ],
   "built_branches": [
     "derivatives",
@@ -80,7 +84,8 @@
     "face_embed",
     "faces",
     "ocr",
-    "region"
+    "region",
+    "signals"
   ],
   "check_order": [
     {
@@ -620,6 +625,14 @@
       "shape": [
         -1
       ]
+    },
+    {
+      "datatype": "INT64",
+      "name": "quality_sums",
+      "shape": [
+        1,
+        5
+      ]
     }
   ],
   "outputs_filter": {
@@ -840,7 +853,8 @@
     "ocr_rec",
     "ocr_decode",
     "derivative_render",
-    "derivative_jpeg"
+    "derivative_jpeg",
+    "signals"
   ],
   "unimplemented_calls_status": "UNIMPLEMENTED"
 }
