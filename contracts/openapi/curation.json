@@ -25538,6 +25538,234 @@
         "title": "MatrixModel",
         "type": "object"
       },
+      "MeaningGroup": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "group": "theme",
+            "label": "Themes"
+          }
+        ],
+        "properties": {
+          "group": {
+            "description": "The `group` of the items that sit under this heading.",
+            "title": "Group",
+            "type": "string"
+          },
+          "label": {
+            "description": "The heading in the library's language.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group",
+          "label"
+        ],
+        "title": "MeaningGroup",
+        "type": "object"
+      },
+      "MeaningItem": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "count": 420,
+            "count_capped": false,
+            "group": "theme",
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "threshold": "measured"
+          }
+        ],
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "count_capped": {
+            "description": "More than `count`; the count stops at 10,000.",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "threshold": {
+            "description": "`measured`: the thing's own threshold for the library's image model was used; `phrase_floor`: it has none and the encoder's general limit was used.",
+            "enum": [
+              "measured",
+              "phrase_floor"
+            ],
+            "title": "Threshold",
+            "type": "string"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "group",
+          "count",
+          "count_capped",
+          "threshold"
+        ],
+        "title": "MeaningItem",
+        "type": "object"
+      },
+      "MeaningPage": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "groups": [
+              {
+                "group": "theme",
+                "label": "Themes"
+              }
+            ],
+            "items": [
+              {
+                "count": 420,
+                "count_capped": false,
+                "group": "theme",
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "threshold": "measured"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/MeaningGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeaningItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items",
+          "groups",
+          "next_cursor"
+        ],
+        "title": "MeaningPage",
+        "type": "object"
+      },
+      "MeaningStatus": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "last_run_at": "2026-11-24T01:30:00Z",
+            "model": "pe_core_l14_336@1",
+            "n_meanings": 96,
+            "n_not_measured": 4,
+            "reason": "Things are measured for this library's image model.",
+            "state": "on"
+          }
+        ],
+        "properties": {
+          "last_run_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Run At"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`key@version` of the encoder; null while off.",
+            "title": "Model"
+          },
+          "n_meanings": {
+            "title": "N Meanings",
+            "type": "integer"
+          },
+          "n_not_measured": {
+            "title": "N Not Measured",
+            "type": "integer"
+          },
+          "reason": {
+            "description": "A served sentence; says why meanings are off.",
+            "title": "Reason",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "on",
+              "off"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "model",
+          "n_meanings",
+          "n_not_measured",
+          "last_run_at"
+        ],
+        "title": "MeaningStatus",
+        "type": "object"
+      },
       "MediaFilter": {
         "additionalProperties": false,
         "description": "The terms that pick media without naming them; every term narrows.",
@@ -30727,6 +30955,89 @@
           "path"
         ],
         "title": "PhotoFileWire",
+        "type": "object"
+      },
+      "PhotoMeaning": {
+        "additionalProperties": false,
+        "description": "One thing a photo shows (``GET {L}/photos/{photo_id}/meanings``); every kind is listed.",
+        "examples": [
+          {
+            "kind": "theme",
+            "label": "Beach",
+            "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+            "name": "beach",
+            "score": 0.31
+          }
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "theme",
+              "event_kind",
+              "utility",
+              "setting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The label in the library's language, else English.",
+            "title": "Label",
+            "type": "string"
+          },
+          "meaning_id": {
+            "title": "Meaning Id",
+            "type": "string"
+          },
+          "name": {
+            "description": "The meaning`s identity, `^[a-z][a-z0-9_]{1,39}$`.",
+            "title": "Name",
+            "type": "string"
+          },
+          "score": {
+            "description": "The cosine of the photo against its best phrase.",
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "meaning_id",
+          "name",
+          "label",
+          "kind",
+          "score"
+        ],
+        "title": "PhotoMeaning",
+        "type": "object"
+      },
+      "PhotoMeanings": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "meanings": [
+              {
+                "kind": "theme",
+                "label": "Beach",
+                "meaning_id": "4e8a6c13-5d27-4b9e-a0f1-7c3d2b8e5a43",
+                "name": "beach",
+                "score": 0.31
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "meanings": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoMeaning"
+            },
+            "title": "Meanings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "meanings"
+        ],
+        "title": "PhotoMeanings",
         "type": "object"
       },
       "PhotoNeighbours": {
@@ -72086,6 +72397,204 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/meanings": {
+      "get": {
+        "description": "The things that hold photos, most photos first, with their headings. A count is the photos\nthe library shows (capped at 10,000: `count_capped`). Without `kind`: themes and settings.",
+        "operationId": "list_meanings_curation_projects__project__library_meanings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "`theme` and `setting` when left out.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "theme",
+                      "event_kind",
+                      "utility",
+                      "setting"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`theme` and `setting` when left out.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meanings",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/status": {
+      "get": {
+        "description": "Whether things are on for this library, with a served sentence that says why not. It is worked\nout from the document and the library's image model; nothing is stored for it.",
+        "operationId": "get_meanings_status_curation_projects__project__library_meanings_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meanings Status",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/meanings/{meaning_id}": {
+      "get": {
+        "description": "One thing as the list serves it: its label and its count. 404 for an unknown one.",
+        "operationId": "get_meaning_curation_projects__project__library_meanings__meaning_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meaning_id",
+            "required": true,
+            "schema": {
+              "title": "Meaning Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeaningItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Meaning",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/media/capture_time": {
       "post": {
         "description": "Shift the capture time, set the UTC offset, or set the time of the selected photos. The\nfile's time stays; a correction is a claim over it. `dry_run` shows a sample before and after;\nmore than 200 photos run as a job (`job_id`).",
@@ -74701,6 +75210,86 @@
         "tags": [
           "Curation",
           "Library"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/photos/{photo_id}/meanings": {
+      "get": {
+        "description": "What one photo was recognised as, best score first; every kind unless `kind` is given.",
+        "operationId": "get_photo_meanings_curation_projects__project__library_photos__photo_id__meanings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Every kind when left out.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "theme",
+                      "event_kind",
+                      "utility",
+                      "setting"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Every kind when left out.",
+              "title": "Kind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoMeanings"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Meanings",
+        "tags": [
+          "Curation",
+          "Library things"
         ]
       }
     },

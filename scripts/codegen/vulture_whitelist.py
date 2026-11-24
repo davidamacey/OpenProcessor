@@ -224,3 +224,5 @@ _.resolve_limits  # src/domain/meanings.py: the thresholds of a meaning for a mo
 _.utility_clause  # src/db/queries/library_filter/meanings.py: keeps utility and unseen photos out of a created output: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
 _.utility_photo_keys  # src/db/repos/meaning_reads.py: the utility members among given photos: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.utility_photo_page  # src/db/repos/meaning_reads.py: a page of utility photos for the culling suggestions: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.meanings_on  # src/services/library/meanings/status.py: whether meanings are on, the argument of utility_clause: first caller lanes L-B3, L-C3a (chapter 5); entry removed by the first of them
+_.meanings_of_events  # src/db/repos/meaning_reads.py: the meanings of a batch of events (statement R6): first caller lane L-C7b (chapter 5); entry removed by that lane
