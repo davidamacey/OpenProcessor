@@ -178,6 +178,14 @@
       "was": "removed: the API finds the trainer as a consumer of the gpu_train queue"
     },
     {
+      "name": "OP_HNSW_EF_CONSTRUCTION",
+      "was": "removed: the HNSW build parameters are fields of the embedding space spec, m and ef_construction; nothing read this setting"
+    },
+    {
+      "name": "OP_HNSW_M",
+      "was": "removed: the HNSW build parameters are fields of the embedding space spec, m and ef_construction; nothing read this setting"
+    },
+    {
       "name": "OP_IMAGE_COUNTS_SWEEP_PER_TICK",
       "was": "removed: image counts are record rows; there is no sweep"
     },

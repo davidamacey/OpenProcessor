@@ -42,6 +42,10 @@ RETIRED_REMOVED_ENV=(
     "OPENSEARCH_IMAGE|the product runs no search service; records, vectors and text are in PostgreSQL"
     "OPENSEARCH_DASHBOARDS_PORT|the product runs no search service; records, vectors and text are in PostgreSQL"
     "OPENSEARCH_DASHBOARDS_IMAGE|the product runs no search service; records, vectors and text are in PostgreSQL"
+    "OP_DASHBOARDS_URL|the product runs no search service; records, vectors and text are in PostgreSQL"
+    "OP_DASHBOARDS_PORT|the product runs no search service; records, vectors and text are in PostgreSQL"
+    "OP_HNSW_EF_CONSTRUCTION|the HNSW build parameters are fields of the embedding space spec, m and ef_construction; nothing read this setting"
+    "OP_HNSW_M|the HNSW build parameters are fields of the embedding space spec, m and ef_construction; nothing read this setting"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE
