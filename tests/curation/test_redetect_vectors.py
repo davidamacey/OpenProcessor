@@ -19,6 +19,7 @@ from src.domain.embedding_state import EMBEDDED
 from src.domain.item_geometry import crop_revision
 from src.services.curation.ingest_index import ImageContext, PreparedImage, Replaces, commit_group
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
+from src.services.curation.ingest_recipe import curation_recipe
 from src.services.curation.item_doc import DetectedItem
 
 
@@ -47,6 +48,7 @@ def _service() -> Any:
         later_profiles=(),
         policy=IngestPolicy(embedding=EmbeddingPolicy(mode='all')),
         location_policy=location_policy,
+        recipe=curation_recipe(),
     )
 
 
