@@ -14,7 +14,7 @@ import pytest
 
 from src.db.repos import gallery_state
 from src.db.repos.claim_rows import draft_row
-from src.domain import claim_builders_entity as b
+from src.domain import claim_builders_entity as b, claim_builders_library_advanced as adv
 from src.domain.claim_builders import withdraw_claim
 from src.domain.claims import Claim, ClaimDraft, commit
 from src.domain.fold_entity import entity_name_key, fold_entity, fold_membership
@@ -27,6 +27,8 @@ OP = str(uuid.UUID('00000000-0000-4000-8000-0000000000aa'))
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 IMAGE = 'ab' * 16
 ALBUM = EntityView(3, str(uuid.uuid4()), 'album')
+MEMORY = EntityView(9, str(uuid.uuid4()), 'memory', analyser_id=4, machine_name='Lisbon')
+PERSON_MEMORY = EntityView(10, str(uuid.uuid4()), 'memory')
 KEYWORD = EntityView(5, str(uuid.uuid4()), 'keyword')
 TRAVEL = uuid.UUID('00000000-0000-4000-8000-000000000010')
 ANA = uuid.UUID('00000000-0000-4000-8000-000000000011')
@@ -217,3 +219,91 @@ def test_a_machine_entity_needs_its_analyser_and_takes_no_unknown_column() -> No
                 cast('Any', FakeSession()), PROJECT, 'keyword', 'Beach', {'analyser_id': 1, 'x': 2}
             )
         )
+
+
+def test_a_machine_memory_is_suggested_with_its_generator_cover_and_with_no_claim_stays_so() -> (
+    None
+):
+    row = fold_entity(MEMORY, [], None, None, generator_cover=51)
+    assert (row.state, row.cover_photo_key, row.name) == ('suggested', 51, 'Lisbon')
+    assert fold_entity(MEMORY, [], None, None).cover_photo_key is None
+    other = fold_entity(ALBUM, [], None, None, generator_cover=51)
+    assert (other.state, other.cover_photo_key) == ('active', None)
+
+
+def test_a_person_saves_a_memory_and_the_withdraw_brings_the_base_back() -> None:
+    h = History()
+    saved = h.add(adv.memory_state_set(9, state='saved', op_id=OP))
+    assert fold_entity(MEMORY, h.claims, None, None, generator_cover=51).state == 'saved'
+    dismissed = h.add(adv.memory_state_set(9, state='dismissed', op_id=OP))
+    assert fold_entity(MEMORY, h.claims, None, None, generator_cover=51).state == 'dismissed'
+    h.withdraw(dismissed)
+    assert fold_entity(MEMORY, h.claims, None, None, generator_cover=51).state == 'saved'
+    h.withdraw(saved)
+    row = fold_entity(MEMORY, h.claims, None, None, generator_cover=51)
+    assert (row.state, row.revision) == ('suggested', 4)
+
+
+def test_a_person_picked_cover_beats_the_generators_and_its_withdraw_restores_it() -> None:
+    h = History()
+    cover = h.add(b.entity_cover_set(9, photo_key=77, photo_id=IMAGE, op_id=OP))
+    assert fold_entity(MEMORY, h.claims, None, None, generator_cover=51).cover_photo_key == 77
+    h.withdraw(cover)
+    assert fold_entity(MEMORY, h.claims, None, None, generator_cover=51).cover_photo_key == 51
+
+
+def test_a_memory_a_person_made_starts_active_and_a_state_claim_on_another_kind_is_ignored() -> (
+    None
+):
+    assert fold_entity(PERSON_MEMORY, [], None, None, generator_cover=5).state == 'active'
+    h = History()
+    h.add(adv.memory_state_set(3, state='saved', op_id=OP))
+    assert fold_entity(ALBUM, h.claims, None, None).state == 'active'
+    h2 = History()
+    h2.add(adv.memory_state_set(10, state='saved', op_id=OP))
+    assert fold_entity(PERSON_MEMORY, h2.claims, None, None).state == 'saved'
+
+
+def _created_states(kind: str, body: dict[str, Any]) -> list[dict[str, Any]]:
+    made = [Row(entity_key=1, entity_id=uuid.uuid4())]
+    session = FakeSession(FakeResult(made), FakeResult())
+    run(
+        gallery_state.create_machine_entities(cast('Any', session), PROJECT, kind, [('Trip', body)])
+    )
+    return list(session.calls[-1][1])
+
+
+def test_a_machine_memory_is_created_with_its_state_and_cover_and_the_identity_row_has_neither() -> (
+    None
+):
+    (state,) = _created_states('memory', {'analyser_id': 4, 'cover_photo_key': 51})
+    assert (state['state'], state['cover_photo_key']) == ('suggested', 51)
+    (saved,) = _created_states('memory', {'analyser_id': 4, 'state': 'saved'})
+    assert (saved['state'], saved['cover_photo_key']) == ('saved', None)
+    made = [Row(entity_key=1, entity_id=uuid.uuid4())]
+    session = FakeSession(FakeResult(made), FakeResult())
+    run(
+        gallery_state.create_machine_entities(
+            cast('Any', session),
+            PROJECT,
+            'memory',
+            [('Trip', {'analyser_id': 4, 'cover_photo_key': 51})],
+        )
+    )
+    assert set(session.calls[0][1][0]) == {
+        'project_id',
+        'kind',
+        'machine_name',
+        'analyser_id',
+        'geonames_id',
+        'cluster_uid',
+    }
+
+
+def test_every_other_kind_starts_active_and_takes_no_memory_field() -> None:
+    (state,) = _created_states('keyword', {'analyser_id': 1})
+    assert (state['state'], state['cover_photo_key']) == ('active', None)
+    with pytest.raises(ValueError, match='only a memory takes'):
+        _created_states('keyword', {'analyser_id': 1, 'state': 'saved'})
+    with pytest.raises(ValueError, match='a memory starts'):
+        _created_states('memory', {'analyser_id': 1, 'state': 'bogus'})

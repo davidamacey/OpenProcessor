@@ -3,10 +3,14 @@
 Pure. Per field the newest live claim wins: the name (and its ``name_key``: NFKC, casefolded,
 spaces collapsed), the parent keyword and the materialised ``path`` (the parent's path, ``/``, the
 name), ``merged_into`` (the writer follows the chain to its end), hidden, description, cover (the
-cover claim's ``photo_key``) and sort; ``state`` is ``merged`` once merged, else ``active``.
+cover claim's ``photo_key``) and sort; ``state`` is ``merged`` once merged, else ``active`` (a memory's
+is the person's newest live ``memory_state_set``, else its base).
 ``revision`` is the number of the entity's field claims plus the withdraws naming them. A machine
 entity takes the name on its identity row (``machine_name``) and its stored place in the hierarchy
-as the base that human claims override.
+as the base that human claims override. A memory a machine made takes the state ``suggested`` and the cover
+its generator chose (``generator_cover``: the ``memory_member_details`` row of role ``cover``) as its base: the
+person's ``memory_state_set`` and ``entity_cover_set`` claims win over it and withdrawing them brings it back,
+which holds because the base is never read from the folded row itself.
 
 A claim names another entity by its wire id (a parent, a merge target); the writer turns the ids
 into keys once, by set, and hands them in (``entity_keys``). :func:`fold_membership` is the fold of
@@ -29,6 +33,7 @@ from src.domain.claim_payloads import (
     EntityNamed,
     EntitySortSet,
     MemberChange,
+    MemoryStateSet,
 )
 from src.domain.fold_gallery_state import EntityStateRow, MembershipRow
 
@@ -42,6 +47,7 @@ if TYPE_CHECKING:
 
 KEYWORD = 'keyword'
 ACTIVE, MERGED = 'active', 'merged'
+MEMORY, SUGGESTED = 'memory', 'suggested'
 HUMAN, MACHINE = 'human', 'machine'
 
 
@@ -55,10 +61,15 @@ def _newest(live: Sequence[Claim], kind: ClaimKind) -> Claim | None:
     return deciding(c for c in live if c.kind is kind)
 
 
-def _base(entity: EntityView, machine: EntityStateRow | None) -> EntityStateRow:
+def _base(
+    entity: EntityView, machine: EntityStateRow | None, generator_cover: int | None
+) -> EntityStateRow:
     """A machine entity's base: the name on its identity row (so withdrawing a person's rename
-    brings it back) and the parent its writer stored; ``_named`` derives the path."""
+    brings it back) and the parent its writer stored; ``_named`` derives the path. A memory a machine
+    made is ``suggested`` and has its generator's cover."""
     row = EntityStateRow(entity.entity_key, entity.kind)
+    if entity.kind == MEMORY and entity.analyser_id is not None:
+        row = replace(row, state=SUGGESTED, cover_photo_key=generator_cover)
     if entity.analyser_id is None or entity.machine_name is None:
         return row
     return replace(
@@ -93,6 +104,14 @@ def _named(
     return replace(row, name_key=entity_name_key(row.name), path=path)
 
 
+def _memory_state(entity: EntityView, live: Sequence[Claim], base: str) -> str:
+    """A memory's state: the person's newest live ``memory_state_set``, else the base."""
+    chosen = _newest(live, ClaimKind.MEMORY_STATE_SET) if entity.kind == MEMORY else None
+    if chosen is not None and isinstance(chosen.payload, MemoryStateSet):
+        return chosen.payload.state
+    return base
+
+
 def fold_entity(
     entity: EntityView,
     claims: Sequence[Claim],
@@ -100,13 +119,15 @@ def fold_entity(
     machine: EntityStateRow | None,
     *,
     entity_keys: Mapping[uuid.UUID, int] | None = None,
+    generator_cover: int | None = None,
 ) -> EntityStateRow:
     """The ``entity_state`` values of one entity from its field claims (withdraws included, as
     :func:`src.db.repos.claims.load_entity_claims` loads them), its parent's folded row (a keyword's
     path) and, for a machine entity, the row its writer stored. ``entity_keys`` maps the wire ids
-    the claims name (a merge target) to keys; a target no longer there merges nothing."""
+    the claims name (a merge target) to keys; a target no longer there merges nothing. ``generator_cover`` is the ``photo_key`` of the cover row a
+    machine memory's generator wrote (read by the writer, never from the stored row)."""
     live = [c for c in split_claims(claims).live if c.kind not in MEMBER_KINDS]
-    row = _named(_base(entity, machine), live, parent)
+    row = _named(_base(entity, machine, generator_cover), live, parent)
     merged = _newest(live, ClaimKind.ENTITY_MERGED)
     merged_into = None
     if merged is not None and isinstance(merged.payload, EntityMerged):
@@ -123,12 +144,12 @@ def fold_entity(
         description=(described.payload.description or None)
         if described is not None and isinstance(described.payload, EntityDescribed)
         else None,
-        cover_photo_key=None if cover is None else cover.subject.photo_key,
+        cover_photo_key=row.cover_photo_key if cover is None else cover.subject.photo_key,
         sort=sort.payload.sort
         if sort is not None and isinstance(sort.payload, EntitySortSet)
         else None,
         merged_into=merged_into,
-        state=MERGED if merged_into is not None else ACTIVE,
+        state=MERGED if merged_into is not None else _memory_state(entity, live, row.state),
         revision=len(claims),
     )
 

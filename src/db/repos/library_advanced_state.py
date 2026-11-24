@@ -14,10 +14,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, select, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, func, select, text
 from sqlalchemy.dialects.postgresql import UUID
 
-from src.db.models.library_advanced import ExclusionRule, PhotoExclusion
+from src.db.models.library_advanced import ExclusionRule, MemberDetail, PhotoExclusion
 from src.db.repos.upserts import any_of, upsert_distinct
 from src.domain.fold_library_advanced import EXCLUSION_KINDS, exclusion_rule_ids, fold_exclusions
 
@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
     from src.domain.claims import Claim
 
+COVER_ROLE = 'cover'
 _KEYS = ARRAY(BigInteger())
 # The exclusion decisions of the photos that are no longer decided (the primary key leads with the photo).
 _DELETE_STALE_EXCLUSIONS = text(
@@ -93,3 +94,21 @@ async def store_photo_exclusions(
     )
     written = await upsert_distinct(session, PhotoExclusion, rows, key=('photo_key', 'rule_key'))
     return written + int(deleted.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def load_generator_covers(
+    session: AsyncSession, entity_keys: Iterable[int]
+) -> dict[int, int]:
+    """The cover of each machine memory its generator chose: the ``photo_key`` of its
+    ``memory_member_details`` row of role ``cover``, by set (the primary key leads with the entity). The
+    base the entity fold gives a memory, so a person's ``entity_cover_set`` wins over it and a withdraw of
+    that claim brings it back; it is read from here, never from the folded ``entity_state`` row."""
+    wanted = sorted(set(entity_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(MemberDetail.entity_key, func.min(MemberDetail.photo_key).label('photo_key'))
+        .where(any_of(MemberDetail.entity_key, wanted), MemberDetail.role == COVER_ROLE)
+        .group_by(MemberDetail.entity_key)
+    )
+    return {r.entity_key: r.photo_key for r in rows}
