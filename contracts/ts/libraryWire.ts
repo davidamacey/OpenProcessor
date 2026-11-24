@@ -467,10 +467,10 @@ export interface ExclusionCandidates {
 }
 
 export interface ExclusionCoverage {
-  n_excluded: number;
+  n_excluded: number | null;
   n_candidates: number;
   n_reviewed: number;
-  n_waiting_faces: number;
+  n_waiting_faces: number | null;
   last_sweep_at: string | null;
   last_sweep_state: string | null;
   thresholds: Record<string, number>;
@@ -495,9 +495,9 @@ export interface ExclusionOptions {
 }
 
 export interface ExclusionPreview {
-  by_surface: Record<string, number>;
+  by_surface: Record<string, number | null>;
   n_candidates: number;
-  n_waiting: number;
+  n_waiting: number | null;
 }
 
 export interface ExclusionPreviewRequest {
@@ -524,9 +524,9 @@ export interface ExclusionRule {
   level: string;
   enabled: boolean;
   note: string | null;
-  n_excluded: number;
+  n_excluded: number | null;
   n_candidates: number;
-  n_waiting: number;
+  n_waiting: number | null;
   revision: number;
   updated_at: string;
 }

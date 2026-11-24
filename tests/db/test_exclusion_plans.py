@@ -28,11 +28,13 @@ from _library_people_seed import text_world
 from _research_seed import make_profile
 from _vector_world import _plan_run
 
+from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
     DECIDED_PHOTOS_SQL,
     RULE_TALLIES_SQL,
     hidden_count_sql,
     hidden_months_sql,
+    rule_counts_sql,
     subset_sql,
 )
 from src.db.queries.library_filter.objects import LibraryScope
@@ -99,6 +101,8 @@ def _hidden(scope: LibraryScope) -> query.HiddenList:
 
 
 _HIDDEN = _hidden(_scope(2))
+_COUNTS, _DATE_COUNT = Binder(prefix='xr'), Binder(prefix='xd')
+"""The binders of the rule-count cases (``rule_counts_sql`` binds its values through them)."""
 
 
 def _built(sql: str, params: Any) -> tuple[str, dict[str, Any]]:
@@ -115,6 +119,10 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
      _built(hidden_count_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
     ('photos with no face ledger row under a person rule', 'pk_analysis_ledger',
      _built(hidden_count_sql(_HIDDEN.candidates, _HIDDEN.where), _HIDDEN.params)),
+    ('rule counts of a person and a date rule', 'ix_face_state_person_entity_key',
+     _built(rule_counts_sql(_rules(2), _scope(2), _COUNTS), _COUNTS.params)),
+    ('rule count of a date rule', 'ix_photo_state_taken',
+     _built(rule_counts_sql(_rules(2)[1:], _scope(2), _DATE_COUNT), _DATE_COUNT.params)),
     ('visible photo keys of 200', 'pk_photo_state',
      _built(subset_sql(_VIEW.where), {**_VIEW.params})),
     ('rule tallies', 'ix_photo_exclusions_rule', _built(RULE_TALLIES_SQL, {'keys': _RULE_KEYS})),

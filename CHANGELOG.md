@@ -63,6 +63,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - `OP_HNSW_EF_CONSTRUCTION` and `OP_HNSW_M` are refused at startup (and by the deploy CLI's `.env` check) with the other retired variables: nothing read them. The HNSW build parameters are fields of each embedding space's spec. The unused `hnsw_ef_construction` and `hnsw_m` fields of the curation config are gone.
 
 ### Fixed
+- **The exclusion rule routes no longer scan the whole library.** `GET`, `POST`, `PATCH {L}/exclusions`, a rule's page, its coverage and the preview count each rule from the photos its kind may cover (through its own index), in one statement with a 2 second budget; over it `n_excluded`, `n_waiting`, `n_waiting_faces` and a preview's `by_surface` values are `null` (unknown). Create and PATCH count after their write has committed.
 - **A re-run of the installer keeps the install's image repo.** A re-run with `--image-tag` and no `OP_IMAGE_REPO` switched the install to the default namespace and stopped on "not present locally"; it now uses the repo recorded in `.env`, and a given `OP_IMAGE_REPO` still wins. The upgrade's log lines (`postgres is not running ...`) no longer interleave with the backup directory's name.
 - **The project view no longer offers Delete or Archive for the built-in library.** `GET /curation/projects/core` served `deletable`, `archivable` as true while every lifecycle call answers `409 project_reserved`; a reserved project now serves `deletable`, `archivable` and `unarchivable` as false.
 

@@ -90,7 +90,9 @@
       >
         {#each surfaces as [surface, n] (surface)}
           <dt class="text-fg-2">{humanizeId(surface)}</dt>
-          <dd class="text-right text-fg-1 tabular-nums">{plural(n, 'photo')}</dd>
+          <dd class="text-right text-fg-1 tabular-nums">
+            {n == null ? 'Too many to count quickly' : plural(n, 'photo')}
+          </dd>
         {/each}
       </dl>
     {/if}
@@ -98,7 +100,7 @@
       {plural(preview.n_candidates, 'photo')} might also match. You can review them after you
       save the rule.
     </p>
-    {#if preview.n_waiting > 0}
+    {#if preview.n_waiting != null && preview.n_waiting > 0}
       <p class="mt-1 text-meta text-warn-text" data-testid="rule-preview-waiting">
         {plural(preview.n_waiting, 'photo')}
         {preview.n_waiting === 1 ? 'is' : 'are'} not processed yet, so the rule has not judged

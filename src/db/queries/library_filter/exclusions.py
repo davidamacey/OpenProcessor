@@ -155,16 +155,6 @@ def active_rule(row: Mapping[str, Any], person_keys: Mapping[str, int | None]) -
     )
 
 
-def counts_sql(tests: Sequence[str]) -> str:
-    """How many photos of the library outside the trash pass each of ``tests``, in one scan of the
-    project's ``photo_state`` rows (columns ``n0``, ``n1``, ...; the project is ``:project``)."""
-    columns = ', '.join(f'count(*) FILTER (WHERE {t}) AS n{i}' for i, t in enumerate(tests))
-    return (
-        f'SELECT {columns} FROM photo_state s '  # nosec B608  constant fragments; values are bound
-        'WHERE s.project_id = CAST(:project AS uuid) AND s.trashed_at IS NULL'
-    )
-
-
 def tests_sql(tests: Sequence[str]) -> str:
     """The value of each of ``tests`` on one photo (``:photo_key``; columns ``t0``, ``t1``, ...)."""
     columns = ', '.join(f'({t}) AS t{i}' for i, t in enumerate(tests))
@@ -571,28 +561,69 @@ def hidden_keys_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) 
     there. Its cost follows the photos the rules cover, not the library, but for the one ledger probe
     per photo a person rule adds (:data:`_MISSING_FACE_WORK`)."""
     hiding = [r for r in rules if r.level in VIEW_LEVELS]
+    project = _project_of(scope, b)
+    reads = _covering_reads(hiding, scope, project, b)
+    if any(r.subject_kind == PERSON_RULE for r in hiding):
+        reads.extend(_face_work_reads(project))
+    return _union(reads)
+
+
+def _project_of(scope: FilterScope, b: Binder) -> str:
     if scope.project_id is None:
-        msg = 'the photos a rule hides need a scope bound to a project'
+        msg = 'the photos a rule covers need a scope bound to a project'
         raise ValueError(msg)
-    project = b.bind(scope.project_id, cast='uuid')
-    reads = [read for r in hiding for read in _rule_keys(r, scope, project, b)]
-    saved = [r.rule_key for r in hiding if r.rule_key is not None]
+    return b.bind(scope.project_id, cast='uuid')
+
+
+def _covering_reads(
+    rules: Sequence[ActiveRule], scope: FilterScope, project: str, b: Binder
+) -> list[str]:
+    """The reads of the photos ``rules`` may cover: each subject through its own index, the photos
+    forced under a saved rule and the candidates of a saved person rule."""
+    reads = [read for r in rules for read in _rule_keys(r, scope, project, b)]
+    saved = [r.rule_key for r in rules if r.rule_key is not None]
     if saved:
         reads.append(
             'SELECT xpe.photo_key FROM photo_exclusions xpe '  # nosec B608  constant fragments; values are bound
             f"WHERE xpe.rule_key = ANY({b.bind(saved, cast='bigint[]')}) AND xpe.decision = 'forced'"
         )
-    persons = [r for r in hiding if r.subject_kind == PERSON_RULE]
-    swept = [r.rule_key for r in persons if r.rule_key is not None]
+    swept = [r.rule_key for r in rules if r.subject_kind == PERSON_RULE and r.rule_key is not None]
     if swept:
         reads.append(
             'SELECT xc.photo_key FROM exclusion_candidates xc '  # nosec B608  constant fragments; values are bound
             f'WHERE xc.rule_key = ANY({b.bind(swept, cast="bigint[]")})'
         )
-    if persons:
-        reads.append(_OPEN_FACE_WORK.format(project=project))
-        reads.append(_MISSING_FACE_WORK.format(project=project))
+    return reads
+
+
+def _face_work_reads(project: str) -> list[str]:
+    return [_OPEN_FACE_WORK.format(project=project), _MISSING_FACE_WORK.format(project=project)]
+
+
+def _union(reads: Sequence[str]) -> str:
     return ' UNION '.join(f'({r})' for r in reads) if reads else 'SELECT NULL::bigint WHERE FALSE'
+
+
+def rule_counts_sql(rules: Sequence[ActiveRule], scope: FilterScope, b: Binder) -> str:
+    """One row: per rule (``n0``, ``n1``, ...) how many photos outside the trash it covers, then
+    (``waiting``) how many are not yet checked for faces while a person rule is among ``rules``
+    (else 0). Each count reads the photos its rule's kind may cover through its own index and probes
+    ``photo_state`` once per such photo (:func:`hidden_count_sql`), so its cost follows what the
+    rule covers, never a pass over the library (audit M6); the waiting count reads the face work as
+    the hidden set does."""
+    project = _project_of(scope, b)
+    sql = ExclusionSql(scope, b)
+    base = (f's.project_id = {project}', 's.trashed_at IS NULL')
+    columns = [
+        f'({hidden_count_sql(_union(_covering_reads([r], scope, project, b)), (*base, sql.excluded([r])))}) AS n{i}'
+        for i, r in enumerate(rules)
+    ]
+    if any(r.subject_kind == PERSON_RULE for r in rules):
+        waiting = hidden_count_sql(_union(_face_work_reads(project)), (*base, sql.unprocessed()))
+        columns.append(f'({waiting}) AS waiting')
+    else:
+        columns.append('0 AS waiting')
+    return 'SELECT ' + ', '.join(columns)
 
 
 def _hidden_rows(candidates: str, where: Sequence[str], columns: str) -> str:

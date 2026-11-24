@@ -4116,16 +4116,32 @@
             "type": "integer"
           },
           "n_excluded": {
-            "title": "N Excluded",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Excluded"
           },
           "n_reviewed": {
             "title": "N Reviewed",
             "type": "integer"
           },
           "n_waiting_faces": {
-            "title": "N Waiting Faces",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Waiting Faces"
           },
           "thresholds": {
             "additionalProperties": {
@@ -4321,9 +4337,16 @@
         "properties": {
           "by_surface": {
             "additionalProperties": {
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
-            "description": "Photos the rule would leave out, by surface.",
+            "description": "Photos the rule would leave out, by surface; null where the count ran over its time budget (unknown).",
             "title": "By Surface",
             "type": "object"
           },
@@ -4332,8 +4355,15 @@
             "type": "integer"
           },
           "n_waiting": {
-            "title": "N Waiting",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Waiting"
           }
         },
         "required": [
@@ -4513,14 +4543,28 @@
             "type": "integer"
           },
           "n_excluded": {
-            "description": "Photos the rule leaves out of what it covers.",
-            "title": "N Excluded",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the rule leaves out of what it covers; null when the count ran over its time budget (unknown).",
+            "title": "N Excluded"
           },
           "n_waiting": {
-            "description": "Photos not yet processed, so not yet judged by the rule.",
-            "title": "N Waiting",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos not yet processed, so not yet judged by the rule; null when unknown.",
+            "title": "N Waiting"
           },
           "note": {
             "anyOf": [

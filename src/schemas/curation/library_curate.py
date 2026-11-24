@@ -285,9 +285,14 @@ class ExclusionRule(LibraryResponse):
     level: ExclusionLevel
     enabled: bool
     note: str | None
-    n_excluded: int = Field(description='Photos the rule leaves out of what it covers.')
+    n_excluded: int | None = Field(
+        description='Photos the rule leaves out of what it covers; null when the count ran over '
+        'its time budget (unknown).'
+    )
     n_candidates: int = Field(description='Photos waiting for a decision under this rule.')
-    n_waiting: int = Field(description='Photos not yet processed, so not yet judged by the rule.')
+    n_waiting: int | None = Field(
+        description='Photos not yet processed, so not yet judged by the rule; null when unknown.'
+    )
     revision: int
     updated_at: str
 
@@ -364,9 +369,12 @@ class ExclusionCreated(LibraryResponse):
 class ExclusionPreview(LibraryResponse):
     model_config = example(by_surface={'timeline': 412, 'search': 412}, n_candidates=9, n_waiting=0)
 
-    by_surface: dict[str, int] = Field(description='Photos the rule would leave out, by surface.')
+    by_surface: dict[str, int | None] = Field(
+        description='Photos the rule would leave out, by surface; null where the count ran over its '
+        'time budget (unknown).'
+    )
     n_candidates: int
-    n_waiting: int
+    n_waiting: int | None
 
 
 class AuditRow(LibraryResponse):
@@ -407,10 +415,10 @@ class ExclusionCoverage(LibraryResponse):
         audit=[sample(AuditRow)],
     )
 
-    n_excluded: int
+    n_excluded: int | None = Field(description='Null when the count ran over its time budget.')
     n_candidates: int
     n_reviewed: int
-    n_waiting_faces: int
+    n_waiting_faces: int | None = Field(description='Null when the count ran over its time budget.')
     last_sweep_at: str | None
     last_sweep_state: SweepState | None
     thresholds: dict[str, float]

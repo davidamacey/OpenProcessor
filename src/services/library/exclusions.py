@@ -48,9 +48,10 @@ from src.db.queries.library_filter.exclusions import (
     UPDATE_RULE_SQL,
     ExclusionSql,
     active_rule,
-    counts_sql,
+    rule_counts_sql,
     tests_sql,
 )
+from src.db.queries.totals import rows_in_budget
 from src.db.repos import library_people_reads, settings as settings_repo
 from src.db.repos.exclusion_rules import lock_rules
 from src.db.repos.photo_locks import lock_photos
@@ -92,6 +93,9 @@ if TYPE_CHECKING:
     from src.db.queries.library_filter import LibraryScope
 
 RULES_MAX: Final = 200
+RULE_COUNT_BUDGET_MS: Final = 2_000
+"""The budget of the one statement that counts the rules of a rule route; over it the counts are
+unknown (null on the wire), never a wait without bound."""
 AUDIT_ROWS: Final = 20
 """The newest sweeps and nightly checks a coverage answer lists."""
 UNNAMED_PERSON: Final = 'Unnamed person'
@@ -216,21 +220,20 @@ _LABELS: Final[dict[str, Callable[[Mapping[str, Any]], str]]] = {
 
 async def _counts(
     session: AsyncSession, scope: FilterScope, rules: Sequence[ActiveRule]
-) -> tuple[list[int], int]:
+) -> tuple[list[int | None], int | None]:
     """How many photos outside the trash each rule covers, and how many are not yet checked for
-    faces, in one scan of the library's photos.
+    faces: one statement, each rule counted from its own index (``rule_counts_sql``), read inside
+    :data:`RULE_COUNT_BUDGET_MS`; ``None`` (unknown) for every count when it ran over.
 
     Raises:
         ValueError: a rule whose subject no longer reads (422 at the route)."""
     b = Binder(prefix='xr')
-    sql = ExclusionSql(scope, b)
-    tests = [sql.excluded([r]) for r in rules]
-    tests.append(sql.unprocessed())
-    found = await session.execute(
-        text(counts_sql(tests)), {**b.params, 'project': scope.project_id}
-    )
-    values = [int(v) for v in found.one()]
-    return values[:-1], values[-1]
+    statement = text(rule_counts_sql(rules, scope, b))
+    found = await rows_in_budget(session, statement, b.params, RULE_COUNT_BUDGET_MS)
+    if found is None:
+        return [None] * len(rules), None
+    values = [int(v) for v in found[0]]
+    return list(values[:-1]), values[-1]
 
 
 async def _wire(session: AsyncSession, project: uuid.UUID, rules: _Rules) -> list[ExclusionRule]:
@@ -409,8 +412,8 @@ async def create_rule(
             },
         )
         rule_id = found.scalar_one()
-        rows = await _rows(session, RULE_SQL, {'project': project, 'rule_id': rule_id})
-        (rule,) = await _answer(session, project, rows)
+    async with project_tx(session, project):
+        (rule,) = await _answer(session, project, [await _one(session, project, str(rule_id))])
     return ExclusionCreated(rule=rule, sweep_job_id=None)
 
 
@@ -466,6 +469,7 @@ async def patch_rule(
                 'revision_conflict',
                 f'the rule changed since you saw it (revision {row["revision"]})',
             )
+    async with project_tx(session, project):
         (rule,) = await _answer(session, project, [await _one(session, project, rule_id)])
     return rule
 

@@ -47,9 +47,13 @@
       class="mt-1 flex flex-wrap gap-x-4 text-meta text-fg-2 tabular-nums"
       data-testid="rule-counts"
     >
-      <span>{plural(rule.n_excluded, 'photo')} left out</span>
+      {#if rule.n_excluded == null}
+        <span data-testid="rule-count-unknown">Too many to count quickly</span>
+      {:else}
+        <span>{plural(rule.n_excluded, 'photo')} left out</span>
+      {/if}
       <span>{rule.n_candidates.toLocaleString()} to review</span>
-      {#if rule.n_waiting > 0}
+      {#if rule.n_waiting != null && rule.n_waiting > 0}
         <span class="text-warn-text"
           >{rule.n_waiting.toLocaleString()} not processed yet</span
         >

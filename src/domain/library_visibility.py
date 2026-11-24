@@ -125,9 +125,9 @@ def show_less_weight(rules: Iterable[ActiveRule], sql: RuleSql) -> str:
     return f'(CASE WHEN ({sql.excluded(lessening)}) THEN {SHOW_LESS_WEIGHT} ELSE 1.0 END)'
 
 
-def left_out_by_surface(level: str, n_covered: int) -> dict[str, int]:
+def left_out_by_surface(level: str, n_covered: int | None) -> dict[str, int | None]:
     """A preview's ``by_surface``: of the ``n_covered`` photos a rule of ``level`` covers, how many
-    each surface leaves out."""
+    each surface leaves out (``None`` where the rule applies and its count ran over its budget)."""
     created = n_covered if level in CREATED_LEVELS else 0
     return {
         'views': n_covered if level in VIEW_LEVELS else 0,
