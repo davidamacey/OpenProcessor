@@ -33,30 +33,33 @@ models take 17,408 MiB and the frame engine (the decode and every model call, on
 about 6 GB more at its working sizes. A 24 or 32 GB Triton card gets `standard` (the Triton models
 alone take 12,288 MiB). **Every photo of an ingest goes through the frame engine on every profile**;
 there is no host decode and no off switch. Below `full` the installer writes the engine's smallest
-sizes, which keep one decode lane and one worker: region 16 MiB, frame budget 185 MiB, pool cap
-282 MiB. The installer writes the engine's sizes for the profile into `.env`
+sizes, which keep one decode lane and one worker: region 16 MiB, frame budget 630 MiB, pool cap
+727 MiB. The installer writes the engine's sizes for the profile into `.env`
 (`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`,
 `OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
 
-**Why those smallest sizes.** They are the engine's own memory rules for one photo of 26 megapixels,
-the largest the lane rule below is sized for, with every branch. The frame budget has to hold that
+**Why those smallest sizes.** They are the engine's own memory rules for one photo of 100 megapixels,
+the largest the engine decodes (`OP_FRAME_ENGINE_MAX_MEGAPIXELS`, default 100; a larger one is refused
+`huge`), with every branch. A profile therefore never refuses a photo the engine would decode: a 50 MP
+photo on a 282 MiB pool, the earlier smallest size, ran out of device memory. The frame budget has to hold that
 photo's decoded frame and the resample scratch of its widest output (`rows` times the widest
-output times 12 bytes; 1,600 pixels, the largest stored rendition): 175.9 MB, or 167.8 MiB, for a
-square 26 MP photo, the worst shape. With the 10 percent headroom the lane rule uses that is 185 MiB.
+output times 12 bytes; 1,600 pixels, the largest stored rendition): 600 MB, or 572.2 MiB, for a
+square 100 MP photo, the worst shape. With the 10 percent headroom the lane rule uses that is 630 MiB.
 The pool cap holds the budget, the colour tables outside it (2 of 48 MiB, below) and the engine's
-weight sets (about 0.2 MiB, counted as 1): 185 + 96 + 1 = 282 MiB. A photo whose frame needs more than the
-budget (a square photo above about 26 MP on these sizes) is refused as `over_budget`; raise
-`OP_FRAME_ENGINE_BUDGET_MIB` and `OP_FRAME_ENGINE_POOL_MIB` together for a card with room.
-Smaller sizes than these (64 MiB, the earlier smallest) failed photos: a colour table could not
-fit beside another, and a 20 MP photo cannot fit a 64 MiB budget.
+weight sets (about 0.2 MiB, counted as 1): 630 + 96 + 1 = 727 MiB. A photo whose frame needs more than the
+budget is refused as `over_budget` and fails alone with that reason; so is a photo the card refuses
+while it holds the whole budget (waiting cannot help it). A card that is only busy with other photos
+answers `gpu_memory`, which a bulk run retries later. Smaller sizes than these (282 MiB, the earlier
+smallest, held a 26 MP photo) failed the bigger photos of a library.
 
 The frame engine is a core service, so it runs on `minimal` too, where the models take the whole
-8 GB budget (8,192 MiB). The engine at the `minimal` sizes counts 1533 MiB on the card: 1,024 MiB for its CUDA
-context (a planning figure), 16 MiB region, 282 MiB pool cap and 211 MiB for one decode lane's
-nvJPEG buffers (outside the pool, 26 MP). So `minimal` runs **about 1.5 GB over** its 8 GB model budget, and an
+8 GB budget (8,192 MiB). The engine at the `minimal` sizes counts 1978 MiB on the card: 1,024 MiB for its CUDA
+context (a planning figure), 16 MiB region, 727 MiB pool cap and 211 MiB for one decode lane's
+nvJPEG buffers (outside the pool, 26 MP). So `minimal` runs **about 2 GB over** its 8 GB model budget, and an
 8 GB card (under 8,192 MiB usable) does not hold the models and the engine together; it needs
-9,725 MiB free by that count. Measured at the chapter 1 gate (2026-11-19, 70 photos including 20 at
-20 MP, 0 failed) the engine at these sizes takes **312 MiB idle and 730 MiB at its peak**, so `minimal`
+10,170 MiB free by that count. Measured at the chapter 1 gate (2026-11-19, 70 photos including 20 at
+20 MP, 0 failed) the engine at the earlier, smaller sizes took **312 MiB idle and 730 MiB at its peak** (70 photos up to 20 MP;
+a larger photo raises the peak), so `minimal`
 needs about 8,922 MiB (about 9 GB): an 8 GB card is not supported for now. The 8,192 MiB of the models
 is the installer's planning figure, not a measurement; it is measured when the model lineup changes.
 `./openprocessor gpu plan` shows the engine's share.
