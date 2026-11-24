@@ -38,6 +38,12 @@ const SECTION_TABLE = [
   { section: 'ingest', label: 'Ingest', group: 'data' },
   { section: 'classes', label: 'Classes', group: 'data' },
   { section: 'images', label: 'Images', group: 'data', hidden: true },
+  {
+    section: 'identity_text',
+    label: 'Text on objects',
+    group: 'data',
+    only: 'workspace',
+  },
   { section: 'workspace', label: 'Workspace', group: 'work' },
   { section: 'quality', label: 'Data quality', group: 'quality' },
   { section: 'export', label: 'Export', group: 'model' },

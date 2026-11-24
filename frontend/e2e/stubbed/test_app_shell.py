@@ -49,7 +49,7 @@ def test_a_group_opens_its_pages(stub, page, app_url):
     nav.wait_for(timeout=ACTION_TIMEOUT_MS)
     nav.get_by_role('button', name='Data').click()
     items = nav.get_by_role('menuitem')
-    expect(items).to_have_text(['Ingest', 'Classes'])
+    expect(items).to_have_text(['Ingest', 'Classes', 'Text on objects'])
     expect(nav.get_by_role('menuitem', name='Classes')).to_have_attribute('aria-current', 'page')
     page.keyboard.press('Escape')
     expect(nav.get_by_role('menuitem')).to_have_count(0)

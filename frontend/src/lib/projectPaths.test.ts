@@ -123,6 +123,7 @@ describe('the primary navigation', () => {
       'dashboard',
       'ingest',
       'classes',
+      'identity_text',
       'workspace',
       'quality',
       'export',
@@ -144,7 +145,7 @@ describe('the primary navigation', () => {
     const NAV_GROUPS = navGroupsFor('workspace');
     expect(NAV_GROUPS.map((g) => [g.id, g.sections.map((s) => s.section)])).toEqual([
       ['home', ['dashboard']],
-      ['data', ['ingest', 'classes']],
+      ['data', ['ingest', 'classes', 'identity_text']],
       ['work', ['workspace']],
       ['quality', ['quality']],
       ['model', ['export', 'train', 'bakeoff', 'models']],
@@ -173,6 +174,24 @@ describe('the nav of a library', () => {
     ]);
     expect(navGroupsFor('workspace').some((g) => g.id === 'library')).toBe(false);
     expect(sectionOf('/p/alpha/library/albums')).toBe('library');
+  });
+});
+
+describe('Text on objects', () => {
+  it('is a Data page of a workspace project and on no library nav', () => {
+    expect(
+      navGroupsFor('workspace').find((g) => g.id === 'data')!.sections,
+    ).toContainEqual({
+      section: 'identity_text',
+      label: 'Text on objects',
+    });
+    expect(
+      navGroupsFor('library').flatMap((g) => g.sections.map((s) => s.section)),
+    ).not.toContain('identity_text');
+    expect(sectionOf('/p/alpha/identity_text/search')).toBe('identity_text');
+    expect(projectHref('/identity_text/privacy', 'alpha')).toBe(
+      '/p/alpha/identity_text/privacy',
+    );
   });
 });
 
