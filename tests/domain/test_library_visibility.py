@@ -6,6 +6,7 @@ from __future__ import annotations
 import datetime as dt
 import itertools
 import re
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -24,6 +25,10 @@ from src.domain.library_visibility import (
     view_clauses,
     visibility,
 )
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 TRASH_TIME = dt.datetime(2026, 11, 1, tzinfo=dt.UTC)
@@ -90,8 +95,8 @@ class _Sql:
     """Each rule's test is the name ``r<key>`` and the unprocessed test ``u``, so a clause set is
     evaluated as Python on one photo's flags."""
 
-    def excluded(self, rule: ActiveRule) -> str:
-        return f'r{rule.rule_key}'
+    def excluded(self, rules: Sequence[ActiveRule]) -> str:
+        return ' OR '.join(f'r{r.rule_key}' for r in rules)
 
     def unprocessed(self) -> str:
         return 'u'

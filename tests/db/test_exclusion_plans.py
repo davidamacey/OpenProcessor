@@ -13,6 +13,7 @@ library's photos once, so ``photo_state`` is read through its project index, nev
 
 from __future__ import annotations
 
+import logging
 import re
 import uuid
 from typing import Any
@@ -20,6 +21,7 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from test_core_library_plans import _text_world
 
 from src.db.queries.library_filter import capped_count_sql
 from src.db.queries.library_filter.exclusions import (
@@ -40,6 +42,13 @@ pytestmark = pytest.mark.db
 
 _PROJECT, _PERSON = uuid.UUID(int=2), 987_654_321
 _PROBED = ('faces', 'face_state', 'photo_exclusions', 'exclusion_candidates')
+_RULE_BASE, _RULES = 900_000_000, 200
+"""The seeded rules take the keys after ``_RULE_BASE`` (far above any key the identity hands out),
+so the statements bind the keys the decisions and candidates name."""
+_RULE_KEYS = [_RULE_BASE + 1 + i for i in range(_RULES)]
+_DECIDED_EVERY, _CANDIDATE_EVERY = 400, 200
+"""One photo in ``_DECIDED_EVERY`` has a decision under each rule (250 per rule, half forced, half
+released: 50,000 rows), and every photo is a candidate of one rule (500 per rule: 100,000 rows)."""
 
 
 def _psycopg(statement: Any) -> str:
@@ -48,10 +57,13 @@ def _psycopg(statement: Any) -> str:
 
 def _rules(n: int) -> tuple[ActiveRule, ...]:
     """``n`` hide rules: a person rule, then date ranges (one per year back from 2025)."""
-    person = ActiveRule(1, 'person', 'hide', {}, person_key=_PERSON)
+    person = ActiveRule(_RULE_KEYS[0], 'person', 'hide', {}, person_key=_PERSON)
     dates = tuple(
         ActiveRule(
-            2 + i, 'date_range', 'hide', {'from': f'{2025 - i}-06-01', 'to': f'{2025 - i}-06-02'}
+            _RULE_KEYS[1 + i],
+            'date_range',
+            'hide',
+            {'from': f'{2025 - i}-06-01', 'to': f'{2025 - i}-06-02'},
         )
         for i in range(n - 1)
     )
@@ -81,8 +93,9 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
      _built(capped_count_sql(_ONE_RULE.where, cap_param='cap'), {**_ONE_RULE.params, 'cap': 10_001})),
     ('visible photo keys of 200', 'pk_photo_state',
      _built(subset_sql(_VIEW.where), {**_VIEW.params})),
-    ('rule tallies', 'ix_photo_exclusions_rule', _built(RULE_TALLIES_SQL, {})),
-    ('decided photos before a delete', 'ix_photo_exclusions_rule', _built(DECIDED_PHOTOS_SQL, {})),
+    ('rule tallies', 'ix_photo_exclusions_rule', _built(RULE_TALLIES_SQL, {'keys': _RULE_KEYS})),
+    ('decided photos before a delete', 'ix_photo_exclusions_rule',
+     _built(DECIDED_PHOTOS_SQL, {'keys': _RULE_KEYS[:1]})),
     ('person photo counts in view', 'ix_face_state_person_entity_key',
      _built(people._PHOTO_COUNTS + ''.join(f' AND {w}' for w in _VIEW.where) + ' GROUP BY 1',
             dict(_VIEW.params))),
@@ -106,6 +119,30 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
 )  # fmt: skip
 
 
+def _decisions_world(conn: Any, project: uuid.UUID) -> None:
+    """The rules, a person's decisions under them and the candidates of the sweeps, at the sizes of
+    ``_DECIDED_EVERY`` and ``_CANDIDATE_EVERY``."""
+    conn.execute(
+        'INSERT INTO exclusion_rules (rule_key, project_id, subject_kind, subject, level, revision) '
+        "OVERRIDING SYSTEM VALUE SELECT k, %s, CASE WHEN k = %s THEN 'person' ELSE 'date_range' END, "
+        "'{}'::jsonb, 'hide', 1 FROM unnest(%s::bigint[]) AS k",
+        (project, _RULE_KEYS[0], _RULE_KEYS),
+    )
+    conn.execute(
+        'INSERT INTO photo_exclusions (photo_key, project_id, rule_key, decision) '
+        'SELECT p.photo_key, p.project_id, %s + p.photo_key %% %s, CASE WHEN p.photo_key %% 2 = 0 '
+        "THEN 'forced' ELSE 'released' END FROM photos p WHERE p.project_id = %s "
+        'AND p.photo_key %% %s BETWEEN 1 AND %s',
+        (_RULE_BASE, _DECIDED_EVERY, project, _DECIDED_EVERY, _RULES),
+    )
+    conn.execute(
+        'INSERT INTO exclusion_candidates (project_id, rule_key, photo_key, evidence, score) '
+        "SELECT p.project_id, %s + 1 + p.photo_key %% %s, p.photo_key, 'context', 0.5 "
+        'FROM photos p WHERE p.project_id = %s',
+        (_RULE_BASE, _CANDIDATE_EVERY, project),
+    )
+
+
 @pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
@@ -118,6 +155,8 @@ def planner(pg):
             'ON CONFLICT (photo_key) DO UPDATE SET taken_local = EXCLUDED.taken_local',
             (people_seed.project,),
         )
+        _decisions_world(conn, people_seed.project)
+        _text_world(conn, people_seed)
         for table in ('photo_state', 'entity_state', 'photo_exclusions', 'exclusion_candidates'):
             conn.execute(f'ANALYZE {table}')
         conn.execute('VACUUM (ANALYZE) faces')
@@ -155,3 +194,24 @@ def test_each_exclusion_statement_uses_its_index_and_never_scans_a_probed_table(
     assert any(i in plan for i in index.split('|')), f'{case}: none of {index} is used:\n{plan}'
     for table in (*_PROBED, 'photo_state'):
         assert f'Seq Scan on {table}' not in plan, f'{case}:\n{plan}'
+
+
+def _plan(conn: Any, base: dict[str, Any], built: tuple[str, dict[str, Any]]) -> tuple[str, float]:
+    statement, bound = built
+    params = {**base, **_rebound(bound, base['p'], base['k']), 'limit': 101}
+    text_plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, params).fetchall())
+    (top,) = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()
+    return text_plan, float(top[0]['Plan']['Total Cost'])
+
+
+def test_a_timeline_page_under_20_rules_probes_as_often_as_under_2(planner) -> None:
+    """The rules share one decision probe and one person probe, so 18 more date rules add only
+    expressions on the row, never a subplan: the plans hold the same number of subplans and one
+    probe of ``photo_exclusions``. The estimated costs are logged for the gate's record."""
+    conn, base = planner
+    two, two_cost = _plan(conn, base, _built(*_ONE_RULE.statement('v', None, 101)))
+    twenty, twenty_cost = _plan(conn, base, _built(*_TIMELINE.statement('v', None, 101)))
+    record = f'timeline page cost: 2 rules {two_cost:.2f}, 20 rules {twenty_cost:.2f}'
+    logging.getLogger(__name__).info(record)
+    assert twenty.count('SubPlan') == two.count('SubPlan'), f'{record}\n{twenty}'
+    assert twenty.count('on photo_exclusions') == 1, f'{record}\n{twenty}'

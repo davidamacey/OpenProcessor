@@ -221,7 +221,7 @@ async def _counts(
         ValueError: a rule whose subject no longer reads (422 at the route)."""
     b = Binder(prefix='xr')
     sql = ExclusionSql(scope, b)
-    tests = [sql.excluded(r) for r in rules]
+    tests = [sql.excluded([r]) for r in rules]
     tests.append(sql.unprocessed())
     found = await session.execute(
         text(counts_sql(tests)), {**b.params, 'project': scope.project_id}
@@ -645,7 +645,7 @@ async def reasons_for_photo(
     b = Binder(prefix='xr')
     sql = ExclusionSql(read.scope, b)
     keys = [int(r['rule_key']) for r in rows]
-    tests = [sql.excluded(read.active[k]) for k in keys]
+    tests = [sql.excluded([read.active[k]]) for k in keys]
     tests.append(sql.unprocessed())
     found = (
         await session.execute(text(tests_sql(tests)), {**b.params, 'photo_key': photo_key})

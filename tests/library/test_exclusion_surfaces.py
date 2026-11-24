@@ -324,6 +324,28 @@ async def test_a_decision_overrides_the_rule_both_ways(world: dict[str, Any]) ->
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_a_release_frees_a_photo_from_its_own_rule_only(world: dict[str, Any]) -> None:
+    """Two rules cover the first photo (Ana's face, the first of June): released from one, the other
+    still hides it; released from both, it shows. Forced under the date rule, a photo its date does
+    not match is hidden."""
+    keys, ids = world['keys'], world['ids']
+    person, day = await create_person_rule(world, 'hide'), await _june_first(world)
+    await _decide(world, keys[0], ClaimKind.EXCLUSION_RELEASED, person.rule_id)
+    await _decide(world, keys[1], ClaimKind.EXCLUSION_RELEASED, person.rule_id)
+    await _decide(world, keys[5], ClaimKind.EXCLUSION_FORCED, day.rule_id)
+    shown, total, _ = await _timeline(world)
+    assert ids[keys[0]] not in shown
+    assert ids[keys[1]] in shown
+    assert ids[keys[5]] not in shown
+    assert total == PHOTOS - 2
+    await _decide(world, keys[0], ClaimKind.EXCLUSION_RELEASED, day.rule_id)
+    shown, total, _ = await _timeline(world)
+    assert ids[keys[0]] in shown
+    assert total == PHOTOS - 1
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_stale_patch_is_refused(world: dict[str, Any]) -> None:
     rule = await create_person_rule(world, 'hide')
     async with async_session_factory()() as session:

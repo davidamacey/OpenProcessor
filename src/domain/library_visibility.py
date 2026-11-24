@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 
 if TYPE_CHECKING:
     import datetime as dt
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
 SHOWN, ARCHIVED, HIDDEN, TRASHED = 0, 1, 2, 3
 
@@ -73,9 +73,10 @@ class ActiveRule:
 class RuleSql(Protocol):
     """The SQL of the tests a clause set combines, over the photo row of the statement."""
 
-    def excluded(self, rule: ActiveRule) -> str:
-        """TRUE when ``rule`` covers the photo: its predicate, overridden both ways by a person's
-        forced or released decision; never NULL."""
+    def excluded(self, rules: Sequence[ActiveRule]) -> str:
+        """TRUE when any of ``rules`` covers the photo: each rule's predicate, overridden both ways by
+        a person's forced or released decision on that rule; never NULL. The decisions of the whole
+        set are read in one probe, so the test does not add a probe per rule."""
         ...
 
     def unprocessed(self) -> str:
@@ -97,7 +98,7 @@ def view_clauses(rules: Iterable[ActiveRule], sql: RuleSql) -> list[str]:
     """The conjuncts that keep the photos of hide-level rules out of a browsing list, failing closed
     on unprocessed photos while a hide-level person rule exists."""
     hiding = [r for r in rules if r.level in VIEW_LEVELS]
-    tests = [sql.excluded(r) for r in hiding]
+    tests = [sql.excluded(hiding)] if hiding else []
     if any(r.subject_kind == PERSON_RULE for r in hiding):
         tests.append(sql.unprocessed())
     return _left_out(tests)
@@ -107,7 +108,8 @@ def created_clauses(rules: Iterable[ActiveRule], sql: RuleSql) -> list[str]:
     """The conjuncts that keep the photos of block- and hide-level rules out of a created output and
     out of send to project, failing closed on unprocessed photos while any person rule exists."""
     every = list(rules)
-    tests = [sql.excluded(r) for r in every if r.level in CREATED_LEVELS]
+    creating = [r for r in every if r.level in CREATED_LEVELS]
+    tests = [sql.excluded(creating)] if creating else []
     if any(r.subject_kind == PERSON_RULE for r in every):
         tests.append(sql.unprocessed())
     return _left_out(tests)
@@ -116,10 +118,10 @@ def created_clauses(rules: Iterable[ActiveRule], sql: RuleSql) -> list[str]:
 def show_less_weight(rules: Iterable[ActiveRule], sql: RuleSql) -> str:
     """A photo's weight as a created output's cover or key photo: :data:`SHOW_LESS_WEIGHT` when a
     show-less rule covers it, else 1.0 (a number expression over the photo row)."""
-    tests = [sql.excluded(r) for r in rules if r.level == SHOW_LESS]
-    if not tests:
+    lessening = [r for r in rules if r.level == SHOW_LESS]
+    if not lessening:
         return '1.0'
-    return f'(CASE WHEN ({" OR ".join(tests)}) THEN {SHOW_LESS_WEIGHT} ELSE 1.0 END)'
+    return f'(CASE WHEN ({sql.excluded(lessening)}) THEN {SHOW_LESS_WEIGHT} ELSE 1.0 END)'
 
 
 def left_out_by_surface(level: str, n_covered: int) -> dict[str, int]:

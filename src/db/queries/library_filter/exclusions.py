@@ -19,7 +19,9 @@ TRUE or FALSE, never NULL, and each reaches an index:
 - album: the collections family's album test (``membership_state``, primary key).
 
 A person's decision on one photo and rule (``photo_exclusions``, primary key ``(photo_key, rule_key)``)
-overrides the predicate both ways: ``forced`` covers the photo, ``released`` frees it.
+overrides the predicate both ways: ``forced`` covers the photo, ``released`` frees it. A clause set
+reads the decisions of all its rules in one probe of that primary key, and its person rules share one
+face probe and one candidate probe (:meth:`ExclusionSql.excluded`).
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.db.queries.library_filter import collections, location, objects, place, text, time
 from src.db.queries.library_filter.objects import LibraryScope
 from src.domain.fold_face import ASSIGNED, CONFIRMED, SUGGESTED
-from src.domain.library_visibility import VIEW_LEVELS, ActiveRule
+from src.domain.library_visibility import PERSON_RULE, VIEW_LEVELS, ActiveRule
 from src.domain.place_keys import admin1_key, country_key, locality_key
 
 
@@ -183,19 +185,30 @@ def annual_days(month: int, day: int, span_days: int) -> list[int]:
     return sorted(out)
 
 
-def _person(rule: ActiveRule, b: Binder) -> str:
+def _person_tests(persons: str | None, rule_keys: str | None, kept: str = '') -> list[str]:
+    """The person test of one or several person rules: a face of one of ``persons`` (a SQL array of
+    live person keys) assigned, confirmed or in the question band, or a candidate of one of
+    ``rule_keys`` (a SQL array); ``kept`` is a further test on the candidate's ``xc.rule_key``."""
     tests = []
-    if rule.person_key is not None:
+    if persons is not None:
         tests.append(
             'EXISTS (SELECT 1 FROM faces xf JOIN face_state xfs ON xfs.face_key = xf.face_key '  # nosec B608  constant fragments; values are bound
-            f'WHERE xf.photo_key = s.photo_key AND xfs.person_entity_key = {b.bind(rule.person_key, cast="bigint")} '
+            f'WHERE xf.photo_key = s.photo_key AND xfs.person_entity_key = ANY({persons}) '
             f'AND xfs.person_state IN {_COVERING})'
         )
-    if rule.rule_key is not None:
+    if rule_keys is not None:
         tests.append(
             'EXISTS (SELECT 1 FROM exclusion_candidates xc '  # nosec B608  constant fragments; values are bound
-            f'WHERE xc.rule_key = {b.bind(rule.rule_key, cast="bigint")} AND xc.photo_key = s.photo_key)'
+            f'WHERE xc.rule_key = ANY({rule_keys}) AND xc.photo_key = s.photo_key{kept})'
         )
+    return tests
+
+
+def _person(rule: ActiveRule, b: Binder) -> str:
+    tests = _person_tests(
+        None if rule.person_key is None else f'ARRAY[{b.bind(rule.person_key, cast="bigint")}]',
+        None if rule.rule_key is None else f'ARRAY[{b.bind(rule.rule_key, cast="bigint")}]',
+    )
     return '(' + ' OR '.join(tests) + ')' if tests else 'FALSE'
 
 
@@ -303,15 +316,53 @@ class ExclusionSql:
         self._scope = scope
         self._b = b
 
-    def excluded(self, rule: ActiveRule) -> str:
-        """The rule's predicate, overridden both ways by a person's decision on the photo."""
-        found = predicate(rule, self._scope, self._b)
-        if rule.rule_key is None:
-            return f'({found})'
-        key = self._b.bind(rule.rule_key, cast='bigint')
+    def excluded(self, rules: Sequence[ActiveRule]) -> str:
+        """Whether any of ``rules`` covers the photo: an unsaved rule (a preview) by its predicate, the
+        saved ones as :meth:`_decided` combines them."""
+        tests = [f'({predicate(r, self._scope, self._b)})' for r in rules if r.rule_key is None]
+        saved = [r for r in rules if r.rule_key is not None]
+        if saved:
+            tests.insert(0, self._decided(saved))
+        return f'({" OR ".join(tests)})' if tests else 'FALSE'
+
+    def _decided(self, rules: Sequence[ActiveRule]) -> str:
+        """The saved rules with the person's decisions on the photo, read in one probe of the primary
+        key of ``photo_exclusions`` (``photo_key``, then ``rule_key = ANY``): a ``forced`` decision on
+        any of them covers the photo; otherwise a rule covers it by its predicate unless the photo is
+        ``released`` from that rule. The person rules share one face probe and one candidate probe
+        (over the persons and rules not released), so a set of rules adds no probe per rule beyond the
+        ones its other kinds read on their own tables (PostgreSQL 18, 9.24 "Subquery Expressions":
+        ``EXISTS``, ``= ANY``; an aggregate without ``GROUP BY`` answers one row, so the decisions read
+        as one row even when the photo has none)."""
+        b = self._b
+        keys = b.bind([r.rule_key for r in rules], cast='bigint[]')
+        tests = [
+            f'(({predicate(r, self._scope, b)}) '
+            f'AND NOT {b.bind(r.rule_key, cast="bigint")} = ANY(xdec.released))'
+            for r in rules
+            if r.subject_kind != PERSON_RULE
+        ]
+        persons = [r for r in rules if r.subject_kind == PERSON_RULE]
+        if persons:
+            live = [(r.rule_key, r.person_key) for r in persons if r.person_key is not None]
+            unreleased = None
+            if live:
+                pairs = (
+                    f'unnest({b.bind([k for k, _ in live], cast="bigint[]")}, '
+                    f'{b.bind([p for _, p in live], cast="bigint[]")}) AS xu(k, p)'
+                )
+                unreleased = f'ARRAY(SELECT xu.p FROM {pairs} WHERE NOT xu.k = ANY(xdec.released))'  # nosec B608  constant fragments; values are bound
+            person_keys = b.bind([r.rule_key for r in persons], cast='bigint[]')
+            tests.extend(
+                _person_tests(unreleased, person_keys, ' AND NOT xc.rule_key = ANY(xdec.released)')
+            )
         return (
-            "COALESCE((SELECT xd.decision = 'forced' FROM photo_exclusions xd "  # nosec B608  constant fragments; values are bound
-            f'WHERE xd.photo_key = s.photo_key AND xd.rule_key = {key}), {found})'
+            'EXISTS (SELECT 1 FROM (SELECT '  # nosec B608  constant fragments; values are bound
+            "coalesce(bool_or(xpe.decision = 'forced'), false) AS forced, "
+            "coalesce(array_agg(xpe.rule_key) FILTER (WHERE xpe.decision = 'released'), "
+            "'{}'::bigint[]) AS released FROM photo_exclusions xpe "
+            f'WHERE xpe.photo_key = s.photo_key AND xpe.rule_key = ANY({keys})) xdec '
+            f'WHERE xdec.forced OR {" OR ".join(tests)})'
         )
 
     def unprocessed(self) -> str:

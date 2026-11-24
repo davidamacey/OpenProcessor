@@ -12,7 +12,7 @@ from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter import collections, location, objects, place, text, time
 from src.db.queries.library_filter.exclusions import ExclusionSql, annual_days, predicate
 from src.db.queries.library_filter.objects import LibraryScope
-from src.domain.library_visibility import ActiveRule
+from src.domain.library_visibility import ActiveRule, view_clauses
 
 
 PROJECT = uuid.uuid4()
@@ -95,14 +95,29 @@ def test_an_unsaved_rule_has_no_decision_and_no_candidate() -> None:
     unsaved = ActiveRule(
         rule_key=None, subject_kind='person', level='hide', subject={}, person_key=9
     )
-    found = ExclusionSql(SCOPE, b).excluded(unsaved)
+    found = ExclusionSql(SCOPE, b).excluded([unsaved])
     assert 'photo_exclusions' not in found
     assert 'exclusion_candidates' not in found
 
 
 def test_a_decision_overrides_the_predicate_both_ways() -> None:
-    found = ExclusionSql(SCOPE, Binder()).excluded(_rule('class', {'class_name': 'car'}))
-    assert found.startswith("COALESCE((SELECT xd.decision = 'forced' FROM photo_exclusions xd ")
+    found = ExclusionSql(SCOPE, Binder()).excluded([_rule('class', {'class_name': 'car'})])
+    assert found.startswith('(EXISTS (SELECT 1 FROM (SELECT ')
+    assert "bool_or(xpe.decision = 'forced')" in found
+    assert "FILTER (WHERE xpe.decision = 'released')" in found
+    assert 'WHERE xdec.forced OR' in found
+    assert '= ANY(xdec.released))' in found
+
+
+def test_the_decisions_of_a_rule_set_are_one_probe_whatever_its_size() -> None:
+    rules = [
+        ActiveRule(
+            k, 'date_range', 'hide', {'from': f'{2025 - k}-06-01', 'to': f'{2025 - k}-06-02'}
+        )
+        for k in range(1, 21)
+    ]
+    (clause,) = view_clauses(rules, ExclusionSql(SCOPE, Binder()))
+    assert clause.count('photo_exclusions') == 1
 
 
 def test_the_unprocessed_test_reads_the_two_ledger_rows() -> None:
