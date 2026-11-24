@@ -22,6 +22,7 @@ from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
 from src.domain.derived_keys import RENDITIONS
 from src.domain.frame_engine_wire import PROTOCOL_VERSION
+from src.domain.quality_signals import EXPOSURE_HIGH, EXPOSURE_LOW, LONG_EDGE
 
 
 if TYPE_CHECKING:
@@ -128,6 +129,24 @@ async def renditions_analyser(session: AsyncSession) -> int:
         name=RENDITIONS_ANALYSER,
         version=str(PROTOCOL_VERSION),
         params={'renditions': [list(r) for r in RENDITIONS]},
+    )
+
+
+SIGNALS_ANALYSER = 'frame_engine_signals'
+
+
+async def signals_analyser(session: AsyncSession) -> int:
+    """The analyser of the engine's ``signals`` branch (``photo_signals.analyser_id``).
+
+    The engine states no version of the branch, so the version is its protocol version and run R5's
+    constants (the long edge of the picture and the grey cuts of the exposure counts) are the
+    parameters: a changed constant is a new row."""
+    return await get_or_create_analyser(
+        session,
+        kind='signals',
+        name=SIGNALS_ANALYSER,
+        version=str(PROTOCOL_VERSION),
+        params={'long_edge': LONG_EDGE, 'grey_low': EXPOSURE_LOW, 'grey_high': EXPOSURE_HIGH},
     )
 
 

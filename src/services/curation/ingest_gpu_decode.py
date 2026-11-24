@@ -391,8 +391,9 @@ def _embed_class_ids(
 def ingest_engine_plan(service: CurationIngestService, *, library: bool = False) -> wire.EnginePlan:
     """The one plan every photo of an ingest carries: detect, the whole-frame vector, and the crop
     vectors unless the policy defers them (``lazy``, ``none``) or no class can be embedded. A
-    ``library`` adds the faces with their vectors (unless faces are off) and the whole-photo text,
-    each with the spec the public routes run it at. The service's recipe decides which of these
+    ``library`` adds the faces with their vectors (unless faces are off), the whole-photo text,
+    each with the spec the public routes run it at, and the ``signals`` branch (the photo's
+    sharpness and exposure; an engine built before the branch refuses the plan: ``unknown_branch``). The service's recipe decides which of these
     run (a workspace project runs them all) and with which encoders."""
     det = detector_spec(service)
     if det is None:
@@ -422,6 +423,8 @@ def ingest_engine_plan(service: CurationIngestService, *, library: bool = False)
         if recipe.runs('ocr', default=True):
             branches.append('ocr')
             ocr = ocr_spec()
+        if recipe.runs('signals', default=True):
+            branches.append('signals')
     return wire.EnginePlan(
         branches=tuple(branches),
         detector=det if detect else None,
