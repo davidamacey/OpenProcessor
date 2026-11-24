@@ -65,6 +65,14 @@ pub fn rec_ratio(q: &[[i32; 2]; 4]) -> Option<f64> {
     })
 }
 
+/// Whether a settled box is a text line the recogniser can read: both sides at least one pixel
+/// and a perspective map from its corners (`line_map` fails for corners on one line or a
+/// repeated corner, which the clip to the frame edge can produce from a real box).
+pub fn is_readable(q: &[[i32; 2]; 4]) -> bool {
+    // the solve does not depend on the width or the taps, so any will do
+    rec_ratio(q).is_some() && line_map(q, 1, 1).is_some()
+}
+
 type M3 = [[f64; 3]; 3];
 
 fn mul(a: &M3, b: &M3) -> M3 {
@@ -319,5 +327,17 @@ mod tests {
         }
         assert_eq!(m.taps, [1, 1]);
         assert_eq!(rec_ratio(&[[0, 0], [0, 0], [0, 0], [0, 0]]), None);
+    }
+
+    #[test]
+    fn a_box_without_area_is_not_a_readable_line() {
+        let ok = [[10, 20], [110, 20], [110, 60], [10, 60]];
+        assert!(is_readable(&ok));
+        // corners on one line: sides of 50 and 150 pixels, yet no perspective map
+        let collinear = [[0, 0], [50, 0], [100, 0], [150, 0]];
+        assert!(rec_ratio(&collinear).is_some());
+        assert!(line_map(&collinear, 120, 4).is_none());
+        assert!(!is_readable(&collinear));
+        assert!(!is_readable(&[[0, 0], [0, 0], [0, 0], [0, 0]]));
     }
 }

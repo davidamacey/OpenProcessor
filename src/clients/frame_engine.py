@@ -187,12 +187,20 @@ async def probe_ready(pool: AsyncTritonPool, model: str = wire.MODEL_NAME) -> Re
 
 class EngineCallError(Exception):
     """The engine gave no answer for the image: down, failed, or still overloaded after the
-    retries (``overloaded``)."""
+    retries (``overloaded``), or refused this photo (``refused``: a repeat gives the same answer,
+    so it is a verdict on the photo, not an outage)."""
 
     def __init__(
-        self, message: str, *, overloaded: bool, code: str = 'NOT_GRPC', attempts: int = 1
+        self,
+        message: str,
+        *,
+        overloaded: bool,
+        code: str = 'NOT_GRPC',
+        attempts: int = 1,
+        refused: bool = False,
     ) -> None:
         self.overloaded = overloaded
+        self.refused = refused
         #: The last attempt's gRPC code (``UNAVAILABLE``, ``INTERNAL``, ...), and how many attempts
         #: were made.
         self.code = code
@@ -306,6 +314,17 @@ def _lost_in_transit(exc: BaseException | None) -> bool:
     )
 
 
+def _refused(exc: BaseException | None) -> bool:
+    """The engine answered and refused this photo: ``INVALID_ARGUMENT`` or the engine's own
+    ``INTERNAL``. gRPC status-code guide (https://grpc.io/docs/guides/status-codes/): an
+    ``INVALID_ARGUMENT`` is wrong "regardless of the state of the system", unlike ``UNAVAILABLE``
+    and ``RESOURCE_EXHAUSTED``, which a retry later can clear. The same photo is refused again."""
+    status = _status(exc)
+    if status == str(grpc.StatusCode.INVALID_ARGUMENT):
+        return True
+    return status == _INTERNAL and not _lost_in_transit(exc)
+
+
 def _retry_again(state: RetryCallState) -> bool:
     """Retry an overload (the deadline ends it), and ``RETRIES`` times an UNAVAILABLE engine or a
     call lost in transit.
@@ -364,12 +383,21 @@ async def process(
                 )
                 return _answer(result, plan, derived=derived is not None)
     except _CALL_ERRORS as exc:
-        code = _code(exc)
-        OP_ENGINE_CALL_FAILURES_TOTAL.labels(code=code, outcome='exhausted').inc()
-        raise EngineCallError(
-            str(exc), overloaded=_status(exc) == _OVERLOAD, code=code, attempts=attempts
-        ) from exc
+        raise engine_call_error(exc, attempts=attempts) from exc
     raise AssertionError('unreachable')  # pragma: no cover - AsyncRetrying always yields
+
+
+def engine_call_error(exc: Exception, *, attempts: int) -> EngineCallError:
+    """The :class:`EngineCallError` of the failure ``process`` gave up on after ``attempts``."""
+    code = _code(exc)
+    OP_ENGINE_CALL_FAILURES_TOTAL.labels(code=code, outcome='exhausted').inc()
+    return EngineCallError(
+        str(exc),
+        overloaded=_status(exc) == _OVERLOAD,
+        code=code,
+        attempts=attempts,
+        refused=_refused(exc),
+    )
 
 
 __all__ = [

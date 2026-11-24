@@ -100,7 +100,10 @@ lines of the same process (a `fork_posix.cc` warning, an ExifTool failure) are o
 [gRPC status codes](https://grpc.io/docs/guides/status-codes/).
 
 A file the engine cannot read answers `decode_failed` (not transient, it uses an attempt), and one
-larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is refused from its header before any decode.
+larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is refused from its header before any decode. A photo
+the engine itself refuses (its own `INTERNAL` error or an `INVALID_ARGUMENT`) fails at once as
+`detector_infer` with the engine's words; only `UNAVAILABLE`, `DEADLINE_EXCEEDED` and
+`RESOURCE_EXHAUSTED` after the client's retries are `engine_unavailable`.
 
 ## Derived files
 

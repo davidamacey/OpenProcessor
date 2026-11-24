@@ -51,15 +51,15 @@ class DbLedger:
         done: Sequence[tuple[str, str | None]],
         failed: Sequence[tuple[str, str, str]],
         retry_after_s: float | None = None,
-    ) -> None:
+    ) -> list[str]:
         failures = [failure_row(key, error, kind, retry_after_s) for key, error, kind in failed]
         async with self._session() as session:
 
-            def write(sync: Session) -> None:
+            def write(sync: Session) -> list[str]:
                 repo.mark_done(sync, self._source, self._job, list(done))
-                repo.mark_failed(sync, self._source, self._job, failures)
+                return repo.mark_failed(sync, self._source, self._job, failures)
 
-            await session.run_sync(write)
+            return await session.run_sync(write)
 
     async def waiting(self) -> RetryWait | None:
         async with self._session() as session:
