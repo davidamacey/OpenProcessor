@@ -111,3 +111,45 @@ def test_a_probe_that_cannot_run_is_503_naming_the_dependency(
     assert entry['ok'] is False
     assert entry['detail'] == type(error).__name__
     assert '/secret' not in response.text
+
+
+def test_an_incomplete_core_library_is_503_with_the_reason_while_live_answers(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services import core_library
+
+    reason = "the library 'core' does not exist yet: the db-migrate step creates it"
+
+    async def missing() -> str:
+        return reason
+
+    _probes(monkeypatch)
+    monkeypatch.setattr(core_library, 'core_library_problem', missing)
+    response = client.get('/ready')
+    assert response.status_code == 503
+    assert response.json()['services']['core_library'] == {'ok': False, 'detail': reason}
+    assert client.get('/live').status_code == 200
+
+
+def test_a_core_check_that_cannot_run_is_503_without_the_message(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services import core_library
+
+    async def broken() -> str:
+        msg = 'boom /secret/path'
+        raise RuntimeError(msg)
+
+    _probes(monkeypatch)
+    monkeypatch.setattr(core_library, 'core_library_problem', broken)
+    response = client.get('/ready')
+    assert response.status_code == 503
+    assert response.json()['services']['core_library'] == {'ok': False, 'detail': 'RuntimeError'}
+    assert '/secret' not in response.text
+
+
+def test_the_core_library_is_not_probed_while_the_database_is_down(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _probes(monkeypatch, database=_down('db'))
+    assert 'core_library' not in client.get('/ready').json()['services']

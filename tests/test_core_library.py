@@ -105,6 +105,27 @@ def test_a_second_start_changes_nothing() -> None:
     assert before == after
 
 
+def test_the_check_the_api_runs_finds_the_core_the_migrate_step_made() -> None:
+    async def run() -> Any:
+        await core_library.ensure_core_library()
+        return await core_library.core_library_problem()
+
+    assert asyncio.run(run()) is None
+
+
+def test_the_check_names_a_core_whose_encoder_setting_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def run() -> Any:
+        await core_library.ensure_core_library()
+        _encoder(monkeypatch, 'mobileclip')
+        return await core_library.core_library_problem()
+
+    problem = asyncio.run(run())
+    assert problem is not None
+    assert 'OP_CORE_ENCODER=mobileclip' in problem
+
+
 def test_a_person_project_with_the_slug_stops_the_start_naming_it() -> None:
     async def run() -> None:
         async with async_session_factory()() as session, deployment_tx(session, 'test'):

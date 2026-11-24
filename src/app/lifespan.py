@@ -103,12 +103,15 @@ async def _report_stored_face_data() -> None:
         logger.warning('faces_disabled_with_stored_data', detail=stored_summary(counts))
 
 
-async def _ensure_core_library() -> None:
-    """The built-in ``core`` library exists and follows ``OP_CORE_ENCODER``; a ``core`` with photos
-    of the other encoder refuses the start with the sentence that names both and the way out."""
-    from src.services.core_library import ensure_core_library
+async def _check_core_library() -> None:
+    """Look at the built-in ``core`` library; never create it (``db-migrate`` does, as the one
+    service holding the vector role). An incomplete ``core`` is logged and served by ``/ready``
+    as 503 with the reason, while ``/live`` stays 200: a restart loop would not make it."""
+    from src.services.core_library import core_library_problem
 
-    await ensure_core_library()
+    problem = await core_library_problem()
+    if problem is not None:
+        logger.error('core_library_not_ready', reason=problem)
 
 
 async def _start_background_tasks() -> None:
@@ -317,7 +320,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     _preflight()
     await startup_gate.require_control_plane(settings)
     await _start_pools(settings)
-    await _ensure_core_library()
+    await _check_core_library()
     await _start_background_tasks()
     await _start_event_listener()
     _warm_pe_encoder(app)
