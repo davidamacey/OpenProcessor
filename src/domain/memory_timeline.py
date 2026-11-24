@@ -1,0 +1,307 @@
+"""The slideshow timeline of a memory (``memory_timeline/1``): its document and the pure builder.
+
+The document is the wire model ``TimelineDocument`` of ``src/schemas/curation/library_create.py``;
+this module builds the same keys from a list of shots, a preset and a beat grid, with no picture and
+no clock. ``src/domain/framing.py`` gives each shot its pan and zoom.
+
+Layout. The title card runs from 0 to the first item; the items abut (an item starts when the
+previous one ends); the end card, when the track's licence asks for a credit, follows the last item.
+A dissolve of ``transition_s`` starts at the item's ``start_s`` and blends the previous picture into
+this one; the pictures of two items never overlap in time.
+
+Cut placement (plan 30 section 5.1). A shot is held for four beats under 110 BPM and for eight beats
+from 110 BPM on; with no beats it is held ``HOLD_S`` seconds. Each cut is snapped to the nearest beat
+after the shot's start, then to the frame grid (``1 / fps``). The first item of a chapter starts on a
+downbeat, and the last item ends on one. A track shorter than the slideshow keeps its beat and bar
+spacing going. A chapter's first item and the first item after the title card dissolve; every other
+item is a cut (the beat list carries no onset strength, so a slow section is not told apart).
+"""
+
+from __future__ import annotations
+
+import statistics
+from bisect import bisect_left, bisect_right
+from dataclasses import dataclass
+from itertools import pairwise
+from typing import TYPE_CHECKING, Any, Final, Literal, Self
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+Rect = tuple[float, float, float, float]
+Preset = Literal['landscape_1080p', 'portrait_1080p', 'square_1080p']
+Transition = Literal['cut', 'dissolve']
+
+VERSION: Final = 1
+FPS: Final = 30
+HOLD_S: Final = 2.4
+"""The hold of a shot when the track has no beats."""
+SLOW_BPM: Final = 110.0
+HOLD_BEATS_SLOW: Final = 4
+HOLD_BEATS_FAST: Final = 8
+DISSOLVE_S: Final = 0.5
+TITLE_CARD_S: Final = 3.0
+END_CARD_S: Final = 3.0
+MUSIC_GAIN_DB: Final = -3.0
+MUSIC_FADE_IN_S: Final = 1.0
+MUSIC_FADE_OUT_S: Final = 2.5
+FULL_FRAME: Final[Rect] = (0.0, 0.0, 1.0, 1.0)
+"""The whole photo, no pan or zoom."""
+BEATS_PER_BAR: Final = 4
+_EPS: Final = 1e-9
+_NO_CREDIT: Final = frozenset({'cc0', 'cc0 1.0', 'public domain', 'pd', 'pdm', 'pdm 1.0'})
+
+
+@dataclass(frozen=True)
+class Motion:
+    from_: Rect
+    to: Rect
+
+
+@dataclass(frozen=True)
+class Shot:
+    image_id: str
+    start_s: float
+    duration_s: float
+    transition: Transition
+    transition_s: float
+    motion: Motion
+    chapter_title: str | None
+    caption: str | None
+
+
+@dataclass(frozen=True)
+class Music:
+    track_id: str
+    start_s: float
+    gain_db: float
+    fade_in_s: float
+    fade_out_s: float
+
+
+@dataclass(frozen=True)
+class TitleCard:
+    title: str
+    subtitle: str | None
+    duration_s: float
+
+
+@dataclass(frozen=True)
+class EndCard:
+    lines: tuple[str, ...]
+    duration_s: float
+
+
+@dataclass(frozen=True)
+class Timeline:
+    preset: Preset
+    fps: int
+    music: Music | None
+    title_card: TitleCard | None
+    items: tuple[Shot, ...]
+    end_card: EndCard | None
+
+    def as_document(self) -> dict[str, Any]:
+        """The ``TimelineDocument`` keys, as plain JSON values."""
+        return {
+            'version': VERSION,
+            'preset': self.preset,
+            'fps': self.fps,
+            'music': None
+            if self.music is None
+            else {
+                'track_id': self.music.track_id,
+                'start_s': self.music.start_s,
+                'gain_db': self.music.gain_db,
+                'fade_in_s': self.music.fade_in_s,
+                'fade_out_s': self.music.fade_out_s,
+            },
+            'title_card': None
+            if self.title_card is None
+            else {
+                'title': self.title_card.title,
+                'subtitle': self.title_card.subtitle,
+                'duration_s': self.title_card.duration_s,
+            },
+            'items': [
+                {
+                    'image_id': s.image_id,
+                    'start_s': s.start_s,
+                    'duration_s': s.duration_s,
+                    'transition': s.transition,
+                    'transition_s': s.transition_s,
+                    'motion': {'from': list(s.motion.from_), 'to': list(s.motion.to)},
+                    'chapter_title': s.chapter_title,
+                    'caption': s.caption,
+                }
+                for s in self.items
+            ],
+            'end_card': None
+            if self.end_card is None
+            else {'lines': list(self.end_card.lines), 'duration_s': self.end_card.duration_s},
+        }
+
+    @classmethod
+    def from_document(cls, doc: Mapping[str, Any]) -> Self:
+        """The inverse of :meth:`as_document` for a document the wire model has accepted."""
+        music, title, end = doc['music'], doc['title_card'], doc['end_card']
+        return cls(
+            preset=doc['preset'],
+            fps=doc['fps'],
+            music=None if music is None else Music(**music),
+            title_card=None if title is None else TitleCard(**title),
+            items=tuple(
+                Shot(
+                    **{k: v for k, v in item.items() if k != 'motion'},
+                    motion=Motion(_rect(item['motion']['from']), _rect(item['motion']['to'])),
+                )
+                for item in doc['items']
+            ),
+            end_card=None
+            if end is None
+            else EndCard(lines=tuple(end['lines']), duration_s=end['duration_s']),
+        )
+
+
+def _rect(values: Sequence[float]) -> Rect:
+    x0, y0, x1, y1 = values
+    return (x0, y0, x1, y1)
+
+
+@dataclass(frozen=True)
+class ShotSeed:
+    """One photo of the slideshow in order; ``chapter_title`` is set on a chapter's first photo."""
+
+    image_id: str
+    chapter_title: str | None = None
+    caption: str | None = None
+
+
+@dataclass(frozen=True)
+class MusicSeed:
+    """A chosen track: its beat and downbeat times (seconds in the track), where in the track the
+    slideshow starts, and the credit line its licence asks for (``music_credit``)."""
+
+    track_id: str
+    beats: tuple[float, ...] = ()
+    downbeats: tuple[float, ...] = ()
+    start_s: float = 0.0
+    credit: str | None = None
+
+
+def music_credit(title: str, artist: str, licence: str, attribution: str | None) -> str | None:
+    """The end card line of a track: the attribution its uploader wrote, else
+    ``Music: <title> by <artist>, <licence>`` unless the licence is public domain (CC0)."""
+    if attribution and attribution.strip():
+        return attribution.strip()
+    if licence.strip().lower().replace('-', ' ') in _NO_CREDIT:
+        return None
+    return f'Music: {title} by {artist}, {licence}'
+
+
+def snap_frame(t: float, fps: int = FPS) -> float:
+    """``t`` on the frame grid."""
+    return round(round(t * fps) / fps, 6)
+
+
+def _extend(points: list[float], step: float, until: float) -> None:
+    while points[-1] < until:
+        points.append(round(points[-1] + step, 6))
+
+
+class _Grid:
+    """The beats and downbeats of the track in timeline seconds, extended past the track's end."""
+
+    def __init__(self, music: MusicSeed) -> None:
+        beats = sorted(b - music.start_s for b in music.beats if b - music.start_s >= 0)
+        self.usable = len(beats) >= 2
+        if not self.usable:
+            return
+        self.step = statistics.median(b - a for a, b in pairwise(beats))
+        self.bpm = 60.0 / self.step
+        bars = sorted(b - music.start_s for b in music.downbeats if b - music.start_s >= 0)
+        if len(bars) < 2:
+            bars = beats[::BEATS_PER_BAR]
+        self.bar_step = (
+            statistics.median(b - a for a, b in pairwise(bars))
+            if len(bars) >= 2
+            else self.step * BEATS_PER_BAR
+        )
+        self.beats, self.bars = beats, bars
+
+    @property
+    def hold_s(self) -> float:
+        n = HOLD_BEATS_SLOW if self.bpm < SLOW_BPM else HOLD_BEATS_FAST
+        return n * self.step
+
+    def beat_near(self, target: float, after: float) -> float:
+        return _nearest_after(self.beats, self.step, target, after)
+
+    def downbeat_near(self, target: float, after: float) -> float:
+        return _nearest_after(self.bars, self.bar_step, target, after)
+
+
+def _nearest_after(points: list[float], step: float, target: float, after: float) -> float:
+    """The point nearest ``target`` among those later than ``after``; ``points`` grows by ``step``."""
+    _extend(points, step, max(target, after) + 2 * step)
+    first = bisect_right(points, after + _EPS)
+    at = bisect_left(points, target)
+    near = [p for p in points[max(first, at - 1) : at + 1] if p > after + _EPS]
+    return min(near or [points[first]], key=lambda p: abs(p - target))
+
+
+def _end_of(grid: _Grid | None, start: float, *, on_downbeat: bool) -> float:
+    if grid is None or not grid.usable:
+        return start + HOLD_S
+    target, after = start + grid.hold_s, start + grid.step
+    return grid.downbeat_near(target, after) if on_downbeat else grid.beat_near(target, after)
+
+
+def build_timeline(
+    seeds: Sequence[ShotSeed],
+    *,
+    preset: Preset,
+    title: str | None,
+    subtitle: str | None = None,
+    music: MusicSeed | None = None,
+    fps: int = FPS,
+) -> Timeline:
+    """The timeline of ``seeds`` in order, every shot a still whole-photo frame (``FULL_FRAME``)."""
+    grid = _Grid(music) if music is not None else None
+    title_end = 0.0
+    if title is not None:
+        title_end = (
+            snap_frame(grid.downbeat_near(TITLE_CARD_S, 1.0), fps)
+            if grid is not None and grid.usable
+            else snap_frame(TITLE_CARD_S, fps)
+        )
+    items: list[Shot] = []
+    start, previous_s = title_end, title_end
+    for i, seed in enumerate(seeds):
+        closing = i + 1 == len(seeds) or seeds[i + 1].chapter_title is not None
+        end = max(snap_frame(_end_of(grid, start, on_downbeat=closing), fps), start + 1 / fps)
+        dissolves = (seed.chapter_title is not None and i > 0) or (i == 0 and title is not None)
+        items.append(
+            Shot(
+                image_id=seed.image_id,
+                start_s=round(start, 6),
+                duration_s=round(end - start, 6),
+                transition='dissolve' if dissolves else 'cut',
+                transition_s=min(DISSOLVE_S, round(previous_s / 2, 6)) if dissolves else 0.0,
+                motion=Motion(FULL_FRAME, FULL_FRAME),
+                chapter_title=seed.chapter_title,
+                caption=seed.caption,
+            )
+        )
+        previous_s, start = end - start, end
+    return Timeline(
+        preset=preset,
+        fps=fps,
+        music=None
+        if music is None
+        else Music(music.track_id, music.start_s, MUSIC_GAIN_DB, MUSIC_FADE_IN_S, MUSIC_FADE_OUT_S),
+        title_card=None if title is None else TitleCard(title, subtitle, title_end),
+        items=tuple(items),
+        end_card=EndCard((music.credit,), END_CARD_S) if music and music.credit else None,
+    )

@@ -216,3 +216,7 @@ _.exclusion_released  # src/domain/claim_builders_library_advanced.py: claim bui
 _.stack_pick_set  # src/domain/claim_builders_library_advanced.py: claim builder of a stack's chosen top: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.memory_state_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's saved or dismissed state: first caller lane L-C3a (chapter 5); entry removed by that lane
 _.memory_timeline_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's edited timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.build_timeline  # src/domain/memory_timeline.py: pure builder of a memory's slideshow timeline: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.as_document  # src/domain/memory_timeline.py: the timeline as wire keys: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.from_document  # src/domain/memory_timeline.py: the timeline read back from a stored document: first caller lane L-C4a (chapter 5); entry removed by that lane
+_.music_credit  # src/domain/memory_timeline.py: the end card line of a track: first caller lane L-C4a (chapter 5); entry removed by that lane
