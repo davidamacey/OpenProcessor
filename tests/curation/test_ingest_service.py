@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,6 +20,7 @@ from src.services.curation.ingest_models import BatchIngestResult, IngestResult,
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from _content_fake import PhotoFront
@@ -352,7 +354,14 @@ class _Batch:
 
 class TestIngestLanded:
     @pytest.mark.asyncio
-    async def test_files_in_results_in_order(self) -> None:
+    async def test_files_in_results_in_order(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        readded: list[tuple[uuid.UUID, list[str]]] = []
+
+        async def _readd(project: uuid.UUID, shas_hex: Sequence[str]) -> int:
+            readded.append((project, list(shas_hex)))
+            return 0
+
+        monkeypatch.setattr(upload_ingest, 'readd', _readd)
         service = _Batch()
         files = [
             PhotoFile(f'store/projects/12/originals/{c}{c}/{c * 64}', _ref(c * 32)) for c in 'abc'
@@ -371,5 +380,9 @@ class TestIngestLanded:
             'source': 'upload',
             'source_identifiers': ['IMG_1.jpg', None, 'IMG_3.jpg'],
             'ingest_run_id': 'run-1',
+            'client_metadata': None,
         }
         assert [r.image_path for r in result.results] == ['/s/a', '/s/b', '/s/c']
+        [(project, shas)] = readded
+        assert isinstance(project, uuid.UUID)
+        assert shas == ['f' * 64] * 3
