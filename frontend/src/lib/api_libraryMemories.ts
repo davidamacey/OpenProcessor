@@ -1,0 +1,138 @@
+/**
+ * The library's create routes for memories (`{prefix}/library/...`): the memories and today's
+ * featured photos, one memory with its slideshow timeline, the music library, and the renders.
+ * Wire models are the generated `contracts/ts/libraryWire.ts`. The picture, audio and video
+ * bytes are never fetched here: a page requests the served `url`.
+ */
+import { apiFetch, qs, scoped } from '$lib/api';
+import type {
+  Featured,
+  Memories,
+  Memory,
+  MemoryPatch,
+  MemoryTimeline,
+  MemoryTimelineWrite,
+  MusicSuggested,
+  MusicTrack,
+  MusicTrackUpload,
+  MusicTracks,
+  Render,
+  RenderRequest,
+  RenderStarted,
+} from '$contracts/ts/libraryWire';
+
+const JSON_HEADERS = { 'content-type': 'application/json' };
+
+const id = encodeURIComponent;
+
+/** One page of memories is at most this many (`MemoriesQuery.limit`). */
+export const MEMORIES_LIMIT = 50;
+
+/** `GET {L}/memories`: the list route also marks what it returns as seen. */
+export function listMemories(
+  query: { state: string | null; cursor: string | null },
+  signal?: AbortSignal,
+): Promise<Memories> {
+  return apiFetch<Memories>(
+    `${scoped()}/library/memories${qs({ ...query, limit: MEMORIES_LIMIT })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/memories/{memory_id}` */
+export function getMemory(memoryId: string, signal?: AbortSignal): Promise<Memory> {
+  return apiFetch<Memory>(`${scoped()}/library/memories/${id(memoryId)}`, {}, signal);
+}
+
+/** `PATCH {L}/memories/{memory_id}`: 409 when `expected_revision` is behind. */
+export function patchMemory(memoryId: string, body: MemoryPatch): Promise<Memory> {
+  return apiFetch<Memory>(`${scoped()}/library/memories/${id(memoryId)}`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
+
+/** `GET {L}/memories/{memory_id}/timeline`: the stored edit, the beat times and a preview url
+ *  per photo. */
+export function getTimeline(
+  memoryId: string,
+  signal?: AbortSignal,
+): Promise<MemoryTimeline> {
+  return apiFetch<MemoryTimeline>(
+    `${scoped()}/library/memories/${id(memoryId)}/timeline`,
+    {},
+    signal,
+  );
+}
+
+/** `PUT {L}/memories/{memory_id}/timeline`: 409 on a stale revision, 422 on a photo that is no
+ *  longer eligible. */
+export function putTimeline(
+  memoryId: string,
+  body: MemoryTimelineWrite,
+): Promise<MemoryTimeline> {
+  return apiFetch<MemoryTimeline>(
+    `${scoped()}/library/memories/${id(memoryId)}/timeline`,
+    {
+      method: 'PUT',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(body),
+    },
+  );
+}
+
+/** `GET {L}/featured`: today's photos from earlier years. */
+export function getFeatured(signal?: AbortSignal): Promise<Featured> {
+  return apiFetch<Featured>(`${scoped()}/library/featured`, {}, signal);
+}
+
+/** `GET {L}/music`: every track of the library, the starter set included. */
+export function listMusic(signal?: AbortSignal): Promise<MusicTracks> {
+  return apiFetch<MusicTracks>(`${scoped()}/library/music`, {}, signal);
+}
+
+/** `POST {L}/music`: the audio file and the licence fields as one multipart form. */
+export function uploadMusic(file: File, fields: MusicTrackUpload): Promise<MusicTrack> {
+  const body = new FormData();
+  body.set('file', file);
+  for (const [name, value] of Object.entries(fields)) {
+    if (value !== null) body.set(name, value);
+  }
+  return apiFetch<MusicTrack>(`${scoped()}/library/music`, { method: 'POST', body });
+}
+
+/** `DELETE {L}/music/{track_id}` */
+export function deleteMusic(trackId: string): Promise<void> {
+  return apiFetch<void>(`${scoped()}/library/music/${id(trackId)}`, { method: 'DELETE' });
+}
+
+/** `GET {L}/memories/{memory_id}/music/suggested`: the track the renderer would pick. */
+export function getSuggestedMusic(
+  memoryId: string,
+  signal?: AbortSignal,
+): Promise<MusicSuggested> {
+  return apiFetch<MusicSuggested>(
+    `${scoped()}/library/memories/${id(memoryId)}/music/suggested`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/memories/{memory_id}/renders`: queues the video. */
+export function startRender(
+  memoryId: string,
+  body: RenderRequest,
+): Promise<RenderStarted> {
+  return apiFetch<RenderStarted>(`${scoped()}/library/memories/${id(memoryId)}/renders`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(body),
+  });
+}
+
+/** `GET {L}/renders/{render_id}` */
+export function getRender(renderId: string, signal?: AbortSignal): Promise<Render> {
+  return apiFetch<Render>(`${scoped()}/library/renders/${id(renderId)}`, {}, signal);
+}

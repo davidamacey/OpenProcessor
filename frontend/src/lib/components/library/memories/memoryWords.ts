@@ -1,0 +1,46 @@
+/**
+ * The words and sizes of the memory screens for the values the contract fixes: a memory's state,
+ * a track's mood and a render preset. The wire serves the value, not a sentence, so the person's
+ * words live here; `memoryWords.test.ts` pins every key to the enums of the generated library
+ * models, so a value the backend adds or drops fails there instead of showing as a raw code.
+ */
+import type { MusicTrack, RenderRequest } from '$contracts/ts/libraryWire';
+
+export const STATE_WORDS: Record<string, string> = {
+  suggested: 'Suggested',
+  saved: 'Saved',
+  dismissed: 'Dismissed',
+};
+
+/** The states the memories list can be narrowed to, in the order the tabs show them. */
+export const STATE_TABS = ['suggested', 'saved', 'dismissed'] as const;
+
+export const MOOD_WORDS: Record<string, string> = {
+  calm: 'Calm',
+  warm: 'Warm',
+  upbeat: 'Upbeat',
+};
+
+/** What a mood choice shows for "no mood". */
+export const NO_MOOD = 'No mood';
+
+export interface PresetFacts {
+  label: string;
+  /** The output size in pixels: the stage of the preview takes its shape from it. */
+  width: number;
+  height: number;
+}
+
+export const PRESETS: Record<RenderRequest['preset'], PresetFacts> = {
+  landscape_1080p: { label: 'Landscape, 1080p', width: 1920, height: 1080 },
+  portrait_1080p: { label: 'Portrait, 1080p', width: 1080, height: 1920 },
+  square_1080p: { label: 'Square, 1080p', width: 1080, height: 1080 },
+};
+
+export function presetFacts(preset: string): PresetFacts | null {
+  return (PRESETS as Record<string, PresetFacts>)[preset] ?? null;
+}
+
+export function moodWord(mood: MusicTrack['mood']): string {
+  return mood === null ? NO_MOOD : (MOOD_WORDS[mood] ?? mood);
+}
