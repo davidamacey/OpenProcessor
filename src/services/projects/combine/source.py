@@ -114,6 +114,8 @@ class SourcePage:
     """The last photo key READ (kept or not): the next page's ``after``."""
     exhausted: bool
     vectors: Mapping[Target, SourceVectors] = field(default_factory=dict)
+    n_left_out_by_rules: int = 0
+    """The keys of a send's page its selection no longer keeps (``SendSelection.keep``)."""
 
 
 def included(photo: SourcePhoto, include: LabelStates) -> bool:
@@ -253,9 +255,9 @@ async def _read(
     with_vectors: bool,
     selection: SendSelection | None,
 ) -> SourcePage:
-    rows, last, exhausted = await _photo_rows(session, project_id, window, selection)
+    rows, last, exhausted, left_out = await _photo_rows(session, project_id, window, selection)
     if not rows:
-        return SourcePage((), last, exhausted)
+        return SourcePage((), last, exhausted, n_left_out_by_rules=left_out)
     unhashed = next((r for r in rows if r.content_sha256 is None), None)
     if unhashed is not None:
         raise CombineSourceError(
@@ -298,7 +300,7 @@ async def _read(
     ]
     photos = [p for p in candidates if included(p, include)]
     if not photos:
-        return SourcePage((), last, exhausted)
+        return SourcePage((), last, exhausted, n_left_out_by_rules=left_out)
     photo_keys = [p.photo_key for p in photos]
     kept = [i for p in photos for i in p.items]
     results = await combine_reads.result_rows(session, project_id, [i.keys.item_key for i in kept])
@@ -317,7 +319,7 @@ async def _read(
     vectors: dict[Target, SourceVectors] = {}
     if with_vectors:
         vectors = await _vectors(session, project_id, list(full.values()), photo_keys)
-    return SourcePage(tuple(photos), last, exhausted, vectors)
+    return SourcePage(tuple(photos), last, exhausted, vectors, left_out)
 
 
 async def _photo_rows(
@@ -325,16 +327,19 @@ async def _photo_rows(
     project_id: uuid.UUID,
     window: tuple[int, int],
     selection: SendSelection | None,
-) -> tuple[list[Any], int, bool]:
-    """``(the photo rows of the page, the last key READ, no page is left)``."""
+) -> tuple[list[Any], int, bool, int]:
+    """``(the photo rows of the page, the last key READ, no page is left, the keys of a send's
+    page its selection no longer keeps)``."""
     after, limit = window
     if selection is None:
         rows = await combine_reads.source_photo_rows(session, project_id, after=after, limit=limit)
-        return rows, rows[-1].photo_key if rows else after, len(rows) < limit
+        return rows, rows[-1].photo_key if rows else after, len(rows) < limit, 0
     keys, exhausted = selection.page(after, limit)
     if not keys:
-        return [], after, True
-    return await combine_reads.source_photo_rows_of(session, project_id, keys), keys[-1], exhausted
+        return [], after, True, 0
+    kept = list(keys) if selection.keep is None else await selection.keep(session, project_id, keys)
+    rows = await combine_reads.source_photo_rows_of(session, project_id, kept) if kept else []
+    return rows, keys[-1], exhausted, len(keys) - len(kept)
 
 
 def _group_items(items: Sequence[SourceItem]) -> dict[int, tuple[SourceItem, ...]]:

@@ -17,46 +17,20 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from _route_helpers import api_routes
+from _route_walk import LIBRARY, list_routes
 from fastapi import Request
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.db.queries.library_filter import LibraryScope
-from src.main import app
-from src.schemas.curation.library_organise import PhotoTile
 from src.services.library import query
 
 
-LIBRARY = '/curation/projects/{project}/library/'
-# answers about a photo list that carry no tile: bucket counts, positions, neighbours
-PHOTO_LIST_ANSWERS = frozenset(
-    {'TimelineBuckets', 'TimelineLocate', 'PhotoNeighbours', 'Facets', 'RulePreview'}
-)
 PROJECT = uuid.uuid4()
 
 
 class BuildCalled(BaseException):
     """Raised by the probe in place of ``query.build``."""
-
-
-def _tiles(model: type[BaseModel]) -> bool:
-    for field in model.model_fields.values():
-        for arg in typing.get_args(field.annotation):
-            if isinstance(arg, type) and issubclass(arg, PhotoTile):
-                return True
-    return False
-
-
-def _list_routes() -> list[Any]:
-    found = []
-    for route in api_routes(app):
-        if not route.path.startswith(LIBRARY):
-            continue
-        model = route.response_model
-        if isinstance(model, type) and (_tiles(model) or model.__name__ in PHOTO_LIST_ANSWERS):
-            found.append(route)
-    return found
 
 
 def _argument(name: str, annotation: Any, session: Any) -> Any:
@@ -80,7 +54,7 @@ def _argument(name: str, annotation: Any, session: Any) -> Any:
 
 
 def test_the_library_has_list_routes() -> None:
-    paths = {r.path.removeprefix(LIBRARY) for r in _list_routes()}
+    paths = {r.path.removeprefix(LIBRARY) for r in list_routes()}
     assert {
         'timeline/buckets',
         'timeline/photos',
@@ -94,7 +68,7 @@ def test_the_library_has_list_routes() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    'route', _list_routes(), ids=lambda r: f'{sorted(r.original_route.methods)[0]} {r.path}'
+    'route', list_routes(), ids=lambda r: f'{sorted(r.original_route.methods)[0]} {r.path}'
 )
 async def test_every_library_list_route_builds_through_query_build(
     route: Any, monkeypatch: pytest.MonkeyPatch

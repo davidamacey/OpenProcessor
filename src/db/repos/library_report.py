@@ -16,28 +16,27 @@ from sqlalchemy import text
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
 REPORT_TIMEOUT = '120s'
 
-# one pass over photo_capture of the project (the project's primary-key range)
-_PHOTO_GROUPS = text(
-    """SELECT camera_make, camera_model, camera_serial, time_source, offset_minutes,
-       count(*) AS n, min(taken_local) AS first_taken, max(taken_local) AS last_taken,
-       count(*) FILTER (WHERE taken_local IS NULL) AS undated,
-       count(*) FILTER (WHERE exif_status IN ('malformed', 'unknown')) AS unreadable
-FROM photo_capture WHERE project_id = :p
-GROUP BY camera_make, camera_model, camera_serial, time_source, offset_minutes"""
+_PHOTO_COLUMNS = """SELECT c.camera_make, c.camera_model, c.camera_serial, c.time_source,
+       c.offset_minutes, count(*) AS n, min(c.taken_local) AS first_taken,
+       max(c.taken_local) AS last_taken,
+       count(*) FILTER (WHERE c.taken_local IS NULL) AS undated,
+       count(*) FILTER (WHERE c.exif_status IN ('malformed', 'unknown')) AS unreadable,
+       count(*) FILTER (WHERE c.lat IS NOT NULL) AS located
+FROM photo_capture c"""
+_PHOTO_GROUP_BY = (
+    ' GROUP BY c.camera_make, c.camera_model, c.camera_serial, c.time_source, c.offset_minutes'
 )
-# the video capture the scan stored as JSON, one pass over the project's videos
-_VIDEO_GROUPS = text(
-    """SELECT capture->>'camera_make' AS camera_make, capture->>'camera_model' AS camera_model,
-       capture->>'camera_serial' AS camera_serial, count(*) AS n
-FROM library_videos WHERE project_id = :p AND trashed_at IS NULL
-GROUP BY 1, 2, 3"""
-)
+_VIDEO_COLUMNS = """SELECT v.capture->>'camera_make' AS camera_make,
+       v.capture->>'camera_model' AS camera_model,
+       v.capture->>'camera_serial' AS camera_serial, count(*) AS n
+FROM library_videos v WHERE v.project_id = :p AND v.trashed_at IS NULL"""
 _TRACKS = text(
     'SELECT count(*) FROM media_tracks t LEFT JOIN library_videos v ON v.video_key = t.video_key '
     'WHERE t.project_id = :p AND t.trashed_at IS NULL AND v.trashed_at IS NULL'
@@ -66,6 +65,7 @@ class PhotoGroup:
     last_taken: dt.datetime | None
     undated: int
     unreadable: int
+    located: int = 0
 
 
 @dataclass(frozen=True)
@@ -81,8 +81,26 @@ async def set_report_timeout(session: AsyncSession) -> None:
     await session.execute(text(f"SET LOCAL statement_timeout = '{REPORT_TIMEOUT}'"))  # nosec B608  constant
 
 
-async def photo_groups(session: AsyncSession, project: uuid.UUID) -> list[PhotoGroup]:
-    rows = await session.execute(_PHOTO_GROUPS, {'p': project})
+def _anded(view: Sequence[str]) -> str:
+    return ''.join(f' AND {w}' for w in view)
+
+
+async def photo_groups(
+    session: AsyncSession,
+    project: uuid.UUID,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> list[PhotoGroup]:
+    """The project's capture rows grouped by camera, time source and offset: one pass over the
+    project's ``photo_capture`` rows (its primary-key range), and while ``view`` holds the conjuncts
+    of the exclusion rules over ``photo_state s``, only the photos they keep (``photo_state``
+    primary key per row)."""
+    if view:
+        where = f' JOIN photo_state s ON s.photo_key = c.photo_key WHERE c.project_id = :p{_anded(view)}'
+    else:
+        where = ' WHERE c.project_id = :p'
+    statement = text(_PHOTO_COLUMNS + where + _PHOTO_GROUP_BY)  # nosec B608  constant fragments; values are bound
+    rows = await session.execute(statement, {**(view_params or {}), 'p': project})
     return [
         PhotoGroup(
             r.camera_make,
@@ -95,13 +113,22 @@ async def photo_groups(session: AsyncSession, project: uuid.UUID) -> list[PhotoG
             r.last_taken,
             r.undated,
             r.unreadable,
+            r.located,
         )
         for r in rows
     ]
 
 
-async def video_groups(session: AsyncSession, project: uuid.UUID) -> list[VideoGroup]:
-    rows = await session.execute(_VIDEO_GROUPS, {'p': project})
+async def video_groups(
+    session: AsyncSession,
+    project: uuid.UUID,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> list[VideoGroup]:
+    """The project's videos grouped by camera (the capture the scan stored as JSON), one pass over
+    them, only those ``view`` keeps (the exclusion conjuncts over ``library_videos v``)."""
+    statement = text(_VIDEO_COLUMNS + _anded(view) + ' GROUP BY 1, 2, 3')  # nosec B608  constant fragments; values are bound
+    rows = await session.execute(statement, {**(view_params or {}), 'p': project})
     return [VideoGroup(r.camera_make, r.camera_model, r.camera_serial, r.n) for r in rows]
 
 

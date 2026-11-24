@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from src.config.project_context import current_project_id
 from src.db.repos import core_reads as photo_reads, near_dup as repo
@@ -22,13 +22,15 @@ from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library.exclusion_filters import view_filter
+from src.services.near_duplicates.status import MIN_GROUP_SIZE, viewed_groups, visible_members
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-LEVEL = 'image'
-PURPOSE = 'dedup'
+LEVEL: Final = 'image'
+PURPOSE: Final = 'dedup'
 
 
 @dataclass(frozen=True)
@@ -65,11 +67,22 @@ async def _current_run(session: AsyncSession, project: uuid.UUID) -> repo.RunRow
 
 
 async def stats(session: AsyncSession) -> DuplicateStats:
-    """The run's counters beside the library's photo count; zeros while no run is served."""
+    """The run's counters beside the library's photo count; zeros while no run is served. While a
+    hide rule is enabled, the photos, groups and grouped members are those in view: a group counts
+    when at least :data:`MIN_GROUP_SIZE` of its members are, as the groups list shows it. Each is the
+    stored total less what the hidden photos take out of it, read at a cost that follows them."""
     project = current_project_id()
     async with project_tx(session, project):
         run = await _current_run(session, project)
-        counts = await photo_reads.stats_counts(session, project)
+        view = await view_filter(session, project)
+        counts = await photo_reads.stats_counts(session, project, view.left_out, view.params)
+        if run is not None and view.applies:
+            groups_gone, members_gone = await repo.group_totals_left_out(
+                session, run.id, PURPOSE, MIN_GROUP_SIZE, view.left_out, view.params
+            )
+            return DuplicateStats(
+                counts.photos, run.grouped_members - members_gone, run.dedup_groups - groups_gone
+            )
     if run is None:
         return DuplicateStats(counts.photos, 0, 0)
     return DuplicateStats(counts.photos, run.grouped_members, run.dedup_groups)
@@ -96,6 +109,7 @@ async def groups(session: AsyncSession, page: int, size: int, min_size: int) -> 
             page=page,
             size=size,
         )
+        rows = await viewed_groups(session, project, LEVEL, run.id, PURPOSE, rows)
         photos = await photo_reads.photos_by_keys(
             session, project, [r.representative_id for r in rows]
         )
@@ -131,7 +145,11 @@ async def group_members(session: AsyncSession, group_id: str) -> list[MemberView
         )
         if found is None:
             return None
-        _summary, keyed = found
+        _summary, every = found
+        kept = await visible_members(session, project, LEVEL, [k for k, _r, _c in every])
+        keyed = [m for m in every if m[0] in kept]
+        if len(keyed) < MIN_GROUP_SIZE:
+            return None
         photos = await photo_reads.photos_by_keys(session, project, [k for k, _r, _c in keyed])
     views = []
     for key, is_rep, cosine in sorted(keyed, key=lambda m: (not m[1], -m[2], m[0])):

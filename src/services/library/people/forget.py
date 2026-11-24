@@ -4,7 +4,8 @@ The people service only counts and asks; the erasure runner (job ``library_erasu
 ``person``) does the work: it deletes the faces of the person and of every person merged into it with
 their vectors, files, constraints, operations and the person's rows, and rewrites the smart-album
 rules that name it to ``forgotten`` (src/services/erasure/runner.py). The photos and their other faces
-stay. The answer carries the dry run's counts or the job to follow; the person is 404 once it is gone.
+stay. Once the job is started, the exclusion rules naming the person or one merged into it are
+deleted, with the decisions under them. The answer carries the dry run's counts or the job to follow; the person is 404 once it is gone.
 
 A forget and a trash empty are separate erasure jobs (``exclusive_group`` ``library_erasure`` lets one run
 per project at a time); both lock photos and faces in key order, so they never deadlock. A forgotten
@@ -23,6 +24,7 @@ from src.schemas.curation.library_people import ForgetRequest, ForgetResponse
 from src.services.erasure.kept import kept_answer
 from src.services.face_identity.persons import faces_of_person, person_chain
 from src.services.jobs.service import start_job
+from src.services.library.exclusions import delete_rules_of_person
 from src.services.library.people import edits
 from src.services.library.people.listing import person_wire
 from src.services.rejections import rejection
@@ -70,6 +72,8 @@ async def forget_person(
                 requested_by='api',
             )
         job_id = str(started.job.id)
+        async with async_session_factory()() as session, project_tx(session, project):
+            await delete_rules_of_person(session, project, keys)
     return ForgetResponse(
         dry_run=request.dry_run,
         n_faces=faces.n_faces,

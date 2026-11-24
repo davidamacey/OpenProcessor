@@ -8,10 +8,9 @@
   import Chip from '$components/ui/Chip.svelte';
   import type { ExclusionRule } from '$contracts/ts/libraryWire';
   import {
-    kindLabel,
-    levelLabel,
+    exclusionWords,
     levelTone,
-  } from '$lib/components/library/exclusions/exclusionLabels';
+  } from '$lib/components/library/exclusions/exclusionWords.svelte';
   import { plural } from '$lib/format/plural';
   import { libraryHref } from '$lib/library/libraryUrl';
 
@@ -40,17 +39,21 @@
         title={rule.subject_label}
         data-testid="rule-link">{rule.subject_label}</a
       >
-      <Chip>{kindLabel(rule.subject_kind)}</Chip>
-      <Chip tone={levelTone(rule.level)}>{levelLabel(rule.level)}</Chip>
+      <Chip>{exclusionWords.kind(rule.subject_kind)}</Chip>
+      <Chip tone={levelTone(rule.level)}>{exclusionWords.level(rule.level)}</Chip>
       {#if !rule.enabled}<Chip icon="eye-off">Off</Chip>{/if}
     </div>
     <p
       class="mt-1 flex flex-wrap gap-x-4 text-meta text-fg-2 tabular-nums"
       data-testid="rule-counts"
     >
-      <span>{plural(rule.n_excluded, 'photo')} left out</span>
+      {#if rule.n_excluded == null}
+        <span data-testid="rule-count-unknown">Too many to count quickly</span>
+      {:else}
+        <span>{plural(rule.n_excluded, 'photo')} left out</span>
+      {/if}
       <span>{rule.n_candidates.toLocaleString()} to review</span>
-      {#if rule.n_waiting > 0}
+      {#if rule.n_waiting != null && rule.n_waiting > 0}
         <span class="text-warn-text"
           >{rule.n_waiting.toLocaleString()} not processed yet</span
         >

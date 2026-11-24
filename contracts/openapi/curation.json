@@ -949,6 +949,26 @@
         "title": "AlbumReorderRequest",
         "type": "object"
       },
+      "AlbumSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``album``: the album, by wire id.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id"
+        ],
+        "title": "AlbumSubject",
+        "type": "object"
+      },
       "Albums": {
         "additionalProperties": false,
         "examples": [
@@ -1111,6 +1131,68 @@
           "set"
         ],
         "title": "AnnotationsRequest",
+        "type": "object"
+      },
+      "AnnualDateSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``annual_date``: a date of every year (``month`` and ``day``, widened by\n``span_days``) or a holiday of the library's country (``holiday``), never both.",
+        "examples": [
+          {
+            "day": 24,
+            "month": 12,
+            "span_days": 1
+          }
+        ],
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "maximum": 31.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "holiday": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Holiday"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month"
+          },
+          "span_days": {
+            "default": 0,
+            "description": "Days after the date the rule also covers; 0 is that day.",
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Span Days",
+            "type": "integer"
+          }
+        },
+        "title": "AnnualDateSubject",
         "type": "object"
       },
       "ApiErrorResponse": {
@@ -2277,6 +2359,77 @@
           "outcomes"
         ],
         "title": "AuditReport",
+        "type": "object"
+      },
+      "AuditRow": {
+        "additionalProperties": false,
+        "description": "One sweep or nightly check of a rule: counts only, never ids or names.",
+        "examples": [
+          {
+            "face_model": "arcface_r100@1",
+            "n_candidates": 9,
+            "n_pending_faces": 0,
+            "n_photos_excluded": 412,
+            "n_reviewed": 3,
+            "run_at": "2026-11-24T08:00:00Z",
+            "sweep_state": "done",
+            "thresholds": {
+              "t_exclude": 0.42
+            }
+          }
+        ],
+        "properties": {
+          "face_model": {
+            "title": "Face Model",
+            "type": "string"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_pending_faces": {
+            "title": "N Pending Faces",
+            "type": "integer"
+          },
+          "n_photos_excluded": {
+            "title": "N Photos Excluded",
+            "type": "integer"
+          },
+          "n_reviewed": {
+            "title": "N Reviewed",
+            "type": "integer"
+          },
+          "run_at": {
+            "title": "Run At",
+            "type": "string"
+          },
+          "sweep_state": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Sweep State",
+            "type": "string"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_at",
+          "n_photos_excluded",
+          "n_candidates",
+          "n_reviewed",
+          "n_pending_faces",
+          "thresholds",
+          "face_model",
+          "sweep_state"
+        ],
+        "title": "AuditRow",
         "type": "object"
       },
       "AuditStartRequest": {
@@ -7176,6 +7329,28 @@
         "title": "ClassStatsThresholds",
         "type": "object"
       },
+      "ClassSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``class``: a detector class, by name (never by index).",
+        "examples": [
+          {
+            "class_name": "car"
+          }
+        ],
+        "properties": {
+          "class_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Class Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class_name"
+        ],
+        "title": "ClassSubject",
+        "type": "object"
+      },
       "ClassUpdateRequest": {
         "properties": {
           "group": {
@@ -9544,7 +9719,12 @@
               "oauth_cancelled",
               "oauth_exchange_failed",
               "oauth_account_mismatch",
-              "calendar_needs_reauth"
+              "calendar_needs_reauth",
+              "holiday_rule_not_available",
+              "person_has_exclusion_rules",
+              "place_rules_enabled",
+              "location_policy_drop",
+              "text_rule_invalid"
             ],
             "title": "Error",
             "type": "string"
@@ -12736,6 +12916,36 @@
         "title": "DatasetUploadLimits",
         "type": "object"
       },
+      "DateRangeSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``date_range``: photos taken from one local date to another, both included.",
+        "examples": [
+          {
+            "from": "2019-06-01",
+            "to": "2019-06-30"
+          }
+        ],
+        "properties": {
+          "from": {
+            "description": "First local date, `YYYY-MM-DD`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "description": "Last local date, `YYYY-MM-DD`; not before `from`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "DateRangeSubject",
+        "type": "object"
+      },
       "DeleteBlockingIssue": {
         "description": "One reason a delete is refused (delta 11: structured, not bare\ncodes).",
         "properties": {
@@ -14762,6 +14972,36 @@
         "title": "EventsRebuildRequest",
         "type": "object"
       },
+      "EvidenceWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "A face matches",
+            "value": "face"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "face",
+              "context",
+              "body"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "EvidenceWord",
+        "type": "object"
+      },
       "ExcludeReasonEntry": {
         "properties": {
           "confirm": {
@@ -14853,6 +15093,795 @@
           "reason_label"
         ],
         "title": "ExcludedBy",
+        "type": "object"
+      },
+      "ExclusionCoverage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions/{rule_id}/coverage``: never says done while photos are waiting.",
+        "examples": [
+          {
+            "audit": [
+              {
+                "face_model": "arcface_r100@1",
+                "n_candidates": 9,
+                "n_pending_faces": 0,
+                "n_photos_excluded": 412,
+                "n_reviewed": 3,
+                "run_at": "2026-11-24T08:00:00Z",
+                "sweep_state": "done",
+                "thresholds": {
+                  "t_exclude": 0.42
+                }
+              }
+            ],
+            "last_sweep_at": "2026-11-24T08:00:00Z",
+            "last_sweep_state": "done",
+            "n_candidates": 9,
+            "n_excluded": 412,
+            "n_reviewed": 3,
+            "n_waiting_faces": 0,
+            "thresholds": {
+              "t_exclude": 0.42
+            }
+          }
+        ],
+        "properties": {
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            },
+            "title": "Audit",
+            "type": "array"
+          },
+          "last_sweep_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sweep At"
+          },
+          "last_sweep_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sweep State"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_excluded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Excluded"
+          },
+          "n_reviewed": {
+            "title": "N Reviewed",
+            "type": "integer"
+          },
+          "n_waiting_faces": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the count ran over its time budget.",
+            "title": "N Waiting Faces"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "waiting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why photos wait without end (face detection is off), for a person rule; else null.",
+            "title": "Waiting Note"
+          }
+        },
+        "required": [
+          "n_excluded",
+          "n_candidates",
+          "n_reviewed",
+          "n_waiting_faces",
+          "waiting_note",
+          "last_sweep_at",
+          "last_sweep_state",
+          "thresholds",
+          "audit"
+        ],
+        "title": "ExclusionCoverage",
+        "type": "object"
+      },
+      "ExclusionCreated": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions``: the rule, and the sweep job a person rule starts.",
+        "examples": [
+          {
+            "rule": {
+              "enabled": true,
+              "level": "hide",
+              "n_candidates": 9,
+              "n_excluded": 412,
+              "n_waiting": 0,
+              "revision": 3,
+              "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+              "subject": {
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+              },
+              "subject_kind": "person",
+              "subject_label": "Ana",
+              "updated_at": "2026-11-24T08:00:00Z"
+            },
+            "sweep_job_id": "job-31"
+          }
+        ],
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/ExclusionRule"
+          },
+          "sweep_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule that needs no sweep.",
+            "title": "Sweep Job Id"
+          }
+        },
+        "required": [
+          "rule",
+          "sweep_job_id"
+        ],
+        "title": "ExclusionCreated",
+        "type": "object"
+      },
+      "ExclusionOptions": {
+        "additionalProperties": false,
+        "description": "The words the exclusion screens show for each code of the closed sets, in their order.",
+        "examples": [
+          {
+            "evidence": [
+              {
+                "label": "A face matches",
+                "value": "face"
+              }
+            ],
+            "levels": [
+              {
+                "help": "Photos are removed from every view.",
+                "label": "Hide",
+                "value": "hide"
+              }
+            ],
+            "subject_kinds": [
+              {
+                "help": "Photos of one person.",
+                "label": "Person",
+                "value": "person"
+              }
+            ],
+            "sweep_states": [
+              {
+                "label": "Finished",
+                "value": "done"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceWord"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/LevelWord"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "subject_kinds": {
+            "items": {
+              "$ref": "#/components/schemas/KindWord"
+            },
+            "title": "Subject Kinds",
+            "type": "array"
+          },
+          "sweep_states": {
+            "items": {
+              "$ref": "#/components/schemas/SweepStateWord"
+            },
+            "title": "Sweep States",
+            "type": "array"
+          }
+        },
+        "required": [
+          "levels",
+          "subject_kinds",
+          "evidence",
+          "sweep_states"
+        ],
+        "title": "ExclusionOptions",
+        "type": "object"
+      },
+      "ExclusionPreview": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "by_surface": {
+              "search": 412,
+              "timeline": 412
+            },
+            "n_candidates": 9,
+            "n_waiting": 0
+          }
+        ],
+        "properties": {
+          "by_surface": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Photos the rule would leave out, by surface; null where the count ran over its time budget (unknown).",
+            "title": "By Surface",
+            "type": "object"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_waiting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "N Waiting"
+          }
+        },
+        "required": [
+          "by_surface",
+          "n_candidates",
+          "n_waiting"
+        ],
+        "title": "ExclusionPreview",
+        "type": "object"
+      },
+      "ExclusionPreviewRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/preview``: what a rule would do, before it is saved. ``subject`` is\nthe model of ``subject_kind``.",
+        "examples": [
+          {
+            "level": "hide",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_kind",
+          "subject",
+          "level"
+        ],
+        "title": "ExclusionPreviewRequest",
+        "type": "object"
+      },
+      "ExclusionResetRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/reset``: deletes every rule; the person confirms the count they saw.",
+        "examples": [
+          {
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The rule count the person saw; required unless a dry run.",
+            "title": "Confirm Count"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "ExclusionResetRequest",
+        "type": "object"
+      },
+      "ExclusionResetResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "dry_run": true,
+            "n_rules_deleted": 4
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "n_rules_deleted": {
+            "description": "What a dry run would delete, or what was deleted.",
+            "title": "N Rules Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_rules_deleted"
+        ],
+        "title": "ExclusionResetResponse",
+        "type": "object"
+      },
+      "ExclusionRule": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": true,
+            "level": "hide",
+            "n_candidates": 9,
+            "n_excluded": 412,
+            "n_waiting": 0,
+            "revision": 3,
+            "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person",
+            "subject_label": "Ana",
+            "updated_at": "2026-11-24T08:00:00Z"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "n_candidates": {
+            "description": "Photos waiting for a decision under this rule.",
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_excluded": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos the rule leaves out of what it covers; null when the count ran over its time budget (unknown).",
+            "title": "N Excluded"
+          },
+          "n_waiting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos not yet processed, so not yet judged by the rule; null when unknown.",
+            "title": "N Waiting"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "subject_label": {
+            "description": "Served: the person's name or \"Unnamed person\", the class name, the holiday name.",
+            "title": "Subject Label",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "subject_kind",
+          "subject",
+          "subject_label",
+          "level",
+          "enabled",
+          "note",
+          "n_excluded",
+          "n_candidates",
+          "n_waiting",
+          "revision",
+          "updated_at"
+        ],
+        "title": "ExclusionRule",
+        "type": "object"
+      },
+      "ExclusionRuleCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions``.",
+        "examples": [
+          {
+            "level": "hide",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_kind",
+          "subject",
+          "level"
+        ],
+        "title": "ExclusionRuleCreate",
+        "type": "object"
+      },
+      "ExclusionRulePatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/exclusions/{rule_id}``: only what is sent changes; a `note` sent as null clears it.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "level": "block"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "show_less",
+                  "block",
+                  "hide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ExclusionRulePatch",
+        "type": "object"
+      },
+      "ExclusionRules": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions``: every rule of the library (at most 200), and the words the exclusion\nscreens show for the levels, the kinds of subject, the evidence and the sweep results.",
+        "examples": [
+          {
+            "options": {
+              "evidence": [
+                {
+                  "label": "A face matches",
+                  "value": "face"
+                }
+              ],
+              "levels": [
+                {
+                  "help": "Photos are removed from every view.",
+                  "label": "Hide",
+                  "value": "hide"
+                }
+              ],
+              "subject_kinds": [
+                {
+                  "help": "Photos of one person.",
+                  "label": "Person",
+                  "value": "person"
+                }
+              ],
+              "sweep_states": [
+                {
+                  "label": "Finished",
+                  "value": "done"
+                }
+              ]
+            },
+            "rules": [
+              {
+                "enabled": true,
+                "level": "hide",
+                "n_candidates": 9,
+                "n_excluded": 412,
+                "n_waiting": 0,
+                "revision": 3,
+                "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+                "subject": {
+                  "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+                },
+                "subject_kind": "person",
+                "subject_label": "Ana",
+                "updated_at": "2026-11-24T08:00:00Z"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "options": {
+            "$ref": "#/components/schemas/ExclusionOptions"
+          },
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules",
+          "options"
+        ],
+        "title": "ExclusionRules",
         "type": "object"
       },
       "ExistingProjectTarget": {
@@ -23486,6 +24515,47 @@
         "title": "KeywordsRequest",
         "type": "object"
       },
+      "KindWord": {
+        "additionalProperties": false,
+        "description": "The words of one kind of subject: its label and the photos it names.",
+        "examples": [
+          {
+            "help": "Photos of one person.",
+            "label": "Person",
+            "value": "person"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "KindWord",
+        "type": "object"
+      },
       "LabelOp": {
         "description": "One recorded bulk label or move. Class ids are never served: identity is the name.",
         "properties": {
@@ -24005,6 +25075,43 @@
           "p99"
         ],
         "title": "LatencyStats",
+        "type": "object"
+      },
+      "LevelWord": {
+        "additionalProperties": false,
+        "description": "The words of one level: its label and what it does to the photos a rule covers.",
+        "examples": [
+          {
+            "help": "Photos are removed from every view.",
+            "label": "Hide",
+            "value": "hide"
+          }
+        ],
+        "properties": {
+          "help": {
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label",
+          "help"
+        ],
+        "title": "LevelWord",
         "type": "object"
       },
       "LibraryFilter": {
@@ -31794,6 +32901,26 @@
         "title": "PersonPatch",
         "type": "object"
       },
+      "PersonSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``person``: the person, by wire id.",
+        "examples": [
+          {
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id"
+        ],
+        "title": "PersonSubject",
+        "type": "object"
+      },
       "PhotoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -32701,6 +33828,76 @@
           "name"
         ],
         "title": "PlaceRef",
+        "type": "object"
+      },
+      "PlaceSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``place``: a country, a region or a locality by code, or a box, never both.",
+        "examples": [
+          {
+            "admin1": "14",
+            "country_code": "PT"
+          }
+        ],
+        "properties": {
+          "admin1": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admin1"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "West, south, east, north.",
+            "title": "Bbox"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country Code"
+          },
+          "locality": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A geonames id.",
+            "title": "Locality"
+          }
+        },
+        "title": "PlaceSubject",
         "type": "object"
       },
       "PlaceWire": {
@@ -48232,6 +49429,35 @@
         "title": "SuggestItem",
         "type": "object"
       },
+      "SweepStateWord": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "Finished",
+            "value": "done"
+          }
+        ],
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "SweepStateWord",
+        "type": "object"
+      },
       "TableCell": {
         "properties": {
           "text": {
@@ -48714,6 +49940,28 @@
           "selection"
         ],
         "title": "TextRequest",
+        "type": "object"
+      },
+      "TextSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``text``: photos whose text read in the picture holds the phrase.",
+        "examples": [
+          {
+            "text": "invoice"
+          }
+        ],
+        "properties": {
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TextSubject",
         "type": "object"
       },
       "TimelineBucket": {
@@ -73684,6 +74932,428 @@
         "tags": [
           "Curation",
           "Library events"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions": {
+      "get": {
+        "description": "Every rule of the library, oldest first, with what it leaves out and what still waits.",
+        "operationId": "list_exclusions_curation_projects__project__library_exclusions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionRules"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Exclusions",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      },
+      "post": {
+        "description": "A new rule, enabled. It applies on the next read of every surface. 422 for a person or album\nthe library does not hold, a yearly date given by a holiday (`holiday_rule_not_available`), or a\nlibrary that holds 200 rules already.",
+        "operationId": "create_exclusion_curation_projects__project__library_exclusions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionRuleCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionCreated"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/preview": {
+      "post": {
+        "description": "How many photos the rule would leave out of the views (`views`), out of memories, featured\nphotos, slideshows and renders (`created`), and out of a send to a project (`send_to_project`),\nbefore it is saved; `n_waiting` counts the photos not yet checked for faces.",
+        "operationId": "preview_exclusion_curation_projects__project__library_exclusions_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/reset": {
+      "post": {
+        "description": "Delete every rule; a dry run counts them. Everything the rules left out comes back.",
+        "operationId": "reset_exclusions_curation_projects__project__library_exclusions_reset_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionResetResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reset Exclusions",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/{rule_id}": {
+      "delete": {
+        "description": "Delete the rule: everything it left out comes back on the next read. `op_id` is the\noperation to undo, which brings the rule and the decisions made under it back.",
+        "operationId": "delete_exclusion_curation_projects__project__library_exclusions__rule_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOpResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      },
+      "get": {
+        "description": "One rule with the revision to edit against.",
+        "operationId": "get_exclusion_curation_projects__project__library_exclusions__rule_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      },
+      "patch": {
+        "description": "Change the level, switch the rule on or off, or change its note.",
+        "operationId": "patch_exclusion_curation_projects__project__library_exclusions__rule_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExclusionRulePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Exclusion",
+        "tags": [
+          "Curation",
+          "Library exclusions"
+        ]
+      }
+    },
+    "/curation/projects/{project}/library/exclusions/{rule_id}/coverage": {
+      "get": {
+        "description": "What the rule covers, its candidates, the photos decided, the photos not yet checked for\nfaces, and its newest sweeps (null sweep fields while it has none).",
+        "operationId": "exclusion_coverage_curation_projects__project__library_exclusions__rule_id__coverage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "rule_id",
+            "required": true,
+            "schema": {
+              "title": "Rule Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExclusionCoverage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Exclusion Coverage",
+        "tags": [
+          "Curation",
+          "Library exclusions"
         ]
       }
     },

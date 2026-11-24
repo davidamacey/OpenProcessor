@@ -20,7 +20,7 @@ from sqlalchemy import text
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,25 +80,29 @@ _EXACT = "phraseto_tsquery('simple', CAST(:ocr_query AS text))"
 _VISIBLE = 's.trashed_at IS NULL AND NOT s.hidden'
 
 
-def _ocr_hits_sql(exact: bool) -> str:
+def _visible(view: Sequence[str]) -> str:
+    return ' AND '.join([_VISIBLE, *view])
+
+
+def _ocr_hits_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
         'SELECT ps.photo_key, ts_rank(ps.doc, q.query, 32)::float8 AS score '  # nosec B608  constants
         f'FROM photo_search ps CROSS JOIN (SELECT {query} AS query) q '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
-        f'WHERE ps.project_id = :project AND {_VISIBLE} AND ps.doc @@ q.query '
+        f'WHERE ps.project_id = :project AND {_visible(view)} AND ps.doc @@ q.query '
         'AND ts_rank(ps.doc, q.query, 32) >= :min_score '
         'ORDER BY score DESC, ps.photo_key DESC LIMIT :limit'
     )
 
 
-def _ocr_total_sql(exact: bool) -> str:
+def _ocr_total_sql(exact: bool, view: Sequence[str]) -> str:
     query = _EXACT if exact else _FUZZY
     return (
         'SELECT count(*) FROM (SELECT 1 FROM photo_search ps '  # nosec B608  constants
         f'CROSS JOIN (SELECT {query} AS query) q '
         'JOIN photo_state s ON s.photo_key = ps.photo_key '
-        f'WHERE ps.project_id = :project AND {_VISIBLE} AND ps.doc @@ q.query '
+        f'WHERE ps.project_id = :project AND {_visible(view)} AND ps.doc @@ q.query '
         'AND ts_rank(ps.doc, q.query, 32) >= :min_score LIMIT :cap) c'
     )
 
@@ -238,18 +242,75 @@ async def image_counts(session: AsyncSession, photo_key: int) -> ImageCounts:
     return ImageCounts(list(row.item_classes), int(row.faces), int(row.text_lines))
 
 
-async def stats_counts(session: AsyncSession, project_id: uuid.UUID) -> StatsCounts:
-    """The project's photo, face and text-photo totals (summary view and index-only counts)."""
+def _left_out(left_out: str) -> str:
+    """The photos of the project a view leaves out (``ViewFilter.left_out``: the photos each rule may
+    cover through its own index, one ``photo_state`` probe each), materialised once as ``left_out``
+    (PostgreSQL 18, 7.8.3 "Common Table Expression Materialization")."""
+    return f'WITH left_out AS MATERIALIZED ({left_out}) '  # nosec B608  constant fragments; values are bound
+
+
+def _left_out_stats_sql(left_out: str) -> str:
+    return _left_out(left_out) + (  # nosec B608  constant fragments; values are bound
+        'SELECT (SELECT count(*) FROM left_out) AS photos, '
+        '(SELECT count(*) FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
+        'JOIN left_out o ON o.photo_key = f.photo_key WHERE fs.project_id = :project) AS faces, '
+        '(SELECT count(DISTINCT t.photo_key) FROM text_lines t JOIN left_out o ON o.photo_key = '
+        't.photo_key WHERE t.project_id = :project AND t.item_key IS NULL) AS ocr_images'
+    )
+
+
+def _left_out_classes_sql(left_out: str) -> str:
+    return _left_out(left_out) + (  # nosec B608  constant fragments; values are bound
+        'SELECT pc.name, count(*)::bigint AS n FROM item_state i '
+        'JOIN left_out o ON o.photo_key = i.photo_key '
+        'LEFT JOIN project_classes pc ON pc.project_id = i.project_id AND pc.class_id = i.class_id '
+        'WHERE i.project_id = :project GROUP BY pc.name'
+    )
+
+
+async def stats_counts(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    left_out: str = '',
+    view_params: Mapping[str, Any] | None = None,
+) -> StatsCounts:
+    """The project's photo, face and text-photo totals (summary view and index-only counts), less
+    those of the photos ``left_out`` (``ViewFilter.left_out``, its values in ``view_params``) holds:
+    the cost follows the photos a rule hides, never the library."""
     row = (await session.execute(STATS_SQL, {'project': project_id})).one()
-    return StatsCounts(int(row.photos), int(row.faces), int(row.ocr_images))
+    counts = StatsCounts(int(row.photos), int(row.faces), int(row.ocr_images))
+    if not left_out:
+        return counts
+    gone = (
+        await session.execute(
+            text(_left_out_stats_sql(left_out)), {**(view_params or {}), 'project': project_id}
+        )
+    ).one()
+    return StatsCounts(
+        counts.photos - int(gone.photos),
+        counts.faces - int(gone.faces),
+        counts.ocr_images - int(gone.ocr_images),
+    )
 
 
 async def item_counts_by_class(
-    session: AsyncSession, project_id: uuid.UUID
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    left_out: str = '',
+    view_params: Mapping[str, Any] | None = None,
 ) -> dict[str | None, int]:
-    """Items per class name (``None``: no class) from ``sum_items_now``."""
+    """Items per class name (``None``: no class) from ``sum_items_now``, less the items on the photos
+    ``left_out`` holds (``ix_item_state_photo_rank``)."""
     rows = await session.execute(STATS_CLASSES_SQL, {'project': project_id})
-    return {r.name: int(r.n) for r in rows}
+    counts = {r.name: int(r.n) for r in rows}
+    if not left_out:
+        return counts
+    gone = await session.execute(
+        text(_left_out_classes_sql(left_out)), {**(view_params or {}), 'project': project_id}
+    )
+    for r in gone:
+        counts[r.name] = counts.get(r.name, 0) - int(r.n)
+    return counts
 
 
 async def ocr_hits(
@@ -260,12 +321,21 @@ async def ocr_hits(
     exact: bool,
     min_score: float,
     limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> list[tuple[int, float]]:
     """The visible photos whose search copy matches ``query``, best ``ts_rank`` first (ties newest
-    first), at most ``limit`` (``ix_photo_search_doc``)."""
+    first), at most ``limit`` (``ix_photo_search_doc``); ``view`` are the library's exclusion
+    conjuncts over ``photo_state s``."""
     rows = await session.execute(
-        text(_ocr_hits_sql(exact)),
-        {'project': project_id, 'ocr_query': query, 'min_score': min_score, 'limit': limit},
+        text(_ocr_hits_sql(exact, view)),
+        {
+            **(view_params or {}),
+            'project': project_id,
+            'ocr_query': query,
+            'min_score': min_score,
+            'limit': limit,
+        },
     )
     return [(int(r.photo_key), float(r.score)) for r in rows]
 
@@ -278,11 +348,19 @@ async def ocr_total(
     exact: bool,
     min_score: float,
     cap: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> int:
-    """How many visible photos match, counting at most ``cap``."""
+    """How many visible photos match, counting at most ``cap``; ``view`` as :func:`ocr_hits`."""
     row = await session.execute(
-        text(_ocr_total_sql(exact)),
-        {'project': project_id, 'ocr_query': query, 'min_score': min_score, 'cap': cap},
+        text(_ocr_total_sql(exact, view)),
+        {
+            **(view_params or {}),
+            'project': project_id,
+            'ocr_query': query,
+            'min_score': min_score,
+            'cap': cap,
+        },
     )
     return int(row.scalar_one())
 

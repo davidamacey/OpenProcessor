@@ -4,8 +4,7 @@ Spec: ``20_p2b_curate.md`` section 6, with chapter 5's ``INTERFACE.md`` winning 
 a rule's subject is stored by key and served by wire id (a person or an album by its id, a class by
 its name), a list answers ``next_cursor``, ``total``, ``total_capped`` and ``total_unknown``, and
 ids are wire ids. The shared bases, examples, ``PhotoTile``, ``LibrarySelection`` and
-``LibraryOpResponse`` come from ``library_organise``, ``FaceCard`` from ``library_people`` (one
-copy); a job answer is ``JobRefWire``. ``WIRE_MODELS`` is every model of the file; the exporter
+``LibraryOpResponse`` come from ``library_organise`` (one copy); a job answer is ``JobRefWire``. ``WIRE_MODELS`` is every model of the file; the exporter
 writes them into ``contracts/openapi/library_models.json``.
 
 Routes of the phase (``{L}`` is ``/curation/projects/{project}/library``):
@@ -24,7 +23,6 @@ Route                                    Request                              Re
 ``GET .../{rule_id}/candidates``         ``PageQuery``                        ``ExclusionCandidates``
 ``POST .../{rule_id}/candidates/decide`` ``ExclusionDecisionRequest``         ``LibraryOpResponse``
 ``POST {L}/exclusions/reset``            ``ExclusionResetRequest``            ``ExclusionResetResponse``
-``GET {L}/review/faces``                 ``ReviewFacesQuery``                 ``ReviewFaces``
 ``GET {L}/stacks``                       ``StacksQuery``                      ``Stacks``
 ``GET {L}/stacks/{group_id}``                                                 ``Stack``
 ``POST {L}/stacks/{group_id}/top``       ``StackTopRequest``                  ``Stack``
@@ -64,7 +62,6 @@ from src.schemas.curation.library_organise import (
     page_example,
     sample,
 )
-from src.schemas.curation.library_people import FaceCard
 
 
 ExclusionSubjectKind = Literal[
@@ -288,19 +285,76 @@ class ExclusionRule(LibraryResponse):
     level: ExclusionLevel
     enabled: bool
     note: str | None
-    n_excluded: int = Field(description='Photos the rule leaves out of what it covers.')
+    n_excluded: int | None = Field(
+        description='Photos the rule leaves out of what it covers; null when the count ran over '
+        'its time budget (unknown).'
+    )
     n_candidates: int = Field(description='Photos waiting for a decision under this rule.')
-    n_waiting: int = Field(description='Photos not yet processed, so not yet judged by the rule.')
+    n_waiting: int | None = Field(
+        description='Photos not yet processed, so not yet judged by the rule; null when unknown.'
+    )
     revision: int
     updated_at: str
 
 
-class ExclusionRules(LibraryResponse):
-    """``GET {L}/exclusions``: every rule of the library (at most 200)."""
+class LevelWord(LibraryResponse):
+    """The words of one level: its label and what it does to the photos a rule covers."""
 
-    model_config = example(rules=[sample(ExclusionRule)])
+    model_config = example(value='hide', label='Hide', help='Photos are removed from every view.')
+
+    value: ExclusionLevel
+    label: str
+    help: str
+
+
+class KindWord(LibraryResponse):
+    """The words of one kind of subject: its label and the photos it names."""
+
+    model_config = example(value='person', label='Person', help='Photos of one person.')
+
+    value: ExclusionSubjectKind
+    label: str
+    help: str
+
+
+class EvidenceWord(LibraryResponse):
+    model_config = example(value='face', label='A face matches')
+
+    value: Evidence
+    label: str
+
+
+class SweepStateWord(LibraryResponse):
+    model_config = example(value='done', label='Finished')
+
+    value: SweepState
+    label: str
+
+
+class ExclusionOptions(LibraryResponse):
+    """The words the exclusion screens show for each code of the closed sets, in their order."""
+
+    model_config = example(
+        levels=[sample(LevelWord)],
+        subject_kinds=[sample(KindWord)],
+        evidence=[sample(EvidenceWord)],
+        sweep_states=[sample(SweepStateWord)],
+    )
+
+    levels: list[LevelWord]
+    subject_kinds: list[KindWord]
+    evidence: list[EvidenceWord]
+    sweep_states: list[SweepStateWord]
+
+
+class ExclusionRules(LibraryResponse):
+    """``GET {L}/exclusions``: every rule of the library (at most 200), and the words the exclusion
+    screens show for the levels, the kinds of subject, the evidence and the sweep results."""
+
+    model_config = example(rules=[sample(ExclusionRule)], options=sample(ExclusionOptions))
 
     rules: list[ExclusionRule]
+    options: ExclusionOptions
 
 
 class ExclusionCreated(LibraryResponse):
@@ -315,9 +369,12 @@ class ExclusionCreated(LibraryResponse):
 class ExclusionPreview(LibraryResponse):
     model_config = example(by_surface={'timeline': 412, 'search': 412}, n_candidates=9, n_waiting=0)
 
-    by_surface: dict[str, int] = Field(description='Photos the rule would leave out, by surface.')
+    by_surface: dict[str, int | None] = Field(
+        description='Photos the rule would leave out, by surface; null where the count ran over its '
+        'time budget (unknown).'
+    )
     n_candidates: int
-    n_waiting: int
+    n_waiting: int | None
 
 
 class AuditRow(LibraryResponse):
@@ -352,16 +409,20 @@ class ExclusionCoverage(LibraryResponse):
         n_candidates=9,
         n_reviewed=3,
         n_waiting_faces=0,
+        waiting_note=None,
         last_sweep_at=UPDATED_AT,
         last_sweep_state='done',
         thresholds={'t_exclude': 0.42},
         audit=[sample(AuditRow)],
     )
 
-    n_excluded: int
+    n_excluded: int | None = Field(description='Null when the count ran over its time budget.')
     n_candidates: int
     n_reviewed: int
-    n_waiting_faces: int
+    n_waiting_faces: int | None = Field(description='Null when the count ran over its time budget.')
+    waiting_note: str | None = Field(
+        description='Why photos wait without end (face detection is off), for a person rule; else null.'
+    )
     last_sweep_at: str | None
     last_sweep_state: SweepState | None
     thresholds: dict[str, float]
@@ -427,33 +488,6 @@ class ExclusionResetResponse(LibraryResponse):
 
     dry_run: bool
     n_rules_deleted: int = Field(description='What a dry run would delete, or what was deleted.')
-
-
-# --- the review of faces of excluded people -----------------------------------
-
-
-class ReviewFacesQuery(PageQuery):
-    model_config = example(person_id=PERSON_ID, limit=100)
-
-    person_id: str | None = Field(default=None, description='Narrows the review to one person.')
-
-
-class ReviewFaceCard(FaceCard):
-    """A face card with the rule that makes the face worth reviewing."""
-
-    model_config = example(**sample(FaceCard), rule_id=RULE_ID)
-
-    rule_id: str | None = Field(
-        description="The exclusion rule of the face's person; null if none."
-    )
-
-
-class ReviewFaces(CountedPage):
-    """``GET {L}/review/faces``: faces of excluded people first."""
-
-    model_config = page_example(faces=[sample(ReviewFaceCard)])
-
-    faces: list[ReviewFaceCard]
 
 
 # --- stacks -------------------------------------------------------------------

@@ -15,6 +15,7 @@ from src.core.exceptions import RequestRejectedError
 from src.db.repos import core_reads
 from src.routers.core_binding import bind_core
 from src.services import core_face_search, engine_inference
+from src.services.library.exclusion_filters import ViewFilter
 
 
 if TYPE_CHECKING:
@@ -163,6 +164,11 @@ def test_a_hit_below_the_minimum_score_or_with_no_visible_photo_is_not_a_match(
     monkeypatch.setattr(core_face_search, 'current_project_id', lambda: uuid.UUID(int=99))
     monkeypatch.setattr(core_face_search, 'embedding_space', space)
     monkeypatch.setattr(core_face_search, 'search_space', found)
+
+    async def no_rules(_s: object, _p: object) -> ViewFilter:
+        return ViewFilter()
+
+    monkeypatch.setattr(core_face_search, 'view_filter', no_rules)
     monkeypatch.setattr(core_reads, 'faces_by_keys', faces)
     monkeypatch.setattr(core_reads, 'photos_by_keys', photos)
     got = asyncio.run(

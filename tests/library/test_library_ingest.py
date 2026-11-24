@@ -517,8 +517,10 @@ async def test_the_library_writes_run_inside_the_one_group_before_its_ledger(
 ) -> None:
     await commit_group(_service(), [_photo('one', _library_answer())])
     names = [name for name, _ in record_rows.calls]
-    assert names.count('record_ledger') == 1
-    ledger_at = names.index('record_ledger')
+    # the pending face rows right after the insert, the group's ledger after the library writes
+    assert names.count('record_ledger') == 2
+    assert names.index('record_ledger') == names.index('insert_photos') + 1
+    ledger_at = len(names) - 1 - names[::-1].index('record_ledger')
     for step in ('upsert_faces', 'lock_faces', 'store_face_states', 'put_photo_text', 'refresh'):
         assert names.index('insert_photos') < names.index(step) < ledger_at
     assert (
@@ -555,6 +557,35 @@ async def test_every_new_library_photo_gets_a_face_detector_row_and_a_pending_gr
     assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_grouping'} == {grouping}
     # a failed branch stores no face of that photo
     assert {f['photo_key'] for f in writes.faces} == {k['d']}
+
+
+@pytest.mark.asyncio
+async def test_a_new_library_photo_with_no_library_answer_has_both_face_rows_pending(
+    record_rows: Any, writes: LibraryWrites, bound_library
+) -> None:
+    """INTERFACE section 7 (the M7 ruling): every path that adds a photo to a library writes its
+    ``face_detector`` and ``face_grouping`` rows in the same transaction, so the hidden set of a
+    person rule finds a photo not yet checked through the open rows of the ledger."""
+    bare = _photo('bare', None)
+    [outcome] = await commit_group(_service(), [bare])
+    assert outcome.result.status == 'success'
+    assert writes.faces == []
+    key = record_rows.photo_keys[bare.ctx.image_id]
+    assert _ledger(record_rows, 'face_detector') == {key: ('pending', None)}
+    assert _ledger(record_rows, 'face_grouping') == {key: ('pending', None)}
+    face_analyser = record_rows.analysers[('face_detector', 'scrfd_10g_bnkps_uint8', '1')]
+    assert {e.analyser_id for e in record_rows.ledger if e.kind == 'face_detector'} == {
+        face_analyser
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_new_workspace_photo_gets_no_face_ledger_row(
+    record_rows: Any, bound_workspace
+) -> None:
+    await commit_group(_service(), [_photo('work', None)])
+    assert record_rows.photo_keys
+    assert not [e for e in record_rows.ledger if e.kind in ('face_detector', 'face_grouping')]
 
 
 @pytest.mark.asyncio
@@ -659,16 +690,6 @@ async def test_a_workspace_group_writes_exactly_what_it_wrote_before(
         for k in record_rows.analysers
         if k[0] in ('face_detector', 'text_reader', 'face_grouping')
     ]
-
-
-@pytest.mark.asyncio
-async def test_a_library_photo_with_no_library_answer_gets_no_library_rows(
-    record_rows: Any, writes: LibraryWrites, bound_library
-) -> None:
-    [outcome] = await commit_group(_service(), [_photo('bare', None)])
-    assert outcome.result.status == 'success'
-    assert writes.faces == []
-    assert not [e for e in record_rows.ledger if e.kind in ('face_detector', 'face_grouping')]
 
 
 class _StopError(Exception):

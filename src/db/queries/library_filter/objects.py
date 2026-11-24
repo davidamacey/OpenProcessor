@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from src.db.queries.item_filter.scope import Binder
     from src.domain.library_filter import LibraryFilterSpec
+    from src.domain.library_visibility import ActiveRule
 
 FIELDS = frozenset({'class_name'})
 RULE_FIELDS = (
@@ -54,8 +55,8 @@ FACETS = {
 @dataclasses.dataclass(frozen=True)
 class LibraryScope(FilterScope):
     """The item filter's scope plus the family of each class name a library filter or rule names, and
-    the stored rule of each smart album it names, and the live person each person id it names stands
-    for, all read once per request."""
+    the stored rule of each smart album it names, the live person each person id it names stands
+    for, and the library's enabled exclusion rules, all read once per request."""
 
     class_families: Mapping[str, tuple[int, ...]] = dataclasses.field(default_factory=dict)
     smart_album_rules: Mapping[str, Mapping[str, Any] | None] = dataclasses.field(
@@ -66,6 +67,10 @@ class LibraryScope(FilterScope):
     """The live person each person id a filter or rule names stands for, by its canonical wire id: the
     ``entity_key`` at the end of its merge chain, ``None`` for an id no person holds (deleted, forgotten
     or not a person)."""
+    exclusion_rules: tuple[ActiveRule, ...] = ()
+    """The library's enabled exclusion rules, each person rule bound to the live end of its person's
+    merge chain: what the view and created clause sets of :mod:`src.domain.library_visibility` apply
+    to every statement of the request."""
 
 
 def _names(value: Any) -> list[str]:

@@ -348,6 +348,20 @@ async def get_label_operation(
     return None if row is None else _op_row(row)
 
 
+async def lock_label_operation_status(
+    session: AsyncSession, project_id: uuid.UUID, op_id: uuid.UUID
+) -> str | None:
+    """The operation's status, read under a row lock held to the end of the transaction, so two
+    undos of one operation take turns (the second reads what the first left). None: no such row."""
+    return (
+        await session.execute(
+            select(LabelOperation.status)
+            .where(LabelOperation.project_id == project_id, LabelOperation.id == op_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+
+
 async def list_label_operations(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -652,6 +666,7 @@ __all__ = [
     'list_label_operations',
     'load_holdout_freezes',
     'load_project_state',
+    'lock_label_operation_status',
     'modify_project_state',
     'new_label_operation_id',
     'opinion_keys_of_operation',

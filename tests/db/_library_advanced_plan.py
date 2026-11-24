@@ -142,7 +142,8 @@ NULLS_NOT_DISTINCT = {'uq_exclusion_candidates_rule_photo_evidence_face'}
 # indexes with a WHERE (the query each serves is in schema_0020/indexes.py)
 PARTIAL_INDEXES = {
     'ix_box_texts_vote', 'ix_membership_state_weight', 'ix_photo_signals_blur',
-    'ix_calendar_events_date', 'ix_calendar_events_recurring', 'ix_calendar_events_instances', 'uq_calendar_accounts_google_identity',
+    'ix_claims_exclusion_rule', 'ix_calendar_events_date', 'ix_calendar_events_recurring',
+    'ix_calendar_events_instances', 'uq_calendar_accounts_google_identity',
     'ix_event_details_parent_trip_key',
     'ix_exclusion_candidates_face_key', 'ix_calendar_events_person_entity_key',
     'ix_renders_music_track_key', 'ix_renders_job_id', 'ix_near_dup_groups_auto_top_key',
@@ -162,7 +163,11 @@ PLAIN_INDEXES = {
 }  # fmt: skip
 # built CONCURRENTLY in their own autocommit blocks, before the revision's transaction (ix_box_texts_vote
 # is on a column the revision adds, so it is built in the transaction)
-CONCURRENT_INDEXES = ('ix_membership_state_weight', 'ix_photo_signals_blur')
+CONCURRENT_INDEXES = (
+    'ix_membership_state_weight',
+    'ix_photo_signals_blur',
+    'ix_claims_exclusion_rule',
+)
 
 POLICIES = {(t, f'p_{t}_project') for t in TABLES}
 

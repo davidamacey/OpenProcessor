@@ -255,8 +255,8 @@ def test_the_model_foreign_key_indexes_are_the_plans() -> None:
     for name in plan.TABLES:
         for index in Base.metadata.tables[name].indexes:
             if (
-                index.name == f'ix_{name}_{next(iter(index.columns)).name}'
-                and len(index.columns) == 1
+                len(index.columns) == 1
+                and index.name == f'ix_{name}_{next(iter(index.columns)).name}'
             ):
                 names.add(index.name)
     assert names == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011

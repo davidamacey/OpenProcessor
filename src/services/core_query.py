@@ -32,6 +32,7 @@ from src.schemas.query import (
 from src.services import core_erase
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library.exclusion_filters import view_filter
 
 
 if TYPE_CHECKING:
@@ -153,8 +154,9 @@ async def index_stats(session: AsyncSession) -> AllIndexStatsResponse:
     """One entry per former index: its document count and its size from the kept counters."""
     project = current_project_id()
     async with project_tx(session, project):
-        totals = await reads.stats_counts(session, project)
-        by_class = await reads.item_counts_by_class(session, project)
+        view = await view_filter(session, project)
+        totals = await reads.stats_counts(session, project, view.left_out, view.params)
+        by_class = await reads.item_counts_by_class(session, project, view.left_out, view.params)
         frame_b, item_b, face_b, ocr_b = await _sizes(session, project)
     vehicles = sum(
         n for c, n in by_class.items() if category_of_name(c) is DetectionCategory.VEHICLE

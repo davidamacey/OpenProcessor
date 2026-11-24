@@ -212,6 +212,12 @@ ErrorCode = Literal[
     'oauth_exchange_failed',
     'oauth_account_mismatch',
     'calendar_needs_reauth',
+    # the library's exclusion rules
+    'holiday_rule_not_available',
+    'person_has_exclusion_rules',
+    'place_rules_enabled',
+    'location_policy_drop',
+    'text_rule_invalid',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

@@ -14,9 +14,11 @@ from typing import TYPE_CHECKING
 from cachetools import TTLCache
 
 from src.db.repos import settings as settings_repo
+from src.db.repos.exclusion_rules import lock_rules, place_rule_enabled
 from src.db.session import async_session_factory, project_tx
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.services.config_store.bound_project import bound_project_id
+from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
@@ -45,9 +47,25 @@ async def get_location_policy() -> str:
 
 async def write_location_policy(policy: str, *, expected_revision: int) -> tuple[str, int]:
     """Store ``policy`` when ``expected_revision`` is the settings revision (else
-    :class:`~src.db.repos.config.RevisionConflictError`); returns the policy and its new revision."""
+    :class:`~src.db.repos.config.RevisionConflictError`); returns the policy and its new revision.
+
+    Raises:
+        RequestRejectedError: 409 ``place_rules_enabled`` for ``drop`` while an enabled exclusion
+            rule of the library names a place.
+    """
     project_id = await bound_project_id()
     async with async_session_factory()() as session, project_tx(session, project_id):
+        if policy == 'drop':
+            # Under drop no place is stored, so a place rule would cover nothing (fail closed);
+            # the rule lock keeps a place rule from being made meanwhile.
+            await lock_rules(session, project_id)
+            if await place_rule_enabled(session, project_id):
+                raise rejection(
+                    409,
+                    'place_rules_enabled',
+                    'an enabled exclusion rule names a place: disable or delete it before '
+                    'switching the location policy to drop',
+                )
         row = await settings_repo.put_settings(
             session,
             project_id,

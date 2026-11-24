@@ -39,6 +39,7 @@ from src.schemas.curation.library_organise import (
     PlaceWire,
 )
 from src.services.curation.image_facts import file_url, stored_file_name
+from src.services.library.exclusions import reasons_for_photo
 
 
 if TYPE_CHECKING:
@@ -265,6 +266,7 @@ async def read_photo_detail(
         people=people,
         files=_files(image_id, await reads.photo_member_files(session, project, photo_key)),
         faces=faces,
+        excluded_by=await reasons_for_photo(session, project, photo_key),
     )
 
 

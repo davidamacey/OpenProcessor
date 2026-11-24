@@ -90,6 +90,88 @@ _PHOTO_FACTS_SQL = text(
 )
 
 
+async def member_photo_keys(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
+) -> dict[int, int]:
+    """``member key -> photo key`` of a project level: a photo is its own (``photos_pkey``), an item
+    is on its photo (``items_pkey``); one read, a gone key absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    if level == 'image':
+        rows = await session.execute(
+            select(Photo.photo_key.label('key'), Photo.photo_key.label('photo')).where(
+                Photo.project_id == project_id, any_of(Photo.photo_key, wanted)
+            )
+        )
+    else:
+        rows = await session.execute(
+            select(Item.item_key.label('key'), Item.photo_key.label('photo')).where(
+                Item.project_id == project_id, any_of(Item.item_key, wanted)
+            )
+        )
+    return {int(r.key): int(r.photo) for r in rows}
+
+
+async def lineage_members(
+    session: AsyncSession, run_id: uuid.UUID, lineages: Iterable[uuid.UUID], purpose: str
+) -> dict[uuid.UUID, list[int]]:
+    """The members of each group of a run (by lineage), closest to the representative first: one
+    read for a page of groups (``near_dup_groups`` by run and lineage, the members by group)."""
+    wanted = sorted(set(lineages))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(NearDupGroup.lineage_id, NearDupMember.member_id)
+        .join(NearDupMember, NearDupMember.group_id == NearDupGroup.id)
+        .where(
+            NearDupGroup.run_id == run_id,
+            NearDupGroup.purpose == purpose,
+            any_of(NearDupGroup.lineage_id, wanted),
+        )
+        .order_by(
+            NearDupGroup.lineage_id, NearDupMember.cosine_to_rep.desc(), NearDupMember.member_id
+        )
+    )
+    out: dict[uuid.UUID, list[int]] = {}
+    for r in rows:
+        out.setdefault(r.lineage_id, []).append(int(r.member_id))
+    return out
+
+
+async def group_totals_left_out(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    purpose: str,
+    min_size: int,
+    left_out: str,
+    view_params: Mapping[str, Any],
+) -> tuple[int, int]:
+    """What a view takes out of an image-level run's group totals: the groups of at least
+    ``min_size`` members it leaves with fewer, and the members it takes out of the groups (all of a
+    group it drops, else the hidden ones). ``left_out`` is ``ViewFilter.left_out``; each hidden photo
+    probes ``pk_near_dup_members`` (``run_id, purpose, member_id``), each group it hits counts its
+    members by ``ix_near_dup_members_group``, so the cost follows the hidden photos, never the run.
+    The hidden photos are materialised first, so the planner starts from them (PostgreSQL 18, 7.8.3
+    "Common Table Expression Materialization")."""
+    statement = text(
+        f'WITH left_out AS MATERIALIZED ({left_out}) '  # nosec B608  constant fragments; values are bound
+        'SELECT count(*) FILTER (WHERE g.n - g.gone < :min_size) AS groups, '
+        'coalesce(sum(CASE WHEN g.n - g.gone < :min_size THEN g.n ELSE g.gone END), 0)::bigint '
+        'AS members FROM (SELECT h.gone, (SELECT count(*) FROM near_dup_members x '
+        'WHERE x.group_id = h.group_id) AS n FROM (SELECT m.group_id, count(*) AS gone '
+        'FROM left_out o JOIN near_dup_members m ON m.run_id = :run '
+        'AND m.purpose = :purpose AND m.member_id = o.photo_key GROUP BY m.group_id) h) g '
+        'WHERE g.n >= :min_size'
+    )
+    groups, members = (
+        await session.execute(
+            statement, {**view_params, 'run': run_id, 'purpose': purpose, 'min_size': min_size}
+        )
+    ).one()
+    return int(groups), int(members)
+
+
 async def member_facts(
     session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
 ) -> dict[int, MemberFacts]:

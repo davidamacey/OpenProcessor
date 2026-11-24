@@ -19,6 +19,7 @@ from src.db.repos import library_video_reads as reads
 from src.routers.curation import library_videos
 from src.schemas.curation.library_video import TrackVideos, TrackVideosQuery, VideoTrack
 from src.services.curation.list_cursor import CursorError
+from src.services.library.exclusion_filters import ViewFilter
 from src.services.library.scope import require_library
 from src.services.library.video import track as service
 from src.services.library.video.track import NOTES, read_track_videos, read_video_track
@@ -309,7 +310,11 @@ def _along(
         seen['counts'] += 1
         return total or Total(len(rows))
 
+    async def no_rule(*_a: Any) -> ViewFilter:
+        return ViewFilter()
+
     monkeypatch.setattr(service, 'track_by_id', track_by_id)
+    monkeypatch.setattr(service, 'view_filter', no_rule)
     monkeypatch.setattr(reads, 'videos_along', videos_along)
     monkeypatch.setattr(reads, 'videos_along_total', videos_along_total)
     return seen

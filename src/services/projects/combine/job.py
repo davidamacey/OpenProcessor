@@ -8,6 +8,7 @@ events of every copied photo and item are written by the page transaction itself
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -18,7 +19,7 @@ from src.schemas.curation.library_people import SendToProjectJobResult
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.models.model_wait import BACKOFF_CAP_S, BACKOFF_START_S, WAIT_BUDGET_S
 from src.services.projects import lifecycle
-from src.services.projects.combine.execute import load_plan, run_combine
+from src.services.projects.combine.execute import LEFT_OUT_BY_RULES, load_plan, run_combine
 from src.services.projects.combine.models import CLONE_AXES
 from src.services.projects.combine.selection import SendSelection
 from src.services.projects.records import record_from_row
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from src.config.projects import ProjectRecord
+    from src.services.projects.combine.selection import KeepPhotos
     from src.tasks.runtime.context import JobContext
 
 
@@ -133,14 +135,16 @@ async def _target_when_active(ctx: JobContext, slug: str) -> ProjectRecord | Non
         delay = min(delay * 2, BACKOFF_CAP_S)
 
 
-async def run_send_job(ctx: JobContext) -> dict[str, Any] | None:
+async def run_send_job(ctx: JobContext, *, keep: KeepPhotos | None = None) -> dict[str, Any] | None:
     """The ``library_send`` job: the selected photos of the job's own project (the library), copied
     into the target through the combine's page step (ruling K5). The job's project is the library;
     the target is named by ``params['target_slug']``. A new target is built and settled here by the
     first part; an existing one is only waited for until it is active. The previewed mapping travels
     in the parameters (the job's scope is the library, which cannot read the target's combine run).
-    The result carries the four counts of ``SendToProjectJobResult``."""
-    send = SendSelection.from_params(ctx.params['send'])
+    ``keep`` reads each page's keys again when it is copied (``SendSelection.keep``); the photos it
+    drops count as left out by the rules. The result carries the four counts of
+    ``SendToProjectJobResult``."""
+    send = dataclasses.replace(SendSelection.from_params(ctx.params['send']), keep=keep)
     params = {k: v for k, v in ctx.params.items() if k not in SEND_PARAM_KEYS}
     plan = load_plan(params, ctx.params['document'], send)
     library = await _lookup(str(ctx.project_slug))
@@ -166,7 +170,7 @@ async def run_send_job(ctx: JobContext) -> dict[str, Any] | None:
         n_photos_copied=outcome['report'].get('images_copied', 0),
         n_items_copied=outcome['report'].get('items_copied', 0),
         n_classes_copied=len(plan.mapping.target_classes),
-        n_left_out_by_rules=send.n_left_out_by_rules,
+        n_left_out_by_rules=send.n_left_out_by_rules + outcome['report'].get(LEFT_OUT_BY_RULES, 0),
     ).model_dump()
 
 

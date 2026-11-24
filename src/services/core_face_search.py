@@ -13,15 +13,15 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
-from src.db.queries.item_filter.registry import FilterSql
 from src.db.repos import core_reads as reads
 from src.db.repos.vectors import vector_literal
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.wire_ids import public_image_id, to_wire
 from src.services import engine_inference
-from src.services.core_search import image_path_of
+from src.services.core_search import face_filter, image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library.exclusion_filters import view_filter
 from src.services.vector_index.search import search_space
 
 
@@ -29,8 +29,6 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
-
-_NO_FILTER = FilterSql('', {})
 
 
 @dataclass(frozen=True)
@@ -67,8 +65,9 @@ async def _matches(
     project = current_project_id()
     literal = vector_literal(list(embedding))
     async with project_tx(session, project):
+        flt = face_filter(await view_filter(session, project))
         found = await search_space(
-            session, project, space, literal, _NO_FILTER, depth=top_k, count_missing=False
+            session, project, space, literal, flt, depth=top_k, count_missing=False
         )
         hits = [h for h in found.hits if h.score >= min_score]
         faces = await reads.faces_by_keys(session, project, [h.item_key for h in hits])

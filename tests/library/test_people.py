@@ -386,6 +386,49 @@ async def _decisions_and_world(w: PeopleWorld, session):
     return decisions, await read_world(session, w.project, decisions)
 
 
+def test_a_person_an_exclusion_rule_names_anchors_its_faces_at_its_chain_end(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A rule names a person by its key: a regroup that gave that person's faces to a new key would
+    leave the rule covering nothing, so the person is one a person acted on (as a named one)."""
+    import asyncio
+
+    async def persons(_s: object, _p: object) -> list[repo.PersonRow]:
+        return [repo.PersonRow(1, False, 2), repo.PersonRow(2, False, None)]
+
+    async def none(_s: object, _p: object) -> set[int]:
+        return set()
+
+    async def ruled(_s: object, _p: object) -> set[int]:
+        return {1}
+
+    monkeypatch.setattr(repo, 'persons', persons)
+    monkeypatch.setattr(repo, 'persons_under_forget', none)
+    monkeypatch.setattr(repo, 'persons_named_by_rules', ruled)
+    decisions = asyncio.run(read_decisions(None, uuid.UUID(int=1)))  # type: ignore[arg-type]
+    assert decisions.anchored_persons == {2}
+    monkeypatch.setattr(repo, 'persons', lambda _s, _p: none(_s, _p))
+    monkeypatch.setattr(repo, 'persons_named_by_rules', lambda _s, _p: none(_s, _p))
+    assert asyncio.run(read_decisions(None, uuid.UUID(int=1))).anchored_persons == set()  # type: ignore[arg-type]
+
+
+@pytest.mark.db
+def test_a_regroup_keeps_the_key_of_a_person_a_rule_names(people_world: PeopleWorld) -> None:
+    w = people_world
+    ruled = w.person()
+    faces = put_faces(w, [(look(0), 1), (look(0), 2), (look(0), 3)])
+    for face in faces:
+        w.assign(face, ruled)
+    w.sql(
+        'INSERT INTO exclusion_rules (project_id, subject_kind, subject, level, revision) '
+        "VALUES (%s, 'person', jsonb_build_object('entity_key', %s::bigint), 'hide', 1)",
+        w.project, ruled,
+    )  # fmt: skip
+    decisions, world = w.run(lambda s: _decisions_and_world(w, s))
+    assert ruled in decisions.anchored_persons
+    assert world.anchors == dict.fromkeys(faces, ruled)
+
+
 @pytest.mark.db
 def test_merge_chains_end_at_the_live_person_and_named_persons_anchor(
     people_world: PeopleWorld,

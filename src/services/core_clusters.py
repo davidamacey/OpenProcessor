@@ -23,6 +23,7 @@ from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page, require_depth
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library.exclusion_filters import ViewFilter, view_filter, visible_photo_keys
 
 
 if TYPE_CHECKING:
@@ -51,7 +52,10 @@ class IndexScope:
     run: reads.ServingRun | None
     class_ids: list[int]
     category_items: int
-    """Live items (not excluded, not held out) of the category, the base of ``unplaced``."""
+    """Live items (not excluded, not held out) of the category on photos in view, the base of
+    ``unplaced``."""
+    view: ViewFilter
+    """The library's exclusion view, read once per request."""
 
 
 @dataclass(frozen=True)
@@ -80,8 +84,9 @@ async def _scope(session: AsyncSession, index: str) -> IndexScope:
     async with project_tx(session, project):
         run = await reads.serving_run(session, project, space.vector_field)
         class_ids = await photo_reads.class_ids_of(session, project, names)
-        items = await reads.category_items(session, project, class_ids)
-    return IndexScope(run, class_ids, items)
+        view = await view_filter(session, project)
+        items = await reads.category_items(session, project, class_ids, view.left_out, view.params)
+    return IndexScope(run, class_ids, items, view)
 
 
 async def _stats(session: AsyncSession, scope: IndexScope) -> ClusterStats | None:
@@ -90,7 +95,12 @@ async def _stats(session: AsyncSession, scope: IndexScope) -> ClusterStats | Non
         return None
     async with project_tx(session, current_project_id()):
         counts = await reads.category_counts(
-            session, scope.run.partition_id, scope.class_ids, COUNT_CAP
+            session,
+            scope.run.partition_id,
+            scope.class_ids,
+            COUNT_CAP,
+            scope.view.left_out,
+            scope.view.params,
         )
     sizes = list(counts.items())
     in_clusters = sum(n for _, n in sizes)
@@ -149,7 +159,10 @@ async def cluster_members(
             page=page,
             size=size,
         )
-        photos = await photo_reads.photos_by_keys(session, project, [r.photo_key for r in rows])
+        # the page is walked in the stored order; a member on a photo an exclusion rule hides is
+        # left out of it, so a page may hold fewer members than ``size``
+        kept = await visible_photo_keys(session, project, [r.photo_key for r in rows])
+        photos = await photo_reads.photos_by_keys(session, project, kept)
     views = []
     for r in rows:
         if (photo := photos.get(r.photo_key)) is None:

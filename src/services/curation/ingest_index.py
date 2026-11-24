@@ -16,7 +16,8 @@ group of photos in ONE transaction of the bound project or none of it (15a secti
    The original was kept in the store before this transaction (the upload's ``keep``, combine's
    ``place_files``), so an erase of the same bytes may have forgotten it in between: under the lock
    each kept original is looked up in the store, and a photo whose original is gone is not stored
-   (it fails, a new upload keeps it again), so no row ever names a removed original;
+   (it fails, a new upload keeps it again), so no row ever names a removed original; a library's
+   new photos get their two face ledger rows ``pending`` beside them (INTERFACE section 7);
 5. :func:`~src.services.record.attach.attach` (the photo locks, rank 5, then the items): the found
    objects become items with their ``detections`` rows, the ``photo_derivatives`` and
    ``photo_capture`` rows, and the fold;
@@ -70,6 +71,7 @@ from src.services.curation.ingest_library import (
     LibraryPhoto,
     encoder_targets,
     is_library,
+    pending_face_work,
     store_library,
 )
 from src.services.curation.ingest_models import (
@@ -440,7 +442,11 @@ async def store_new_photos(
     check, the original-hash locks and the insert. A row whose image id an earlier row of the call
     already has is left out of every answer: the caller decides that repeat. An ``unframed``
     photo (the engine gave no row to store) goes through the duplicate and taken checks only, so a
-    duplicate or taken one is reported as that before it is refused for its missing frame."""
+    duplicate or taken one is reported as that before it is refused for its missing frame.
+
+    On a bound library each stored photo gets its ``face_detector`` and ``face_grouping`` ledger
+    rows ``pending`` here, in the caller's transaction: this is the one product path that adds a
+    photo to a library (``tests/library/test_library_photo_writers.py`` pins its callers)."""
     every: list[PhotoIdentity] = [*rows, *unframed]
     await lock_imohashes(session, project, sorted({r.imohash.hex() for r in every}))
     held = await photos_by_sha256(session, project, [r.content_sha256 for r in every])
@@ -463,6 +469,8 @@ async def store_new_photos(
     lost = await _originals_gone(lock_key, fresh)
     fresh = [r for r in fresh if r.image_id not in lost]
     stored = await insert_photos(session, project, fresh)
+    if stored and is_library():
+        await record_ledger(session, project, await pending_face_work(session, stored.values()))
     raced = {r.image_id for r in fresh if r.image_id not in stored}
     return PhotoStore(
         stored=stored,
@@ -732,7 +740,8 @@ def _new_items(
 
 def _library_photos(group: _Group) -> list[LibraryPhoto]:
     """The new photos of the group with the faces and text the engine answered; a photo whose
-    frame carries no library answer gets no row (the ledger then lists it as not yet read)."""
+    frame carries no library answer gets no row (its two face ledger rows stay ``pending``, written
+    by :func:`store_new_photos`)."""
     photos = []
     for i in sorted(group.inserted):
         ctx = group.prepared[i].ctx

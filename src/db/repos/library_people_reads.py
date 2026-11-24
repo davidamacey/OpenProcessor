@@ -20,7 +20,7 @@ a list is paged by a served keyset cursor, never by ``OFFSET``, and every statem
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, text
@@ -120,10 +120,6 @@ _OWNED_FACE = text(
 _ALBUMS_NAMING = text(
     'SELECT count(*) FROM smart_albums WHERE project_id = :p AND rule::text LIKE ANY(:patterns)'
 ).bindparams(bindparam('patterns', type_=ARRAY(Text())))
-_FACE_COUNTS = text(
-    """SELECT person_state, count(*) AS n FROM face_state
-WHERE project_id = :p AND person_entity_key = :k GROUP BY person_state"""
-)
 # The faces of the library and the faces no person holds, each counted to :cap (the count stops at
 # :cap rows, uq_faces_face_id with the project first; the unassigned ones by an anti-join on the
 # face_state primary key), so a status read never walks a library's faces.
@@ -238,7 +234,24 @@ async def owned_face_photo(
     return None if row is None else (row.photo_key, row.image_id)
 
 
-def _people_where(*, include_hidden: bool, named: bool | None) -> str:
+@dataclass(frozen=True)
+class PeopleView:
+    """What an exclusion rule takes out of the people list: the persons a hide rule names
+    (``exclude_keys``), and every person with no photo the view keeps (``where``, conjuncts over
+    ``photo_state s`` with their bound ``params``), as an album with none is left out."""
+
+    exclude_keys: Sequence[int] = ()
+    where: Sequence[str] = ()
+    params: Mapping[str, Any] = field(default_factory=dict)
+
+    def binds(self) -> dict[str, Any]:
+        return {**self.params, 'exclude': sorted(self.exclude_keys)}
+
+
+NO_VIEW = PeopleView()
+
+
+def _people_where(*, include_hidden: bool, named: bool | None, view: PeopleView = NO_VIEW) -> str:
     parts = [
         "e.project_id = :p AND e.kind = 'person' AND e.merged_into IS NULL AND e.member_count > 0"
     ]
@@ -246,28 +259,53 @@ def _people_where(*, include_hidden: bool, named: bool | None) -> str:
         parts.append('NOT e.hidden')
     if named is not None:
         parts.append('e.name IS NOT NULL' if named else 'e.name IS NULL')
+    if view.exclude_keys:
+        parts.append('e.entity_key <> ALL(CAST(:exclude AS bigint[]))')
+    if view.where:
+        kept = ' AND '.join(view.where)
+        parts.append(
+            'EXISTS (SELECT 1 FROM face_state vfs JOIN faces vf ON vf.face_key = vfs.face_key '  # nosec B608  constant fragments; values are bound
+            'JOIN photo_state s ON s.photo_key = vf.photo_key '
+            'WHERE vfs.person_entity_key = e.entity_key '
+            'AND vfs.person_state = ANY(CAST(:states AS text[])) '
+            f'AND {kept})'
+        )
     return ' AND '.join(parts)
 
 
 async def people_total(
-    session: AsyncSession, project: uuid.UUID, *, include_hidden: bool, named: bool | None
+    session: AsyncSession,
+    project: uuid.UUID,
+    *,
+    include_hidden: bool,
+    named: bool | None,
+    view: PeopleView = NO_VIEW,
 ) -> Total:
-    """The listed persons, counted to the cap inside the budget."""
-    where = _people_where(include_hidden=include_hidden, named=named)
+    """The listed persons ``view`` leaves in, counted to the cap inside the budget."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
     statement = text(
         f'SELECT count(*) FROM (SELECT 1 FROM entity_state e WHERE {where} LIMIT :cap) c'  # nosec B608  constant fragments; values are bound
     )
     counted = await scalar_in_budget(
-        session, statement, {'p': project, 'cap': TOTAL_CAP + 1}, COUNT_BUDGET_MS
+        session,
+        statement,
+        {**view.binds(), 'p': project, 'cap': TOTAL_CAP + 1, 'states': list(OWNING)},
+        COUNT_BUDGET_MS,
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)
 
 
 def people_page_statement(
-    sort: SortSpec, *, include_hidden: bool, named: bool | None, keyset_sql: str
+    sort: SortSpec,
+    *,
+    include_hidden: bool,
+    named: bool | None,
+    keyset_sql: str,
+    view: PeopleView = NO_VIEW,
 ) -> Any:
-    """The statement of one people page; ``keyset_sql`` is the cursor's WHERE (empty: first page)."""
-    where = _people_where(include_hidden=include_hidden, named=named)
+    """The statement of one people page; ``keyset_sql`` is the cursor's WHERE (empty: first page);
+    ``view`` takes out what an exclusion rule hides."""
+    where = _people_where(include_hidden=include_hidden, named=named, view=view)
     return text(
         f'SELECT {_CARD}, {sort.select_list()} FROM entity_state e '  # nosec B608  constant fragments; values are bound
         f'JOIN entities en ON en.entity_key = e.entity_key {_COVER} '
@@ -285,32 +323,92 @@ async def people_page(
     named: bool | None,
     after: Sequence[Any] | None,
     limit: int,
+    view: PeopleView = NO_VIEW,
 ) -> list[dict[str, Any]]:
-    """Up to ``limit`` person cards after the cursor, with the keys a cursor is made of."""
+    """Up to ``limit`` person cards after the cursor, with the keys a cursor is made of; what
+    ``view`` hides is left out."""
     clause = keyset_clause(sort, after)
     statement = people_page_statement(
-        sort, include_hidden=include_hidden, named=named, keyset_sql=clause.sql
+        sort, include_hidden=include_hidden, named=named, keyset_sql=clause.sql, view=view
     )
     rows = await session.execute(
-        statement, {'p': project, 'limit': limit, 'states': list(OWNING), **clause.params}
+        statement,
+        {**view.binds(), 'p': project, 'limit': limit, 'states': list(OWNING), **clause.params},
     )
     return [dict(r._mapping) for r in rows]
 
 
-async def face_counts(session: AsyncSession, project: uuid.UUID, person_key: int) -> dict[str, int]:
-    """The person's faces by ``face_state.person_state``."""
-    rows = await session.execute(_FACE_COUNTS, {'p': project, 'k': person_key})
+_PHOTO_COUNTS = (
+    'SELECT fs.person_entity_key AS k, count(DISTINCT f.photo_key) AS n FROM face_state fs '
+    'JOIN faces f ON f.face_key = fs.face_key JOIN photo_state s ON s.photo_key = f.photo_key '
+    'WHERE fs.person_entity_key = ANY(CAST(:persons AS bigint[])) AND fs.person_state = ANY(:states)'
+)
+
+
+async def visible_photo_counts(
+    session: AsyncSession,
+    person_keys: Sequence[int],
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> dict[int, int]:
+    """Each person's photo count over the photos ``where`` keeps (conjuncts over ``photo_state s``):
+    ``member_count``'s rule (distinct photos of the faces the person holds) under the view of a hide
+    rule; one grouped read over ``ix_face_state_person_entity_key``. A person with none is absent."""
+    if not person_keys:
+        return {}
+    tests = ''.join(f' AND {w}' for w in where)
+    statement = text(f'{_PHOTO_COUNTS}{tests} GROUP BY 1').bindparams(_STATES)  # nosec B608  constant fragments; values are bound
+    rows = await session.execute(
+        statement, {**params, 'persons': sorted(set(person_keys)), 'states': list(OWNING)}
+    )
+    return {int(r.k): int(r.n) for r in rows}
+
+
+def face_counts_statement(view: Sequence[str] = ()) -> Any:
+    """The person's faces by ``face_state.person_state`` on the photos ``view`` keeps
+    (``ix_face_state_person_entity_key``, then each face's photo by its primary key)."""
+    return text(
+        'SELECT fs.person_state, count(*) AS n FROM face_state fs '  # nosec B608  constant fragments; values are bound
+        f'WHERE fs.project_id = :p AND fs.person_entity_key = :k{on_kept_photo(view)} '
+        'GROUP BY fs.person_state'
+    )
+
+
+async def face_counts(
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_key: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> dict[str, int]:
+    """The person's faces by ``face_state.person_state``, on the photos ``view`` keeps."""
+    rows = await session.execute(
+        face_counts_statement(view), {**(view_params or {}), 'p': project, 'k': person_key}
+    )
     return {r.person_state: int(r.n) for r in rows}
 
 
-def faces_page_statement(sort: SortSpec, *, keyset_sql: str) -> Any:
-    """The statement of one page of a person's faces; ``keyset_sql`` is the cursor's WHERE."""
+def on_kept_photo(view: Sequence[str]) -> str:
+    """`` AND`` the face's photo passes ``view`` (conjuncts over ``photo_state s``; empty: no test),
+    the photo by its primary key."""
+    if not view:
+        return ''
+    tests = ' AND '.join(view)
+    return (
+        ' AND EXISTS (SELECT 1 FROM faces vf JOIN photo_state s ON s.photo_key = vf.photo_key '  # nosec B608  constant fragments; values are bound
+        f'WHERE vf.face_key = fs.face_key AND {tests})'
+    )
+
+
+def faces_page_statement(sort: SortSpec, *, keyset_sql: str, view: Sequence[str] = ()) -> Any:
+    """The statement of one page of a person's faces; ``keyset_sql`` is the cursor's WHERE and
+    ``view`` the conjuncts the face's photo must pass."""
     base = 'fs.project_id = :p AND fs.person_entity_key = :k AND fs.person_state = ANY(:states)'
     where = f'{base} AND {keyset_sql}' if keyset_sql else base
     return text(
         f'SELECT {_FACE_CARD}, {sort.select_list()} FROM face_state fs '  # nosec B608  constant fragments; values are bound
         'JOIN faces f ON f.face_key = fs.face_key JOIN photos ph ON ph.photo_key = f.photo_key '
-        f'WHERE {where} ORDER BY {order_terms(sort)} LIMIT :limit'
+        f'WHERE {where}{on_kept_photo(view)} ORDER BY {order_terms(sort)} LIMIT :limit'
     ).bindparams(_STATES)
 
 
@@ -323,28 +421,51 @@ async def faces_page(
     states: Sequence[str],
     after: Sequence[Any] | None,
     limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Up to ``limit`` of the person's faces in ``states``, in the order of ``sort``."""
+    """Up to ``limit`` of the person's faces in ``states`` on the photos ``view`` keeps, in the order
+    of ``sort``."""
     clause = keyset_clause(sort, after)
     rows = await session.execute(
-        faces_page_statement(sort, keyset_sql=clause.sql),
-        {'p': project, 'k': person_key, 'states': list(states), 'limit': limit, **clause.params},
+        faces_page_statement(sort, keyset_sql=clause.sql, view=view),
+        {
+            **(view_params or {}),
+            'p': project,
+            'k': person_key,
+            'states': list(states),
+            'limit': limit,
+            **clause.params,
+        },
     )
     return [dict(r._mapping) for r in rows]
 
 
 async def faces_total(
-    session: AsyncSession, project: uuid.UUID, person_key: int, states: Sequence[str]
+    session: AsyncSession,
+    project: uuid.UUID,
+    person_key: int,
+    states: Sequence[str],
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> Total:
-    """The person's faces in ``states``, counted to the cap inside the budget."""
+    """The person's faces in ``states`` on the photos ``view`` keeps, counted to the cap inside the
+    budget."""
     statement = text(
-        'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '
-        'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states) LIMIT :cap) c'
+        'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '  # nosec B608  constant fragments; values are bound
+        f'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states){on_kept_photo(view)} '
+        'LIMIT :cap) c'
     ).bindparams(_STATES)
     counted = await scalar_in_budget(
         session,
         statement,
-        {'p': project, 'k': person_key, 'states': list(states), 'cap': TOTAL_CAP + 1},
+        {
+            **(view_params or {}),
+            'p': project,
+            'k': person_key,
+            'states': list(states),
+            'cap': TOTAL_CAP + 1,
+        },
         COUNT_BUDGET_MS,
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)

@@ -28,7 +28,7 @@ from src.domain.video_track_time import (
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -163,16 +163,25 @@ async def videos_along(
     track_end: dt.datetime,
     after: Sequence[Any] | None,
     limit: int,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """Up to ``limit`` videos running over the track's time, by start time, after the cursor."""
+    """Up to ``limit`` videos running over the track's time that ``view`` (exclusion conjuncts over
+    ``library_videos v``) keeps, by start time, after the cursor."""
     keyset = keyset_clause(ALONG_SORT, after)
+    where = ' AND '.join([_along_where(keyset.sql), *view])
     rows = await session.execute(
         text(
             f'SELECT v.video_id, v.path, v.start_utc, v.duration_s, {ALONG_SORT.select_list()} '  # nosec B608  fixed column list and the sort's own text
-            f'FROM library_videos v WHERE {_along_where(keyset.sql)} '
+            f'FROM library_videos v WHERE {where} '
             f'ORDER BY {order_terms(ALONG_SORT)} LIMIT :limit'
         ),
-        {**_along_params(project_id, track_start, track_end), 'limit': limit, **keyset.params},
+        {
+            **(view_params or {}),
+            **_along_params(project_id, track_start, track_end),
+            'limit': limit,
+            **keyset.params,
+        },
     )
     return [dict(r._mapping) for r in rows]
 
@@ -183,16 +192,23 @@ async def videos_along_total(
     *,
     track_start: dt.datetime,
     track_end: dt.datetime,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> Total:
     """The same videos counted to the cap inside the budget (``unknown`` when it ran over)."""
+    where = ' AND '.join([_along_where(''), *view])
     statement = text(
         'SELECT count(*) FROM (SELECT 1 FROM library_videos v '  # nosec B608  fixed text
-        f'WHERE {_along_where("")} LIMIT :cap) c'
+        f'WHERE {where} LIMIT :cap) c'
     )
     counted = await scalar_in_budget(
         session,
         statement,
-        {**_along_params(project_id, track_start, track_end), 'cap': TOTAL_CAP + 1},
+        {
+            **(view_params or {}),
+            **_along_params(project_id, track_start, track_end),
+            'cap': TOTAL_CAP + 1,
+        },
         COUNT_BUDGET_MS,
     )
     return Total.not_counted() if counted is None else Total.of_count(int(counted), TOTAL_CAP)

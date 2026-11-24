@@ -44,6 +44,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library import query, timeline
+from src.services.library.exclusion_filters import view_filter
 from src.services.library.people.listing import person_wire
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
@@ -295,19 +296,25 @@ def _item(kind: Any, label: str, **fields: Any) -> SuggestItem:
 async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery) -> SearchSuggest:
     """What the typed prefix could mean: places the library holds, keywords, albums, classes, and the
     words themselves as a text search; people are the named, visible ones with a photo. Each item
-    carries the filter to apply; a camera is not suggested."""
+    carries the filter to apply; a camera is not suggested. Under a hide rule nothing it names is
+    offered: a person, a class, its words as a text search, nor a place, album or keyword no photo in
+    view holds."""
     prefix = q.q.strip()
     if not prefix:
         return SearchSuggest(items=[])
     async with project_tx(session, project_id):
         countries = _suggest_names(prefix)
-        held = await reads.countries_held(session, project_id, [c for c, _n in countries])
-        regions = await reads.suggest_regions(session, project_id, prefix)
-        towns = await reads.suggest_towns(session, project_id, prefix)
-        people = await reads.suggest_people(session, project_id, prefix)
-        keywords = await reads.suggest_keywords(session, project_id, prefix)
-        albums = await reads.suggest_albums(session, project_id, prefix)
-        classes = await reads.suggest_classes(session, project_id, prefix)
+        found = await view_filter(session, project_id)
+        view = reads.SuggestView(sorted(found.hidden_persons), found.where, found.params)
+        held = await reads.countries_held(session, project_id, [c for c, _n in countries], view)
+        regions = await reads.suggest_regions(session, project_id, prefix, view)
+        towns = await reads.suggest_towns(session, project_id, prefix, view)
+        people = await reads.suggest_people(session, project_id, prefix, view)
+        keywords = await reads.suggest_keywords(session, project_id, prefix, view)
+        albums = await reads.suggest_albums(session, project_id, prefix, view)
+        classes = await reads.suggest_classes(
+            session, project_id, prefix, sorted(found.hidden_classes)
+        )
     items = [_item('place', name, place=[country_key(c)]) for c, name in countries if c in held]
     items += [
         _item('place', f'{name}, {COUNTRY_NAMES.get(c, c)}', place=[admin1_key(c, code)])
@@ -318,7 +325,8 @@ async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery)
     items += [_item('keyword', k, keyword=[k]) for k in keywords]
     items += [_item('album', title, album=to_wire(aid)) for aid, title in albums]
     items += [_item('class', name, class_name=[name]) for name in classes]
-    items.append(_item('text', prefix, text=prefix))
+    if prefix.casefold() not in found.hidden_texts:
+        items.append(_item('text', prefix, text=prefix))
     return SearchSuggest(items=items)
 
 

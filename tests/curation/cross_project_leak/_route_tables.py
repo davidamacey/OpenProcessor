@@ -41,6 +41,10 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/library/albums',
     '/library/people',
     '/library/faces',
+    # lane L-B1: exclusion rules; a delete removes the rule the other routes name, so the isolation
+    # is proven in tests/library/test_exclusion_surfaces.py (another library's rule is a 404 and in
+    # no list)
+    '/library/exclusions',
 )
 
 # Reads that need a query parameter to get past validation. Without it the sweep would only see a

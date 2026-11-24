@@ -42,6 +42,7 @@ from src.schemas.curation.library_video import (
     VideoTrackState,
 )
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
+from src.services.library.exclusion_filters import view_filter
 from src.services.library.metadata.tracks import WIRE_SOURCE_KIND
 from src.services.library.query import library_scope
 
@@ -266,8 +267,9 @@ async def read_track_videos(
     the track's start; ``None`` for a track this library does not hold. The first page counts (capped,
     inside a time budget), later pages carry the total in their cursor. Raises
     :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor. The session is inside
-    ``project_tx``."""
-    track = await track_by_id(session, project_id, track_id)
+    ``project_tx``. A track an exclusion rule covers is ``None`` too."""
+    view = await view_filter(session, project_id)
+    track = await track_by_id(session, project_id, track_id, view.tracks, view.params)
     if track is None:
         return None
     start, end = track['start_utc'], track['end_utc']
@@ -280,7 +282,14 @@ async def read_track_videos(
     total = (
         Total(carried['total'], carried['total_capped'], carried['total_unknown'])
         if carried
-        else await reads.videos_along_total(session, project_id, track_start=start, track_end=end)
+        else await reads.videos_along_total(
+            session,
+            project_id,
+            track_start=start,
+            track_end=end,
+            view=view.videos,
+            view_params=view.params,
+        )
     )
     rows = await reads.videos_along(
         session,
@@ -289,6 +298,8 @@ async def read_track_videos(
         track_end=end,
         after=None if state is None else state.after,
         limit=query.limit + 1,
+        view=view.videos,
+        view_params=view.params,
     )
     kept, next_cursor = split_rows(rows, reads.ALONG_SORT, query.limit, total.as_wire())
     return TrackVideos(

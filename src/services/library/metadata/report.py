@@ -7,6 +7,12 @@ answer as its ``jobs.result``; the route reads the newest finished one (one row 
 (:data:`~src.config.retention.METADATA_REPORT_MAX_AGE`) starts the job, once, and the route answers
 what it has with ``refreshing`` set. The full camera serial is never stored: only its last four
 characters.
+
+The report counts only the photos and videos the exclusion rules leave in view. The stored result
+keeps the digest of the enabled hide rules it applied (each rule's id and revision, and the count and
+largest key of the photos they hide); a result whose digest is not the current one is not served, so
+a new or changed rule, or a photo that comes under an unchanged one, never leaves a count of photos
+it hides on screen.
 """
 
 from __future__ import annotations
@@ -18,7 +24,6 @@ from typing import TYPE_CHECKING, Any
 from src.config.retention import METADATA_REPORT_MAX_AGE
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import library_report as repo
-from src.db.repos.photo_reads import photo_totals
 from src.db.session import async_session_factory, project_tx
 from src.domain.capture_metadata import (
     OFFSET_SOURCE_LABELS,
@@ -29,6 +34,7 @@ from src.domain.capture_metadata import (
 from src.schemas.curation.library_metadata import CameraRow, MetadataReport
 from src.services.jobs.bound import bound_job_project
 from src.services.jobs.service import start_job
+from src.services.library.exclusion_filters import NO_VIEW, view_digest, view_filter
 
 
 if TYPE_CHECKING:
@@ -40,6 +46,8 @@ if TYPE_CHECKING:
 
 JOB_KIND = 'library_metadata_report'
 NO_OFFSET = 'none'
+VIEW_DIGEST = 'view_digest'
+"""The key of the stored result beside the report: the digest of the hide rules it applied."""
 
 
 def offset_key(minutes: int | None) -> str:
@@ -123,21 +131,21 @@ def labels_of(rows: list[CameraRow]) -> tuple[dict[str, str], dict[str, str]]:
     )
 
 
-async def compute(project: uuid.UUID) -> MetadataReport:
-    """The report of the project, from one transaction under the report's statement timeout."""
-    async with async_session_factory()() as session, project_tx(session, project):
-        await repo.set_report_timeout(session)
-        photos = await repo.photo_groups(session, project)
-        videos = await repo.video_groups(session, project)
-        tracks = await repo.track_count(session, project)
-        located = (await photo_totals(session, project)).located
+async def _compute(session: AsyncSession, project: uuid.UUID) -> MetadataReport:
+    """The report of the photos and videos the exclusion rules leave in view (all of them while no
+    hide-level rule is enabled), inside the caller's transaction."""
+    await repo.set_report_timeout(session)
+    view = await view_filter(session, project)
+    photos = await repo.photo_groups(session, project, view.where, view.params)
+    videos = await repo.video_groups(session, project, view.videos, view.params)
+    tracks = await repo.track_count(session, project)
     rows, undated, unreadable = fold(photos, videos)
     time_labels, offset_labels = labels_of(rows)
     return MetadataReport(
         cameras=rows,
         undated=undated,
         unreadable=unreadable,
-        with_location=located,
+        with_location=sum(g.located for g in photos),
         tracks=tracks,
         parser=PARSER_VERSION,
         time_source_labels=time_labels,
@@ -147,10 +155,25 @@ async def compute(project: uuid.UUID) -> MetadataReport:
     )
 
 
+async def compute(project: uuid.UUID) -> MetadataReport:
+    """The report of the project, from one transaction under the report's statement timeout."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await _compute(session, project)
+
+
+async def stored_result(project: uuid.UUID) -> dict[str, Any]:
+    """The report as the job stores it, beside the digest of the hide rules it applied, both read
+    in one transaction."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        found = await _compute(session, project)
+        applied = await view_digest(session, project)
+    return {**found.model_dump(mode='json'), VIEW_DIGEST: applied}
+
+
 async def run_report_job(ctx: JobContext) -> dict[str, Any]:
-    """``library_metadata_report``: the stored result is the report itself."""
+    """``library_metadata_report``: the stored result is the report and its rules' digest."""
     async with bound_job_project(ctx) as project:
-        return (await compute(project)).model_dump(mode='json')
+        return await stored_result(project)
 
 
 def _empty() -> MetadataReport:
@@ -174,17 +197,24 @@ def _stale(stored: dict[str, Any], now: dt.datetime) -> bool:
 
 async def read_report(session: AsyncSession, project: uuid.UUID) -> MetadataReport:
     """The stored report with ``refreshing`` set when it is missing or old and the job was started
-    (or is already running). One indexed row read; the job never runs inside the request."""
+    (or is already running). One indexed row read, and the enabled hide rules' revisions (at most 200
+    rows); the job never runs inside the request. A report made under other hide rules than the
+    enabled ones is not served (it may count photos a rule now hides): the answer is the empty
+    report, refreshing."""
     async with project_tx(session, project):
         stored = await repo.newest_result(session, project, JOB_KIND)
+        current = await view_digest(session, project)
+    report = None if stored is None else dict(stored)
+    applied = NO_VIEW if report is None else report.pop(VIEW_DIGEST, NO_VIEW)
+    usable = report is not None and applied == current
     now = dt.datetime.now(dt.UTC)
-    if stored is not None and not _stale(stored, now):
-        return MetadataReport.model_validate({**stored, 'refreshing': False})
+    if report is not None and usable and not _stale(report, now):
+        return MetadataReport.model_validate({**report, 'refreshing': False})
     try:
         await start_job(session, JOB_KIND, project)
     except RequestRejectedError as exc:
         if not (isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy'):
             raise
-    if stored is None:
+    if report is None or not usable:
         return _empty()
-    return MetadataReport.model_validate({**stored, 'refreshing': True})
+    return MetadataReport.model_validate({**report, 'refreshing': True})

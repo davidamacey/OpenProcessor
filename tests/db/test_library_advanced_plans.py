@@ -22,6 +22,7 @@ from _research_seed import make_project
 from _storage_seed import analyser
 
 from src.db.migrations.schema_0020 import indexes
+from src.db.queries.library_filter.exclusions import LIVE_DECISION_PHOTOS_SQL
 
 
 pytestmark = pytest.mark.db
@@ -201,6 +202,12 @@ CASES: tuple[tuple[str, str, str], ...] = (
         ('SELECT photo_key FROM photo_signals WHERE project_id = %(p)s AND sharpness IS NOT NULL '
         'AND sharpness < 0.02'),
     ),
+    (
+        'ix_claims_exclusion_rule',
+        'claims',
+        # the statement the undo of a rule delete runs, bound the way psycopg takes it
+        LIVE_DECISION_PHOTOS_SQL.replace(':project', '%(p)s').replace(':rule_id', '%(rule_id)s'),
+    ),
 )  # fmt: skip
 
 # indexes that serve a cascade or erasure of a key and no query of a lane: the foreign-key rule's own
@@ -302,6 +309,13 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             'FROM generate_series(1, %(n)s) g'
         ),
         (
+            # a decision per photo naming one of 20 rules
+            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, payload) '
+            "SELECT %(p)s, 'human', 'human', CASE WHEN mod(g, 3) = 0 THEN 'exclusion_forced' "
+            "ELSE 'exclusion_released' END, 'photo', %(base)s + g, "
+            "jsonb_build_object('rule_id', 'rule-' || mod(g, %(rules)s)) FROM generate_series(1, %(n)s) g"
+        ),
+        (
             'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness) '
             'SELECT %(base)s + g, %(p)s, %(det)s, mod(g * 7919, 10007) / 10007.0 FROM generate_series(1, %(n)s) g'
         ),
@@ -335,7 +349,7 @@ def planner(pg):
             conn,
             {
                 'p': project, 'rule': 3, 'photo': 22, 'keys': KEY_LIST, 'render': 2, 'memory': 5, 'source': source,
-                'account': account, 'vote': vote,
+                'account': account, 'vote': vote, 'rule_id': 'rule-3',
             },
         )  # fmt: skip
 
