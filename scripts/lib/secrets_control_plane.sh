@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-# secrets_control_plane.sh - Postgres, Valkey and Flower secrets
+# secrets_control_plane.sh - Postgres, Valkey, Flower and library secrets
 # =============================================================================
 # Created as the installing user, mode 600 in 700 directories, with umask 077 before compose
 # runs (else Docker creates a root-owned directory). Missing or empty files are created, existing
@@ -40,8 +40,32 @@ _cp_ensure_file() {
     chmod 600 "$file"
 }
 
-# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower} under ROOT (and the empty
-# secrets/vlm directory, so Docker never creates it root-owned)
+# _cp_fernet_key -> a Fernet key on stdout: 32 random bytes in URL-safe base64, 44 characters
+# (https://cryptography.io/en/latest/fernet/#cryptography.fernet.Fernet.generate_key)
+_cp_fernet_key() {
+    head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '\n'
+}
+
+# _cp_ensure_fernet_file FILE -> create FILE with one Fernet key unless it has content. The file holds
+# keys one per line, newest first (MultiFernet); an existing file is never rewritten, a rotation adds
+# a line on top by hand.
+_cp_ensure_fernet_file() {
+    local file="$1" value
+    if [[ -d "$file" ]]; then
+        echo "error: $file is a directory (Docker creates one when a container starts before the secrets exist)." >&2
+        echo "  Stop the stack, remove it yourself (it may be root-owned: sudo rm -r '$file'), then rerun." >&2
+        return 1
+    fi
+    [[ -f "$file" && -s "$file" ]] && return 0
+    value="$(_cp_fernet_key)" || return 1
+    [[ "${#value}" -eq 44 ]] || return 1
+    ( umask 077; printf '%s\n' "$value" > "$file" ) || return 1
+    chmod 600 "$file"
+}
+
+# ensure_control_plane_secrets ROOT [IMAGE] -> secrets/{postgres,valkey,flower,library} under ROOT (and the
+# empty secrets/vlm directory, so Docker never creates it root-owned). secrets/library holds the calendar
+# token key; the owner adds google_oauth_client.json beside it.
 ensure_control_plane_secrets() {
     local root="${1:-.}" image="${2:-}" sdir pw
     sdir="$root/secrets"
@@ -54,8 +78,8 @@ ensure_control_plane_secrets() {
         docker run --rm --user 0 --entrypoint chown -v "${root}:/w" "$image" \
             -R "$(id -u):$(id -g)" /w/secrets || return 1
     fi
-    ( umask 077; mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" ) || return 1
-    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower"
+    ( umask 077; mkdir -p "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library" ) || return 1
+    chmod 700 "$sdir" "$sdir/vlm" "$sdir/postgres" "$sdir/valkey" "$sdir/flower" "$sdir/library"
     local name
     for name in super_password owner_password app_password vector_password; do
         _cp_ensure_file "$sdir/postgres/$name" || return 1
@@ -68,6 +92,7 @@ ensure_control_plane_secrets() {
     fi
     chmod 600 "$sdir/valkey/valkey.conf"
     _cp_ensure_file "$sdir/flower/auth" "admin:" || return 1
+    _cp_ensure_fernet_file "$sdir/library/token_key" || return 1
     # Compose reads these for the valkey service's user; an existing value is never overwritten.
     if [[ -f "$root/.env" ]]; then
         env_get_key "$root/.env" OP_UID >/dev/null || env_set_key "$root/.env" OP_UID "$(id -u)" || return 1
