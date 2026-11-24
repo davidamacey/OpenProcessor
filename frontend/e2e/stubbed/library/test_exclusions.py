@@ -191,9 +191,10 @@ def test_without_a_holiday_country_the_picker_says_where_to_set_one(stub, page, 
     expect(page.get_by_test_id('subject-holiday-empty')).to_contain_text(
         'no holiday country is set'
     )
-    expect(page.get_by_role('link', name='library settings')).to_have_attribute(
-        'href', f'{LIBRARY_URL}/settings'
-    )
+    # The sidebar also has a Library settings link (lane L-CF1): read the picker's own.
+    expect(
+        page.get_by_test_id('subject-holiday-empty').get_by_role('link', name='library settings')
+    ).to_have_attribute('href', f'{LIBRARY_URL}/settings')
 
 
 def test_the_server_refusal_of_a_new_rule_is_shown_in_the_form(stub, page, app_url):
