@@ -9,11 +9,14 @@ the track itself, by linear interpolation between the two fixes around its time.
 
     library_geotag_cases.py --video clip.mp4 --photos DIR --out OUT [--count 60]
 
-Writes ``OUT/track.gpx``, ``OUT/photos/*.jpg`` (load ``OUT/photos`` into a library, then run
+Writes ``OUT/photos/*.jpg`` with ``OUT/photos/track.gpx`` beside them, as a person keeps a track
+with the photos, and ``OUT/cases.json``: ``[{"file", "gpx", "geosync_s", "time_utc", "expected"}]``.
+Load ``OUT/photos`` into a library (the folder's metadata scan stores the GPX as a track), then run
 ``library_metadata_parity.py geotag --root OUT/photos --cases OUT/cases.json --api-base URL
---project SLUG``) and ``OUT/cases.json``: ``[{"file", "gpx", "geosync_s", "time_utc", "expected"}]``.
-The harness scores against ExifTool's own ``-geotag``; ``expected`` is the independent check of that
-reference and is verified here against it by ``--verify``.
+--project SLUG``: the harness geotags the unplaced photos of the cases' time window from that
+track through the library's route, then reads what the library serves. The harness scores against
+ExifTool's own ``-geotag``; ``expected`` is the independent check of that reference and is verified
+here against it by ``--verify``.
 """
 
 from __future__ import annotations
@@ -24,6 +27,7 @@ import json
 import math
 import shutil
 import sys
+import xml.etree.ElementTree as ET  # nosec B405  parses ExifTool's own GPX output
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -45,6 +49,7 @@ from scripts.bench.library_metadata_parity import (
 
 
 DEFAULT_COUNT = MIN_GEOTAG_PHOTOS + 10
+GPX_NAME = 'track.gpx'
 INTERP_TOL_DEG = 1e-5  # ExifTool interpolates in a local frame; the spec is the straight line
 
 
@@ -98,17 +103,42 @@ def stamp_photo(path: Path, when: datetime) -> None:
     )
 
 
+def one_point_per_second(gpx_text: str) -> str:
+    """The GPX with at most one point per whole second (the first of it) and its last point, the
+    rate of a phone or handheld logger. The library keeps a GPX like this (``thin_per_second`` of
+    ``src/domain/gps_track.py``), so a GPX with two fixes in one second is geotagged from other
+    fixes than ExifTool uses; a text that needs no thinning comes back untouched."""
+    root = ET.fromstring(gpx_text)  # nosec B314  ExifTool's own output
+    dropped = 0
+    for segment in root.iter():
+        if not segment.tag.endswith('trkseg'):
+            continue
+        seconds = [
+            next((c.text or '')[:19] for c in el if c.tag.endswith('time')) for el in segment
+        ]
+        keep = [i for i, s in enumerate(seconds) if i == 0 or s != seconds[i - 1]]
+        if keep[-1] != len(seconds) - 1:
+            keep.append(len(seconds) - 1)
+        for i in reversed(range(len(seconds))):
+            if i not in keep:
+                segment.remove(segment[i])
+                dropped += 1
+    if not dropped:
+        return gpx_text
+    ET.register_namespace('', root.tag.partition('}')[0].lstrip('{'))
+    return ET.tostring(root, encoding='unicode', xml_declaration=False)
+
+
 def build(video: Path, photos: Path, out: Path, count: int, fmt: Path) -> list[dict[str, Any]]:
-    gpx_text = run_exiftool(['-p', str(fmt), '-ee3', str(video)])
+    gpx_text = one_point_per_second(run_exiftool(['-p', str(fmt), '-ee3', str(video)]))
     points = parse_gpx(gpx_text)
     if len(points) < 2:
         raise ParityError(f'{video} has no GPS track ExifTool can export')
     times = photo_times(points, count)
     sources = source_photos(photos, count)
-    out.mkdir(parents=True, exist_ok=True)
-    gpx = out / 'track.gpx'
+    (out / 'photos').mkdir(parents=True, exist_ok=True)
+    gpx = out / 'photos' / GPX_NAME
     gpx.write_text(gpx_text, encoding='utf-8')
-    (out / 'photos').mkdir(exist_ok=True)
     cases = []
     for i, (src, when) in enumerate(zip(sources, times, strict=True)):
         name = f'geotag_{i:03d}{src.suffix.lower()}'
