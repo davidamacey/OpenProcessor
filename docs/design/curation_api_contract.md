@@ -3065,3 +3065,50 @@ mode and the deployment ceiling `OP_IDENTITY_TEXT_MAX_MODE`) is `off`; a project
 A search adds no model: the crops list takes `region_text`, `region_text_match` and `same_text_as`. The box wire (`region_boxes[]` and a
 test-run candidate) gains `text_tier`, `text_frames`, `text_frames_agree` and `text_vote_id`, all `null` until a vote fills them;
 `text_norm` and `text_fold` stay storage-only.
+
+## Library wire models: curate (lane W-B, chapter 5)
+
+The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); no route serves them yet. `{L}` is
+`/curation/projects/{project}/library`. A job answer is `JobRefWire`; a list answers `next_cursor`, `total`, `total_capped` and `total_unknown`.
+
+| Route | Request | Response |
+|---|---|---|
+| `GET {L}/exclusions` | | `ExclusionRules` |
+| `POST {L}/exclusions` | `ExclusionRuleCreate` | `ExclusionCreated` (the rule and, for a person rule, the `sweep_job_id`) |
+| `GET`, `PATCH {L}/exclusions/{rule_id}` | `ExclusionRulePatch` (with `expected_revision`) | `ExclusionRule` |
+| `DELETE {L}/exclusions/{rule_id}` | | `LibraryOpResponse` |
+| `POST {L}/exclusions/preview` | `ExclusionPreviewRequest` | `ExclusionPreview` |
+| `GET {L}/exclusions/{rule_id}/coverage` | | `ExclusionCoverage` |
+| `POST {L}/exclusions/{rule_id}/sweep` | | `JobRefWire` |
+| `GET {L}/exclusions/{rule_id}/candidates` | `PageQuery` | `ExclusionCandidates` |
+| `POST {L}/exclusions/{rule_id}/candidates/decide` | `ExclusionDecisionRequest` | `LibraryOpResponse` |
+| `POST {L}/exclusions/reset` | `ExclusionResetRequest` | `ExclusionResetResponse` |
+| `GET {L}/review/faces` | `ReviewFacesQuery` | `ReviewFaces` (a `FaceCard` and its `rule_id`) |
+| `GET {L}/stacks` | `StacksQuery` (the library filter and the page) | `Stacks` |
+| `GET {L}/stacks/{group_id}` | | `Stack` |
+| `POST {L}/stacks/{group_id}/top` | `StackTopRequest` (with `expected_revision`) | `Stack` |
+| `POST {L}/stacks/{group_id}/keep_top` | `StackKeepTopRequest` | `LibraryOpResponse` |
+| `POST {L}/stacks` | `StackMakeRequest` (at least two photos) | `Stack` |
+| `DELETE {L}/stacks/{group_id}` | | `LibraryOpResponse` |
+| `GET`, `PUT {L}/culling/profile` | `CullingProfilePut` (with `expected_revision`) | `CullingProfile` |
+| `GET {L}/culling/suggestions` | `CullingSuggestionsQuery` | `CullingSuggestions` |
+| `POST {L}/culling/apply` | `CullingApplyRequest` | `LibraryOpResponse` |
+
+A rule's `subject` is one typed model per `subject_kind`, never free JSON: `PersonSubject` (`person_id`), `ClassSubject` (`class_name`, by
+name), `TextSubject`, `DateRangeSubject` (`from`, `to`), `AnnualDateSubject` (`month`, `day`, `span_days`, or `holiday`), `PlaceSubject`
+(`country_code`, `admin1`, `locality`, or `bbox`) and `AlbumSubject` (`album_id`); a subject that is not the model of its kind is refused.
+A `PATCH` changes only what is sent (`note: null` clears the note). `ExclusionResetRequest` and `POST {L}/trash/empty` work alike: the person
+confirms the count they saw unless it is a dry run.
+
+### Library filter: stacks and quality
+
+Every library list that takes `LibraryFilter` accepts two more terms. `collapse_stacks` (`true` keeps only the top of each burst stack and
+the photos that are in no stack) and `quality` (`low`: photos below the blur limit; `ok`: the others) are `null` when not sent, so a list
+that sends neither never refuses. Until the curate lane serves them, a sent term answers `400` (the filter registry lists both as pending).
+
+### Stack badge and excluded photos
+
+`PhotoTile` gains `stack_size` (the photos in the burst stack the new `stack` value of `badges` stands for; `null` when the photo is in no
+stack). `PhotoDetail` gains `excluded_by`: a list of `ExcludedBy` (`rule_id`, `level`: `show_less`, `block` or `hide`, and the served
+`reason_label`), empty when no rule covers the photo.

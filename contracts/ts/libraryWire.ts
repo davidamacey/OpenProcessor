@@ -39,6 +39,10 @@ export interface AlbumReorderRequest {
   expected_revision: number;
 }
 
+export interface AlbumSubject {
+  album_id: string;
+}
+
 export interface Albums {
   next_cursor: string | null;
   total: number;
@@ -58,6 +62,24 @@ export interface AnnotationsRequest {
   selection: LibrarySelection;
   set: AnnotationSet;
   dry_run: boolean;
+}
+
+export interface AnnualDateSubject {
+  month: number | null;
+  day: number | null;
+  span_days: number;
+  holiday: string | null;
+}
+
+export interface AuditRow {
+  run_at: string;
+  n_photos_excluded: number;
+  n_candidates: number;
+  n_reviewed: number;
+  n_pending_faces: number;
+  thresholds: Record<string, number>;
+  face_model: string;
+  sweep_state: string;
 }
 
 export interface ByContentResponse {
@@ -185,6 +207,12 @@ export interface CameraRow {
   last_taken: string | null;
 }
 
+export interface CandidateEvidence {
+  kind: string;
+  score: number;
+  face_id: string | null;
+}
+
 export interface CaptureLocationWire {
   latitude: number;
   longitude: number;
@@ -229,10 +257,100 @@ export interface CaptureWire {
   keywords_read: string[];
 }
 
+export interface ClassSubject {
+  class_name: string;
+}
+
 export interface CoverageCount {
   done: number;
   pending: number;
   failed: number;
+}
+
+export interface CullingApplyRequest {
+  selection: LibrarySelection;
+  accept: string;
+  dry_run: boolean;
+}
+
+export interface CullingCounts {
+  pick: number;
+  reject: number;
+  none: number;
+}
+
+export interface CullingProfile {
+  thresholds: Record<string, number | boolean>;
+  weights: Record<string, number>;
+  revision: number;
+  json_schema: Record<string, unknown>;
+}
+
+export interface CullingProfilePut {
+  thresholds: Record<string, number | boolean>;
+  weights: Record<string, number>;
+  expected_revision: number;
+}
+
+export interface CullingReason {
+  label: string;
+  value: number | null;
+  threshold: number | null;
+}
+
+export interface CullingSuggestion {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  suggest: string;
+  reasons: CullingReason[];
+}
+
+export interface CullingSuggestions {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  photos: CullingSuggestion[];
+  counts: CullingCounts;
+}
+
+export interface CullingSuggestionsQuery {
+  cursor: string | null;
+  limit: number;
+  taken_from: string | null;
+  taken_to: string | null;
+  on_this_day: boolean | null;
+  class_name: string[] | null;
+  place: string[] | null;
+  geo_bbox: number[] | null;
+  camera_model: string[] | null;
+  lens_model: string[] | null;
+  keyword: string[] | null;
+  favourite: boolean | null;
+  pick: string | null;
+  album: string | null;
+  not_in_album: boolean | null;
+  has_location: boolean | null;
+  text: string | null;
+  smart_album: string | null;
+  person: string[] | null;
+  person_any: string[] | null;
+  visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
+}
+
+export interface DateRangeSubject {
+  from: string;
+  to: string;
 }
 
 export interface Event {
@@ -306,11 +424,117 @@ export interface EventsQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   kind: string | null;
 }
 
 export interface EventsRebuildRequest {
   scope: string;
+}
+
+export interface ExcludedBy {
+  rule_id: string;
+  level: string;
+  reason_label: string;
+}
+
+export interface ExclusionCandidatePhoto {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  evidence: CandidateEvidence[];
+}
+
+export interface ExclusionCandidates {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  photos: ExclusionCandidatePhoto[];
+}
+
+export interface ExclusionCoverage {
+  n_excluded: number;
+  n_candidates: number;
+  n_reviewed: number;
+  n_waiting_faces: number;
+  last_sweep_at: string | null;
+  last_sweep_state: string | null;
+  thresholds: Record<string, number>;
+  audit: AuditRow[];
+}
+
+export interface ExclusionCreated {
+  rule: ExclusionRule;
+  sweep_job_id: string | null;
+}
+
+export interface ExclusionDecisionRequest {
+  image_ids: string[];
+  decision: string;
+}
+
+export interface ExclusionPreview {
+  by_surface: Record<string, number>;
+  n_candidates: number;
+  n_waiting: number;
+}
+
+export interface ExclusionPreviewRequest {
+  subject_kind: string;
+  subject: PersonSubject | ClassSubject | TextSubject | DateRangeSubject | AnnualDateSubject | PlaceSubject | AlbumSubject;
+  level: string;
+}
+
+export interface ExclusionResetRequest {
+  dry_run: boolean;
+  confirm_count: number | null;
+}
+
+export interface ExclusionResetResponse {
+  dry_run: boolean;
+  n_rules_deleted: number;
+}
+
+export interface ExclusionRule {
+  rule_id: string;
+  subject_kind: string;
+  subject: PersonSubject | ClassSubject | TextSubject | DateRangeSubject | AnnualDateSubject | PlaceSubject | AlbumSubject;
+  subject_label: string;
+  level: string;
+  enabled: boolean;
+  note: string | null;
+  n_excluded: number;
+  n_candidates: number;
+  n_waiting: number;
+  revision: number;
+  updated_at: string;
+}
+
+export interface ExclusionRuleCreate {
+  subject_kind: string;
+  subject: PersonSubject | ClassSubject | TextSubject | DateRangeSubject | AnnualDateSubject | PlaceSubject | AlbumSubject;
+  level: string;
+  note: string | null;
+}
+
+export interface ExclusionRulePatch {
+  level: string | null;
+  enabled: boolean | null;
+  note: string | null;
+  expected_revision: number;
+}
+
+export interface ExclusionRules {
+  rules: ExclusionRule[];
 }
 
 export interface ExistingProjectTarget {
@@ -378,6 +602,8 @@ export interface FacetsQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   fields: string[];
   limit: number;
 }
@@ -396,6 +622,7 @@ export interface FeaturedPhoto {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
   years_ago: number;
 }
 
@@ -634,6 +861,8 @@ export interface LibraryFilter {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
 }
 
 export interface LibraryOpResponse {
@@ -881,6 +1110,7 @@ export interface MemoryPhoto {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
   role: string;
   caption: string | null;
   reasons: ReasonItem[];
@@ -976,6 +1206,8 @@ export interface NeighboursQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   context: string;
 }
 
@@ -1104,6 +1336,12 @@ export interface PersonPhotosQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
+}
+
+export interface PersonSubject {
+  person_id: string;
 }
 
 export interface PhotoAlong {
@@ -1145,6 +1383,7 @@ export interface PhotoDetail {
   people: PhotoPersonWire[];
   files: PhotoFileWire[];
   faces: PhotoFaceWire[];
+  excluded_by: ExcludedBy[];
 }
 
 export interface PhotoFaceWire {
@@ -1211,6 +1450,7 @@ export interface PhotoTile {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
 }
 
 export interface PlaceEntry {
@@ -1223,6 +1463,13 @@ export interface PlaceEntry {
 export interface PlaceRef {
   key: string;
   name: string;
+}
+
+export interface PlaceSubject {
+  country_code: string | null;
+  admin1: string | null;
+  locality: string | null;
+  bbox: number[] | null;
 }
 
 export interface PlaceWire {
@@ -1263,6 +1510,8 @@ export interface PlacesQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   level: string;
   parent: string | null;
 }
@@ -1379,6 +1628,30 @@ export interface RepresentativeBox {
   same_text_as: string;
 }
 
+export interface ReviewFaceCard {
+  face_id: string;
+  image_id: string;
+  thumbnail_url: string;
+  score: number | null;
+  state: string;
+  quality: number | null;
+  rule_id: string | null;
+}
+
+export interface ReviewFaces {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  faces: ReviewFaceCard[];
+}
+
+export interface ReviewFacesQuery {
+  cursor: string | null;
+  limit: number;
+  person_id: string | null;
+}
+
 export interface RuleCondition {
   field: string;
   op: string;
@@ -1443,6 +1716,8 @@ export interface SearchQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   q: string | null;
   example_image_id: string | null;
 }
@@ -1461,6 +1736,7 @@ export interface SearchTile {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
   score: number;
 }
 
@@ -1530,6 +1806,85 @@ export interface SplitResponse {
   new_person: Person;
 }
 
+export interface Stack {
+  group_id: string;
+  members: StackMember[];
+  top_image_id: string;
+  top_source: string;
+  revision: number;
+}
+
+export interface StackKeepTopRequest {
+  dry_run: boolean;
+}
+
+export interface StackMakeRequest {
+  image_ids: string[];
+}
+
+export interface StackMember {
+  image_id: string;
+  aspect: number;
+  thumbhash: string | null;
+  thumbnail_url: string;
+  taken_local: string | null;
+  favourite: boolean;
+  pick: string;
+  badges: string[];
+  alt: string;
+  stack_size: number | null;
+  rank: number;
+  score: number;
+  contributions: Record<string, number>;
+  reasons: string[];
+}
+
+export interface StackSummary {
+  group_id: string;
+  size: number;
+  top: PhotoTile;
+  top_source: string;
+}
+
+export interface StackTopRequest {
+  image_id: string;
+  expected_revision: number;
+}
+
+export interface Stacks {
+  next_cursor: string | null;
+  total: number;
+  total_capped: boolean;
+  total_unknown: boolean;
+  stacks: StackSummary[];
+}
+
+export interface StacksQuery {
+  cursor: string | null;
+  limit: number;
+  taken_from: string | null;
+  taken_to: string | null;
+  on_this_day: boolean | null;
+  class_name: string[] | null;
+  place: string[] | null;
+  geo_bbox: number[] | null;
+  camera_model: string[] | null;
+  lens_model: string[] | null;
+  keyword: string[] | null;
+  favourite: boolean | null;
+  pick: string | null;
+  album: string | null;
+  not_in_album: boolean | null;
+  has_location: boolean | null;
+  text: string | null;
+  smart_album: string | null;
+  person: string[] | null;
+  person_any: string[] | null;
+  visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
+}
+
 export interface SuggestItem {
   kind: string;
   label: string;
@@ -1545,6 +1900,10 @@ export interface TextRequest {
   title: string | null;
   caption: string | null;
   dry_run: boolean;
+}
+
+export interface TextSubject {
+  text: string;
 }
 
 export interface TimelineBucket {
@@ -1583,6 +1942,8 @@ export interface TimelineBucketsQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   granularity: string;
 }
 
@@ -1626,6 +1987,8 @@ export interface TimelineLocateQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -1675,6 +2038,8 @@ export interface TimelinePhotosQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   bucket: string;
   order: string;
 }
@@ -1831,6 +2196,7 @@ export interface TrashTile {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
   trashed_at: string;
   days_left: number;
 }

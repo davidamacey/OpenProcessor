@@ -45,6 +45,8 @@ NO_FILTER: dict[str, Any] = {
     'person': None,
     'person_any': None,
     'visibility': 'default',
+    'collapse_stacks': None,
+    'quality': None,
 }
 FILTER_PARAMS = (
     'taken_from',

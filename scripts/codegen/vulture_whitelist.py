@@ -191,3 +191,26 @@ _.IdentityTextErrorDetail  # src/schemas/curation/library_identity_text.py, the 
 _.RegionTextRereadRequest  # src/schemas/curation/library_identity_text.py, the body of POST region_text/reread: first caller lane PT2 (chapter 5); entry removed by that lane
 _.RegionTextVoteRequest  # src/schemas/curation/library_identity_text.py, the body of POST region_text/vote: first caller lane PT2 (chapter 5); entry removed by that lane
 _.RegionTextRuns  # src/schemas/curation/library_identity_text.py, the answer of GET region_text/runs: first caller lane PT2 (chapter 5); entry removed by that lane
+_.ExclusionRules  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionCreated  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionRuleCreate  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionRulePatch  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionPreview  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionCoverage  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionResetRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionResetResponse  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
+_.ExclusionCandidates  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
+_.ExclusionDecisionRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
+_.ReviewFaces  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
+_.ReviewFacesQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
+_.Stacks  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.StacksQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.Stack  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.StackTopRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.StackKeepTopRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.StackMakeRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.CullingProfile  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.CullingProfilePut  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.CullingSuggestionsQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.CullingSuggestions  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.CullingApplyRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane

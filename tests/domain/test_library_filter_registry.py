@@ -6,6 +6,7 @@ import uuid
 
 import pytest
 
+from src.db.queries.item_filter.registry import FilterNotMovedError
 from src.db.queries.item_filter.scope import FilterScope
 from src.db.queries.library_filter import FAMILIES, ORDERS, PENDING, known_fields, media
 from src.domain.library_filter import FILTER_FIELDS, LibraryFilterSpec
@@ -36,9 +37,19 @@ def test_no_rule_field_is_served_twice() -> None:
     assert len(served) == len(set(served))
 
 
-def test_the_people_fields_are_answered_by_the_people_family_and_nothing_is_pending() -> None:
+def test_the_people_fields_are_answered_by_the_people_family() -> None:
     assert FAMILIES['people'].fields == frozenset({'person', 'person_any'})
-    assert not PENDING
+
+
+def test_the_stack_and_quality_fields_are_pending_until_lane_l_b3() -> None:
+    assert dict(PENDING) == {'stacks': ('collapse_stacks',), 'quality': ('quality',)}
+    for spec in (LibraryFilterSpec(collapse_stacks=True), LibraryFilterSpec(quality='low')):
+        with pytest.raises(FilterNotMovedError):
+            build(SCOPE, ListSpec(spec))
+
+
+def test_a_list_that_sends_neither_stack_nor_quality_never_refuses() -> None:
+    build(SCOPE, ListSpec(LibraryFilterSpec()))
 
 
 def test_an_empty_filter_builds_the_shown_list_of_the_project() -> None:

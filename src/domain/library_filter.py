@@ -13,6 +13,7 @@ from typing import Literal
 
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
+Quality = Literal['low', 'ok']
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ class LibraryFilterSpec:
     person: tuple[str, ...] | None = None
     person_any: tuple[str, ...] | None = None
     visibility: Visibility = 'default'
+    collapse_stacks: bool | None = None
+    quality: Quality | None = None
     # terms of the metadata edits' media filter only (lane L-M2); the wire LibraryFilter has none
     serial_suffix: str | None = None
     folder_prefix: str | None = None
