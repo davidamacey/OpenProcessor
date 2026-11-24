@@ -102,6 +102,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'people',
   },
   {
+    id: 'exclusions',
+    label: 'Exclusions',
+    path: '/library/exclusions',
+    icon: 'ban',
+    group: 'curate',
+  },
+  {
     id: 'duplicates',
     label: 'Duplicates',
     path: '/library/duplicates',

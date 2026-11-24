@@ -1,0 +1,33 @@
+/**
+ * The "Exclude…" entries of the person menu and the object chip menu (mount points
+ * `person.menu` and `class.chip.menu`). A menu item cannot open a dialog, so each is a link to
+ * the exclusions page with the subject filled in; the form opens there.
+ */
+import type { MenuItem } from '$components/ui/Menu.svelte';
+import type { Person } from '$contracts/ts/libraryWire';
+import { newRulePath } from '$lib/components/library/exclusions/exclusionLabels';
+import { libraryHref } from '$lib/library/libraryUrl';
+
+export function excludePersonItems(person: Person): MenuItem[] {
+  return [
+    {
+      id: 'exclude',
+      label: 'Exclude…',
+      icon: 'ban',
+      href: libraryHref(newRulePath('person', person.person_id)),
+      testid: 'person-menu-exclude',
+    },
+  ];
+}
+
+export function excludeClassItems(className: string): MenuItem[] {
+  return [
+    {
+      id: 'exclude',
+      label: 'Exclude…',
+      icon: 'ban',
+      href: libraryHref(newRulePath('class', className)),
+      testid: 'class-menu-exclude',
+    },
+  ];
+}

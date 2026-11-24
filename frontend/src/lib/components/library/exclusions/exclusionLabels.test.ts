@@ -10,13 +10,14 @@ import {
   newRulePath,
 } from '$lib/components/library/exclusions/exclusionLabels';
 
-const props = (
-  name: string,
-): Record<string, { enum?: string[]; anyOf?: { enum?: string[] }[] }> =>
-  (contract.components.schemas as Record<string, { properties: never }>)[name].properties;
+type Field = { enum?: string[]; anyOf?: { enum?: string[] }[] };
+const schemas = contract.components.schemas as unknown as Record<
+  string,
+  { properties: Record<string, Field> }
+>;
 
 function codes(schema: string, field: string): string[] {
-  const p = props(schema)[field];
+  const p = schemas[schema].properties[field];
   return p.enum ?? p.anyOf?.find((a) => a.enum)?.enum ?? [];
 }
 

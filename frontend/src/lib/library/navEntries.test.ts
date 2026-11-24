@@ -16,6 +16,7 @@ describe('the library sidebar entries', () => {
       'keywords',
       'recent',
       'people',
+      'exclusions',
       'duplicates',
       'hidden',
       'archived',
@@ -34,6 +35,12 @@ describe('the library sidebar entries', () => {
     const ids: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
     expect(ids.indexOf('curate')).toBe(ids.indexOf('people') + 1);
     expect(ids.indexOf('curate')).toBe(ids.indexOf('utilities') - 1);
+  });
+
+  it('puts the exclusions screen and its rule pages in the curate group', () => {
+    expect(NAV_ENTRIES.find((e) => e.id === 'exclusions')?.group).toBe('curate');
+    expect(entryOf('/library/exclusions')?.id).toBe('exclusions');
+    expect(entryOf('/library/exclusions/r1/review')?.id).toBe('exclusions');
   });
 
   it('marks the entry whose path is the longest prefix of the page', () => {

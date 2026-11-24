@@ -5,6 +5,12 @@
  */
 import type { Component } from 'svelte';
 import MemberFiles from '$components/library/bundles/MemberFiles.svelte';
+import ExcludedBanner from '$components/library/exclusions/ExcludedBanner.svelte';
+import ExcludedInfo from '$components/library/exclusions/ExcludedInfo.svelte';
+import {
+  excludeClassItems,
+  excludePersonItems,
+} from '$components/library/exclusions/excludeMenu';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -35,10 +41,10 @@ export interface LibrarySlots {
 export const SLOTS: LibrarySlots = {
   'tile.badge': [],
   'list.filterbar': [],
-  'class.chip.menu': [],
-  'viewer.banner': [],
-  'info.panel': [],
+  'class.chip.menu': [excludeClassItems],
+  'viewer.banner': [ExcludedBanner],
+  'info.panel': [ExcludedInfo],
   files: [MemberFiles],
   actions: [],
-  'person.menu': [],
+  'person.menu': [excludePersonItems],
 };
