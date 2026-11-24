@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Library: the generated wire types carry the models of exclusions, stacks and assisted culling (no screen uses them yet).
 - Library: the generated photo types carry `stack_size`, the `stack` badge and `excluded_by` (no screen shows them yet).
 - Library: the generated library filter type has `collapse_stacks` and `quality` (not sent by any screen yet).
 - Library, Trash: the trash has a tab each for photos, videos and GPS tracks, with the served counts; a video or a track is selected and restored like a photo, and Empty trash names all three counts. A video page and a GPS track page have a Move to trash action with a confirm step and an Undo in the toast.

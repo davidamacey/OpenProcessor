@@ -277,6 +277,26 @@
         "title": "AlbumReorderRequest",
         "type": "object"
       },
+      "AlbumSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``album``: the album, by wire id.",
+        "examples": [
+          {
+            "album_id": "0b6f6c3e-52f0-4a61-9d3c-1f0f4ea3c1aa"
+          }
+        ],
+        "properties": {
+          "album_id": {
+            "title": "Album Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "album_id"
+        ],
+        "title": "AlbumSubject",
+        "type": "object"
+      },
       "Albums": {
         "additionalProperties": false,
         "examples": [
@@ -448,6 +468,143 @@
         "title": "AnnotationsRequest",
         "type": "object"
       },
+      "AnnualDateSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``annual_date``: a date of every year (``month`` and ``day``, widened by\n``span_days``) or a holiday of the library's country (``holiday``), never both.",
+        "examples": [
+          {
+            "day": 24,
+            "holiday": null,
+            "month": 12,
+            "span_days": 1
+          }
+        ],
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "maximum": 31,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Day"
+          },
+          "holiday": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Holiday"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "maximum": 12,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Month"
+          },
+          "span_days": {
+            "default": 0,
+            "description": "Days after the date the rule also covers; 0 is that day.",
+            "maximum": 30,
+            "minimum": 0,
+            "title": "Span Days",
+            "type": "integer"
+          }
+        },
+        "title": "AnnualDateSubject",
+        "type": "object"
+      },
+      "AuditRow": {
+        "additionalProperties": false,
+        "description": "One sweep or nightly check of a rule: counts only, never ids or names.",
+        "examples": [
+          {
+            "face_model": "arcface_r100@1",
+            "n_candidates": 9,
+            "n_pending_faces": 0,
+            "n_photos_excluded": 412,
+            "n_reviewed": 3,
+            "run_at": "2026-11-24T08:00:00Z",
+            "sweep_state": "done",
+            "thresholds": {
+              "t_exclude": 0.42
+            }
+          }
+        ],
+        "properties": {
+          "face_model": {
+            "title": "Face Model",
+            "type": "string"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_pending_faces": {
+            "title": "N Pending Faces",
+            "type": "integer"
+          },
+          "n_photos_excluded": {
+            "title": "N Photos Excluded",
+            "type": "integer"
+          },
+          "n_reviewed": {
+            "title": "N Reviewed",
+            "type": "integer"
+          },
+          "run_at": {
+            "title": "Run At",
+            "type": "string"
+          },
+          "sweep_state": {
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "Sweep State",
+            "type": "string"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          }
+        },
+        "required": [
+          "run_at",
+          "n_photos_excluded",
+          "n_candidates",
+          "n_reviewed",
+          "n_pending_faces",
+          "thresholds",
+          "face_model",
+          "sweep_state"
+        ],
+        "title": "AuditRow",
+        "type": "object"
+      },
       "ByContentResponse": {
         "additionalProperties": false,
         "description": "``GET {L}/photos/by_content/{image_id}``: is a workspace project's image in this library.",
@@ -589,6 +746,50 @@
           "last_taken"
         ],
         "title": "CameraRow",
+        "type": "object"
+      },
+      "CandidateEvidence": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "kind": "face",
+            "score": 0.47
+          }
+        ],
+        "properties": {
+          "face_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The face, for evidence of kind `face`.",
+            "title": "Face Id"
+          },
+          "kind": {
+            "enum": [
+              "face",
+              "context",
+              "body"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "score",
+          "face_id"
+        ],
+        "title": "CandidateEvidence",
         "type": "object"
       },
       "CaptureLocationWire": {
@@ -1105,6 +1306,28 @@
         "title": "CaptureWire",
         "type": "object"
       },
+      "ClassSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``class``: a detector class, by name (never by index).",
+        "examples": [
+          {
+            "class_name": "car"
+          }
+        ],
+        "properties": {
+          "class_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Class Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "class_name"
+        ],
+        "title": "ClassSubject",
+        "type": "object"
+      },
       "CoverageCount": {
         "additionalProperties": false,
         "examples": [
@@ -1134,6 +1357,843 @@
           "failed"
         ],
         "title": "CoverageCount",
+        "type": "object"
+      },
+      "CullingApplyRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/culling/apply``: writes the accepted picks and rejects as one undoable\noperation; a flag a person set is never overwritten. Answers a ``LibraryOpResponse``.",
+        "examples": [
+          {
+            "accept": "both",
+            "dry_run": true,
+            "selection": {
+              "image_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "accept": {
+            "enum": [
+              "pick",
+              "reject",
+              "both"
+            ],
+            "title": "Accept",
+            "type": "string"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/LibrarySelection"
+          }
+        },
+        "required": [
+          "selection",
+          "accept"
+        ],
+        "title": "CullingApplyRequest",
+        "type": "object"
+      },
+      "CullingCounts": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "none": 9000,
+            "pick": 40,
+            "reject": 120
+          }
+        ],
+        "properties": {
+          "none": {
+            "title": "None",
+            "type": "integer"
+          },
+          "pick": {
+            "title": "Pick",
+            "type": "integer"
+          },
+          "reject": {
+            "title": "Reject",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pick",
+          "reject",
+          "none"
+        ],
+        "title": "CullingCounts",
+        "type": "object"
+      },
+      "CullingProfile": {
+        "additionalProperties": false,
+        "description": "``GET`` and ``PUT {L}/culling/profile``: the visible thresholds and top-pick weights.",
+        "examples": [
+          {
+            "json_schema": {
+              "type": "object"
+            },
+            "revision": 2,
+            "thresholds": {
+              "blur_max": 0.3,
+              "duplicate_of_top": true
+            },
+            "weights": {
+              "exposure": 0.2,
+              "face_sharpness": 0.4
+            }
+          }
+        ],
+        "properties": {
+          "json_schema": {
+            "additionalProperties": true,
+            "description": "The JSON Schema of the profile document, from the model the server validates with.",
+            "title": "Json Schema",
+            "type": "object"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "thresholds",
+          "weights",
+          "revision",
+          "json_schema"
+        ],
+        "title": "CullingProfile",
+        "type": "object"
+      },
+      "CullingProfilePut": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "expected_revision": 2,
+            "thresholds": {
+              "blur_max": 0.3,
+              "duplicate_of_top": true
+            },
+            "weights": {
+              "exposure": 0.2,
+              "face_sharpness": 0.4
+            }
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                }
+              ]
+            },
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "thresholds",
+          "weights",
+          "expected_revision"
+        ],
+        "title": "CullingProfilePut",
+        "type": "object"
+      },
+      "CullingReason": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "label": "Blurry",
+            "threshold": 0.3,
+            "value": 0.12
+          }
+        ],
+        "properties": {
+          "label": {
+            "description": "Served.",
+            "title": "Label",
+            "type": "string"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The limit it was compared with.",
+            "title": "Threshold"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The measured value; null when none was measured.",
+            "title": "Value"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "threshold"
+        ],
+        "title": "CullingReason",
+        "type": "object"
+      },
+      "CullingSuggestion": {
+        "additionalProperties": false,
+        "description": "A photo tile with what culling suggests and why. Never applied without the person.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "reasons": [
+              {
+                "label": "Blurry",
+                "threshold": 0.3,
+                "value": 0.12
+              }
+            ],
+            "stack_size": null,
+            "suggest": "reject",
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "$ref": "#/components/schemas/CullingReason"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "suggest": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Suggest",
+            "type": "string"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "suggest",
+          "reasons"
+        ],
+        "title": "CullingSuggestion",
+        "type": "object"
+      },
+      "CullingSuggestions": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "counts": {
+              "none": 9000,
+              "pick": 40,
+              "reject": 120
+            },
+            "next_cursor": null,
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "reasons": [
+                  {
+                    "label": "Blurry",
+                    "threshold": 0.3,
+                    "value": 0.12
+                  }
+                ],
+                "stack_size": null,
+                "suggest": "reject",
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/CullingCounts"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/CullingSuggestion"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos",
+          "counts"
+        ],
+        "title": "CullingSuggestions",
+        "type": "object"
+      },
+      "CullingSuggestionsQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/culling/suggestions``: suggestions for the photos the filter keeps.",
+        "examples": [
+          {
+            "limit": 100,
+            "place": [
+              "country:PT"
+            ]
+          }
+        ],
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An `album_id`.",
+            "title": "Album"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Model"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these classes, by name.",
+            "title": "Class Name"
+          },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Favourite"
+          },
+          "geo_bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "West, south, east, north.",
+            "title": "Geo Bbox"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keyword paths, with descendants.",
+            "title": "Keyword"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lens Model"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "not_in_album": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Not In Album"
+          },
+          "on_this_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "On This Day"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these `person_id`s.",
+            "title": "Person"
+          },
+          "person_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `person_id`s.",
+            "title": "Person Any"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pick",
+                  "reject",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pick"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
+          },
+          "smart_album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `smart_album_id`.",
+            "title": "Smart Album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Text read in the photo; quoted is exact.",
+            "title": "Text"
+          },
+          "visibility": {
+            "default": "default",
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "enum": [
+              "default",
+              "favourites",
+              "archived",
+              "hidden",
+              "trash"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "title": "CullingSuggestionsQuery",
+        "type": "object"
+      },
+      "DateRangeSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``date_range``: photos taken from one local date to another, both included.",
+        "examples": [
+          {
+            "from": "2019-06-01",
+            "to": "2019-06-30"
+          }
+        ],
+        "properties": {
+          "from": {
+            "description": "First local date, `YYYY-MM-DD`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "From",
+            "type": "string"
+          },
+          "to": {
+            "description": "Last local date, `YYYY-MM-DD`; not before `from`.",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "title": "To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "DateRangeSubject",
         "type": "object"
       },
       "ExcludedBy": {
@@ -1172,6 +2232,902 @@
           "reason_label"
         ],
         "title": "ExcludedBy",
+        "type": "object"
+      },
+      "ExclusionCandidatePhoto": {
+        "additionalProperties": false,
+        "description": "A photo tile with why the rule might cover it.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "evidence": [
+              {
+                "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "kind": "face",
+                "score": 0.47
+              }
+            ],
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "stack_size": null,
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/CandidateEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "evidence"
+        ],
+        "title": "ExclusionCandidatePhoto",
+        "type": "object"
+      },
+      "ExclusionCandidates": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions/{rule_id}/candidates``: highest score first.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "photos": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "evidence": [
+                  {
+                    "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                    "kind": "face",
+                    "score": 0.47
+                  }
+                ],
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionCandidatePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "photos"
+        ],
+        "title": "ExclusionCandidates",
+        "type": "object"
+      },
+      "ExclusionCoverage": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions/{rule_id}/coverage``: never says done while photos are waiting.",
+        "examples": [
+          {
+            "audit": [
+              {
+                "face_model": "arcface_r100@1",
+                "n_candidates": 9,
+                "n_pending_faces": 0,
+                "n_photos_excluded": 412,
+                "n_reviewed": 3,
+                "run_at": "2026-11-24T08:00:00Z",
+                "sweep_state": "done",
+                "thresholds": {
+                  "t_exclude": 0.42
+                }
+              }
+            ],
+            "last_sweep_at": "2026-11-24T08:00:00Z",
+            "last_sweep_state": "done",
+            "n_candidates": 9,
+            "n_excluded": 412,
+            "n_reviewed": 3,
+            "n_waiting_faces": 0,
+            "thresholds": {
+              "t_exclude": 0.42
+            }
+          }
+        ],
+        "properties": {
+          "audit": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            },
+            "title": "Audit",
+            "type": "array"
+          },
+          "last_sweep_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sweep At"
+          },
+          "last_sweep_state": {
+            "anyOf": [
+              {
+                "enum": [
+                  "done",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sweep State"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_excluded": {
+            "title": "N Excluded",
+            "type": "integer"
+          },
+          "n_reviewed": {
+            "title": "N Reviewed",
+            "type": "integer"
+          },
+          "n_waiting_faces": {
+            "title": "N Waiting Faces",
+            "type": "integer"
+          },
+          "thresholds": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Thresholds",
+            "type": "object"
+          }
+        },
+        "required": [
+          "n_excluded",
+          "n_candidates",
+          "n_reviewed",
+          "n_waiting_faces",
+          "last_sweep_at",
+          "last_sweep_state",
+          "thresholds",
+          "audit"
+        ],
+        "title": "ExclusionCoverage",
+        "type": "object"
+      },
+      "ExclusionCreated": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions``: the rule, and the sweep job a person rule starts.",
+        "examples": [
+          {
+            "rule": {
+              "enabled": true,
+              "level": "hide",
+              "n_candidates": 9,
+              "n_excluded": 412,
+              "n_waiting": 0,
+              "note": null,
+              "revision": 3,
+              "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+              "subject": {
+                "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+              },
+              "subject_kind": "person",
+              "subject_label": "Ana",
+              "updated_at": "2026-11-24T08:00:00Z"
+            },
+            "sweep_job_id": "job-31"
+          }
+        ],
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/ExclusionRule"
+          },
+          "sweep_job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a rule that needs no sweep.",
+            "title": "Sweep Job Id"
+          }
+        },
+        "required": [
+          "rule",
+          "sweep_job_id"
+        ],
+        "title": "ExclusionCreated",
+        "type": "object"
+      },
+      "ExclusionDecisionRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/{rule_id}/candidates/decide``: answers a ``LibraryOpResponse``.",
+        "examples": [
+          {
+            "decision": "forced",
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "decision": {
+            "description": "`forced` keeps the photos under the rule, `released` takes them out of it.",
+            "enum": [
+              "forced",
+              "released"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids",
+          "decision"
+        ],
+        "title": "ExclusionDecisionRequest",
+        "type": "object"
+      },
+      "ExclusionPreview": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "by_surface": {
+              "search": 412,
+              "timeline": 412
+            },
+            "n_candidates": 9,
+            "n_waiting": 0
+          }
+        ],
+        "properties": {
+          "by_surface": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos the rule would leave out, by surface.",
+            "title": "By Surface",
+            "type": "object"
+          },
+          "n_candidates": {
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_waiting": {
+            "title": "N Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "by_surface",
+          "n_candidates",
+          "n_waiting"
+        ],
+        "title": "ExclusionPreview",
+        "type": "object"
+      },
+      "ExclusionPreviewRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/preview``: what a rule would do, before it is saved. ``subject`` is\nthe model of ``subject_kind``.",
+        "examples": [
+          {
+            "level": "hide",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_kind",
+          "subject",
+          "level"
+        ],
+        "title": "ExclusionPreviewRequest",
+        "type": "object"
+      },
+      "ExclusionResetRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions/reset``: deletes every rule; the person confirms the count they saw.",
+        "examples": [
+          {
+            "confirm_count": null,
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "confirm_count": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The rule count the person saw; required unless a dry run.",
+            "title": "Confirm Count"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "ExclusionResetRequest",
+        "type": "object"
+      },
+      "ExclusionResetResponse": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "dry_run": true,
+            "n_rules_deleted": 4
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "n_rules_deleted": {
+            "description": "What a dry run would delete, or what was deleted.",
+            "title": "N Rules Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_rules_deleted"
+        ],
+        "title": "ExclusionResetResponse",
+        "type": "object"
+      },
+      "ExclusionRule": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "enabled": true,
+            "level": "hide",
+            "n_candidates": 9,
+            "n_excluded": 412,
+            "n_waiting": 0,
+            "note": null,
+            "revision": 3,
+            "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person",
+            "subject_label": "Ana",
+            "updated_at": "2026-11-24T08:00:00Z"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "n_candidates": {
+            "description": "Photos waiting for a decision under this rule.",
+            "title": "N Candidates",
+            "type": "integer"
+          },
+          "n_excluded": {
+            "description": "Photos the rule leaves out of what it covers.",
+            "title": "N Excluded",
+            "type": "integer"
+          },
+          "n_waiting": {
+            "description": "Photos not yet processed, so not yet judged by the rule.",
+            "title": "N Waiting",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          },
+          "subject_label": {
+            "description": "Served: the person's name or \"Unnamed person\", the class name, the holiday name.",
+            "title": "Subject Label",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "subject_kind",
+          "subject",
+          "subject_label",
+          "level",
+          "enabled",
+          "note",
+          "n_excluded",
+          "n_candidates",
+          "n_waiting",
+          "revision",
+          "updated_at"
+        ],
+        "title": "ExclusionRule",
+        "type": "object"
+      },
+      "ExclusionRuleCreate": {
+        "additionalProperties": false,
+        "description": "``POST {L}/exclusions``.",
+        "examples": [
+          {
+            "level": "hide",
+            "note": null,
+            "subject": {
+              "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+            },
+            "subject_kind": "person"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonSubject"
+              },
+              {
+                "$ref": "#/components/schemas/ClassSubject"
+              },
+              {
+                "$ref": "#/components/schemas/TextSubject"
+              },
+              {
+                "$ref": "#/components/schemas/DateRangeSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AnnualDateSubject"
+              },
+              {
+                "$ref": "#/components/schemas/PlaceSubject"
+              },
+              {
+                "$ref": "#/components/schemas/AlbumSubject"
+              }
+            ],
+            "title": "Subject"
+          },
+          "subject_kind": {
+            "enum": [
+              "person",
+              "class",
+              "text",
+              "date_range",
+              "annual_date",
+              "place",
+              "album"
+            ],
+            "title": "Subject Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject_kind",
+          "subject",
+          "level"
+        ],
+        "title": "ExclusionRuleCreate",
+        "type": "object"
+      },
+      "ExclusionRulePatch": {
+        "additionalProperties": false,
+        "description": "``PATCH {L}/exclusions/{rule_id}``: only what is sent changes; a `note` sent as null clears it.",
+        "examples": [
+          {
+            "enabled": null,
+            "expected_revision": 3,
+            "level": "block"
+          }
+        ],
+        "properties": {
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Enabled"
+          },
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "enum": [
+                  "show_less",
+                  "block",
+                  "hide"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Level"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_revision"
+        ],
+        "title": "ExclusionRulePatch",
+        "type": "object"
+      },
+      "ExclusionRules": {
+        "additionalProperties": false,
+        "description": "``GET {L}/exclusions``: every rule of the library (at most 200).",
+        "examples": [
+          {
+            "rules": [
+              {
+                "enabled": true,
+                "level": "hide",
+                "n_candidates": 9,
+                "n_excluded": 412,
+                "n_waiting": 0,
+                "note": null,
+                "revision": 3,
+                "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+                "subject": {
+                  "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+                },
+                "subject_kind": "person",
+                "subject_label": "Ana",
+                "updated_at": "2026-11-24T08:00:00Z"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/ExclusionRule"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "ExclusionRules",
         "type": "object"
       },
       "ExistingProjectTarget": {
@@ -5209,6 +7165,26 @@
         "title": "PersonPhotosQuery",
         "type": "object"
       },
+      "PersonSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``person``: the person, by wire id.",
+        "examples": [
+          {
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "person_id": {
+            "title": "Person Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "person_id"
+        ],
+        "title": "PersonSubject",
+        "type": "object"
+      },
       "PhotoAlong": {
         "additionalProperties": false,
         "examples": [
@@ -6093,6 +8069,82 @@
         "title": "PlaceRef",
         "type": "object"
       },
+      "PlaceSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``place``: a country, a region or a locality by code, or a box, never both.",
+        "examples": [
+          {
+            "admin1": "14",
+            "bbox": null,
+            "country_code": "PT",
+            "locality": null
+          }
+        ],
+        "properties": {
+          "admin1": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Admin1"
+          },
+          "bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "West, south, east, north.",
+            "title": "Bbox"
+          },
+          "country_code": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Country Code"
+          },
+          "locality": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A geonames id.",
+            "title": "Locality"
+          }
+        },
+        "title": "PlaceSubject",
+        "type": "object"
+      },
       "PlaceWire": {
         "additionalProperties": false,
         "description": "Where a photo was taken, level by level.",
@@ -6974,6 +9026,207 @@
           "transfer_function"
         ],
         "title": "ProbeVideo",
+        "type": "object"
+      },
+      "ReviewFaceCard": {
+        "additionalProperties": false,
+        "description": "A face card with the rule that makes the face worth reviewing.",
+        "examples": [
+          {
+            "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "quality": 0.88,
+            "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+            "score": 0.91,
+            "state": "confirmed",
+            "thumbnail_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail"
+          }
+        ],
+        "properties": {
+          "face_id": {
+            "title": "Face Id",
+            "type": "string"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "rule_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The exclusion rule of the face's person; null if none.",
+            "title": "Rule Id"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How close the face is to the person; null when unscored.",
+            "title": "Score"
+          },
+          "state": {
+            "enum": [
+              "unassigned",
+              "suggested",
+              "assigned",
+              "confirmed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "face_id",
+          "image_id",
+          "thumbnail_url",
+          "score",
+          "state",
+          "quality",
+          "rule_id"
+        ],
+        "title": "ReviewFaceCard",
+        "type": "object"
+      },
+      "ReviewFaces": {
+        "additionalProperties": false,
+        "description": "``GET {L}/review/faces``: faces of excluded people first.",
+        "examples": [
+          {
+            "faces": [
+              {
+                "face_id": "9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001",
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "quality": 0.88,
+                "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30",
+                "score": 0.91,
+                "state": "confirmed",
+                "thumbnail_url": "/curation/projects/holiday/library/faces/9a3f0c52-3f7a-4a42-9d52-0cf5d2f0a001/thumbnail"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "faces": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewFaceCard"
+            },
+            "title": "Faces",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "faces"
+        ],
+        "title": "ReviewFaces",
+        "type": "object"
+      },
+      "ReviewFacesQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "limit": 100,
+            "person_id": "5d0b8a0e-1c0e-4f7e-8d3a-0a4c9a2b7e11"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Narrows the review to one person.",
+            "title": "Person Id"
+          }
+        },
+        "title": "ReviewFacesQuery",
         "type": "object"
       },
       "RuleCondition": {
@@ -8363,6 +10616,788 @@
         "title": "SplitResponse",
         "type": "object"
       },
+      "Stack": {
+        "additionalProperties": false,
+        "description": "One stack with its members, best first.",
+        "examples": [
+          {
+            "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
+            "members": [
+              {
+                "alt": "Photo of 14 June 2019 in Lisbon",
+                "aspect": 1.5,
+                "badges": [
+                  "location",
+                  "raw"
+                ],
+                "contributions": {
+                  "exposure": 0.1,
+                  "face_sharpness": 0.4
+                },
+                "favourite": false,
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "pick": "none",
+                "rank": 1,
+                "reasons": [
+                  "Sharper faces",
+                  "Fewer clipped pixels"
+                ],
+                "score": 0.82,
+                "stack_size": null,
+                "taken_local": "2019-06-14T18:22:05",
+                "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+              }
+            ],
+            "revision": 1,
+            "top_image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "top_source": "auto"
+          }
+        ],
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/StackMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "revision": {
+            "description": "Pass as `expected_revision` when the top is changed.",
+            "title": "Revision",
+            "type": "integer"
+          },
+          "top_image_id": {
+            "title": "Top Image Id",
+            "type": "string"
+          },
+          "top_source": {
+            "enum": [
+              "auto",
+              "human"
+            ],
+            "title": "Top Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "members",
+          "top_image_id",
+          "top_source",
+          "revision"
+        ],
+        "title": "Stack",
+        "type": "object"
+      },
+      "StackKeepTopRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/stacks/{group_id}/keep_top``: trashes the other members; answers a\n``LibraryOpResponse``.",
+        "examples": [
+          {
+            "dry_run": true
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          }
+        },
+        "title": "StackKeepTopRequest",
+        "type": "object"
+      },
+      "StackMakeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/stacks``: a stack of the named photos by hand.",
+        "examples": [
+          {
+            "image_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "8d1e5f72-0a4b-4c39-b6e8-5c7d2a1f9b03"
+            ]
+          }
+        ],
+        "properties": {
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 2,
+            "title": "Image Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "image_ids"
+        ],
+        "title": "StackMakeRequest",
+        "type": "object"
+      },
+      "StackMember": {
+        "additionalProperties": false,
+        "description": "A member of a stack with its rank, score and why it ranks there.",
+        "examples": [
+          {
+            "alt": "Photo of 14 June 2019 in Lisbon",
+            "aspect": 1.5,
+            "badges": [
+              "location",
+              "raw"
+            ],
+            "contributions": {
+              "exposure": 0.1,
+              "face_sharpness": 0.4
+            },
+            "favourite": false,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "pick": "none",
+            "rank": 1,
+            "reasons": [
+              "Sharper faces",
+              "Fewer clipped pixels"
+            ],
+            "score": 0.82,
+            "stack_size": null,
+            "taken_local": "2019-06-14T18:22:05",
+            "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+            "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+          }
+        ],
+        "properties": {
+          "alt": {
+            "description": "Served alt text: date and place.",
+            "title": "Alt",
+            "type": "string"
+          },
+          "aspect": {
+            "description": "Width over height after rotation.",
+            "title": "Aspect",
+            "type": "number"
+          },
+          "badges": {
+            "items": {
+              "enum": [
+                "archived",
+                "hidden",
+                "trashed",
+                "location",
+                "edited",
+                "live",
+                "raw",
+                "stack"
+              ],
+              "type": "string"
+            },
+            "title": "Badges",
+            "type": "array"
+          },
+          "contributions": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Each signal's share of the score.",
+            "title": "Contributions",
+            "type": "object"
+          },
+          "favourite": {
+            "title": "Favourite",
+            "type": "boolean"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "pick": {
+            "enum": [
+              "pick",
+              "reject",
+              "none"
+            ],
+            "title": "Pick",
+            "type": "string"
+          },
+          "rank": {
+            "description": "1 is the top.",
+            "title": "Rank",
+            "type": "integer"
+          },
+          "reasons": {
+            "description": "Served sentences, best reason first.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "thumbhash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Base64 ThumbHash placeholder; null until made.",
+            "title": "Thumbhash"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "aspect",
+          "thumbhash",
+          "thumbnail_url",
+          "taken_local",
+          "favourite",
+          "pick",
+          "badges",
+          "alt",
+          "stack_size",
+          "rank",
+          "score",
+          "contributions",
+          "reasons"
+        ],
+        "title": "StackMember",
+        "type": "object"
+      },
+      "StackSummary": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
+            "size": 5,
+            "top": {
+              "alt": "Photo of 14 June 2019 in Lisbon",
+              "aspect": 1.5,
+              "badges": [
+                "location",
+                "raw"
+              ],
+              "favourite": false,
+              "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+              "pick": "none",
+              "stack_size": null,
+              "taken_local": "2019-06-14T18:22:05",
+              "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+              "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+            },
+            "top_source": "auto"
+          }
+        ],
+        "properties": {
+          "group_id": {
+            "title": "Group Id",
+            "type": "string"
+          },
+          "size": {
+            "title": "Size",
+            "type": "integer"
+          },
+          "top": {
+            "$ref": "#/components/schemas/PhotoTile"
+          },
+          "top_source": {
+            "enum": [
+              "auto",
+              "human"
+            ],
+            "title": "Top Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "group_id",
+          "size",
+          "top",
+          "top_source"
+        ],
+        "title": "StackSummary",
+        "type": "object"
+      },
+      "StackTopRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/stacks/{group_id}/top``: a person's pick, which every re-run keeps.",
+        "examples": [
+          {
+            "expected_revision": 1,
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` edited against; 409 on a mismatch.",
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "expected_revision"
+        ],
+        "title": "StackTopRequest",
+        "type": "object"
+      },
+      "Stacks": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "stacks": [
+              {
+                "group_id": "2c8f4b06-7a1e-4d52-9f0a-6a1d0b7c3e55",
+                "size": 5,
+                "top": {
+                  "alt": "Photo of 14 June 2019 in Lisbon",
+                  "aspect": 1.5,
+                  "badges": [
+                    "location",
+                    "raw"
+                  ],
+                  "favourite": false,
+                  "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                  "pick": "none",
+                  "stack_size": null,
+                  "taken_local": "2019-06-14T18:22:05",
+                  "thumbhash": "YJqGPQw7sFlslqhFafSE+Q6oJ1h2iHB2Rw==",
+                  "thumbnail_url": "/curation/projects/holiday/images/3fa85f64-5717-4562-b3fc-2c963f66afa6/thumbnail"
+                },
+                "top_source": "auto"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "stacks": {
+            "items": {
+              "$ref": "#/components/schemas/StackSummary"
+            },
+            "title": "Stacks",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "stacks"
+        ],
+        "title": "Stacks",
+        "type": "object"
+      },
+      "StacksQuery": {
+        "additionalProperties": false,
+        "description": "``GET {L}/stacks``: the stacks that hold a photo the filter keeps.",
+        "examples": [
+          {
+            "limit": 100,
+            "place": [
+              "country:PT"
+            ]
+          }
+        ],
+        "properties": {
+          "album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An `album_id`.",
+            "title": "Album"
+          },
+          "camera_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Model"
+          },
+          "class_name": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these classes, by name.",
+            "title": "Class Name"
+          },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "favourite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Favourite"
+          },
+          "geo_bbox": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 4,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "West, south, east, north.",
+            "title": "Geo Bbox"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "keyword": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Keyword paths, with descendants.",
+            "title": "Keyword"
+          },
+          "lens_model": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Lens Model"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "not_in_album": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Not In Album"
+          },
+          "on_this_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "On This Day"
+          },
+          "person": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "All of these `person_id`s.",
+            "title": "Person"
+          },
+          "person_any": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `person_id`s.",
+            "title": "Person Any"
+          },
+          "pick": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pick",
+                  "reject",
+                  "none"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Pick"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
+            "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
+          },
+          "smart_album": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A `smart_album_id`.",
+            "title": "Smart Album"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Text read in the photo; quoted is exact.",
+            "title": "Text"
+          },
+          "visibility": {
+            "default": "default",
+            "description": "`default` leaves out archived, hidden and trashed photos.",
+            "enum": [
+              "default",
+              "favourites",
+              "archived",
+              "hidden",
+              "trash"
+            ],
+            "title": "Visibility",
+            "type": "string"
+          }
+        },
+        "title": "StacksQuery",
+        "type": "object"
+      },
       "SuggestItem": {
         "additionalProperties": false,
         "examples": [
@@ -8482,6 +11517,28 @@
           "selection"
         ],
         "title": "TextRequest",
+        "type": "object"
+      },
+      "TextSubject": {
+        "additionalProperties": false,
+        "description": "``subject_kind`` ``text``: photos whose text read in the picture holds the phrase.",
+        "examples": [
+          {
+            "text": "invoice"
+          }
+        ],
+        "properties": {
+          "text": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TextSubject",
         "type": "object"
       },
       "TimelineBucket": {

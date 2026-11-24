@@ -13,6 +13,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Added
 
+- **Wire models of exclusions, stacks and assisted culling.** `src/schemas/curation/library_curate.py` holds the request and answer models of the curate routes (typed exclusion subjects, rules with coverage and candidates, stacks, the culling profile, suggestions and apply); `contracts/` carries them. No route serves them yet.
 - **A photo tile can name its stack, and a photo detail the rules that cover it.** Wire models only: `PhotoTile.stack_size` (null today), the `stack` value of `badges`, and `PhotoDetail.excluded_by` (empty today); no list or detail fills them until the curate lanes land.
 - **The library filter has `collapse_stacks` and `quality` terms.** Wire models only: a library list that sends either answers `400` until the curate lane serves them, and a list that sends neither is unchanged.
 - **The installer takes the data folder and the photo folder.** `--data-dir DIR` (`OP_DATA_DIR`) and `--source-root DIR` (`OP_SOURCE_ROOT_HOST`) write `OP_DATA_DIR` and `OP_SOURCE_ROOT_HOST` to `.env` and `.install/managed.env`, so an unattended install needs no hand edit. Both must be absolute paths (exit 2 otherwise). The installer creates the data folder the way `./openprocessor start` does (`postgres`, `valkey`, `store/landing`, the store owned by uid 1000, and the refusal to start empty over a volume that holds data). An option wins over what is in `.env`; without it a re-run or upgrade keeps the recorded value, and a value you wrote yourself.

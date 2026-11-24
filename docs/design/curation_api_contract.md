@@ -3020,7 +3020,37 @@ erased track gave it.
 ## Library wire models: curate (lane W-B, chapter 5)
 
 The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
-`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); no route serves them yet.
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); no route serves them yet. `{L}` is
+`/curation/projects/{project}/library`. A job answer is `JobRefWire`; a list answers `next_cursor`, `total`, `total_capped` and `total_unknown`.
+
+| Route | Request | Response |
+|---|---|---|
+| `GET {L}/exclusions` | | `ExclusionRules` |
+| `POST {L}/exclusions` | `ExclusionRuleCreate` | `ExclusionCreated` (the rule and, for a person rule, the `sweep_job_id`) |
+| `GET`, `PATCH {L}/exclusions/{rule_id}` | `ExclusionRulePatch` (with `expected_revision`) | `ExclusionRule` |
+| `DELETE {L}/exclusions/{rule_id}` | | `LibraryOpResponse` |
+| `POST {L}/exclusions/preview` | `ExclusionPreviewRequest` | `ExclusionPreview` |
+| `GET {L}/exclusions/{rule_id}/coverage` | | `ExclusionCoverage` |
+| `POST {L}/exclusions/{rule_id}/sweep` | | `JobRefWire` |
+| `GET {L}/exclusions/{rule_id}/candidates` | `PageQuery` | `ExclusionCandidates` |
+| `POST {L}/exclusions/{rule_id}/candidates/decide` | `ExclusionDecisionRequest` | `LibraryOpResponse` |
+| `POST {L}/exclusions/reset` | `ExclusionResetRequest` | `ExclusionResetResponse` |
+| `GET {L}/review/faces` | `ReviewFacesQuery` | `ReviewFaces` (a `FaceCard` and its `rule_id`) |
+| `GET {L}/stacks` | `StacksQuery` (the library filter and the page) | `Stacks` |
+| `GET {L}/stacks/{group_id}` | | `Stack` |
+| `POST {L}/stacks/{group_id}/top` | `StackTopRequest` (with `expected_revision`) | `Stack` |
+| `POST {L}/stacks/{group_id}/keep_top` | `StackKeepTopRequest` | `LibraryOpResponse` |
+| `POST {L}/stacks` | `StackMakeRequest` (at least two photos) | `Stack` |
+| `DELETE {L}/stacks/{group_id}` | | `LibraryOpResponse` |
+| `GET`, `PUT {L}/culling/profile` | `CullingProfilePut` (with `expected_revision`) | `CullingProfile` |
+| `GET {L}/culling/suggestions` | `CullingSuggestionsQuery` | `CullingSuggestions` |
+| `POST {L}/culling/apply` | `CullingApplyRequest` | `LibraryOpResponse` |
+
+A rule's `subject` is one typed model per `subject_kind`, never free JSON: `PersonSubject` (`person_id`), `ClassSubject` (`class_name`, by
+name), `TextSubject`, `DateRangeSubject` (`from`, `to`), `AnnualDateSubject` (`month`, `day`, `span_days`, or `holiday`), `PlaceSubject`
+(`country_code`, `admin1`, `locality`, or `bbox`) and `AlbumSubject` (`album_id`); a subject that is not the model of its kind is refused.
+A `PATCH` changes only what is sent (`note: null` clears the note). `ExclusionResetRequest` and `POST {L}/trash/empty` work alike: the person
+confirms the count they saw unless it is a dry run.
 
 ### Library filter: stacks and quality
 
