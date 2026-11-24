@@ -1523,6 +1523,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -1709,6 +1722,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -2475,6 +2505,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -2636,6 +2679,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -3825,6 +3885,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "context": {
             "default": "timeline",
             "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
@@ -3992,6 +4065,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -4799,6 +4889,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -4980,6 +5083,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -6097,6 +6217,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -6301,6 +6434,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -7149,6 +7299,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -7356,6 +7519,23 @@
             ],
             "default": null,
             "title": "Q"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -8392,6 +8572,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -8564,6 +8757,23 @@
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
           },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
+          },
           "smart_album": {
             "anyOf": [
               {
@@ -8711,6 +8921,19 @@
             "default": null,
             "description": "All of these classes, by name.",
             "title": "Class Name"
+          },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
           },
           "date": {
             "anyOf": [
@@ -8907,6 +9130,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -9115,6 +9355,19 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "cursor": {
             "anyOf": [
               {
@@ -9306,6 +9559,23 @@
             "default": null,
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [

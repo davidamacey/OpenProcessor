@@ -23,6 +23,7 @@ from typing import Any, Literal, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.domain.capture_metadata import ExifStatus, OffsetSource, TimePrecision, TimeSource
+from src.domain.library_filter import Quality
 
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
@@ -150,6 +151,13 @@ class LibraryFilter(LibraryWire):
     person_any: list[str] | None = Field(default=None, description='Any of these `person_id`s.')
     visibility: Visibility = Field(
         default='default', description='`default` leaves out archived, hidden and trashed photos.'
+    )
+    collapse_stacks: bool | None = Field(
+        default=None,
+        description='True shows only the top of each burst stack and unstacked photos.',
+    )
+    quality: Quality | None = Field(
+        default=None, description='`low` keeps only photos below the blur limit; `ok` the others.'
     )
 
 

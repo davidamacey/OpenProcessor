@@ -192,6 +192,8 @@ export interface FacetsQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   fields: string[];
   limit: number;
 }
@@ -311,6 +313,8 @@ export interface LibraryFilter {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
 }
 
 export interface LibraryOpResponse {
@@ -450,6 +454,8 @@ export interface NeighboursQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   context: string;
 }
 
@@ -570,6 +576,8 @@ export interface PersonPhotosQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
 }
 
 export interface PhotoAlong {
@@ -713,6 +721,8 @@ export interface PlacesQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   level: string;
   parent: string | null;
 }
@@ -825,6 +835,8 @@ export interface SearchQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   q: string | null;
   example_image_id: string | null;
 }
@@ -965,6 +977,8 @@ export interface TimelineBucketsQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   granularity: string;
 }
 
@@ -993,6 +1007,8 @@ export interface TimelineLocateQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -1029,6 +1045,8 @@ export interface TimelinePhotosQuery {
   person: string[] | null;
   person_any: string[] | null;
   visibility: string;
+  collapse_stacks: boolean | null;
+  quality: string | null;
   bucket: string;
   order: string;
 }

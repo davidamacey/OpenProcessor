@@ -143,6 +143,8 @@ const LIBRARY_FILTER_KEYS = [
   'person',
   'person_any',
   'visibility',
+  'collapse_stacks',
+  'quality',
 ];
 
 /** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,

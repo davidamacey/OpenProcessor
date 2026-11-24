@@ -3016,3 +3016,14 @@ and points and its prepared playback files (the video cache job removes the fold
 The original of a source-folder photo, video or GPX file leaves a tombstone (its SHA-256 and size, nothing else): the folder walk and the source
 scan skip it, so an erased item does not return by itself, and an upload of the same file clears it. A photo keeps the position a geotag from an
 erased track gave it.
+
+## Library wire models: curate (lane W-B, chapter 5)
+
+The models of exclusions, stacks and assisted culling are in `src/schemas/curation/library_curate.py` (exported to
+`contracts/openapi/library_models.json` and `contracts/ts/libraryWire.ts`); no route serves them yet.
+
+### Library filter: stacks and quality
+
+Every library list that takes `LibraryFilter` accepts two more terms. `collapse_stacks` (`true` keeps only the top of each burst stack and
+the photos that are in no stack) and `quality` (`low`: photos below the blur limit; `ok`: the others) are `null` when not sent, so a list
+that sends neither never refuses. Until the curate lane serves them, a sent term answers `400` (the filter registry lists both as pending).

@@ -22774,6 +22774,18 @@
             "description": "All of these classes, by name.",
             "title": "Class Name"
           },
+          "collapse_stacks": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "title": "Collapse Stacks"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -22924,6 +22936,22 @@
             ],
             "description": "`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`.",
             "title": "Place"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "enum": [
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "title": "Quality"
           },
           "smart_album": {
             "anyOf": [
@@ -70991,6 +71019,46 @@
             }
           },
           {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
+          },
+          {
             "in": "query",
             "name": "fields",
             "required": true,
@@ -71710,6 +71778,46 @@
               ],
               "title": "Visibility",
               "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
             }
           },
           {
@@ -73301,6 +73409,46 @@
               "title": "Visibility",
               "type": "string"
             }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
           }
         ],
         "responses": {
@@ -74225,6 +74373,46 @@
             }
           },
           {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
+          },
+          {
             "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
             "in": "query",
             "name": "context",
@@ -74714,6 +74902,46 @@
               ],
               "title": "Visibility",
               "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
             }
           },
           {
@@ -75225,6 +75453,46 @@
               ],
               "title": "Visibility",
               "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
             }
           },
           {
@@ -76186,6 +76454,46 @@
             }
           },
           {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -76615,6 +76923,46 @@
             }
           },
           {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -77031,6 +77379,46 @@
               ],
               "title": "Visibility",
               "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
             }
           },
           {
@@ -77512,6 +77900,46 @@
               ],
               "title": "Visibility",
               "type": "string"
+            }
+          },
+          {
+            "description": "True shows only the top of each burst stack and unstacked photos.",
+            "in": "query",
+            "name": "collapse_stacks",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "True shows only the top of each burst stack and unstacked photos.",
+              "title": "Collapse Stacks"
+            }
+          },
+          {
+            "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "low",
+                    "ok"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`low` keeps only photos below the blur limit; `ok` the others.",
+              "title": "Quality"
             }
           },
           {

@@ -43,6 +43,8 @@ export const NO_FILTER: LibraryFilter = {
   person: null,
   person_any: null,
   visibility: 'default',
+  collapse_stacks: null,
+  quality: null,
 };
 
 export class TimelineStore {

@@ -103,9 +103,11 @@ FAMILIES: dict[str, LibraryFamily] = {
 REGISTRY_FIELDS = frozenset({'smart_album'})
 
 # family -> the filter fields it will answer; the lane named beside each fills it.
-# Nothing is pending since lane L-P2 filled the people slot; a later chapter's lane registers its own
-# slot here (a read-only table: a family never changes at run time).
-PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType({})
+# Chapter 5's lane L-B3 moves both slots to ``FAMILIES`` with its module files (a read-only table: a
+# family never changes at run time).
+PENDING: Mapping[str, tuple[str, ...]] = MappingProxyType(
+    {'stacks': ('collapse_stacks',), 'quality': ('quality',)}
+)
 
 
 # facet -> the pending family that will serve it (its filter refuses the same way)

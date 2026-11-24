@@ -125,6 +125,15 @@ def test_the_filter_has_the_person_terms_and_a_default_visibility() -> None:
         LibraryFilter(geo_bbox=[1, 2, 3])
 
 
+def test_the_filter_has_the_curate_terms_and_a_list_that_sends_none_sends_none() -> None:
+    f = LibraryFilter(collapse_stacks=True, quality='low')
+    assert (f.collapse_stacks, f.quality) == (True, 'low')
+    blank = LibraryFilter()
+    assert (blank.collapse_stacks, blank.quality) == (None, None)
+    with pytest.raises(ValidationError):
+        LibraryFilter(quality='bad')
+
+
 def test_an_annotation_names_at_least_one_field_under_the_key_set() -> None:
     body = {'selection': {'image_ids': ['a']}, 'set': {'pick': 'reject'}}
     assert AnnotationsRequest.model_validate(body).set_.pick == 'reject'
