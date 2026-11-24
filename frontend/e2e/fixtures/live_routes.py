@@ -164,9 +164,19 @@ _LIBRARY_IDS: dict[str, Callable[[_Scope], str | None]] = {
     '/library/people/[personId]/review': lambda s: _first(
         s, '/library/people?limit=1', 'people', 'person_id'
     ),
+    '/library/events/[eventId]': lambda s: _first(
+        s, '/library/events?limit=1', 'events', 'event_id'
+    ),
+    '/library/exclusions/[ruleId]': lambda s: _first(s, '/library/exclusions', 'rules', 'rule_id'),
+    '/library/exclusions/[ruleId]/review': lambda s: _first(
+        s, '/library/exclusions', 'rules', 'rule_id'
+    ),
     '/library/photo/[photoId]': _first_photo,
     '/library/smart-albums/[smartAlbumId]': lambda s: _first(
         s, '/library/smart_albums?limit=1', 'smart_albums', 'smart_album_id'
+    ),
+    '/library/things/[thingId]': lambda s: _first(
+        s, '/library/meanings?limit=1', 'items', 'meaning_id'
     ),
     '/library/tracks/[trackId]': lambda s: _first(
         s, '/library/tracks?limit=1', 'tracks', 'track_id'
