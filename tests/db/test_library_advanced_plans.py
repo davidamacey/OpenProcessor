@@ -113,10 +113,56 @@ CASES: tuple[tuple[str, str, str], ...] = (
         "AND start_date >= DATE '2025-03-01' AND start_date < DATE '2025-03-08'"),
     ),
     (
+        'ix_calendar_events_recurring',
+        'calendar_events',
+        # master_ids: the recurring entries of one calendar, when the window of its occurrences widens
+        ('SELECT external_id FROM calendar_events WHERE project_id = %(p)s '
+        'AND source_key = %(source)s AND recurrence IS NOT NULL ORDER BY calendar_event_key'),
+    ),
+    (
+        'ix_calendar_events_start',
+        'calendar_events',
+        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
+    ),
+    (
+        'ix_calendar_events_date',
+        'calendar_events',
+        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
+    ),
+    (
+        'ix_calendar_events_instances',
+        'calendar_events',
+        # delete_events and delete_instances_not_in: the occurrences of a recurring entry
+        ("DELETE FROM calendar_events WHERE project_id = %(p)s AND source_key = %(source)s "
+        "AND recurring_event_id = 'r-5' AND external_id <> ALL(ARRAY['e-1', 'e-2'])"),
+    ),
+    (
+        'uq_calendar_accounts_google_identity',
+        'calendar_accounts',
+        # the sign-in's INSERT ... ON CONFLICT arbiter
+        ('SELECT account_key FROM calendar_accounts WHERE project_id = %(p)s '
+        "AND provider = 'google' AND provider_subject = 'sub-77'"),
+    ),
+    (
+        'uq_calendar_accounts_google_identity',
+        'calendar_accounts',
+        # subject_is_held: the deployment-wide check before a revoke (no project predicate)
+        ("SELECT account_key FROM calendar_accounts WHERE provider = 'google' "
+        "AND provider_subject = 'sub-77' AND secret_ciphertext IS NOT NULL AND status <> 'disabled' "
+        'AND account_key <> 5 LIMIT 1'),
+    ),
+    (
         'uq_calendar_events_source_external',
         'calendar_events',
         ('SELECT calendar_event_key FROM calendar_events WHERE source_key = %(source)s '
         "AND external_id = 'e-5'"),
+    ),
+    (
+        'pk_calendar_accounts',
+        'calendar_accounts',
+        # account_is_active: the check a sync makes before each write, a share lock on one row
+        ('SELECT account_key FROM calendar_accounts WHERE project_id = %(p)s AND account_key = %(account)s '
+        "AND status = 'active' AND secret_ciphertext IS NOT NULL FOR SHARE"),
     ),
     (
         'uq_calendar_sources_account_external',
@@ -223,17 +269,23 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             "SELECT %(p)s, 'ics_file', 'a' || g, 'active' FROM generate_series(1, 20) g"
         ),
         (
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, provider_subject, status) '
+            "SELECT %(p)s, 'google', 'g-' || g, 'sub-' || g, 'active' FROM generate_series(1, 5000) g"
+        ),
+        (
             'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone) '
             'SELECT %(p)s, (SELECT min(account_key) FROM calendar_accounts WHERE project_id = %(p)s) + mod(g, 20), '
             "'c-' || g, 't', 'UTC' FROM generate_series(1, 2000) g"
         ),
         (
             'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_at, start_date, '
-            'time_zone, event_type, status, visibility, updated_at) SELECT %(p)s, '
+            'time_zone, event_type, status, visibility, updated_at, recurrence, recurring_event_id) SELECT %(p)s, '
             '(SELECT min(source_key) FROM calendar_sources WHERE project_id = %(p)s) + mod(g, 2000), '
             "'e-' || g, 's', CASE WHEN mod(g, 5) <> 0 THEN TIMESTAMPTZ '2020-01-01' + g * interval '30 minutes' END, "
             "CASE WHEN mod(g, 5) = 0 THEN DATE '2020-01-01' + (g / 20) END, 'UTC', 'default', 'confirmed', "
-            "'default', now() FROM generate_series(1, %(n)s) g"
+            "'default', now(), CASE WHEN mod(g, 1000) = 0 THEN ARRAY['RRULE:FREQ=YEARLY'] END, "
+            "CASE WHEN mod(g, 500) = 1 THEN 'r-' || (g / 500) END "
+            'FROM generate_series(1, %(n)s) g'
         ),
         (
             'INSERT INTO event_meanings SELECT %(base)s + g, %(base)s + 1 + mod(g, 50), %(p)s, 0.5, NULL, %(det)s '

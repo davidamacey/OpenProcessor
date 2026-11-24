@@ -106,6 +106,7 @@ export interface CalendarAccount {
 export interface CalendarAccounts {
   accounts: CalendarAccount[];
   google_client_configured: boolean;
+  labels: CalendarLabels;
 }
 
 export interface CalendarDisconnect {
@@ -116,6 +117,7 @@ export interface CalendarDisconnect {
 
 export interface CalendarDisconnectQuery {
   purge: boolean;
+  dry_run: boolean;
 }
 
 export interface CalendarEventRow {
@@ -141,6 +143,12 @@ export interface CalendarEventsQuery {
   limit: number;
   from: string;
   to: string;
+}
+
+export interface CalendarLabels {
+  providers: Record<string, string>;
+  states: Record<string, string>;
+  match_states: Record<string, string>;
 }
 
 export interface CalendarMatch {

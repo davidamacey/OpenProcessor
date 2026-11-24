@@ -6,7 +6,11 @@ every other module from reading the ``library`` field of the settings row."""
 from __future__ import annotations
 
 import ast
+import asyncio
+import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from db._library_people_seed import PeopleWorld, new_people_world
@@ -112,6 +116,71 @@ def test_only_the_reader_reads_the_library_field_of_the_settings_row() -> None:
             if isinstance(n, ast.Attribute) and n.attr == 'library'
         ]
     assert offenders == []
+
+
+@pytest.fixture
+def writes(monkeypatch: pytest.MonkeyPatch):
+    """``patch_settings`` over a one-row store: the order of the settings write and of the clearing of
+    stored calendar descriptions is recorded, and the clearing is told which project."""
+    log: list[object] = []
+    row = SimpleNamespace(library={}, revision=1)
+
+    @asynccontextmanager
+    async def project_tx(session: object, project: object):
+        yield session
+
+    async def get_settings(session: object, project: object, *, for_update: bool = False):
+        return row
+
+    async def put_settings(session: object, project: object, *, changes: dict, **_: object):
+        log.append('settings')
+        return SimpleNamespace(library=changes['library'], revision=2)
+
+    async def clear_descriptions(session: object, project: object) -> None:
+        log.append(('clear', project))
+
+    async def wire(session: object, values: object) -> object:
+        return values
+
+    monkeypatch.setattr(settings, 'project_tx', project_tx)
+    monkeypatch.setattr(
+        settings, 'repo', SimpleNamespace(get_settings=get_settings, put_settings=put_settings)
+    )
+    monkeypatch.setattr(
+        settings, 'calendar_repo', SimpleNamespace(clear_descriptions=clear_descriptions)
+    )
+    monkeypatch.setattr(settings, '_wire', wire)
+    return SimpleNamespace(log=log, row=row)
+
+
+def _run_patch(**fields: object) -> None:
+    project = uuid.uuid4()
+    asyncio.run(settings.patch_settings(None, project, _patch(expected_revision=1, **fields)))  # type: ignore[arg-type]
+
+
+def test_turning_store_descriptions_off_clears_the_stored_descriptions_in_the_same_write(
+    writes: SimpleNamespace,
+) -> None:
+    writes.row.library = {'calendar_store_descriptions': True, 'body_link': True}
+    _run_patch(calendar_store_descriptions=False)
+    assert [e if e == 'settings' else e[0] for e in writes.log] == ['settings', 'clear']
+
+
+@pytest.mark.parametrize(
+    ('before', 'fields'),
+    [
+        ({}, {'calendar_store_descriptions': False}),
+        ({}, {'calendar_store_descriptions': True}),
+        ({'calendar_store_descriptions': True}, {'calendar_store_descriptions': True}),
+        ({'calendar_store_descriptions': True}, {'body_link': True}),
+    ],
+)
+def test_nothing_is_cleared_unless_the_setting_goes_from_on_to_off(
+    writes: SimpleNamespace, before: dict, fields: dict
+) -> None:
+    writes.row.library = before
+    _run_patch(**fields)
+    assert writes.log == ['settings']
 
 
 @pytest.fixture

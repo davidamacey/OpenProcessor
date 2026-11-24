@@ -50,6 +50,7 @@ TASK_MODULES = (
     'src.tasks.library_send',
     'src.tasks.library_places',
     'src.tasks.library_events',
+    'src.tasks.library_calendar',
 )
 
 app = build_app(TASK_MODULES)

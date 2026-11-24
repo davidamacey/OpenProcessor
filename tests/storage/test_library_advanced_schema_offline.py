@@ -213,6 +213,24 @@ def test_the_calendar_upsert_keys_exist_and_no_second_source_index_is_made() -> 
     assert 'ix_calendar_events_source ' not in upgrade_sql()
 
 
+def test_one_google_account_per_openid_subject_and_the_recurrence_lines_are_stored() -> None:
+    sql = upgrade_sql()
+    assert (
+        'CREATE UNIQUE INDEX uq_calendar_accounts_google_identity ON calendar_accounts '
+        "(provider_subject, project_id) WHERE provider = 'google'"
+    ) in sql
+    assert 'provider_subject text NULL' in create_tables(sql)['calendar_accounts']
+    assert 'recurrence text[] NULL' in create_tables(sql)['calendar_events']
+    assert (
+        'CREATE INDEX ix_calendar_events_recurring ON calendar_events '
+        '(project_id, calendar_event_key) WHERE recurrence IS NOT NULL'
+    ) in sql
+    assert (
+        'CREATE INDEX ix_calendar_events_instances ON calendar_events '
+        '(source_key, recurring_event_id) WHERE recurring_event_id IS NOT NULL'
+    ) in sql
+
+
 def test_music_tracks_are_identified_by_music_track_key_not_track_key() -> None:
     columns = plan.COLUMNS['music_tracks']
     assert columns[0] == 'music_track_key'

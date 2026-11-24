@@ -191,6 +191,21 @@ def test_the_map_grid_uses_the_position_index(world) -> None:
     assert 'Seq Scan on photo_capture' not in plan, plan
 
 
+def test_the_oldest_capture_of_a_project_reads_the_first_row_of_the_taken_index(world) -> None:
+    from sqlalchemy.dialects import postgresql
+
+    from src.db.repos import library_calendar
+
+    conn, project = world
+    statement = library_calendar.earliest_capture_statement(project).compile(
+        dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}
+    )
+    plan = _plan(conn, str(statement), {})
+    assert 'ix_photo_capture_taken' in plan, plan
+    assert 'Seq Scan on photo_capture' not in plan, plan
+    assert sorted_rows(plan) <= 1, plan
+
+
 def test_the_analyser_names_read_the_primary_key(world) -> None:
     conn, _ = world
     plan = '\n'.join(

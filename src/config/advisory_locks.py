@@ -32,3 +32,5 @@ LIBRARY_CORE_ENSURE = 36
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33
 LIBRARY_EVENTS = 64
+# pg_try_advisory_xact_lock(61, <project lock_key>): the 15-minute calendar tick of one library project.
+LIBRARY_CALENDAR_SYNC = 61

@@ -202,6 +202,16 @@ ErrorCode = Literal[
     # The record store: a project made before it.
     'project_predates_record',
     'embedded_track',
+    # the library's calendar connection: sign-in, secrets and the stored grant
+    'google_client_missing',
+    'calendar_secrets_unavailable',
+    'calendar_state_unavailable',
+    'oauth_state_invalid',
+    'oauth_scope_missing',
+    'oauth_cancelled',
+    'oauth_exchange_failed',
+    'oauth_account_mismatch',
+    'calendar_needs_reauth',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.

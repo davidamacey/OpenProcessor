@@ -90,6 +90,7 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     )
     schedule['library_places'] = _every('op.periodic.library_places', 30)
     schedule['library_events'] = _every('op.periodic.library_events', 300)
+    schedule['library_calendar'] = _every('op.periodic.library_calendar', 900)
     schedule['project_size_reconcile'] = _every(
         'op.periodic.project_size_reconcile', PROJECT_SIZE_RECONCILE_INTERVAL_S
     )
