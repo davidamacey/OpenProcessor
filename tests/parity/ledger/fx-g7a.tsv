@@ -1,0 +1,2 @@
+# Lane FX-G7A (chapter 4 stage 3): a Python test renamed in the same file.
+tests/domain/test_library_operations.py::test_the_sixteen_kinds_are_label_operation_kinds	python: tests/domain/test_library_operations.py::test_the_eighteen_kinds_are_label_operation_kinds
