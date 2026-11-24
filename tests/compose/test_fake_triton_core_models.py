@@ -22,10 +22,16 @@ import grpc
 import numpy as np
 import pytest
 import tritonclient.grpc as triton
-from tritonclient.grpc import service_pb2_grpc
+from google.protobuf import text_format
+from tritonclient.grpc import model_config_pb2, service_pb2_grpc
 
 from scripts.validation.face_align import align_faces_batch, preprocess_for_arcface
 from scripts.validation.scrfd_decode import ALL_OUTPUT_NAMES, INPUT_SIZE, decode_scrfd_outputs
+from src.config.faces import (
+    FRAME_ENGINE_FACE_DETECTOR,
+    FRAME_ENGINE_FACE_MODELS,
+    FRAME_ENGINE_FACE_RECOGNISER,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -256,3 +262,84 @@ def test_loading_a_model_that_is_not_on_disk_is_refused(fake) -> None:
     with pytest.raises(urllib.error.HTTPError) as refused:
         urllib.request.urlopen(request, timeout=5)  # nosec B310
     assert refused.value.code == 400
+
+
+UINT8_FACE_MODELS = ('scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8')
+
+
+def _tracked_config(name: str) -> model_config_pb2.ModelConfig:
+    return text_format.Parse(
+        (ROOT / 'models' / name / 'config.pbtxt').read_text(), model_config_pb2.ModelConfig()
+    )
+
+
+def test_the_fake_serves_the_frame_engines_face_models_by_the_names_the_api_asks_for(fake) -> None:
+    module, client, _http = fake
+    assert (module.FACE_DETECTOR_UINT8, module.FACE_RECOGNISER_UINT8) == (
+        FRAME_ENGINE_FACE_DETECTOR,
+        FRAME_ENGINE_FACE_RECOGNISER,
+    )
+    assert set(UINT8_FACE_MODELS) == FRAME_ENGINE_FACE_MODELS
+    for name in UINT8_FACE_MODELS:
+        assert client.is_model_ready(name)
+
+
+@pytest.mark.parametrize('name', UINT8_FACE_MODELS)
+def test_the_uint8_face_models_describe_themselves_as_their_tracked_config_does(
+    fake, name: str
+) -> None:
+    _module, client, http = fake
+    tracked = _tracked_config(name)
+    meta = client.get_model_metadata(name, as_json=True)
+    for served, wanted in ((meta['inputs'], tracked.input), (meta['outputs'], tracked.output)):
+        assert [(t['name'], t['datatype'], [int(d) for d in t['shape']]) for t in served] == [
+            (
+                t.name,
+                model_config_pb2.DataType.Name(t.data_type).removeprefix('TYPE_'),
+                [-1, *t.dims],
+            )
+            for t in wanted
+        ]
+    config = client.get_model_config(name, as_json=True)['config']
+    assert int(config['max_batch_size']) == tracked.max_batch_size
+    with urllib.request.urlopen(f'{http}/v2/models/{name}/config', timeout=5) as r:  # nosec B310
+        over_http = json.loads(r.read())
+    assert over_http['input'][0]['dims'] == list(tracked.input[0].dims)
+    assert [o['name'] for o in over_http['output']] == [o.name for o in tracked.output]
+    with urllib.request.urlopen(  # nosec B310
+        urllib.request.Request(f'{http}/v2/repository/index', data=b'', method='POST'), timeout=5
+    ) as r:
+        assert name in {row['name'] for row in json.loads(r.read())}
+
+
+def test_the_uint8_face_detector_answers_one_face_in_the_tracked_output_shapes(fake) -> None:
+    _module, client, _http = fake
+    tracked = _tracked_config('scrfd_10g_bnkps_uint8')
+    frame = np.zeros((2, *tracked.input[0].dims), dtype=np.uint8)
+    names = [o.name for o in tracked.output]
+    result = _infer(client, 'scrfd_10g_bnkps_uint8', 'images', frame, 'UINT8', names)
+    raw = {name: result.as_numpy(name) for name in names}
+    for out in tracked.output:
+        assert raw[out.name].shape == (2, *out.dims), out.name
+        assert raw[out.name].dtype == np.float32
+    boxes, scores, landmarks = decode_scrfd_outputs({n: v[:1] for n, v in raw.items()}, 1.0)
+    assert boxes.shape == (1, 4)
+    assert scores[0] == pytest.approx(0.95)
+    assert landmarks.shape == (1, 5, 2)
+
+
+def test_the_uint8_face_recogniser_embeds_a_crop_to_a_stable_unit_vector(fake) -> None:
+    _module, client, _http = fake
+    tracked = _tracked_config('arcface_w600k_r50_uint8')
+    crops = np.full((1, *tracked.input[0].dims), 90, dtype=np.uint8)
+
+    def embed(array: np.ndarray) -> np.ndarray:
+        return _infer(
+            client, 'arcface_w600k_r50_uint8', 'images', array, 'UINT8', ['output']
+        ).as_numpy('output')
+
+    first, again, other = embed(crops), embed(crops), embed(crops + 1)
+    assert first.shape == (1, *tracked.output[0].dims)
+    assert np.linalg.norm(first[0]) == pytest.approx(1.0, abs=1e-5)
+    np.testing.assert_array_equal(first, again)
+    assert float(first[0] @ other[0]) < 0.5

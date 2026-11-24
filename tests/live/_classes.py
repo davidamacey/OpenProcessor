@@ -20,6 +20,8 @@ ISOLATED = frozenset(
         'test_live_ingest',
         'test_live_preset_documents',
         'test_live_region_drain_narrowed',
+        'test_live_s3_combine',
+        'test_live_s3_library',
         'test_live_s3_sources',
         'test_live_search',
         'test_live_training_set_export',
@@ -77,7 +79,9 @@ UNSURE = frozenset(
 # settings on the services that read it). Unless ``VERIFY_COMPOSE_OVERLAYS`` names compose.s3.yml the module is
 # skipped by ``conftest.pytest_collection_modifyitems`` with that reason; it is classified in one
 # of the sets above as well.
-NEEDS_S3_OVERLAY = frozenset({'test_live_s3_sources'})
+NEEDS_S3_OVERLAY = frozenset(
+    {'test_live_s3_combine', 'test_live_s3_library', 'test_live_s3_sources'}
+)
 
 # Names whose use makes a module stack-acting: they stop, restart or kill a service, switch the
 # fake engine's mode, change replica or worker counts, or switch the fake VLM's mode.

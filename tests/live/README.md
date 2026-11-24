@@ -67,6 +67,8 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_ingest | a | module `ingest_project('ingest')`; the events stream is the project's own (`{project.prefix}/events`) |
 | test_live_preset_documents | a | `ingest_project('preset')`; the one deployment-wide kind uses a unique name |
 | test_live_region_drain_narrowed | a | `ingest_project('narrow')`; `/ingest/region_drain` of its project |
+| test_live_s3_combine | a | `ingest_project('s3cmbsrc')` plus its own combine target; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |
+| test_live_s3_library | a | `ingest_project('s3lib', kind='library')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`) |
 | test_live_s3_sources | a | `ingest_project('s3src')`; objects live in its own bucket prefix; needs the S3 overlay (`_classes.NEEDS_S3_OVERLAY`): skipped with that reason when no MinIO listens on `S3TEST_PORT` |
 | test_live_search | a | module `ingest_project('search')` |
 | test_live_training_set_export | a | `ingest_project('tsexport')`; the export and its status are the project's own |

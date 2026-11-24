@@ -71,11 +71,12 @@ def picture(colour: tuple[int, int, int], *, size: tuple[int, int] = (160, 120))
 
 
 @contextmanager
-def ingest_project(api: Any, stem: str) -> Iterator[IngestProject]:
+def ingest_project(api: Any, stem: str, *, kind: str | None = None) -> Iterator[IngestProject]:
     """A fresh active project (a deleted slug is retired for good, so each run takes a new one);
-    deleted with its image folder on exit. It is ready when ``create_project`` sees it active."""
+    deleted with its image folder on exit. It is ready when ``create_project`` sees it active.
+    ``kind`` is ``library`` for a library, else the route's default (a workspace)."""
     slug = f'{stem}{uuid.uuid4().hex[:6]}'
-    create_project(api, slug, f'{stem} live')
+    create_project(api, slug, f'{stem} live', kind=kind)
     project = IngestProject(slug=slug, prefix=f'{API_PREFIX}/projects/{slug}')
     # Ingest answers 503 until the project has a detector; the fake Triton serves this one.
     created = api.post(

@@ -26,6 +26,7 @@ model and call stays unimplemented: a code path that needs other inference still
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import os
@@ -33,13 +34,17 @@ import threading
 from concurrent import futures
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 import grpc
 import numpy as np
+from google.protobuf import text_format
 from tritonclient.grpc import model_config_pb2, service_pb2, service_pb2_grpc
 from tritonclient.utils import np_to_triton_dtype, triton_to_np_dtype
 
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 EMBED_DIM = 1024
 CLIP_DIM = 512
@@ -48,6 +53,12 @@ MAX_DET = 300
 #: Where a training promote writes models; the stand-in lists a loaded one from here.
 MODEL_REPO = Path(os.environ.get('FAKE_TRITON_MODEL_REPO', '/triton-models'))
 _loaded_from_repo: set[str] = set()
+#: The tracked ``models/`` tree; a model in ``_CONFIGURED`` takes its tensors from its ``config.pbtxt``
+#: here (the compose file mounts the checkout's ``models/`` read-only and names it in the variable).
+CONFIG_DIR = Path(
+    os.environ.get('FAKE_TRITON_CONFIG_DIR')
+    or Path(__file__).resolve().parent.parent.parent / 'models'
+)
 #: Triton accepts messages up to INT32_MAX; grpc's default 4 MiB refuses one SCRFD frame (4.9 MB).
 #: The ping policy is the compose file's Triton flags (``--grpc-keepalive-permit-without-calls``,
 #: ``--grpc-http2-min-recv-ping-interval-without-data``): the API's channels ping every 30 s while
@@ -133,6 +144,48 @@ _MODELS: dict[str, tuple[int, list[_Tensor], list[_Tensor]]] = {
 }
 
 
+#: The frame engine's uint8 face pair (``FRAME_ENGINE_FACE_DETECTOR`` and ``FRAME_ENGINE_FACE_RECOGNISER``
+#: in ``src/config/faces.py``; ``tests/compose/test_fake_triton_core_models.py`` pins the names).
+#: A library project's ingest reads their metadata, so they are served like the FP32 pair, and their
+#: names, dtypes, shapes and batch limit are read from the tracked ``config.pbtxt`` instead of
+#: being written out a second time.
+FACE_DETECTOR_UINT8 = 'scrfd_10g_bnkps_uint8'
+FACE_RECOGNISER_UINT8 = 'arcface_w600k_r50_uint8'
+_CONFIGURED = (FACE_DETECTOR_UINT8, FACE_RECOGNISER_UINT8)
+
+
+def _config_tensors(specs: Iterable[Any], lead: list[int]) -> list[_Tensor]:
+    return [
+        _tensor(
+            t.name,
+            model_config_pb2.DataType.Name(t.data_type).removeprefix('TYPE_'),
+            [*lead, *t.dims],
+        )
+        for t in specs
+    ]
+
+
+@functools.cache
+def _configured() -> dict[str, tuple[int, list[_Tensor], list[_Tensor]]]:
+    """``_CONFIGURED`` as ``(max_batch_size, inputs, outputs)``, from their ``config.pbtxt``."""
+    out: dict[str, tuple[int, list[_Tensor], list[_Tensor]]] = {}
+    for name in _CONFIGURED:
+        config = text_format.Parse(
+            (CONFIG_DIR / name / 'config.pbtxt').read_text(), model_config_pb2.ModelConfig()
+        )
+        lead = [-1] if config.max_batch_size else []
+        out[name] = (
+            config.max_batch_size,
+            _config_tensors(config.input, lead),
+            _config_tensors(config.output, lead),
+        )
+    return out
+
+
+def _builtin() -> dict[str, tuple[int, list[_Tensor], list[_Tensor]]]:
+    return {**_MODELS, **_configured()}
+
+
 #: Models the repository lists and describes although this stand-in never infers on them: the
 #: engine's OCR detector and recogniser (a profile that reads text checks that both are READY and
 #: that their input is uint8). Shapes follow models/<name>/config.pbtxt.
@@ -161,12 +214,12 @@ def _on_disk(name: str) -> bool:
 
 def _promoted() -> list[str]:
     """Models a promote wrote that Triton has been asked to load and has not unloaded."""
-    return sorted(n for n in _loaded_from_repo if n not in _MODELS and _on_disk(n))
+    return sorted(n for n in _loaded_from_repo if n not in _builtin() and _on_disk(n))
 
 
 def _spec(name: str) -> tuple[int, list[_Tensor], list[_Tensor]] | None:
-    if name in _MODELS:
-        return _MODELS[name]
+    if name in _builtin():
+        return _builtin()[name]
     if name in _CONFIG_ONLY:
         return _CONFIG_ONLY[name]
     return _PROMOTED_SPEC if name in _promoted() else None
@@ -175,13 +228,13 @@ def _spec(name: str) -> tuple[int, list[_Tensor], list[_Tensor]] | None:
 def _repository_index() -> list[dict[str, str]]:
     return [
         {'name': name, 'version': '1', 'state': 'READY', 'reason': ''}
-        for name in (*_MODELS, *_CONFIG_ONLY, *_promoted())
+        for name in (*_builtin(), *_CONFIG_ONLY, *_promoted())
     ]
 
 
 def _load(name: str) -> bool:
     """Triton's explicit load: a built-in is always loaded; a promoted model needs its ONNX."""
-    if name in _MODELS:
+    if name in _builtin():
         return True
     if not _on_disk(name):
         return False
@@ -377,7 +430,12 @@ class _Models(service_pb2_grpc.GRPCInferenceServiceServicer):
             return _as_response(
                 request, {'output': _fixed(_hashed_embeddings(_array(request, 0), FACE_DIM))}
             )
-        if name == 'scrfd_10g_bnkps':
+        if name == FACE_RECOGNISER_UINT8:
+            dim = _configured()[name][2][0].shape[-1]
+            return _as_response(
+                request, {'output': _fixed(_hashed_embeddings(_array(request, 0), dim))}
+            )
+        if name in ('scrfd_10g_bnkps', FACE_DETECTOR_UINT8):
             raw = _scrfd(int(_array(request, 0).shape[0]))
             return _as_response(request, {k: _fixed(v) for k, v in raw.items()})
         context.abort(grpc.StatusCode.UNIMPLEMENTED, f'fake-triton serves no model {name}')
