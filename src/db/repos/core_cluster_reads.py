@@ -19,7 +19,7 @@ index it uses (planned by ``tests/db/test_core_people_plans.py``):
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import ARRAY, BigInteger, bindparam, text
 
@@ -27,7 +27,7 @@ from sqlalchemy import ARRAY, BigInteger, bindparam, text
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql.elements import TextClause
@@ -120,20 +120,61 @@ async def serving_run(session: AsyncSession, project: uuid.UUID, field: str) -> 
     )
 
 
+_LIVE = 'NOT s.excluded AND NOT s.holdout'
+
+
+def _counts_in_view(view_on: Sequence[str]) -> TextClause:
+    kept = ''.join(f' AND {w}' for w in view_on)
+    return text(
+        'SELECT pc.display_no, count(*)::bigint AS n FROM cluster_memberships m '  # nosec B608  constant fragments; values are bound
+        'JOIN item_state s ON s.item_key = m.subject_key '
+        'JOIN partition_clusters pc ON pc.partition_id = m.partition_id '
+        'AND pc.cluster_uid = m.cluster_uid '
+        f'WHERE m.partition_id = :part AND s.class_id = ANY(:ids) AND {_LIVE}{kept} '
+        'GROUP BY pc.display_no ORDER BY n DESC, pc.display_no LIMIT :cap'
+    ).bindparams(_CLASSES)
+
+
+def _items_in_view(view_on: Sequence[str]) -> TextClause:
+    kept = ''.join(f' AND {w}' for w in view_on)
+    return text(
+        'SELECT count(*) FROM item_state s WHERE s.project_id = :p '  # nosec B608  constant fragments; values are bound
+        f'AND s.class_id = ANY(:ids) AND {_LIVE}{kept}'
+    ).bindparams(_CLASSES)
+
+
 async def category_counts(
-    session: AsyncSession, partition: uuid.UUID, class_ids: Sequence[int], cap: int
+    session: AsyncSession,
+    partition: uuid.UUID,
+    class_ids: Sequence[int],
+    cap: int,
+    view_on: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> dict[int, int]:
     """Live items of these classes per ``display_no`` of the run, largest first, at most ``cap``
-    clusters; read from the kept summary, so the cost is the run's clusters, not its members."""
-    rows = await session.execute(_COUNTS, {'part': partition, 'ids': list(class_ids), 'cap': cap})
+    clusters; read from the kept summary, so the cost is the run's clusters, not its members.
+    While ``view_on`` holds the exclusion view as a test on the item's photo (``s.photo_key``), the
+    summary counts photos a rule hides, so the run's members are grouped instead (the partition's
+    range of ``ix_cluster_memberships_cluster``, then ``item_state`` by primary key)."""
+    params = {'part': partition, 'ids': list(class_ids), 'cap': cap}
+    statement = _counts_in_view(view_on) if view_on else _COUNTS
+    rows = await session.execute(statement, {**(view_params or {}), **params})
     return {int(r.display_no): int(r.n) for r in rows}
 
 
 async def category_items(
-    session: AsyncSession, project: uuid.UUID, class_ids: Sequence[int]
+    session: AsyncSession,
+    project: uuid.UUID,
+    class_ids: Sequence[int],
+    view_on: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> int:
-    """Live items of these classes in the project (the base ``unplaced`` is measured against)."""
-    row = (await session.execute(_CATEGORY_ITEMS, {'p': project, 'ids': list(class_ids)})).first()
+    """Live items of these classes in the project (the base ``unplaced`` is measured against); while
+    ``view_on`` holds the exclusion view, only the items on photos in view, counted from
+    ``item_state``."""
+    statement = _items_in_view(view_on) if view_on else _CATEGORY_ITEMS
+    params = {**(view_params or {}), 'p': project, 'ids': list(class_ids)}
+    row = (await session.execute(statement, params)).first()
     return 0 if row is None else int(row[0])
 
 

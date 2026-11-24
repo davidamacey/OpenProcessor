@@ -22,6 +22,7 @@ from src.domain.wire_ids import public_image_id
 from src.services.core_paging import keyset_page
 from src.services.core_search import image_path_of
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library.exclusion_filters import view_filter
 from src.services.near_duplicates.status import MIN_GROUP_SIZE, viewed_groups, visible_members
 
 
@@ -66,11 +67,19 @@ async def _current_run(session: AsyncSession, project: uuid.UUID) -> repo.RunRow
 
 
 async def stats(session: AsyncSession) -> DuplicateStats:
-    """The run's counters beside the library's photo count; zeros while no run is served."""
+    """The run's counters beside the library's photo count; zeros while no run is served. While a
+    hide rule is enabled, the photos, groups and grouped members are those in view: a group counts
+    when at least :data:`MIN_GROUP_SIZE` of its members are, as the groups list shows it."""
     project = current_project_id()
     async with project_tx(session, project):
         run = await _current_run(session, project)
-        counts = await photo_reads.stats_counts(session, project)
+        view = await view_filter(session, project)
+        counts = await photo_reads.stats_counts(session, project, view.where, view.params)
+        if run is not None and view.applies:
+            groups_in_view, members_in_view = await repo.group_totals_in_view(
+                session, run.id, PURPOSE, MIN_GROUP_SIZE, view.on('m.member_id'), view.params
+            )
+            return DuplicateStats(counts.photos, members_in_view, groups_in_view)
     if run is None:
         return DuplicateStats(counts.photos, 0, 0)
     return DuplicateStats(counts.photos, run.grouped_members, run.dedup_groups)

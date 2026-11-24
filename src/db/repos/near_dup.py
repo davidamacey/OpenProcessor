@@ -139,6 +139,33 @@ async def lineage_members(
     return out
 
 
+async def group_totals_in_view(
+    session: AsyncSession,
+    run_id: uuid.UUID,
+    purpose: str,
+    min_size: int,
+    view_on: Sequence[str],
+    view_params: Mapping[str, Any],
+) -> tuple[int, int]:
+    """The groups of an image-level run with at least ``min_size`` members in view, and those
+    members: one pass over the run's members (the primary key of ``near_dup_members`` leads with
+    ``run_id, purpose``); ``view_on`` is the view as a test on the member's photo key
+    ``m.member_id``."""
+    kept = ''.join(f' AND {w}' for w in view_on)
+    statement = text(
+        'SELECT count(*) AS groups, coalesce(sum(n), 0)::bigint AS members FROM ('  # nosec B608  constant fragments; values are bound
+        'SELECT m.group_id, count(*) AS n FROM near_dup_members m '
+        f'WHERE m.run_id = :run AND m.purpose = :purpose{kept} '
+        'GROUP BY m.group_id HAVING count(*) >= :min_size) g'
+    )
+    row = (
+        await session.execute(
+            statement, {**view_params, 'run': run_id, 'purpose': purpose, 'min_size': min_size}
+        )
+    ).one()
+    return int(row.groups), int(row.members)
+
+
 async def member_facts(
     session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
 ) -> dict[int, MemberFacts]:
