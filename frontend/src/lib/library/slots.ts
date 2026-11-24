@@ -5,6 +5,7 @@
  */
 import type { Component } from 'svelte';
 import MemberFiles from '$components/library/bundles/MemberFiles.svelte';
+import ThingsInPhoto from '$components/library/things/ThingsInPhoto.svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -37,7 +38,7 @@ export const SLOTS: LibrarySlots = {
   'list.filterbar': [],
   'class.chip.menu': [],
   'viewer.banner': [],
-  'info.panel': [],
+  'info.panel': [ThingsInPhoto],
   files: [MemberFiles],
   actions: [],
   'person.menu': [],

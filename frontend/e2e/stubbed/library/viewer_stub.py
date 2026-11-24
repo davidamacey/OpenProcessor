@@ -31,6 +31,7 @@ from stub_data import (
     serve_writes,
     tile,
 )
+from things_stub import Things, serve_photo_things
 
 
 # A drawing in place of a photo, so a screenshot has something to look at.
@@ -379,6 +380,8 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
     lib = serve_library(stub, total, n_months)
     serve_writes(stub, lib)
     v = Viewer(lib)
+    # The info panel reads what a photo was recognised as; a viewer test sees none unless it says.
+    serve_photo_things(stub, Things(recognised=False))
 
     def detail(request: Any, match: Any) -> Any:
         return v.detail(match.group(1))
