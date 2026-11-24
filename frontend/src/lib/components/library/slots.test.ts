@@ -3,7 +3,7 @@
  * offers it draws the filler (with its props) or adds its menu items, without being edited.
  */
 import { flushSync } from 'svelte';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mountUi, snip } from '$lib/test/mountUi';
 import { SLOTS } from '$lib/library/slots';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
@@ -33,10 +33,23 @@ const tileProps = {
   oncheck: () => {},
 };
 
+const SLOT_NAMES = ['tile.badge', 'list.filterbar', 'class.chip.menu'] as const;
+const real = new Map<string, unknown[]>();
+
+// The real fillers are kept aside so a test starts from an empty slot and puts them back after.
+beforeEach(() => {
+  for (const name of SLOT_NAMES) {
+    const slot: unknown[] = SLOTS[name];
+    real.set(name, [...slot]);
+    slot.length = 0;
+  }
+});
+
 afterEach(() => {
-  SLOTS['tile.badge'].length = 0;
-  SLOTS['list.filterbar'].length = 0;
-  SLOTS['class.chip.menu'].length = 0;
+  for (const name of SLOT_NAMES) {
+    const slot: unknown[] = SLOTS[name];
+    slot.splice(0, slot.length, ...(real.get(name) ?? []));
+  }
 });
 
 describe('tile.badge', () => {

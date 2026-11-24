@@ -86,6 +86,7 @@ const SCANNED_FILES = [
   'lib/api_libraryPlaces.ts',
   'lib/api_libraryVideo.ts',
   'lib/api_identityText.ts',
+  'lib/api_libraryExclusions.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -601,6 +602,20 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /identity_text/policy',
   'PUT /identity_text/policy',
   'GET /identity_text/groups',
+  'GET /library/exclusions',
+  'POST /library/exclusions',
+  'GET /library/exclusions/*',
+  'PATCH /library/exclusions/*',
+  'DELETE /library/exclusions/*',
+  'POST /library/exclusions/preview',
+  'GET /library/exclusions/*/coverage',
+  'POST /library/exclusions/*/sweep',
+  'GET /library/exclusions/*/candidates',
+  'POST /library/exclusions/*/candidates/decide',
+  'POST /library/exclusions/reset',
+  'GET /library/holidays',
+  'GET /library/settings',
+  'PATCH /library/settings',
 ]);
 
 function describeCalls(

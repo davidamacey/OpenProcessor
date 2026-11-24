@@ -1,6 +1,6 @@
 import { flushSync } from 'svelte';
 import type { Person } from '$contracts/ts/libraryWire';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
 import { SLOTS } from '$lib/library/slots';
 import { mountUi } from '$lib/test/mountUi';
@@ -18,8 +18,16 @@ const person: Person = {
 };
 const noop = () => {};
 
-afterEach(() => {
+let real: (typeof SLOTS)['person.menu'] = [];
+
+// The real fillers are kept aside so a test starts from an empty slot and puts them back after.
+beforeEach(() => {
+  real = [...SLOTS['person.menu']];
   SLOTS['person.menu'].length = 0;
+});
+
+afterEach(() => {
+  SLOTS['person.menu'].splice(0, SLOTS['person.menu'].length, ...real);
   document.body.textContent = '';
 });
 
