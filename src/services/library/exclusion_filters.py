@@ -74,6 +74,8 @@ class ViewFilter:
     tracks: tuple[str, ...] = ()
     """The conjuncts over ``media_tracks t`` (its video ``library_videos v`` left joined) that drop
     a track card whole (``exclusions.track_view_clauses``)."""
+    hidden_albums: frozenset[str] = frozenset()
+    """The wire ids of the live albums a hide-level rule names: the album list leaves them out."""
 
     @property
     def applies(self) -> bool:
@@ -104,6 +106,9 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         for r in rules
         if r.subject_kind == PERSON_RULE and r.level in VIEW_LEVELS and r.person_key is not None
     )
+    albums = frozenset(
+        r.album_id for r in rules if r.level in VIEW_LEVELS and r.album_id is not None
+    )
     videos = tuple(video_view_clauses(rules, b))
     tracks = tuple(track_view_clauses(rules, scope, b))
     project = b.bind(scope.project_id, cast='uuid')
@@ -111,7 +116,7 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         hidden_keys_sql(rules, scope, b),
         (f's.project_id = {project}', f'NOT ({" AND ".join(where)})'),
     )
-    return ViewFilter(where, b.params, persons, videos, left_out, tracks)
+    return ViewFilter(where, b.params, persons, videos, left_out, tracks, albums)
 
 
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:

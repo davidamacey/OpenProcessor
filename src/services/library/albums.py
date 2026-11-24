@@ -36,6 +36,7 @@ from src.domain.claim_builders_entity import (
     member_added,
 )
 from src.domain.library_filter import LibraryFilterSpec
+from src.domain.list_totals import Total
 from src.domain.wire_ids import to_uuid, to_wire
 from src.schemas.curation.library_organise import (
     Album,
@@ -192,7 +193,9 @@ async def list_albums(
     session: AsyncSession, project: uuid.UUID, cursor: str | None, limit: int
 ) -> Albums:
     """One page of the albums: on the first page the Favourites album comes first, besides ``limit``
-    albums; the total counts it.
+    albums; the total counts it. While a hide rule is enabled an album it names and an album whose
+    members it all hides leave the page and the total, as a person with no photo in view leaves the
+    people list (audit L2); the order stays the stored member count (``repo.album_page``).
 
     Raises:
         CursorError: the cursor is garbage or belongs to another list (400).
@@ -200,8 +203,14 @@ async def list_albums(
     after = _after(cursor)
     async with project_tx(session, project):
         view = await view_filter(session, project)
-        rows = await repo.album_page(session, project, after, limit + 1, view.where, view.params)
-        total = await reads.album_count(session, project)
+        hidden = sorted(view.hidden_albums)
+        rows = await repo.album_page(
+            session, project, after, limit + 1, view.where, view.params, hidden
+        )
+        if view.applies:
+            total = await repo.album_total(session, project, view.where, view.params, hidden)
+        else:
+            total = Total.exact(await reads.album_count(session, project))
         favourites = [await _favourites(session, project)] if cursor is None else []
         page = await _viewed(session, view, rows[:limit])
     last = rows[limit - 1] if len(rows) > limit else None
@@ -210,9 +219,9 @@ async def list_albums(
         next_cursor=None
         if last is None
         else encode_cursor(ALBUM_SORT_ID, [last.member_count, last.entity_key]),
-        total=total + 1,
-        total_capped=False,
-        total_unknown=False,
+        total=total.n + (0 if total.unknown else 1),
+        total_capped=total.capped,
+        total_unknown=total.unknown,
     )
 
 

@@ -661,6 +661,36 @@ async def test_an_albums_cover_and_count_and_a_keywords_count_leave_out_hidden_p
     assert await _keyword_counts(project) == {'Summer': 1}
 
 
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_album_a_rule_names_or_hides_whole_leaves_the_album_list(
+    world: dict[str, Any],
+) -> None:
+    """Audit L2 (ruled): an album a hide rule names and an album whose members a hide rule all hides
+    leave the list and its total; an empty album and an album with a member in view stay."""
+    project, keys, ids = world['project'], world['keys'], world['ids']
+    made = {}
+    for title, members in (('Named', [3]), ('Ana only', [0, 1]), ('Mixed', [0, 4]), ('Empty', [])):
+        made[title] = (await albums.create_album(project, AlbumCreate(title=title))).album_id
+        if members:
+            await album_members.change_members(
+                project,
+                made[title],
+                'add',
+                TrashRequest(selection=LibrarySelection(image_ids=[ids[keys[i]] for i in members])),
+            )
+
+    async def listed() -> tuple[set[str], int]:
+        async with async_session_factory()() as session:
+            page = await albums.list_albums(session, project, None, 50)
+        return {a.title for a in page.albums}, page.total
+
+    assert await listed() == ({'Favourites', 'Named', 'Ana only', 'Mixed', 'Empty'}, 5)
+    await create_person_rule(world, 'hide')
+    await _hide(project, 'album', {'album_id': made['Named']})
+    assert await listed() == ({'Favourites', 'Mixed', 'Empty'}, 3)
+
+
 async def _keyword_counts(project: uuid.UUID) -> dict[str, int]:
     async with async_session_factory()() as session:
         page, _cursor, _total, _capped = await keywords.keyword_page(session, project, None, 10)
