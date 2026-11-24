@@ -31,6 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
 
 from src.db.base import Base
+from src.db.models.storage_common import fk_index
 from src.db.types import NOW, UUIDV7, check, in_list
 from src.domain import near_dup as vocab
 
@@ -116,6 +117,7 @@ class NearDupGroup(Base):
             'ix_near_dup_groups_run', 'run_id', 'purpose', text('member_count DESC'), 'lineage_id'
         ),
         Index('ix_near_dup_groups_lineage', 'lineage_id'),
+        fk_index('near_dup_groups', 'auto_top_key', partial=True),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
@@ -128,6 +130,11 @@ class NearDupGroup(Base):
     min_edge_cosine: Mapped[float] = mapped_column(REAL)
     min_cosine_to_rep: Mapped[float] = mapped_column(REAL)
     has_holdout: Mapped[bool] = mapped_column(Boolean, server_default='false')
+    auto_top_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='SET NULL')
+    )
+    """The automatic top of the group, written by the stack ranking job after each run; NULL until
+    ranked."""
 
 
 class NearDupMember(Base):

@@ -140,7 +140,18 @@ MODEL_LISTS = {
 
 
 # Values a later revision added to a closed list of 0019_library (0019h: the purge subjects).
-LATER_VALUES = {('erasure_jobs', 'ck_erasure_jobs_subject_kind'): ('faces_all', 'text_all')}
+LATER_VALUES = {
+    ('erasure_jobs', 'ck_erasure_jobs_subject_kind'): ('faces_all', 'text_all'),
+    # 0020: the analysers of the chapter-5 jobs and of the engine's signals branch
+    ('analysers', 'ck_analysers_kind'): (
+        'events',
+        'memories',
+        'exclusion_sweep',
+        'text_vote',
+        'meanings',
+        'signals',
+    ),
+}
 
 
 @pytest.mark.parametrize(('table', 'name'), sorted(plan.CLOSED_LISTS))

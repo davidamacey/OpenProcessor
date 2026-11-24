@@ -7,6 +7,7 @@ with these sets; the database tests compare the migrated database.
 
 from __future__ import annotations
 
+import _library_advanced_plan as advanced
 import _library_plan as library
 
 
@@ -316,15 +317,19 @@ NAMED_CHECKS_0017C = {'ck_claims_carried_actor_kind'}
 # revision 0019 (chapter 4, G0a): the columns it appends; written out in _library_plan.py
 ADDED_COLUMNS_0019 = library.ADDED_COLUMNS
 ADDED_COLUMNS_0019A = {'entities': ('machine_name',)}
+# revision 0020 (chapter 5, B0a): the columns it appends and drops; written out in _library_advanced_plan.py
+ADDED_COLUMNS_0020 = advanced.ADDED_COLUMNS
+DROPPED_COLUMNS_0020 = advanced.DROPPED_COLUMNS
 
 COLUMNS_NOW = {
     **{
         t: (
-            *c,
+            *(x for x in c if x not in DROPPED_COLUMNS_0020.get(t, ())),
             *ADDED_COLUMNS_0011.get(t, ()),
             *ADDED_COLUMNS_0017C.get(t, ()),
             *ADDED_COLUMNS_0019.get(t, ()),
             *ADDED_COLUMNS_0019A.get(t, ()),
+            *ADDED_COLUMNS_0020.get(t, ()),
         )
         for t, c in COLUMNS.items()
     },
@@ -333,9 +338,16 @@ COLUMNS_NOW = {
     **COLUMNS_0017A,
     **{t: (*c, *library.COLUMNS_0019F.get(t, ())) for t, c in library.COLUMNS.items()},
     **library.COLUMNS_ERASED_ORIGINALS,
+    **advanced.COLUMNS,
 }
 TABLES_NOW = (
-    TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A | library.TABLES | library.TABLES_0019F
+    TABLES
+    | TABLES_0011
+    | TABLES_0016B
+    | TABLES_0017A
+    | library.TABLES
+    | library.TABLES_0019F
+    | advanced.TABLES
 )
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain

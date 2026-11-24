@@ -286,6 +286,7 @@ class Face(Base):
     yaw_deg: Mapped[float | None] = mapped_column(REAL)
     eyes_open: Mapped[bool | None]
     side_px: Mapped[int | None] = mapped_column(Integer)
+    sharpness: Mapped[float | None] = mapped_column(REAL)
 
 
 class VectorGap(Base):

@@ -90,6 +90,9 @@ _NOT_COPIED = frozenset({'project_id', 'note_key'})
 """Columns a result read leaves out: the project (the target's own) and the note key (renumbered).
 ``item_key`` and ``box_key`` are returned: they group the rows and join a box's texts; the writer
 replaces them with the target's keys."""
+_BOX_TEXT_NOT_COPIED = _NOT_COPIED | {'run_id', 'vote_id'}
+"""A reading's run and vote name rows of the source project: a combined project gets none of them
+(``assist_answers.run_id`` is a different column and is copied)."""
 
 
 @dataclass(frozen=True)
@@ -184,7 +187,7 @@ def item_result_statement(
 
 def box_text_statement(project_id: uuid.UUID, box_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:
     """R6 for ``box_texts``, by box key: its primary key ``(box_key, reader)``."""
-    columns = [c for c in BoxText.__table__.columns if c.name not in _NOT_COPIED]
+    columns = [c for c in BoxText.__table__.columns if c.name not in _BOX_TEXT_NOT_COPIED]
     return (
         select(*columns)
         .where(BoxText.project_id == project_id, any_of(BoxText.box_key, sorted(set(box_keys))))

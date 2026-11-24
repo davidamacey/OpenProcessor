@@ -1,0 +1,316 @@
+"""Plans of the chapter 5 statements that read an index of revision 0020 (pending the wave run: PostgreSQL 18).
+
+Each statement below is the query a chapter 5 lane runs and each index is the one revision
+``0020_library_advanced`` made for it (``schema_0020/indexes.py``): the plan must name that index and hold
+no sequential scan of its table. The planner keeps its defaults. The rows are written by
+``generate_series``, one statement per table, with the foreign-key triggers off (the rows are consistent),
+for a project and a neighbour that holds as many, then every table is analysed. A foreign-key index that
+serves a cascade and no query is listed apart, and a test names the index of every other index of the
+revision.
+"""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import _library_advanced_plan as plan
+import psycopg
+import pytest
+from _plan_seed import analyse
+from _research_seed import make_project
+from _storage_seed import analyser
+
+from src.db.migrations.schema_0020 import indexes
+
+
+pytestmark = pytest.mark.db
+
+ROWS = 30_000
+RULES = 20
+KEY_LIST = list(range(10, 40))
+# (index or key, table, statement with %(p)s the project, %(rule)s a rule key, %(keys)s photo keys)
+CASES: tuple[tuple[str, str, str], ...] = (
+    (
+        'ix_photo_exclusions_rule',
+        'photo_exclusions',
+        'SELECT decision, count(*) FROM photo_exclusions WHERE rule_key = %(rule)s GROUP BY decision',
+    ),
+    (
+        'ix_exclusion_candidates_review',
+        'exclusion_candidates',
+        ('SELECT candidate_key FROM exclusion_candidates WHERE rule_key = %(rule)s '
+        'ORDER BY score DESC, candidate_key LIMIT 50'),
+    ),
+    (
+        'uq_exclusion_candidates_rule_photo_evidence_face',
+        'exclusion_candidates',
+        ('SELECT candidate_key FROM exclusion_candidates WHERE rule_key = %(rule)s '
+        "AND photo_key = ANY(%(keys)s) AND evidence = 'face'"),
+    ),
+    (
+        'ix_exclusion_candidates_photo',
+        'exclusion_candidates',
+        'SELECT candidate_key FROM exclusion_candidates WHERE photo_key = ANY(%(keys)s)',
+    ),
+    (
+        'ix_exclusion_audit_rule',
+        'exclusion_audit',
+        ('SELECT audit_key FROM exclusion_audit WHERE rule_key = %(rule)s '
+        'ORDER BY run_at DESC, audit_key DESC LIMIT 1'),
+    ),
+    (
+        'ix_event_details_range',
+        'event_details',
+        ('SELECT entity_key FROM event_details WHERE project_id = %(p)s '
+        'ORDER BY start_local DESC, entity_key DESC LIMIT 50'),
+    ),
+    (
+        'ix_memory_details_period',
+        'memory_details',
+        ('SELECT entity_key FROM memory_details WHERE project_id = %(p)s '
+        'ORDER BY period_start DESC, entity_key DESC LIMIT 50'),
+    ),
+    (
+        'ix_memory_member_details_photo',
+        'memory_member_details',
+        'SELECT entity_key FROM memory_member_details WHERE photo_key = ANY(%(keys)s)',
+    ),
+    (
+        'pk_featured_log',
+        'featured_log',
+        ('SELECT photo_key FROM featured_log WHERE project_id = %(p)s '
+        "AND featured_on >= DATE '2026-01-01' - 90"),
+    ),
+    (
+        'ix_featured_log_photo',
+        'featured_log',
+        'SELECT featured_on FROM featured_log WHERE photo_key = ANY(%(keys)s)',
+    ),
+    (
+        'pk_render_members',
+        'render_members',
+        'SELECT photo_key FROM render_members WHERE render_key = %(render)s',
+    ),
+    (
+        'ix_render_members_photo',
+        'render_members',
+        'SELECT render_key FROM render_members WHERE photo_key = ANY(%(keys)s)',
+    ),
+    (
+        'ix_calendar_events_start',
+        'calendar_events',
+        ('SELECT calendar_event_key FROM calendar_events WHERE project_id = %(p)s '
+        "AND start_at >= TIMESTAMPTZ '2025-03-01' AND start_at < TIMESTAMPTZ '2025-03-08' "
+        'ORDER BY start_at'),
+    ),
+    (
+        'ix_calendar_events_date',
+        'calendar_events',
+        ('SELECT calendar_event_key FROM calendar_events WHERE project_id = %(p)s '
+        "AND start_date >= DATE '2025-03-01' AND start_date < DATE '2025-03-08'"),
+    ),
+    (
+        'uq_calendar_events_source_external',
+        'calendar_events',
+        ('SELECT calendar_event_key FROM calendar_events WHERE source_key = %(source)s '
+        "AND external_id = 'e-5'"),
+    ),
+    (
+        'uq_calendar_sources_account_external',
+        'calendar_sources',
+        "SELECT source_key FROM calendar_sources WHERE account_key = %(account)s AND external_id = 'c-5'",
+    ),
+    (
+        'ix_renders_memory',
+        'renders',
+        'SELECT render_key FROM renders WHERE memory_entity_key = %(memory)s ORDER BY render_key DESC',
+    ),
+    (
+        'pk_event_meanings',
+        'event_meanings',
+        'SELECT meaning_entity_key, score FROM event_meanings WHERE entity_key = ANY(%(keys)s)',
+    ),
+    (
+        'ix_event_meanings_meaning',
+        'event_meanings',
+        'SELECT entity_key FROM event_meanings WHERE meaning_entity_key = %(memory)s',
+    ),
+    (
+        'ix_box_texts_vote',
+        'box_texts',
+        'SELECT box_key FROM box_texts WHERE project_id = %(p)s AND vote_id = %(vote)s',
+    ),
+    (
+        'ix_membership_state_weight',
+        'membership_state',
+        ("SELECT subject_key FROM membership_state WHERE entity_key = %(memory)s AND subject_kind = 'photo' "
+        'ORDER BY weight DESC, subject_key LIMIT 200'),
+    ),
+    (
+        'ix_photo_signals_blur',
+        'photo_signals',
+        ('SELECT photo_key FROM photo_signals WHERE project_id = %(p)s AND sharpness IS NOT NULL '
+        'AND sharpness < 0.02'),
+    ),
+)  # fmt: skip
+
+# indexes that serve a cascade or erasure of a key and no query of a lane: the foreign-key rule's own
+FOREIGN_KEY_ONLY = {
+    'ix_event_details_parent_trip_key', 'ix_exclusion_candidates_face_key',
+    'ix_calendar_events_person_entity_key', 'ix_calendar_matches_event_entity_key',
+    'ix_renders_music_track_key', 'ix_renders_job_id', 'ix_near_dup_groups_auto_top_key',
+    *(f'ix_{t}_project_id' for t in (
+        'exclusion_audit', 'photo_exclusions', 'exclusion_candidates', 'memory_chapters',
+        'memory_member_details', 'memory_timelines', 'render_members', 'meaning_details',
+        'event_meanings',
+    )),
+}  # fmt: skip
+
+
+def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
+    """``ROWS`` rows of every table the cases read, for ``project``; keys start above ``base``."""
+    p = {'p': project, 'base': base, 'n': ROWS, 'det': det, 'rules': RULES}
+    for sql in (
+        # a decision per photo; rule keys 1..RULES of this project's block
+        (
+            'INSERT INTO photo_exclusions SELECT %(base)s + g, %(p)s, %(base)s / 1000 + 1 + mod(g, %(rules)s), '
+            "CASE WHEN mod(g, 3) = 0 THEN 'forced' ELSE 'released' END FROM generate_series(1, %(n)s) g"
+        ),
+        (
+            'INSERT INTO exclusion_candidates (project_id, rule_key, photo_key, face_key, evidence, score) '
+            "SELECT %(p)s, %(base)s / 1000 + 1 + mod(g, %(rules)s), %(base)s + g, %(base)s + g, 'face', "
+            'mod(g * 7919, 10007) / 10007.0 FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO exclusion_audit (project_id, rule_key, run_at, n_photos_excluded, n_candidates, '
+            'n_reviewed, n_pending_faces, thresholds, sweep_state) SELECT %(p)s, %(base)s / 1000 + 1 + mod(g, %(rules)s), '
+            "now() - g * interval '1 minute', 1, 1, 1, 0, '{}', 'done' FROM generate_series(1, %(n)s) g"
+        ),
+        (
+            'INSERT INTO event_details (entity_key, project_id, start_local, end_local, photo_count, '
+            'away_from_home, segmenter_version, analyser_id) SELECT %(base)s + g, %(p)s, '
+            "TIMESTAMP '2019-01-01' + g * interval '1 hour', TIMESTAMP '2019-01-01' + g * interval '1 hour', "
+            "3, false, 'v1', %(det)s FROM generate_series(1, %(n)s) g"
+        ),
+        (
+            'INSERT INTO memory_details (entity_key, project_id, kind, period_start, period_end, score, '
+            "title_source, reasons, generator_version, analyser_id) SELECT %(base)s + g, %(p)s, 'event', "
+            "DATE '2019-01-01' + g, DATE '2019-01-01' + g, 1, 'template', '[]', 'v1', %(det)s "
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO memory_member_details (entity_key, project_id, photo_key, chapter_idx, position, '
+            "role, reasons) SELECT %(base)s + div(g, 10), %(p)s, %(base)s + g, 0, mod(g, 10), 'member', '[]' "
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            "INSERT INTO featured_log SELECT %(p)s, DATE '2025-01-01' + div(g, 20), %(base)s + g "
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO renders (project_id, memory_entity_key, timeline, preset, n_photos, status) '
+            "SELECT %(p)s, %(base)s + div(g, 5), '{}', 'landscape_1080p', 5, 'done' FROM generate_series(1, %(n)s) g"
+        ),
+        (
+            'INSERT INTO render_members SELECT %(base)s / 1000 + 1 + div(g, 10), %(base)s + g, %(p)s '
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+            "SELECT %(p)s, 'ics_file', 'a' || g, 'active' FROM generate_series(1, 20) g"
+        ),
+        (
+            'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone) '
+            'SELECT %(p)s, (SELECT min(account_key) FROM calendar_accounts WHERE project_id = %(p)s) + mod(g, 20), '
+            "'c-' || g, 't', 'UTC' FROM generate_series(1, 2000) g"
+        ),
+        (
+            'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_at, start_date, '
+            'time_zone, event_type, status, visibility, updated_at) SELECT %(p)s, '
+            '(SELECT min(source_key) FROM calendar_sources WHERE project_id = %(p)s) + mod(g, 2000), '
+            "'e-' || g, 's', CASE WHEN mod(g, 5) <> 0 THEN TIMESTAMPTZ '2020-01-01' + g * interval '30 minutes' END, "
+            "CASE WHEN mod(g, 5) = 0 THEN DATE '2020-01-01' + div(g, 20) END, 'UTC', 'default', 'confirmed', "
+            "'default', now() FROM generate_series(1, %(n)s) g"
+        ),
+        (
+            'INSERT INTO event_meanings SELECT %(base)s + g, %(base)s + 1 + mod(g, 50), %(p)s, 0.5, NULL, %(det)s '
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, vote_id) '
+            "SELECT %(base)s + g, %(p)s, 'vote', %(det)s, CASE WHEN mod(g, 50) = 0 THEN "
+            'md5((%(base)s + div(g, 50))::text)::uuid END FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, source, weight) '
+            "SELECT %(base)s + 1 + mod(g, 20), %(p)s, 'photo', %(base)s + g, 'machine', mod(g * 7919, 10007) / 10007.0 "
+            'FROM generate_series(1, %(n)s) g'
+        ),
+        (
+            'INSERT INTO photo_signals (photo_key, project_id, analyser_id, sharpness) '
+            'SELECT %(base)s + g, %(p)s, %(det)s, mod(g * 7919, 10007) / 10007.0 FROM generate_series(1, %(n)s) g'
+        ),
+    ):
+        conn.execute(sql, p)
+
+
+@pytest.fixture(scope='module')
+def planner(pg):
+    """``(connection, params)``: a project beside a neighbour that holds as many rows."""
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        det = analyser(conn)
+        project = make_project(conn, f'adv-{uuid.uuid4().hex[:8]}')
+        other = make_project(conn, f'adv-{uuid.uuid4().hex[:8]}')
+        conn.execute('SET session_replication_role = replica')
+        _load(conn, project, 0, det)
+        _load(conn, other, 1_000_000, det)
+        conn.execute('RESET session_replication_role')
+        analyse(conn, *sorted({c[1] for c in CASES}))
+        source, account, vote = (
+            _scalar(conn, q, project)
+            for q in (
+                'SELECT min(source_key) FROM calendar_sources WHERE project_id = %s',
+                'SELECT min(account_key) FROM calendar_accounts WHERE project_id = %s',
+                'SELECT vote_id FROM box_texts WHERE project_id = %s AND vote_id IS NOT NULL LIMIT 1',
+            )
+        )
+        yield (
+            conn,
+            {
+                'p': project, 'rule': 3, 'keys': KEY_LIST, 'render': 2, 'memory': 5, 'source': source,
+                'account': account, 'vote': vote,
+            },
+        )  # fmt: skip
+
+
+def _scalar(conn: Any, query: str, project: uuid.UUID) -> Any:
+    row = conn.execute(query, (project,)).fetchone()
+    assert row is not None
+    return row[0]
+
+
+def explain(conn: Any, statement: str, params: dict[str, Any]) -> str:
+    plan_rows = conn.execute('EXPLAIN ' + statement, params)
+    return '\n'.join(r[0] for r in plan_rows.fetchall())
+
+
+@pytest.mark.parametrize(('index', 'table', 'statement'), CASES, ids=[c[0] for c in CASES])
+def test_each_chapter_five_statement_uses_its_index_and_never_scans_its_table(
+    planner, index: str, table: str, statement: str
+) -> None:
+    conn, params = planner
+    found = explain(conn, statement, params)
+    assert index in found, f'{index} is not used:\n{found}'
+    assert f'Seq Scan on {table}' not in found, found
+    assert f'Parallel Seq Scan on {table}' not in found, found
+
+
+def test_every_index_of_the_revision_has_a_case_or_is_a_foreign_key_index() -> None:
+    made = {indexes.index_name(s) for s in (*indexes.CONCURRENT_INDEXES, *indexes.INDEXES)}
+    assert made == plan.PARTIAL_INDEXES | plan.PLAIN_INDEXES
+    queried = {c[0] for c in CASES}
+    assert made - FOREIGN_KEY_ONLY <= queried, sorted(made - FOREIGN_KEY_ONLY - queried)
+    assert made >= FOREIGN_KEY_ONLY

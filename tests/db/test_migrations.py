@@ -14,7 +14,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0019i_item_read_indexes'
+HEAD = '0020_library_advanced'
 
 
 def test_there_is_exactly_one_head() -> None:
@@ -282,6 +282,87 @@ def test_0019i_builds_the_item_read_indexes_and_its_downgrade_drops_them(pg) -> 
     assert sql(pg, probe) == []
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
     assert [row[1] for row in sql(pg, probe)] == [True] * 5
+    assert migrate.current(pg.settings) == HEAD
+
+
+def test_0020_replaces_the_vote_tables_and_its_downgrade_restores_them_and_the_old_names(
+    pg,
+) -> None:
+    """At head the two group tables and the two signal columns are gone and the trigger and the marker
+    carry the new word; one revision down the tables and columns are back (empty) and the stored rows
+    carry the old words; the upgrade renames them again and the five claim kinds are seeded."""
+    from alembic import command
+    from fixtures.job_rows import sql
+
+    tables = (
+        "SELECT tablename FROM pg_tables WHERE tablename LIKE 'region_text_consensus%' ORDER BY 1"
+    )
+    signals = (
+        "SELECT column_name FROM information_schema.columns WHERE table_name = 'photo_signals' "
+        "AND column_name IN ('aesthetic', 'utility_class') ORDER BY 1"
+    )
+    kinds = (
+        "SELECT count(*) FROM claim_kinds WHERE kind IN ('exclusion_forced', 'exclusion_released', "
+        "'stack_pick_set', 'memory_state_set', 'memory_timeline_set')"
+    )
+    assert sql(pg, tables) == []
+    assert sql(pg, signals) == []
+    assert sql(pg, kinds) == [(5,)]
+    project = uuid.uuid4()
+    slug = f'vt-{project.hex[:8]}'
+    sql(pg, 'INSERT INTO project_slugs (slug) VALUES (%s)', slug)
+    sql(
+        pg,
+        'INSERT INTO projects (id, slug, display_name, status, storage_prefix, model_prefix, '
+        "mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, 'test')",
+        project,
+        slug,
+        slug,
+        f'projects/{slug}',
+        f'{slug}__',
+        slug,
+    )
+    sql(
+        pg,
+        "INSERT INTO project_state (project_id, key, value) VALUES (%s, 'region_text_vote_marker', '{}')",
+        project,
+    )
+    sql(
+        pg,
+        'INSERT INTO region_text_runs (project_id, trigger, reader, reader_version, created_by) '
+        "VALUES (%s, 'vote', 'rec', 'v1', 'test')",
+        project,
+    )
+    engine = pg.engine('owner')
+    with engine.connect() as conn:
+        conn.commit()
+        cfg = migrate.alembic_config()
+        cfg.attributes['connection'] = conn
+        command.downgrade(cfg, '0019i_item_read_indexes')
+        conn.commit()
+    engine.dispose()
+    assert sql(pg, tables) == [
+        ('region_text_consensus_groups',),
+        ('region_text_consensus_members',),
+    ]
+    assert sql(pg, signals) == [('aesthetic',), ('utility_class',)]
+    assert sql(pg, kinds) == [(0,)]
+    assert sql(pg, "SELECT to_regclass('renders') IS NULL") == [(True,)]
+    assert sql(pg, 'SELECT key FROM project_state WHERE project_id = %s', project) == [
+        ('region_text_consensus_marker',)
+    ]
+    assert sql(pg, 'SELECT trigger FROM region_text_runs WHERE project_id = %s', project) == [
+        ('consensus',)
+    ]
+    migrate.upgrade(pg.settings, super_user=pg.server.super_user)
+    assert sql(pg, tables) == []
+    assert sql(pg, kinds) == [(5,)]
+    assert sql(pg, 'SELECT key FROM project_state WHERE project_id = %s', project) == [
+        ('region_text_vote_marker',)
+    ]
+    assert sql(pg, 'SELECT trigger FROM region_text_runs WHERE project_id = %s', project) == [
+        ('vote',)
+    ]
     assert migrate.current(pg.settings) == HEAD
 
 
