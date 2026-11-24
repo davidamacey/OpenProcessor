@@ -112,7 +112,6 @@ creating missing items, under a lease.
 | Content claim held by another image | `duplicate` of the holder (`incomplete_write` if the holder is not whole) |
 | Group 1: pool timeout | the request fails 503, nothing stored |
 | Group 2 or 3: the same | stored photos keep `success`; that group and the rest answer `failed` / `database_busy` |
-| OpenSearch write fails | `failed` (`bulk_index`) |
 | Publish fails | the request fails; documents and claims stay |
 
 In a bulk run (`src/services/curation/bulk_ingest/`) the transient kinds (`engine_unavailable`,
@@ -156,4 +155,4 @@ OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
 - **Every call has a deadline**, and a branch failure never fails the others.
 - **Settings are read once** in `native/frame_engine/src/settings.rs`; a malformed value refuses startup.
 - A run that waits for a transient cause must not use an attempt; do not add file locks or
-  in-process locks for shared state (leases, OCC, the database).
+  in-process locks for shared state (leases, the database).

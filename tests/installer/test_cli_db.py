@@ -96,7 +96,7 @@ def test_a_bad_keep_value_is_refused(shimmed: Shimmed, inst: Path) -> None:
 
 def test_restore_runs_the_documented_sequence(shimmed: Shimmed, inst: Path, tmp_path: Path) -> None:
     shimmed.flag('allow_mutations')
-    shimmed.flag('services', 'opensearch\ntriton-server\napi\njobs-worker\npostgres\n')
+    shimmed.flag('services', 'triton-server\napi\njobs-worker\npostgres\n')
     dump = tmp_path / 'x.dump'
     dump.write_text('PGDMP-test')
     done = cli(shimmed, inst, 'db', 'restore', str(dump), '--yes')

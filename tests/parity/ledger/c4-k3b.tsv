@@ -1,0 +1,23 @@
+# Lane K3b (chapter 4 stage 3): the heap sizing library leaves with the search service.
+tests/test_opensearch_heap_sizing.py::test_heap_for_host_is_half_of_ram_clamped	gone: there is no heap to size; tests/test_host_sizing.py::test_api_workers_are_the_cpu_count_capped_at_32 covers the sizing that remains (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_heap_for_host_fails_without_memtotal	gone: there is no heap to size; tests/test_host_sizing.py::test_api_workers_fail_without_a_readable_cpu_count (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_clamp_logic_lives_in_exactly_one_place	python: tests/test_host_sizing.py::test_the_sizing_rule_lives_in_exactly_one_place
+tests/test_opensearch_heap_sizing.py::test_gpu_profiles_no_longer_carry_a_heap	python: tests/test_host_sizing.py::test_gpu_profiles_carry_no_heap
+tests/test_opensearch_heap_sizing.py::test_config_sh_env_file_heap_comes_from_host_ram	python: tests/test_host_sizing.py::test_config_sh_env_file_workers_come_from_the_host
+tests/test_opensearch_heap_sizing.py::test_config_sh_forced_regen_keeps_a_user_heap	python: tests/test_host_sizing.py::test_config_sh_forced_regen_keeps_a_user_worker_count
+tests/test_opensearch_heap_sizing.py::test_compose_interpolates_heap_and_hard_codes_no_xmx	gone: the service and its JVM options are deleted (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_test_harness_compose_keeps_its_fixed_heap	gone: the service and its JVM options are deleted (lane K3b)
+tests/test_opensearch_heap_sizing.py::test_env_template_documents_the_heap	python: tests/test_host_sizing.py::test_env_template_names_no_heap
+tests/compose/test_control_plane_services.py::test_search_service_users_wait_for_a_healthy_search_service	gone: the service is deleted; tests/test_no_search_service_shell.py::test_no_compose_service_volume_or_port_names_the_search_service pins that no service depends on it (lane K3b)
+tests/compose/test_control_plane_services.py::test_services_that_run_no_search_task_do_not_wait_for_it	gone: no service waits for or gets the URL of a service that does not exist; tests/test_no_search_service_shell.py::test_no_compose_file_mentions_the_search_service_at_all (lane K3b)
+tests/compose/test_control_plane_services.py::test_db_migrate_waits_on_postgres_and_opensearch_and_runs_once	python: tests/compose/test_control_plane_services.py::test_db_migrate_waits_on_postgres_and_runs_once
+tests/compose/test_control_plane_services.py::test_library_worker_is_cpu_only_and_has_no_search_service	python: tests/compose/test_control_plane_services.py::test_library_worker_is_cpu_only
+tests/compose/test_service_profiles_and_healthchecks.py::test_api_waits_for_a_healthy_opensearch	python: tests/compose/test_service_profiles_and_healthchecks.py::test_api_waits_for_a_healthy_database
+tests/installer/test_lifecycle.py::test_skip_models_waits_for_opensearch_before_starting_the_rest	gone: --skip-models no longer brings a search container up first; the install start order is the compose depends_on (lane K3b)
+tests/installer/test_lifecycle.py::test_skip_models_still_fails_when_opensearch_is_down	python: tests/installer/test_lifecycle.py::test_skip_models_still_fails_when_the_database_is_down
+tests/installer/test_setup_env_and_flags.py::test_opensearch_heap_is_half_of_ram_clamped	gone: there is no heap; tests/installer/test_setup_env_and_flags.py::test_api_workers_is_min_of_nproc_and_32 covers the sizing that remains (lane K3b)
+tests/installer/test_setup_env_and_flags.py::test_summary_prints_the_heap_and_no_shard_budget	python: tests/installer/test_setup_env_and_flags.py::test_summary_names_no_search_service_heap
+tests/installer/test_setup_env_and_flags.py::test_low_vm_max_map_count_warns_with_the_fix	gone: the kernel setting was only the search service's need; tests/test_no_search_service_shell.py::test_the_installer_no_longer_checks_the_kernel_map_count (lane K3b)
+tests/installer/test_setup_env_and_flags.py::test_sufficient_vm_max_map_count_is_silent	gone: the kernel setting is no longer checked; tests/test_no_search_service_shell.py::test_the_installer_no_longer_checks_the_kernel_map_count (lane K3b)
+tests/installer/test_static.py::test_compose_opensearch_heap_is_driven_by_opensearch_heap	gone: the service and its JVM options are deleted (lane K3b)
+tests/installer/test_static.py::test_opensearch_memory_reservation_follows_the_heap	gone: the service is deleted; every remaining service still has a reservation (tests/installer/test_static.py::test_every_compose_service_has_a_memory_reservation) (lane K3b)

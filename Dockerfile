@@ -216,7 +216,7 @@ COPY --chown=appuser:appuser export/ ./export/
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
-     scripts/lib/opensearch_heap.sh ./scripts/lib/
+     scripts/lib/host_sizing.sh ./scripts/lib/
 COPY --chown=appuser:appuser VERSION ./VERSION
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # Model-repo seed: Triton needs config.pbtxt/labels.txt/OCR dicts
@@ -347,14 +347,13 @@ COPY --chown=appuser:appuser scripts/curation/ ./scripts/curation/
 # the Celery pool healthcheck and the Flower config. tests/test_dockerfile_hygiene.py derives
 # this set from docker-compose.yml.
 COPY --chown=appuser:appuser scripts/db/ ./scripts/db/
-COPY --chown=appuser:appuser scripts/opensearch/ ./scripts/opensearch/
 COPY --chown=appuser:appuser scripts/healthcheck/ ./scripts/healthcheck/
 COPY --chown=appuser:appuser scripts/flower/ ./scripts/flower/
 COPY --chown=appuser:appuser alembic.ini ./alembic.ini
 COPY --chown=appuser:appuser scripts/datasets/ ./scripts/datasets/
 COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts/lib/config_models.sh \
      scripts/lib/download.sh scripts/lib/env_generator.sh scripts/lib/gpu.sh \
-     scripts/lib/opensearch_heap.sh ./scripts/lib/
+     scripts/lib/host_sizing.sh ./scripts/lib/
 COPY --chown=appuser:appuser VERSION ./VERSION
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # docker-compose.yml is deploy-safe (no bind mount of ./examples), so the examples are baked in
@@ -370,7 +369,7 @@ USER appuser
 EXPOSE 8000
 
 # /live = process liveness only. /health now probes dependencies (Triton,
-# OpenSearch) and returns 503 while any is down -- gating the container's
+# the database) and returns 503 while any is down -- gating the container's
 # health on it would mark api unhealthy (and cascade via
 # depends_on: service_healthy) whenever a *downstream* dep degrades.
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \

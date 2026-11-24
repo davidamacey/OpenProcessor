@@ -1,7 +1,7 @@
 {
   "uid": "op-ingest",
   "title": "OpenProcessor / Ingest pipeline",
-  "description": "Per-stage seconds and bytes, decode and cache behavior, and write conflicts.",
+  "description": "Per-stage seconds and bytes, decode and cache behavior, and writes.",
   "tags": [
     "openprocessor",
     "ingest"
@@ -73,7 +73,7 @@
         "type": "custom",
         "name": "stage",
         "label": "Stage",
-        "query": "decode,crop,embed,jpeg_encode,opensearch_write,hash,persist,letterbox,triton_request,whole_frame_preprocess,blur,doc_build,bulk_serialize,admission_wait,file_read,gpu_decode,capture,class_create,placement,claim,release,publish",
+        "query": "decode,crop,embed,jpeg_encode,hash,persist,letterbox,triton_request,whole_frame_preprocess,blur,doc_build,bulk_serialize,admission_wait,file_read,gpu_decode,capture,class_create,placement,claim,release,publish",
         "multi": true,
         "includeAll": true,
         "allValue": ".*",
@@ -111,7 +111,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Each stage of the ingest path (decode, crop, embed, jpeg_encode, opensearch_write, hash, persist, letterbox, triton_request, whole_frame_preprocess, blur, doc_build, bulk_serialize, admission_wait, file_read; and, per photo and per commit group of the flow, gpu_decode for the engine call, capture, class_create, placement, claim, release and publish). Series are empty until the API has processed images. All API workers are aggregated."
+        "content": "Each stage of the ingest path (decode, crop, embed, jpeg_encode,  hash, persist, letterbox, triton_request, whole_frame_preprocess, blur, doc_build, bulk_serialize, admission_wait, file_read; and, per photo and per commit group of the flow, gpu_decode for the engine call, capture, class_create, placement, claim, release and publish). Series are empty until the API has processed images. All API workers are aggregated."
       },
       "transparent": true
     },
@@ -169,7 +169,7 @@
       "id": 3,
       "gridPos": {
         "h": 4,
-        "w": 6,
+        "w": 8,
         "x": 0,
         "y": 3
       }
@@ -227,8 +227,8 @@
       "id": 4,
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 6,
+        "w": 8,
+        "x": 8,
         "y": 3
       }
     },
@@ -293,74 +293,8 @@
       "id": 5,
       "gridPos": {
         "h": 4,
-        "w": 6,
-        "x": 12,
-        "y": 3
-      }
-    },
-    {
-      "type": "stat",
-      "title": "OpenSearch write p95",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(op_pipeline_stage_seconds_bucket{stage=\"opensearch_write\"}[$__rate_interval])))",
-          "legendFormat": "",
-          "refId": "A",
-          "instant": false
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#56A64B",
-                "value": null
-              },
-              {
-                "color": "#E0B400",
-                "value": 1
-              },
-              {
-                "color": "#E02F44",
-                "value": 5
-              }
-            ]
-          },
-          "color": {
-            "mode": "thresholds",
-            "fixedColor": "#3274D9"
-          },
-          "mappings": []
-        },
-        "overrides": []
-      },
-      "options": {
-        "colorMode": "background",
-        "graphMode": "area",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "textMode": "auto"
-      },
-      "id": 6,
-      "gridPos": {
-        "h": 4,
-        "w": 6,
-        "x": 18,
+        "w": 8,
+        "x": 16,
         "y": 3
       }
     },
@@ -842,7 +776,7 @@
     },
     {
       "type": "row",
-      "title": "Writes and conflicts",
+      "title": "Writes",
       "id": 20,
       "collapsed": false,
       "gridPos": {
@@ -865,7 +799,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Items written by the open-vocabulary pass and optimistic-concurrency conflicts on final writes."
+        "content": "Items written by the open-vocabulary pass."
       },
       "transparent": true
     },
@@ -924,81 +858,8 @@
       "id": 22,
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 24,
         "x": 0,
-        "y": 53
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Final-write OCC conflicts / s",
-      "description": "Conflicts mean two writers raced on one image; sustained values deserve a look.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_ingest_occ_final_conflict_total[$__rate_interval]))",
-          "legendFormat": "conflicts",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#56A64B",
-                "value": null
-              },
-              {
-                "color": "#E02F44",
-                "value": 0.1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 23,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
         "y": 53
       }
     },

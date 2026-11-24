@@ -98,8 +98,8 @@ Not a quality claim: the fake answers by rule. Precision, coverage and cost rati
 ```bash
 # from the loop worktree root; MAIN is the main checkout that holds the venv
 export VERIFY_COMPOSE_PROJECT=chk VERIFY_CONTAINER_PREFIX=chk VERIFY_API_PORT=14731 \
-  VERIFY_OPENSEARCH_PORT=14732 VERIFY_FAKE_VLM_PORT=14734 \
-  VERIFY_API_URL=http://localhost:14731 VERIFY_OPENSEARCH_URL=http://localhost:14732 \
+  VERIFY_FAKE_VLM_PORT=14734 \
+  VERIFY_API_URL=http://localhost:14731 \
   VERIFY_FAKE_VLM_URL=http://localhost:14734
 docker compose -p chk -f docker/test/compose.yml up -d --build --wait
 $MAIN/.venv/bin/python -m pytest tests/live/test_live_assist_loop.py -rP --no-cov -m live

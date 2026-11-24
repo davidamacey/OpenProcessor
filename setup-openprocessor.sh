@@ -1372,14 +1372,12 @@ PORT_DEFAULTS=(
     "TRITON_METRICS_PORT 4602 core"
     "FRAME_ENGINE_METRICS_PORT 4613 core"
     "API_PORT 4603 base"
-    "OPENSEARCH_PORT 4607 base"
     "MLFLOW_PORT 4609 trainer"
     "SEGMENTER_PORT 4611 segmenter"
     "VLM_PORT 4612 vlm"
     "PROMETHEUS_PORT 4604 monitoring"
     "GRAFANA_PORT 4605 monitoring"
     "LOKI_PORT 4606 monitoring"
-    "OPENSEARCH_DASHBOARDS_PORT 4608 monitoring"
     "DCGM_PORT 4610 monitoring"
 )
 
@@ -1579,7 +1577,7 @@ require_bind_consent() {
         die "binding to ${addr} exposes unauthenticated services; unattended installs must also set OP_ALLOW_PUBLIC_BIND=1" "$EXIT_CONSENT"
     fi
     log_warn "Binding to ${addr} publishes every service with NO authentication."
-    log_warn "OpenSearch security is disabled, and Docker-published ports bypass ufw/firewalld."
+    log_warn "Docker-published ports bypass ufw/firewalld."
     log_warn "Put a reverse proxy with auth in front (see SECURITY.md)."
     prompt_line reply "Type 'expose' to continue: " "OP_ALLOW_PUBLIC_BIND=1"
     [[ "$reply" == "expose" ]] || die "bind address not confirmed" "$EXIT_CONSENT"
@@ -1973,7 +1971,7 @@ if sys.argv[1] == "1":
     try:
         h = call("/curation/health")
         ok = h.get("status") == "ok" or (
-            h.get("status") == "degraded" and h["triton"].get("reachable") and h["opensearch"].get("reachable")
+            h.get("status") == "degraded" and h["triton"].get("reachable")
             and (h.get("vlm", {}).get("reachable") or sys.argv[2] == "0"))
         if not ok:
             fails.append("/curation/health: " + json.dumps(h)[:300])
@@ -2025,8 +2023,8 @@ run_health() {
         fi
     fi
     if [[ "$OP_SKIP_MODELS" == 1 ]]; then
-        # Without its models (--skip-models) /health is 503 by design; its body still shows OpenSearch is up.
-        wait_http "http://${h}:${p}/health" 240 '"opensearch":{"ok":true' -sS \
+        # Without its models (--skip-models) /health is 503 by design; its body still shows the database is up.
+        wait_http "http://${h}:${p}/health" 240 '"database":{"ok":true' -sS \
             && log_warn "API is up but not ready (expected without Triton models: --skip-models)" \
             || fails+=("API /health not ready: ./openprocessor logs api-py")
     elif (( api_rc == 2 )); then
@@ -2717,8 +2715,8 @@ do_install() {
     source "${OP_DIR}/scripts/lib/model_setup.sh"
     # shellcheck source=scripts/lib/image_keys.sh
     source "${OP_DIR}/scripts/lib/image_keys.sh"
-    # shellcheck source=scripts/lib/opensearch_heap.sh
-    source "${OP_DIR}/scripts/lib/opensearch_heap.sh"
+    # shellcheck source=scripts/lib/host_sizing.sh
+    source "${OP_DIR}/scripts/lib/host_sizing.sh"
     # shellcheck source=scripts/lib/env_generator.sh
     source "${OP_DIR}/scripts/lib/env_generator.sh"
     # shellcheck source=scripts/lib/secrets_control_plane.sh
@@ -2885,7 +2883,7 @@ do_install() {
         fi
     fi
 
-    # --- .env: profiles, heap, sources ----------------------------------------
+    # --- .env: profiles, worker count, sources ----------------------------------------
     local profiles=() t
     for t in $SELECTED_TIERS; do
         case "$t" in
@@ -2895,7 +2893,7 @@ do_install() {
     done
     [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
     env_set COMPOSE_PROFILES "$(IFS=,; echo "${profiles[*]:-}")"
-    host_sizing_defaults || die "could not read host memory or the CPU count to size OPENSEARCH_HEAP and API_WORKERS"
+    host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
     env_set_default OP_SOURCE_ROOT_HOST ./data
     # The API's /models/status sam3 row and the segmenter leg read this (#113).
     _has_tier segmenter && env_set_default OP_SEGMENTER_URL http://segmenter:8000
@@ -2945,14 +2943,6 @@ do_install() {
     # The databases wait on the disk for every commit: say so when it spins.
     storage_check_data_location "$OP_DIR"
 
-    # OpenSearch (mmapfs) needs vm.max_map_count >= 262144; it is a host
-    # kernel setting a container cannot change, so warn with the fix.
-    local mmc
-    mmc="$(cat "${OP_MAX_MAP_COUNT_PATH:-/proc/sys/vm/max_map_count}" 2>/dev/null || true)"
-    if [[ "$mmc" =~ ^[0-9]+$ ]] && (( mmc < 262144 )); then
-        log_warn "vm.max_map_count is ${mmc}; OpenSearch needs 262144. Fix: sudo sysctl -w vm.max_map_count=262144, and persist it in /etc/sysctl.d/99-openprocessor.conf"
-    fi
-
     # --- images ---------------------------------------------------------------
     log_step "Images"
     pull_images
@@ -2997,8 +2987,6 @@ do_install() {
     local group_rc=0
     if [[ "$OP_SKIP_MODELS" == 1 ]]; then
         log_info "--skip-models: engines are not exported; run ./openprocessor models install later"
-        # The start below uses --no-deps (no depends_on), and the API creates its kNN indexes once at boot.
-        dc up -d --wait --no-deps --remove-orphans opensearch || die "OpenSearch did not become healthy: ./openprocessor logs opensearch" "$EXIT_HEALTH"
     else
         log_step "Model setup"
         dc up -d triton-server || die "could not start Triton"

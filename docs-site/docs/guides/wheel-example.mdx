@@ -17,7 +17,7 @@ is machine-proposed wheel boxes a person reviews. Everything needed ships in the
 | `examples/prompt_packs/vehicle_wheel.json` | Prompt pack: classify a car crop and verify each numbered candidate box as a wheel (tire plus rim); names the per-box reply keys a multi-box profile needs; reads no text |
 | `examples/bakeoff/vehicle_wheel/profile.json` | Bake-off profile for wheel detectors you train later (`class_names` `["wheel"]`, COCO car class as context; set `triton_model` to your promoted detector) |
 | `scripts/examples/wheel_example_live.py` | Runs the steps below against a live stack |
-| `tests/integration/test_wheel_example_e2e.py` | The same walk offline with fakes at the OpenSearch, Triton, segmenter and VLM boundaries |
+| `tests/integration/test_wheel_example_e2e.py` | The same walk offline with fakes at the Triton, segmenter and VLM boundaries |
 | `make sample-coco-cars` | Fetches the 60 car photos |
 
 The profile selects items by class **name** (`parent_classes` matches an item's `class_name`

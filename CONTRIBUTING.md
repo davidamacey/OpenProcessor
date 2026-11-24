@@ -127,7 +127,7 @@ with `--dynamic`) as `yolov5n_640.onnx` and `yolov5n_dynamic.onnx` in the cache,
 are AGPL-3.0 and used for tests only.
 
 `tests/test_full_system.py` and `tests/validate_visual_results.py` hit the running stack over HTTP and read
-their ports from the environment (`API_PORT`, `TRITON_HTTP_PORT`, `OPENSEARCH_PORT`; defaults 4603/4600/4607):
+their ports from the environment (`API_PORT`, `TRITON_HTTP_PORT`; defaults 4603/4600):
 
 ```bash
 mkdir -p test_results
@@ -160,9 +160,9 @@ shared host, steps run under `nice`/`ionice` and wait while the 1-minute load is
 ## Running the live write-path verification harness
 
 Roughly half the curation subsystem's write endpoints are only
-meaningfully exercised against a real OpenSearch instance and a real
+meaningfully exercised against a real PostgreSQL database and a real
 file-based job protocol — mocked-client tests can't catch a mis-wired
-env var or a mapping that silently rejects a real document. See
+env var or a query that silently matches nothing. See
 [`docker/test/README.md`](docker/test/README.md) for the full harness;
 short version:
 
@@ -280,7 +280,7 @@ Never add a line to hide a new finding; fix it.
 | `check_file_size.py` | File size is a guide to separation of concerns, not a hard cap. Application code (`src`, `models`, `docker`, `export` Python, `frontend/src` `.ts .svelte .js` and `native` `.rs`): 700 to 1000 lines warns and asks for a split by concern, over 1000 fails. Test code (`tests`, `frontend/e2e`, `*.test.ts`): same warning from 700, fails over 1500. `scripts/`, shell, the root CLI and vendored files are out of scope; `CLAUDE.md` is capped at 400. Split by concern when you touch a warned file, never by collapsing lines. A file over the hard cap that is one cohesive concern needs a reviewed `cohesive: <one-line reason>` entry in `scripts/codegen/baselines/file_size.txt`; the baseline only shrinks |
 | `check_duplication.py` | jscpd clones (12 lines, 100 tokens) over `src`, `scripts`, `frontend/src`; per file pair, baseline only shrinks. Extract a shared function or component instead |
 | `check_frontend_complexity.py` | ESLint `complexity` (15) per function in `frontend/src`, staged files only; baseline only shrinks |
-| `check_layering.py` | routers import services and clients, never the reverse; clients never import services; `src/domain`, `config`, `utils` and `schemas` import neither; only routers import `fastapi`. No baseline: the one permanent exception (the guarded OpenSearch client factory) is listed with its reason in the script |
+| `check_layering.py` | routers import services and clients, never the reverse; clients never import services; `src/domain`, `config`, `utils` and `schemas` import neither; only routers import `fastapi`. No baseline: a permanent exception would be listed with its reason in the script (there is none today) |
 | `check_ruff_ratchet.py` | no function above complexity 15, no new `except Exception` |
 | `check_file_locks.py` | no `fcntl.flock`, `exclusive_*_lock`, `filelock` or `portalocker` anywhere under `src`, `scripts`, `export` or `docker`, and no baseline: claim cross-process state with the fenced claim of a `jobs` row (`src/db/repos/jobs.py`) or a Postgres advisory lock (`src/config/advisory_locks.py`) |
 | `check_noqa_ratchet.py` | the number of `# noqa` lines per Python file may not grow; `baselines/noqa.txt` holds today's count per file and only shrinks |

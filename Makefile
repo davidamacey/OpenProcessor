@@ -32,7 +32,6 @@ API_SERVICE := api-py
 EXPORT_RUN = $(COMPOSE) run --rm --no-deps -T model-export
 AUTO_LABEL_SERVICE := curation-auto-label-worker
 TRITON_SERVICE := triton-server
-OPENSEARCH_SERVICE := opensearch
 BENCHMARK_DIR := benchmarks
 SCRIPTS_DIR := scripts
 
@@ -55,8 +54,6 @@ TRITON_METRICS_PORT ?= 4602
 PROMETHEUS_PORT ?= 4604
 GRAFANA_PORT ?= 4605
 LOKI_PORT ?= 4606
-OPENSEARCH_PORT ?= 4607
-OPENSEARCH_DASHBOARDS_PORT ?= 4608
 MLFLOW_PORT ?= 4609
 DCGM_PORT ?= 4610
 SEGMENTER_PORT ?= 4611
@@ -107,7 +104,7 @@ ensure-host-bind-mount-dirs: ## Pre-create bind-mount source dirs as the invokin
 	done
 
 .PHONY: up
-up: ensure-host-bind-mount-dirs ## Start the core stack (Triton + API + OpenSearch) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
+up: ensure-host-bind-mount-dirs ## Start the core stack (Triton + API + PostgreSQL) -- see 'make up-monitoring' for Prometheus/Grafana/Loki/dcgm
 	@echo "Starting core services..."
 	$(COMPOSE) up -d --remove-orphans
 	@echo ""
@@ -139,7 +136,7 @@ dev-up: ensure-host-bind-mount-dirs ## Single canonical dev deployment: dev over
 	$(DEV_COMPOSE) up -d --build --remove-orphans
 
 .PHONY: dev-monitoring-up
-dev-monitoring-up: ensure-host-bind-mount-dirs ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM + Dashboards); opt-in as in up-monitoring
+dev-monitoring-up: ensure-host-bind-mount-dirs ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
 	$(DEV_COMPOSE) --profile monitoring up -d --build --remove-orphans
 
 .PHONY: dev-down
@@ -210,10 +207,6 @@ logs-triton: ## Follow Triton server logs
 .PHONY: logs-api
 logs-api: ## Follow the API logs (the Rust front and the Python API)
 	$(COMPOSE) logs -f api $(API_SERVICE)
-
-.PHONY: logs-opensearch
-logs-opensearch: ## Follow OpenSearch logs
-	$(COMPOSE) logs -f $(OPENSEARCH_SERVICE)
 
 .PHONY: status
 status: ## Check health of all services
@@ -439,10 +432,6 @@ shell-api: ## Open shell in API container
 .PHONY: shell-triton
 shell-triton: ## Open shell in Triton container
 	$(COMPOSE) exec $(TRITON_SERVICE) /bin/bash
-
-.PHONY: shell-opensearch
-shell-opensearch: ## Open shell in OpenSearch container
-	$(COMPOSE) exec $(OPENSEARCH_SERVICE) /bin/bash
 
 .PHONY: profile-api
 profile-api: ## Profile API with py-spy (DURATION=30, OUTPUT=profile.svg)
@@ -879,11 +868,6 @@ open-prometheus: ## Open Prometheus UI in browser
 	@echo "Opening Prometheus..."
 	@xdg-open http://localhost:$(PROMETHEUS_PORT) 2>/dev/null || open http://localhost:$(PROMETHEUS_PORT) 2>/dev/null || echo "Please open http://localhost:$(PROMETHEUS_PORT) in your browser"
 
-.PHONY: open-opensearch
-open-opensearch: ## Open OpenSearch Dashboards in browser
-	@echo "Opening OpenSearch Dashboards..."
-	@xdg-open http://localhost:$(OPENSEARCH_DASHBOARDS_PORT) 2>/dev/null || open http://localhost:$(OPENSEARCH_DASHBOARDS_PORT) 2>/dev/null || echo "Please open http://localhost:$(OPENSEARCH_DASHBOARDS_PORT) in your browser"
-
 .PHONY: metrics
 metrics: ## Show Triton metrics
 	@curl -s http://localhost:$(TRITON_METRICS_PORT)/metrics | grep -E "nv_inference_|nv_gpu_" | head -n 20
@@ -966,7 +950,7 @@ triton-unload: ## Unload a model from Triton (usage: make triton-unload MODEL=mo
 # ==================================================================================
 
 .PHONY: check-all
-check-all: ## Full system health check (API + Triton + OpenSearch)
+check-all: ## Full system health check (API + Triton)
 	@echo "==================================================================================="
 	@echo "System Health Check"
 	@echo "==================================================================================="
@@ -976,9 +960,6 @@ check-all: ## Full system health check (API + Triton + OpenSearch)
 	@echo ""
 	@echo "--- Triton Server ---"
 	@curl -sf http://localhost:$(TRITON_HTTP_PORT)/v2/health/ready > /dev/null && echo "Triton is ready" || echo "Triton not ready"
-	@echo ""
-	@echo "--- OpenSearch ---"
-	@curl -sf http://localhost:$(OPENSEARCH_PORT)/_cluster/health > /dev/null && echo "OpenSearch is healthy" || echo "OpenSearch not responding"
 	@echo ""
 	@echo "--- GPU Status ---"
 	@nvidia-smi --query-gpu=name,memory.used,memory.total,utilization.gpu --format=csv,noheader 2>/dev/null || echo "Cannot query GPU"
@@ -1058,28 +1039,6 @@ clean-exports: ## Clean old model exports (keeps configs, prepares for re-export
 	@echo "Then run 'make export-models' or 'make export-all' to re-export."
 
 # ==================================================================================
-# OpenSearch / Data Management
-# ==================================================================================
-
-.PHONY: opensearch-reset
-opensearch-reset: ## Reset OpenSearch indices (WARNING: deletes all visual search data)
-	@echo "WARNING: This will delete all OpenSearch indices and data!"
-	@echo "Press Ctrl+C to cancel, or Enter to continue..."
-	@read
-	@curl -X DELETE "http://localhost:$(OPENSEARCH_PORT)/_all" || echo "Failed to delete indices"
-	@echo "OpenSearch indices cleared."
-
-.PHONY: opensearch-status
-opensearch-status: ## Show OpenSearch cluster status
-	@echo "OpenSearch Cluster Status:"
-	@curl -s http://localhost:$(OPENSEARCH_PORT)/_cluster/health?pretty
-
-.PHONY: opensearch-indices
-opensearch-indices: ## List OpenSearch indices
-	@echo "OpenSearch Indices:"
-	@curl -s http://localhost:$(OPENSEARCH_PORT)/_cat/indices?v
-
-# ==================================================================================
 # Documentation
 # ==================================================================================
 
@@ -1098,7 +1057,6 @@ info: ## Show service URLs and ports
 	@echo "  API:                       http://localhost:$(API_PORT)"
 	@echo "  Triton HTTP:               http://localhost:$(TRITON_HTTP_PORT)"
 	@echo "  Triton gRPC:               http://localhost:$(TRITON_GRPC_PORT)"
-	@echo "  OpenSearch:                http://localhost:$(OPENSEARCH_PORT)"
 	@echo ""
 	@echo "Monitoring:"
 	@echo "  Grafana:                   http://localhost:$(GRAFANA_PORT) (admin/admin)"
@@ -1248,12 +1206,12 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
 # ==================================================================================
 
 .PHONY: help up down restart restart-triton restart-api build rebuild \
-        logs logs-triton logs-api logs-opensearch status health ps \
+        logs logs-triton logs-api status health ps \
         test-detect test-faces test-verify test-embed test-embed-text test-embed-boxes test-ocr test-analyze test-analyze-full test-search test-ingest test-all \
         test-api-health test \
         bench-quick bench-detect bench-faces bench-embed bench-ingest bench-search bench-results bench-python \
         models-list models-status models-reload \
-        shell-api shell-triton shell-opensearch profile-api resize-images test-create-images \
+        shell-api shell-triton profile-api resize-images test-create-images \
         api-upload-model api-export-status api-exports api-models \
         api-load-model api-unload-model api-delete-model \
         api-health api-wait-ready api-test-quick \
@@ -1262,12 +1220,11 @@ curation-seed: sample-coco ## Seed a demo curation dataset from the public COCO 
         download-face-models export-face-recognition load-face-models setup-face-pipeline download-face-test-data download-test-images \
         export-scrfd load-scrfd setup-scrfd \
         download-paddleocr export-paddleocr-det export-paddleocr-rec export-paddleocr setup-ocr load-ocr-models \
-        open-grafana open-prometheus open-opensearch metrics gpu gpu-watch \
+        open-grafana open-prometheus metrics gpu gpu-watch \
         triton-health triton-models-ready triton-stats triton-metrics \
         triton-unload-all triton-models triton-load triton-unload \
         check-all \
         clean clean-all clean-logs clean-bench clean-exports \
-        opensearch-reset opensearch-status opensearch-indices \
         info docs docs-build \
         clone-refs-essential clone-refs-recommended clone-refs-all clone-refs-list clone-ref \
         dev-up dev-monitoring-up dev-down dev-restart dev-ps curation-up curation-down curation-logs curation-status curation-seed \

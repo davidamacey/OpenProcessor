@@ -11,7 +11,7 @@
 #   pull_bad_digest     present -> a pull records the wrong RepoDigest
 #   images/<ref>        a "local" image: its RepoDigests, one per line
 #   compose_version     `docker compose version --short` output
-#   services            `compose config --services` output (default: opensearch, triton-server, api)
+#   services            `compose config --services` output (default: postgres, triton-server, api)
 #   running_services    `compose ps --services --status running` output
 #   training_lock       present -> `compose exec ... lock-check` finds the GPU lock
 #   pause_sentinel      the shared pause sentinel: `compose exec ... pause-create`
@@ -137,7 +137,7 @@ cmd_compose() {
             ;;
         config)
             if [[ " ${args[*]:-} " == *" --services "* ]]; then
-                if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'opensearch\ntriton-server\napi\n'; fi
+                if [[ -f "${state}/services" ]]; then cat "${state}/services"; else printf 'postgres\ntriton-server\napi\n'; fi
                 return 0
             fi
             local cpn="${COMPOSE_PROJECT_NAME:-}"
@@ -164,7 +164,7 @@ cmd_compose() {
                     v="$(env_val "$envfile" VLM_IMAGE)"
                     echo "${v:-vllm/vllm-openai:gemma4-cu130@sha256:0d152595cd940ea1e0890fa190a37b7a86e3f7f0f5048ac3e2e4c14529fea833}"
                 fi
-                third="OPENSEARCH_IMAGE:opensearchproject/opensearch:3.9.0"
+                third=""
                 [[ "$profiles" == *,training,* ]] && third+=" MLFLOW_IMAGE:ghcr.io/mlflow/mlflow:v3.18.0"
                 [[ "$profiles" == *,monitoring,* ]] && third+=" PROMETHEUS_IMAGE:prom/prometheus:v3.12.0 GRAFANA_IMAGE:grafana/grafana:13.1.0 LOKI_IMAGE:grafana/loki:3.6.12 ALLOY_IMAGE:grafana/alloy:v1.17.1"
                 for k in $third; do
@@ -205,8 +205,8 @@ cmd_compose() {
   },
   "services": {
 ${cservice}
-    "opensearch": {
-      "container_name": "${cpn}-opensearch",
+    "postgres": {
+      "container_name": "${cpn}-postgres",
       "networks": {
         "triton_net": null
       }
@@ -219,8 +219,8 @@ ${cservice}
     }
   },
   "volumes": {
-    "opensearch_data": {
-      "name": "${project}_opensearch_data"
+    "openprocessor-pg": {
+      "name": "${project}_openprocessor-pg"
     }
   }
 }

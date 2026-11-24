@@ -26,12 +26,12 @@ What it does, in order:
 3. Checks Docker, Compose, the GPUs and free disk; asks which tiers you want
    (or takes `--tiers`), and plans GPU placement.
 4. Writes `.env` (mode 600): tiers as `COMPOSE_PROFILES`, ports, image digests
-   from `images.lock`, the GPU plan and the OpenSearch heap. It never changes
+   from `images.lock`, the GPU plan and the API worker count. It never changes
    a value you set yourself.
 5. Pulls the images and checks each one's digest against `images.lock`.
 6. Exports the TensorRT engines inside the containers, starts everything and
    runs a health check.
-7. Prints a summary: URLs, the OpenSearch heap, the security
+7. Prints a summary: URLs, the security
    note and the management commands.
 
 State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
@@ -48,7 +48,7 @@ State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
   it tells you what is missing and stops.
 - Disk for the tiers you pick, on both the install dir and Docker's data root
   (tier sizes: [README](README.md#tiers)), plus 20 GB headroom.
-- Solid-state storage for the PostgreSQL, OpenSearch and Valkey data. Docker's data root is often a
+- Solid-state storage for the PostgreSQL and Valkey data. Docker's data root is often a
   spinning array, where every database commit waits on the disk and ingest is several times slower.
   Set `OP_DATA_DIR=/path/on/ssd` in `.env`; the installer and `./openprocessor status` warn about a
   rotating disk. Moving existing data:
@@ -124,7 +124,7 @@ Every flag also has an environment variable (the flag wins).
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
-| `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. OpenSearch is brought up healthy first, then the rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or OpenSearch still fails the install |
+| `--skip-models` | | do not export or load models (run `./openprocessor models install` later); the API answers 503 until then, the install still exits 0 and says so. The rest starts without `depends_on` gating on the API; the per-model READY checks are skipped, a dead API or an unreachable database still fails the install |
 | `--no-start` | | configure and pull only; start nothing |
 | `--unattended` | `OP_UNATTENDED` | never prompt (automatic when there is no terminal) |
 | `--dry-run` | `OP_DRY_RUN` | print every state-changing command and run none |
@@ -137,7 +137,7 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
-The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core indexes hold one encoder's vectors, so a change refuses the API start until `python -m scripts.opensearch.migrate --step core-indexes` has recreated them (it deletes the stored core vectors) and the photos are ingested again. Curation and the gallery always use PE.
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core library holds one encoder's vectors, so once it holds photos a change refuses the API start until the core photos are erased (`DELETE /query/image/{image_id}`) and sent again. Curation and the gallery always use PE.
 
 Consent variables for unattended runs:
 
@@ -176,15 +176,14 @@ container runtime, or stay on 0.6.0.
 
 ### The control plane: PostgreSQL, Valkey and the workers
 
-Since 0.7.0 the stack has a control plane. Every service requires PostgreSQL, Valkey and
-OpenSearch, and `/ready` answers 503 naming the one that is down.
+Since 0.7.0 the stack has a control plane. Every service requires PostgreSQL and Valkey, and `/ready` answers 503 naming the one that is down.
 
 | Service | What it does |
 |---|---|
-| `postgres` | PostgreSQL 18: projects, classes, configs, jobs, events, spaces, partitions. Internal only (no published port) |
+| `postgres` | PostgreSQL 18: projects, classes, configs, jobs, events, spaces, partitions, and the record of the photos, items, vectors and text. Internal only (no published port) |
 | `valkey` | The Celery broker and event wake-ups. Internal only, password required |
 | `volumes-init` | One-shot: creates the folders in the state and store volumes before any service mounts them (a fresh install's parallel first mounts raced on the copy into an empty volume); every service that mounts either volume waits for it |
-| `db-migrate` | One-shot: applies the Alembic revisions and migrates the OpenSearch indexes; the API and the workers wait for it and exit at another schema revision |
+| `db-migrate` | One-shot: applies the Alembic revisions; the API and the workers wait for it and exit at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | Celery workers and the beat scheduler (one beat replica) |
 | `cluster-worker` and the stream and auto-label workers | profile `curation` |
 | `flower` | Celery monitor on port 4613 (profile `monitoring`, bound to `OP_BIND_ADDRESS`) |
@@ -231,8 +230,8 @@ PostgreSQL volume's). `OP_DB_BACKUP_INTERVAL_H` makes the periodic worker take o
 `./openprocessor db restore <file> [--yes]` stops the apps, replaces the database, applies any
 newer migrations (a dump from an older schema is upgraded), clears the event table (its cursors
 belong to the old transaction counter) and restarts the stack. The recovery point is the last dump; there
-is no point-in-time recovery in 0.7.0. The dump holds the record (projects, photos, items, labels, clusters,
-vectors). OpenSearch holds only the core search indexes of the stored core routes and is not in the dump.
+is no point-in-time recovery in 0.7.0. The dump holds the whole record (projects, photos, items, labels, clusters,
+vectors, recognised text).
 
 **Several hosts.** Job state, events and claims are in PostgreSQL and Valkey, so API and worker
 replicas can run on more than one host against one control plane. They need a shared POSIX volume
@@ -245,15 +244,8 @@ expand-then-contract so that a rolling upgrade becomes possible. A PostgreSQL ma
 with a release, through `db backup` and `db restore`.
 
 **Things to know.** Messages for a queue whose profile never started stay in Valkey after the
-reaper fails their job; start the profile (`./openprocessor curation up`) and run the job again. The OpenSearch k-NN warm-up is lost
-when OpenSearch restarts, so the first query afterwards pays it. A user of the GPU-arbiter overlay
+reaper fails their job; start the profile (`./openprocessor curation up`) and run the job again. A user of the GPU-arbiter overlay
 must re-apply it: the Docker socket is now mounted only into `gpu-arbiter-worker`.
-
-### OpenSearch heap sizing
-
-The installer sets `OPENSEARCH_HEAP` in `.env` to half of host RAM (2 to 30 GB) and never overwrites a value
-you set. The table and the kernel setting are in
-[Memory, disk and storage](docs-site/docs/deployment/sizing-and-storage.mdx#opensearch-heap).
 
 ### API worker count
 
@@ -345,7 +337,7 @@ directory created. Run `./openprocessor help` for the list.
 | `start` / `stop` | `docker compose up -d` / `down` for this install. `start` then waits until the Triton models are loaded and `/ready` answers 200, printing `models READY n of m` while it waits. The wait is bounded by `OP_READY_TIMEOUT` seconds (default 3600); when the models are still loading at the bound it says so and exits 2 (the services keep loading; `./openprocessor status` shows them), and a model that cannot load (missing engine, failed load) exits 1 naming it |
 | `restart [service]` | restart one service or all |
 | `logs [service] [-f]` | last 100 lines of a service (50 of all), or follow with `-f` |
-| `status` | containers, then API, Triton, OpenSearch and Grafana health on this install's ports, then GPU memory |
+| `status` | containers, then API, Triton and Grafana health on this install's ports, then GPU memory |
 | `health` | print the API `/health` JSON |
 | `models [status]` | Triton model repository index and each model's state |
 | `models install [--only GROUP]` / `models repair` | export and load model groups (`preflight`, `base`, `yolo`, `mobileclip`, `faces`, `ocr`, `pe`; the `pe` group builds the frame, crop and text encoders); skips the `faces` group when `OP_FACES_ENABLED=false` and groups that are up to date (every engine stamp in `.install/precision.tsv` must match the GPU architecture and the exported ONNX, when the ONNX is present) and re-runs failed ones; engines already in `models/` are loaded into Triton and adopted if it accepts them, and only a missing, stale or refused engine is rebuilt (a GPU profile change alone does not rebuild); an unreachable Triton stops the run instead of rebuilding. An engine adopted without its ONNX is stamped with hash `-`; the first run that finds the ONNX and the model READY pins the real hash (the engine is kept, later ONNX changes rebuild it). Accepts `--yes` (never prompts; kept for scripted callers that pass it to every subcommand) |
@@ -499,8 +491,8 @@ git clone https://github.com/davidamacey/OpenProcessor.git && cd OpenProcessor &
    250 MB for the essential set). A failed download is a warning; export retries it.
 5. Pulls the `api` and `triton-server` images from Docker Hub. If the pull fails
    it builds them from the Dockerfiles instead.
-6. Generates the Triton model configs and `.env` (the OpenSearch heap is sized
-   from host RAM, as for the installer; see [OpenSearch heap sizing](#opensearch-heap-sizing)).
+6. Generates the Triton model configs and `.env` (the API worker count is sized
+   from the CPU count, as for the installer; see [API worker count](#api-worker-count)).
 7. Exports the models to TensorRT (the `minimal` profile exports the essential
    set only). The script estimates 45 to 60 minutes for all models, once; the
    engines are cached on disk.

@@ -182,7 +182,7 @@
       "id": "clients",
       "type": "database",
       "label": "Clients",
-      "sublabel": "Triton pool / OpenSearch / OCC",
+      "sublabel": "Triton pool / frame engine / queue",
       "pos": [
         830,
         160
@@ -356,7 +356,7 @@
       "title": "One wire vocabulary",
       "items": [
         "wire.py turns storage fields into region_*, vlm_*, classifier_* names; a region is an element of region_boxes",
-        "OCC helpers and the lock rule keep human and imported labels safe from automated writers"
+        "claims and the lock rule keep human and imported labels safe from automated writers"
       ]
     }
   ]

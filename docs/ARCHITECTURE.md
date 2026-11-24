@@ -48,10 +48,9 @@ wire contract see [design/curation_api_contract.md](design/curation_api_contract
               |  api-py   |-------->| triton-server  |  TensorRT engines (GPU)
               | (FastAPI) |         +----------------+
               |           |  HTTP   +----------------+
-              |           |-------->| opensearch     |  core k-NN (visual_search_*)
               |           |  SQL    +----------------+
               |           |-------->| postgres       |  projects, classes, configs, jobs,
-              |           |  Valkey |                |  events, spaces, partitions
+              |           |  Valkey |                |  items, vectors, text, events
               |           |-------->| valkey         |  task broker, event wake-ups
               +-----------+         +----------------+
         ^                      |  tasks (Celery)
@@ -74,7 +73,8 @@ Two surfaces share one process (the Python API, behind the Rust front):
 
 - The **inference API** (`/detect`, `/faces`, `/persons`, `/embed`, `/search`, `/ingest`,
   `/ocr`, `/analyze`, `/clusters`, `/query`, `/models`, `/health`, `/jobs`); all but
-  `/health` and `/jobs` are also mounted under `/v1`. It writes to the global `visual_search_*` indexes.
+  `/health` and `/jobs` are also mounted under `/v1`. The routes that keep data work on the
+  built-in `core` project of the same PostgreSQL record.
 - The **curation API** (`/curation`, no `/v1` twin). Everything project scoped
   lives under `/curation/projects/{project}/`. A project's data is rows
   in the PostgreSQL record, scoped by row-level security.
@@ -96,11 +96,10 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `frame-engine` | none | 4613 (metrics; gRPC 8001 internal) | Decodes each photo once on the GPU, cuts every model input from that frame and calls the TensorRT models in `triton-server` as a client; inputs travel as slices of one CUDA shared-memory region registered with Triton. `native/frame_engine/`, `docker/frame-engine/` |
 | `api` | none | 4603 | The Rust front (`op-server api`, `native/op_server`, `docker/op-server/`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`) and forwards every other request, bodies and event streams streamed, to `api-py`. At most 4096 requests in flight (the 4097th gets 503 with `Retry-After`; each Python worker keeps its own limit of 512 and its 503 passes through; `/live` and `/metrics/front` are never counted), idle connections closed after 75 s, 30 s to finish in-flight requests at stop |
 | `api-py` | none | | FastAPI, uvicorn with `API_WORKERS` worker processes (the installer writes `min(nproc, 32)`), each recycled after about 10,000 requests (limit 10,000 with 1,000 jitter); port 4613 inside the compose network, not published |
-| `opensearch` | none | 4607 | The global `visual_search_*` k-NN indexes of the core routes; a curation project owns no index |
-| `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record. Row-level security scopes every project query. Internal only |
+| `postgres` | none | | PostgreSQL 18: projects, classes, config documents, settings, jobs, events, embedding spaces, cluster partitions, near-duplicate groups, the auto-label loop record, and the record of the photos, items, vectors and recognised text. Row-level security scopes every project query. Internal only |
 | `valkey` | none | | Valkey 9: the Celery broker and the event wake-ups. Internal only, password required |
 | `volumes-init` | none | | One-shot: makes the `projects`, `training_runs` and `landing` folders in the state and store volumes before any service mounts them; every mounter waits for it (Docker copies an image folder into an empty volume once per container, and parallel copies raced on a fresh install) |
-| `db-migrate` | none | | One-shot: Alembic upgrade and the migration of the global OpenSearch indexes; the API and every worker wait for it and refuse to start at another schema revision |
+| `db-migrate` | none | | One-shot: Alembic upgrade; the API and every worker wait for it and refuse to start at another schema revision |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker` | none | | Celery workers for the `jobs` (default concurrency 4), `interactive` (label operations, concurrency 2), `periodic` and `open_vocab` queues |
 | `jobs-beat` | none | | The beat scheduler, one replica (`src/tasks/beat_schedule.py`: reaper, ingest dispatch, open-vocabulary sweep, serving inventory, near-duplicate rescore, cluster refresh and the rest) |
 | `cluster-worker` | `curation` | | Celery worker for the `cluster` queue (clustering runs, one task per child process) |
@@ -114,7 +113,7 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `curation-mlflow` | `training` | 4609 | Experiment tracking, optional |
 | `vlm` | `vlm` | 4612 | Local vLLM serving one catalog model |
 | `cropwright` | `cropwright` | 5184 (`OP_CROPWRIGHT_PORT`) | The Cropwright web UI (nginx serving `frontend/`); proxies the API, and with `OP_GATEWAY_SUBPATHS=true` the monitoring UIs, so that one port is the only one published beyond loopback |
-| Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower, OpenSearch Dashboards | `monitoring` | 4604, 4605, 4606, 4610, 4613 (Flower), 4608 | Opt in only |
+| Prometheus, Grafana, Loki, Alloy, DCGM exporter, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4613 (Flower) | Opt in only |
 | `triton-sdk` | `benchmark` | | Benchmark client |
 
 Named volumes: `openprocessor-pg` (PostgreSQL), `openprocessor-queue` (Valkey's append-only
@@ -180,11 +179,9 @@ design rationale is in
 | Area | Path | Responsibility |
 |---|---|---|
 | Config | `src/config/` | Curation config, detection profile, project records and context, retired-env guard |
-| Projects | `src/services/projects/` | Registry, lifecycle, the OpenSearch guard (it refuses every index request while a project is bound), clone, combine, capacity |
+| Projects | `src/services/projects/` | Registry, lifecycle, clone, combine, capacity |
 | Config store | `src/services/config_store/` | Prompt packs, region profiles, activations, VLM endpoint registry |
 | Control plane | `src/db/`, `src/tasks/` | SQLAlchemy models and Alembic revisions, repositories, `project_tx`, the Celery app, task modules, the beat schedule |
-| OpenSearch client | `src/clients/opensearch/` | The global `visual_search_*` indexes of the core routes |
-| OCC | `src/clients/occ.py`, `occ_locks.py` | Optimistic-concurrency writes, the lock rule |
 | Ingest and import | `src/services/curation/ingest*.py`, `dataset_import/` | Item creation, duplicate detection, labeled-dataset import |
 | Regions | `src/services/curation/region_*.py`, `src/services/detection/` | Box list, edits, verification, text, embeddings, detector and segmenter cascade |
 | Clustering | `src/services/clustering/`, `src/domain/clustering_vocab.py` | Partition runs (IVF k-means with FAISS, `MiniBatchKMeans` for boxes), the assigner, calibration, the served projection onto items |
@@ -237,12 +234,8 @@ starting with a letter. `combine`, `new`, `all`, `none`, `projects`, `global`,
 | Copy settings | `POST /curation/projects/{project}/clone_settings` | Axes: `settings_defaults`, `classes`, `activations`, `keymap`, `prompt_packs`, `vlm_activation` |
 | Delete | `DELETE /curation/projects/{project}` | `?dry_run=true` reports what would go; a real delete needs `?confirm=<slug>` and answers 202 while it drains and removes the project's rows and directories. `default` cannot be deleted |
 
-**The guard.** Every OpenSearch client is wrapped by a transport-level guard
-(`src/services/projects/guard.py`). It allows only request shapes the code
-really sends. A project owns no index, so a request that names any index while a
-project is bound is refused with `CrossProjectAccess`; index-less searches,
-wildcards, `_all`, aliases, `_reindex`, `_sql` and snapshots are refused too.
-Unbound code can touch only the `visual_search_*` set.
+**Isolation.** Every project query runs inside `project_tx`, which sets the row-level-security
+scope, so a query bound to one project cannot read or write another project's rows.
 Workers are not bound to one project: each cycle they list active projects,
 skip paused ones and bind one project around that project's work. Scripts bind
 with `--project`.
@@ -260,10 +253,10 @@ cancelled and resumed. Undoing a combine is deleting the target project.
 
 ## Data model
 
-Two stores. **PostgreSQL** holds everything a curation project has: the control data (what
+One store. **PostgreSQL** holds everything a curation project has: the control data (what
 exists and how it is configured) and the record of the photos, items, boxes, claims, current
-state, vectors and summaries. **OpenSearch** holds only the global `visual_search_*` indexes of
-the core routes. The record's tables, the claim log, the fold and the vector tables are described
+state, vectors and summaries. The built-in `core` project keeps the inference API's stored photos, faces,
+text and clusters in the same tables. The record's tables, the claim log, the fold and the vector tables are described
 in [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
 | PostgreSQL (`src/db/models/`) | Holds |
@@ -289,7 +282,7 @@ concurrency: every change re-reads and re-applies on a conflict, so two users, a
 import, a combine and the open-vocabulary pass can add classes at once without
 losing one or giving two classes one id. `ensure_class` is idempotent by name for
 the automated writers. The file is only an export snapshot and the training pin.
-See [opensearch_schema_design.md](opensearch_schema_design.md#the-class-registry).
+
 
 **Class identity is the name.** The class registry assigns indexes, but every boundary maps by
 name: dataset import and export, combine, training, promotion and sharing a
@@ -301,9 +294,8 @@ output, never the output index.
 **Schema revisions.** One Alembic head (`src/db/migrations/versions/`).
 `db-migrate` applies them; the API and workers refuse to start at another revision.
 
-The global indexes (`visual_search_global`, `_vehicles`, `_people`, `_faces`,
-`_ocr`) belong to the inference API and are described in
-[opensearch_schema_design.md](opensearch_schema_design.md).
+The inference API's stored data (the `core` project) uses the same tables as a curation
+project; see [The storage record](../docs-site/docs/developer-guide/storage-record.mdx).
 
 ---
 
@@ -517,7 +509,7 @@ score and a margin from the calibration (`cluster_calibrations`) of that partiti
   (`op.periodic.cluster_refresh`) starts a full run when enough has changed. A running
   auto-label loop holds the refresh.
 - **Activation.** A finished partition is pending; `PUT /curation/projects/{project}/clusters/activation`
-  (202) moves it to serving in one OCC transaction (409 `partition_conflict` if the caller did not
+  (202) moves it to serving in one transaction (409 `partition_conflict` if the caller did not
   see the current serving partition) and a fenced projection writes the served assignment onto
   items and boxes (`cluster_partition_id`, `cluster_uid`, `cluster_state`, `cluster_score`,
   `cluster_margin`, `cluster_assigned_by`). `GET .../clusters`, `.../clusters/{cluster_uid}/facets`,
@@ -532,7 +524,7 @@ score and a margin from the calibration (`cluster_calibrations`) of that partiti
 Exact and near duplicates are two levels of one service. **Exact**: ingest keys an image on its
 sampled `imohash` and confirms by SHA-256 only when a hash is already stored (`image_contents`),
 so the same bytes are one image. **Near**: a run (`near_dup_runs`, mode `full` or `incremental`,
-level `image` or `item` per project, plus `core` for the global index) finds candidate edges
+level `image` or `item` per project, including `core`) finds candidate edges
 between vectors by k-NN above a cosine cut, groups them (connected components over the edges,
 human decisions applied first, a group over the size guard split by complete linkage), picks the
 most central member as the representative and carries group identity from the parent run.
@@ -644,7 +636,7 @@ server is `serving_reports`. Follow-up calls of one image are not pinned to one 
   (`scripts/export_paddleocr.sh`), so `/ocr` cannot send a thin image the engine refuses.
 - **Detection worker** (package `scripts/curation/worker/`, started with
   `python -m scripts.curation.worker`): fetches pending items, runs the cascade, writes
-  boxes in an OCC merge, and skips any document a human changed meanwhile.
+  boxes as machine results, and skips any item a human changed meanwhile.
 - **Events.** `GET /curation/events` (global) and
   `GET /curation/projects/{project}/events` are Server-Sent Events. Producers
   insert a row in the PostgreSQL `events` table inside their own transaction and,
@@ -666,14 +658,13 @@ server is `serving_reports`. Follow-up calls of one image are not pinned to one 
 ## Concurrency and the lock rule
 
 The item has many writers: humans, ingest, the detection worker, the VLM worker,
-auto-label, clustering, import and reprocess. All use optimistic concurrency
-(`src/clients/occ.py`): read with the sequence number, write with
-`if_seq_no` and `if_primary_term`, and on conflict re-read and re-merge. Human
-routes surface a final conflict as 409; workers skip a conflicting document and
-see the new state on the next pass, so a worker never overwrites a human.
+auto-label, clustering, import and reprocess. They never edit one document in place. A machine
+result is a row in the record; a person's decision is a claim; the folded current state
+(`item_state`, `box_state`) is computed from both, and a live claim wins over a machine result.
+So a worker never overwrites a human, and a worker that raced a person sees the person's
+decision on its next pass.
 
-**The lock rule** (`src/clients/occ_locks.py`): an automated writer never
-changes
+**The lock rule**: an automated writer never changes
 
 - a class a human set or confirmed, or a validated imported label;
 - any item frozen into the test holdout;
@@ -685,8 +676,7 @@ Reprocess, reconcile, import undo and the delete paths re-check the lock at
 write time.
 
 Cluster projection (the served partition written onto items and boxes) and the
-near-duplicate projection merge into the live document and retry a few times on
-conflict; a run that finished after a human moved a box or set a class cannot
+near-duplicate projection are written beside the folded state, never over a claim; a run that finished after a human moved a box or set a class cannot
 overwrite it. A cluster a person named or anchored keeps its members in a re-run.
 
 ---
@@ -731,7 +721,7 @@ or model change run `make contracts`; pre-commit rejects a stale contract.
 There is no authentication, authorization or rate limiting. The API is meant
 for a trusted machine or network behind your own reverse proxy. Backend ports
 bind to `OP_BIND_ADDRESS` (default `127.0.0.1`). Cropwright can be reachable on
-the LAN; see [SECURITY.md](../SECURITY.md). The OpenSearch guard protects
+the LAN; see [SECURITY.md](../SECURITY.md). Row-level security protects
 project isolation against code bugs, not against a caller of the API.
 
 ---
@@ -767,8 +757,6 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
   are split from deployment totals per process (`src/config/api_pools.py`, formulas in
   [INSTALLATION.md](../INSTALLATION.md#api-worker-count)), so the count is a tuning knob and
   several replicas need only `API_WORKERS=1` and `OP_API_REPLICAS`.
-- OpenSearch heap is sized from RAM by the installer (half of RAM, clamped to 2-30 GB, `scripts/lib/opensearch_heap.sh`);
-  it serves the global indexes only ([INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing)).
 - Job state, events and claims live in PostgreSQL and the broker is Valkey, so API
   and worker replicas need no shared job directory. Several hosts also need a shared
   POSIX volume for uploads and exports; the GPU-arbiter overlay is

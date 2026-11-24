@@ -15,23 +15,21 @@ x-logging: &default-logging
     max-file: "5"
 
 # Gateway mode (OP_GATEWAY_SUBPATHS=true): the Cropwright nginx serves Grafana,
-# Prometheus, OpenSearch Dashboards and MLflow under /grafana/, /prometheus/,
-# /dashboards/ and /mlflow/ of its one published port. Each UI must then serve
-# FROM its sub-path, which Grafana and OpenSearch Dashboards take as env and
-# Prometheus as flags (MLflow is left rooted and the gateway strips /mlflow:
+# Prometheus and MLflow under /grafana/, /prometheus/ and /mlflow/ of its one
+# published port. Each UI must then serve FROM its sub-path, which Grafana takes
+# as env and Prometheus as flags (MLflow is left rooted and the gateway strips /mlflow:
 # --static-prefix would also prefix /health and /api and break the in-network
-# MLFLOW_TRACKING_URI). All four start through this one wrapper so the safety
+# MLFLOW_TRACKING_URI). All three start through this one wrapper so the safety
 # checks below apply to each: `sh -c <script> gateway-wrap <service> <real
 # entrypoint...>`, with the service's `command` appended. Off (the default) it
 # is a plain exec.
 # Fail closed: gateway mode refuses to start a UI that is published beyond
 # loopback (OP_UI_BIND_ADDRESS / OP_BIND_ADDRESS), and Grafana with the default
 # or an empty admin password.
-# The entrypoints restated next to each use (/run.sh, /bin/prometheus,
-# ./opensearch-dashboards-docker-entrypoint.sh, none for MLflow) must match each
-# image's own ENTRYPOINT. Re-check with
+# The entrypoints restated next to each use (/run.sh, /bin/prometheus, none for
+# MLflow) must match each image's own ENTRYPOINT. Re-check with
 #   docker image inspect --format '{{json .Config.Entrypoint}}' <image>
-# whenever the grafana, prometheus, opensearch-dashboards or mlflow image is bumped.
+# whenever the grafana, prometheus or mlflow image is bumped.
 x-gateway-wrap: &gateway_wrap |
   tag="$$1"; shift
   case "$$(printf '%s' "$${OP_GATEWAY_SUBPATHS:-}" | tr 'A-Z' 'a-z')" in
@@ -53,10 +51,6 @@ x-gateway-wrap: &gateway_wrap |
       exec "$$@" ;;
     prometheus)
       exec "$$@" --web.external-url=/prometheus/ --web.route-prefix=/prometheus/ ;;
-    dashboards)
-      export SERVER_BASEPATH=/dashboards
-      export SERVER_REWRITEBASEPATH=true
-      exec "$$@" ;;
     mlflow)
       exec "$$@" ;;
   esac
@@ -393,7 +387,7 @@ services:
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       # W9.9: VLM API keys, by reference only (`api_key_ref: secret:<slug>` ->
       # /run/secrets/op_vlm/<slug>). Written on the host with
-      # `openprocessor vlm key set <slug>`; never stored in OpenSearch. Create
+      # `openprocessor vlm key set <slug>`; never stored in the database. Create
       # the directory (mode 700) before the first `up`, or Docker creates it
       # root-owned.
       - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
@@ -532,11 +526,6 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      # opensearch must be healthy, not just started: the API creates the core
-      # visual_search_* indexes once at boot, and when OpenSearch is not up yet it skips that
-      # for good, so the first /ingest would auto-create them with dynamic (non-kNN) mappings.
-      opensearch:
-        condition: service_healthy
       triton-server:
         condition: service_healthy
     networks:
@@ -674,7 +663,7 @@ services:
     networks:
       - triton_net
 
-  # One-shot: Alembic, then the OpenSearch step. Every other Python service waits on it (completed).
+  # One-shot: Alembic. Every other Python service waits on it (completed).
   db-migrate:
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
@@ -699,7 +688,6 @@ services:
       - OP_DB_OWNER_PASSWORD_FILE=/run/secrets/op_pg/owner_password
       - OP_DB_SUPER_PASSWORD_FILE=/run/secrets/op_pg/super_password
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
-      - OPENSEARCH_URL=http://opensearch:9200
     volumes:
       - ${OP_SECRETS_DIR:-./secrets}/postgres:/run/secrets/op_pg:ro
       # the builtin engine seed reads the shipped config.pbtxt files
@@ -707,8 +695,6 @@ services:
       - ./data:/app/data
     depends_on:
       postgres:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
     networks:
       - triton_net
@@ -744,7 +730,6 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
       - TRITON_URL=triton-server:8001
       # bulk_ingest_run posts its batches to the API.
       - OP_API_LOOPBACK_URL=http://api:8000
@@ -791,8 +776,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy
@@ -887,7 +870,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
       # reload_promoted reads the model repository and asks Triton to load; serving_inventory
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
@@ -932,8 +914,6 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      opensearch:
-        condition: service_healthy
       triton-server:
         condition: service_healthy
     networks:
@@ -966,7 +946,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
       - TRITON_URL=triton-server:8001
     tmpfs:
       - /run/op-prom-worker:mode=1777
@@ -991,8 +970,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy
@@ -1027,7 +1004,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
@@ -1052,15 +1028,13 @@ services:
         condition: service_healthy
       valkey:
         condition: service_healthy
-      opensearch:
-        condition: service_healthy
       triton-server:
         condition: service_healthy
     networks:
       - triton_net
 
   # The library queue (every library job: trash expiry, erasure, source scan, people grouping, places):
-  # CPU only, a fresh child per job releases memory. A library keeps no search index, so no OpenSearch.
+  # CPU only, a fresh child per job releases memory.
   library-worker:
     image: ${OP_API_IMAGE:-${OP_IMAGE_REPO:-davidamacey}/openprocessor:${OP_IMAGE_TAG:-0.6.0}}
     logging: *default-logging
@@ -1392,7 +1366,7 @@ services:
       # Where nginx proxies /OpenProcessor/ (the docs site): the docs service of docker-compose.docs.yml, when run.
       - DOCS_UPSTREAM=${DOCS_UPSTREAM:-http://docs:8080}
       # Gateway mode: also serve the monitoring UIs under /grafana/, /prometheus/,
-      # /dashboards/ and /mlflow/ of this one origin (see x-gateway-wrap below).
+      # and /mlflow/ of this one origin (see x-gateway-wrap below).
       - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
       # Optional HTTP basic auth on every route; the htpasswd login is the file mounted below.
       - OP_CROPWRIGHT_BASIC_AUTH=${OP_CROPWRIGHT_BASIC_AUTH:-false}
@@ -1609,7 +1583,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
       - TRITON_URL=triton-server:8001
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       - OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
@@ -1645,8 +1618,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy
@@ -1686,7 +1657,6 @@ services:
       - OP_DB_APP_PASSWORD_FILE=/run/secrets/op_pg/app_password
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
-      - OPENSEARCH_URL=http://opensearch:9200
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
     tmpfs:
       - /run/op-prom-worker:mode=1777
@@ -1720,8 +1690,6 @@ services:
       postgres:
         condition: service_healthy
       valkey:
-        condition: service_healthy
-      opensearch:
         condition: service_healthy
       triton-server:
         condition: service_healthy
@@ -2265,75 +2233,6 @@ services:
     depends_on:
       - loki
 
-  # ===================================================================
-  # OpenSearch for Visual Search (Vector Database)
-  # OpenSearch 3.x with k-NN plugin for vector similarity search
-  # ===================================================================
-  opensearch:
-    image: ${OPENSEARCH_IMAGE:-opensearchproject/opensearch:3.9.0}
-    logging: *default-logging
-    mem_reservation: ${OPENSEARCH_HEAP:-2g}
-    restart: always
-    environment:
-      - discovery.type=single-node
-      - bootstrap.memory_lock=true
-      # Heap: OPENSEARCH_HEAP in .env; the installer sizes it to RAM/2, clamped to 2-30g.
-      - "OPENSEARCH_JAVA_OPTS=-Xms${OPENSEARCH_HEAP:-2g} -Xmx${OPENSEARCH_HEAP:-2g}"
-      - DISABLE_SECURITY_PLUGIN=true  # Disable security for dev (enable in production)
-    ulimits:
-      memlock:
-        soft: -1
-        hard: -1
-      nofile:
-        soft: 65536
-        hard: 65536
-    volumes:
-      - opensearch_data:/usr/share/opensearch/data
-    ports:
-      - "${OP_BIND_ADDRESS:-127.0.0.1}:${OPENSEARCH_PORT:-4607}:9200"  # REST API
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sS http://localhost:9200 || exit 1"]
-      interval: 5s
-      timeout: 10s
-      retries: 20
-    networks:
-      - triton_net
-
-  opensearch-dashboards:
-    image: ${OPENSEARCH_DASHBOARDS_IMAGE:-opensearchproject/opensearch-dashboards:3.9.0}
-    logging: *default-logging
-    mem_reservation: 512m
-    restart: always
-    profiles:
-      - monitoring
-    entrypoint:
-      - /bin/sh
-      - -c
-      - *gateway_wrap
-      - gateway-wrap
-      - dashboards
-      - ./opensearch-dashboards-docker-entrypoint.sh
-    command: ['opensearch-dashboards']
-    environment:
-      - OP_GATEWAY_SUBPATHS=${OP_GATEWAY_SUBPATHS:-false}
-      - OP_UI_PUBLISH_ADDRESS=${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}
-      - OPENSEARCH_HOSTS=["http://opensearch:9200"]
-      - DISABLE_SECURITY_DASHBOARDS_PLUGIN=true  # Must match OpenSearch security setting
-    ports:
-      - "${OP_UI_BIND_ADDRESS:-${OP_BIND_ADDRESS:-127.0.0.1}}:${OPENSEARCH_DASHBOARDS_PORT:-4608}:5601"  # OpenSearch Dashboards
-    volumes:
-      - opensearch_dashboards_data:/usr/share/opensearch-dashboards/data
-    healthcheck:
-      test: ["CMD-SHELL", "curl -sS http://localhost:5601 || exit 1"]
-      interval: 10s
-      timeout: 10s
-      retries: 20
-    networks:
-      - triton_net
-    depends_on:
-      opensearch:
-        condition: service_healthy
-
 networks:
   triton_net:
     driver: bridge
@@ -2342,8 +2241,6 @@ volumes:
   prometheus_data:
   grafana_data:
   loki_data:
-  opensearch_data:
-  opensearch_dashboards_data:
   openprocessor-state:
   # Uploaded originals (and, from stage D, derived files); the landing folder is inside it, so
   # keeping an upload is a hard link. Read-write in the front and the engine, read-only elsewhere.

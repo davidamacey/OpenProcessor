@@ -15,8 +15,8 @@ _CONFIG_SH_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ -z "${NC:-}" ]] && source "${_CONFIG_SH_DIR}/colors.sh"
 # shellcheck source=gpu.sh
 source "${_CONFIG_SH_DIR}/gpu.sh"
-# shellcheck source=opensearch_heap.sh
-source "${_CONFIG_SH_DIR}/opensearch_heap.sh"
+# shellcheck source=host_sizing.sh
+source "${_CONFIG_SH_DIR}/host_sizing.sh"
 # shellcheck source=env_generator.sh
 source "${_CONFIG_SH_DIR}/env_generator.sh"
 # shellcheck source=config_models.sh
@@ -255,15 +255,6 @@ generate_env_file() {
     # Load profile
     load_profile "$profile" || return 1
 
-    # A heap the user already set survives a forced regeneration.
-    local heap=""
-    [[ -f "$env_file" ]] && heap="$(sed -n 's/^OPENSEARCH_HEAP=//p' "$env_file" | tail -n1)"
-    if [[ -n "$heap" ]]; then
-        log_info "keeping your OPENSEARCH_HEAP=${heap}"
-    else
-        heap="$(opensearch_heap_for_host)" || { log_error "could not read host memory to size the OpenSearch heap"; return 1; }
-    fi
-
     # A worker count the user already set survives a forced regeneration (D-33: default min(nproc, 32)).
     local workers=""
     [[ -f "$env_file" ]] && workers="$(sed -n 's/^API_WORKERS=//p' "$env_file" | tail -n1)"
@@ -280,7 +271,6 @@ generate_env_file() {
         && env_set_key "$env_file" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_LANES "$PROFILE_FRAME_ENGINE_LANES" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_WORKERS "$PROFILE_FRAME_ENGINE_WORKERS" \
-        && env_set_key "$env_file" OPENSEARCH_HEAP "$heap" \
         && env_set_key "$env_file" API_WORKERS "$workers" || return 1
 
     log_success ".env file created: $env_file"

@@ -74,7 +74,7 @@ def _lock_with(key: str, ref: str) -> str:
 @pytest.mark.parametrize(
     ('key', 'ref', 'expected'),
     [
-        ('opensearch', 'evil/opensearch:3.6.0', 'opensearchproject/opensearch'),
+        ('mlflow', 'evil/mlflow:3.6.0', 'ghcr.io/mlflow/mlflow'),
         ('api', 'davidamacey/openprocessor-triton', 'davidamacey/openprocessor'),
         ('grafana', 'grafana/loki:3.6.12', 'grafana/grafana'),
     ],

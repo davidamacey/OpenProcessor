@@ -8,12 +8,11 @@
 #   4. Grafana dashboards with live data      (needs OP_DOCS_GRAFANA + login)
 #   5. Prometheus scrape targets              (OP_DOCS_PROMETHEUS)
 #   6. MLflow runs and a run comparison       (OP_DOCS_MLFLOW)
-#   7. OpenSearch Dashboards index list       (OP_DOCS_OSD)
-#   8. Cropwright closing frames, from the committed screenshots in
+#   7. Cropwright closing frames, from the committed screenshots in
 #      docs-site/static/img/screenshots/ (captured from Cropwright, the
 #      labeling UI for this API)
 #
-# Frames 1-2 come from scripts/docs/capture_hero_frames.py, 3-7 from
+# Frames 1-2 come from scripts/docs/capture_hero_frames.py, 3-6 from
 # scripts/docs/capture_backend_screens.py. Both only ever read: point them
 # at a stack holding PUBLIC sample data only. They refuse ports 4600-4799.
 # Run `capture_backend_screens.py traffic` for a few minutes first so the
@@ -24,7 +23,7 @@
 # Usage:
 #   OP_DOCS_API=http://localhost:<port> \
 #   OP_DOCS_PROMETHEUS=http://localhost:<port> OP_DOCS_GRAFANA=http://localhost:<port> \
-#   OP_DOCS_MLFLOW=http://localhost:<port> OP_DOCS_OSD=http://localhost:<port> \
+#   OP_DOCS_MLFLOW=http://localhost:<port> \
 #   PYTHON=.venv/bin/python scripts/docs/create-workflow-gif.sh
 #
 # Set KEEP_FRAMES=<dir> to keep the captioned frames for review.
@@ -51,7 +50,6 @@ backend_args=(capture --api "$API" --out "$WORK/backend")
 [[ -n "${OP_DOCS_PROMETHEUS:-}" ]] && backend_args+=(--prometheus "$OP_DOCS_PROMETHEUS")
 [[ -n "${OP_DOCS_GRAFANA:-}" ]] && backend_args+=(--grafana "$OP_DOCS_GRAFANA")
 [[ -n "${OP_DOCS_MLFLOW:-}" ]] && backend_args+=(--mlflow "$OP_DOCS_MLFLOW")
-[[ -n "${OP_DOCS_OSD:-}" ]] && backend_args+=(--osd "$OP_DOCS_OSD")
 "$PYTHON" "$SCRIPT_DIR/capture_backend_screens.py" "${backend_args[@]}"
 
 # ---------------------------------------------------------------------------
@@ -65,7 +63,6 @@ declare -A DELAY=(
   [grafana]=500            # each Grafana dashboard
   [prometheus]=400         # Prometheus scrape targets
   [mlflow]=450             # MLflow runs and the run comparison
-  [opensearch]=450         # OpenSearch Dashboards index list
   [cropwright]=350         # closing frames from the labeling UI
 )
 # ---------------------------------------------------------------------------
@@ -106,7 +103,6 @@ done
 add_frame "$WORK/backend/prometheus-targets.png" 'Prometheus: Triton, API, node, GPU and Loki targets' prometheus
 add_frame "$WORK/backend/mlflow-experiments.png" 'MLflow: training runs logged by the trainer' mlflow
 add_frame "$WORK/backend/mlflow-compare.png" 'MLflow: two runs compared, differences only' mlflow
-add_frame "$WORK/backend/opensearch-indices.png" 'OpenSearch Dashboards: the curation indexes' opensearch
 for name in clusters review; do
   src="$SHOTS/${name}-1600.png"
   [[ -f "$src" ]] || { echo "error: missing $src" >&2; exit 1; }

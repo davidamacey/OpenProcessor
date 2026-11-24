@@ -46,24 +46,6 @@ The MobileCLIP models are exported to TensorRT via the export scripts. The repos
 
 ---
 
-## OpenSearch
-
-OpenSearch provides k-NN vector similarity search for all embedding types.
-
-### Information
-- **Provider:** OpenSearch Project (AWS-backed)
-- **Documentation:** https://opensearch.org/docs/latest/
-- **Version:** 3.3.1
-- **License:** Apache License 2.0
-
-### Features Used
-- k-NN plugin with HNSW algorithm for approximate nearest neighbor search
-- Cosine similarity for embedding comparisons
-- Nested document queries for per-object search
-- Bulk ingestion API for batch indexing
-
----
-
 ## InsightFace SCRFD (Face Detection with Landmarks)
 
 The SCRFD face detection model and post-processing pipeline are based on InsightFace's official implementation.
@@ -455,7 +437,6 @@ Special thanks to:
 - **NVIDIA Corporation** - For Triton Inference Server and TensorRT
 - **Omar Abid (@omarabid59)** - For the yolov8-triton reference implementation
 - **Apple Machine Learning Research** - For MobileCLIP efficient vision-language models
-- **OpenSearch Project** - For the k-NN vector search engine
 - **InsightFace Team (Jia Guo, Jiankang Deng et al.)** - For SCRFD face detection, ArcFace recognition, and face alignment algorithms
 - **Hien Nguyen (@hiennguyen9874)** - For the triton-face-recognition reference implementation
 - **OpenCLIP Contributors** - For the open-source CLIP implementation
@@ -486,7 +467,6 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | InsightFace `buffalo_l` pretrained weights | Non-commercial research use only (verify upstream) | ✓ Yes (this file) — see the model-weight license note above |
 | PaddlePaddle PaddleOCR (PP-OCRv6) | Apache 2.0 | ✓ Yes (this file) |
 | Meta Perception Encoder (PE-Core) | Apache 2.0 | ✓ Yes (this file) |
-| OpenSearch | Apache 2.0 | ✓ Yes |
 | OpenCLIP | MIT | ✓ Yes |
 | cachetools (bounded per-process TTL and LRU caches) | MIT | ✓ Yes |
 | Clipper 6.4.2 (polygon offset, OCR box unclip, ported to Rust) | Boost Software License 1.0 | ✓ Yes (this file) |

@@ -249,7 +249,7 @@
       "title": "Composed routes",
       "items": [
         "/analyze runs detection, faces, CLIP and OCR on one image",
-        "/ingest also writes global, face, object and OCR documents to OpenSearch for /search/*"
+        "/ingest also stores the photo, its faces, objects and recognised text in the core library for /search/*"
       ]
     },
     {

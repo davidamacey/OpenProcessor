@@ -153,10 +153,10 @@ def test_port_conflict_shifts_and_prints_the_mapping(shimmed: Shimmed) -> None:
 
 
 def test_port_held_by_another_container_counts_as_used(shimmed: Shimmed) -> None:
-    shimmed.containers([('other', '/o', 'other-os', '127.0.0.1:4607->9200/tcp')])
+    shimmed.containers([('other', '/o', 'other-api', '127.0.0.1:4603->8000/tcp')])
     result = configure(shimmed)
     assert result.returncode == 0, result.stderr
-    assert env_file(shimmed)['OPENSEARCH_PORT'] != '4607'
+    assert env_file(shimmed)['API_PORT'] != '4603'
 
 
 def test_this_projects_own_ports_count_as_free(shimmed: Shimmed) -> None:
@@ -173,8 +173,4 @@ def test_port_base_moves_the_whole_block(shimmed: Shimmed) -> None:
     result = configure(shimmed, '--port-base', '4970')
     assert result.returncode == 0, result.stderr
     env = env_file(shimmed)
-    assert (env['TRITON_HTTP_PORT'], env['API_PORT'], env['OPENSEARCH_PORT']) == (
-        '4970',
-        '4973',
-        '4977',
-    )
+    assert (env['TRITON_HTTP_PORT'], env['API_PORT']) == ('4970', '4973')

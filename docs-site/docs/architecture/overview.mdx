@@ -11,9 +11,9 @@ highlight one part of it.
 
 | Group | Diagram | What it shows |
 | --- | --- | --- |
-| System | System overview | Every compose service and profile: clients, `api`, Triton, OpenSearch, the shared job volumes, the multi-project curation workers, segmenter, VLM endpoints, trainer, evaluator, MLflow and monitoring. |
+| System | System overview | Every compose service and profile: clients, `api`, Triton, PostgreSQL, Valkey, the shared job volumes, the multi-project curation workers, segmenter, VLM endpoints, trainer, evaluator, MLflow and monitoring. |
 | System | Backend modules | `src/main.py`, the core and curation routers (project-scoped), the FastAPI-free services under `src/services/` (projects, config store, dataset import, reprocess, combine), the clients, `src/config/`, and the workers that import the same services. |
-| System | Data model | The PostgreSQL record (photos, items, boxes, claims, current state, vectors, summaries, classes and the config store), the project's files, and the separate global visual-search indexes. |
+| System | Data model | The PostgreSQL record (photos, items, boxes, claims, current state, vectors, summaries, classes and the config store), the project's files, and the core library tables. |
 | Workflows | Core inference | `/detect`, `/faces`, `/embed` and `/ocr`: CPU preprocessing in the API, TensorRT models in Triton, and the frame engine's OCR branch. |
 | Workflows | Curation pipeline | Create a project, ingest or import, embed, cluster, VLM suggest, human review, reprocess, export, train, bake-off, promote, and probe predictions back into review. |
 | Workflows | Region cascade | The detection worker's legs (region detector, segmenter, OCR text hint) over a per-project profile, candidate selection up to `max_regions_per_item`, one numbered VLM verify per item, per-box verdicts and text, and the terminal statuses. |

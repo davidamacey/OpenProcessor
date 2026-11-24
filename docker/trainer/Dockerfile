@@ -4,7 +4,7 @@
 # A Celery worker (one pool child per run, `--max-tasks-per-child=1`, so GPU memory is released
 # when a run ends) that runs the `train` job kind through Ultralytics. The API half is
 # src/services/training/jobs.py; this image carries the job runtime (src/tasks/runtime) and the
-# database layer (src/db, src/config, src/domain) and no web or OpenSearch code. Nothing
+# database layer (src/db, src/config, src/domain) and no web code. Nothing
 # domain-specific is baked in -- the dataset, class subset, hyperparameters and augmentation all
 # arrive in the run's spec (training_runs.spec), and deployment paths and the queue and database
 # URLs arrive as OP_* env vars (env.template).
@@ -124,7 +124,7 @@ ENV PATH=/home/appuser/.local/bin:$PATH \
 # Flat module layout: /app is on PYTHONPATH, so `celery -A celery_tasks:app` resolves
 # celery_tasks.py and its siblings as top-level modules.
 COPY --chown=appuser:appuser docker/trainer/*.py ./
-# The job runtime and what it imports; no web, OpenSearch or service code
+# The job runtime and what it imports; no web or service code
 # (tests/trainer/test_runtime_import_minimal.py). `src` is a namespace package: no top __init__.
 COPY --chown=appuser:appuser src/tasks/__init__.py ./src/tasks/__init__.py
 COPY --chown=appuser:appuser src/tasks/runtime/ ./src/tasks/runtime/

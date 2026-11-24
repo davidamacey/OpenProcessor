@@ -5,58 +5,20 @@ title: Storage and sizing
 
 # Storage and sizing
 
-**Put the OpenSearch data directory on local NVMe.** Do not put it on a network share (NFS, SMB, a NAS
-volume), and keep it off the disk that holds your source images when that disk is shared. OpenSearch
-syncs its transaction log on every bulk request, flushes segments and merges them in the background;
-those are many small synced writes, which a local SSD absorbs and a network share does not under load.
-
-## What was measured
-
-One OpenSearch 3.6.0 node (2 GB heap, the project's index bodies and Lucene HNSW fields, random
-1024-dimension vectors in documents shaped like real crop and image documents, 60,000 crop documents
-plus 9,375 image documents per run, 4 bulk writers of 1,000 documents), data on local NVMe against
-data on the NAS array (md RAID6, ext4), same host and same moment. Raw files:
-`docs/benchmarks/write_path_*.json`; method and every number: `docs/research/ingest_write_path_investigation.md`.
-
-| Case | NVMe | NAS |
-|---|---:|---:|
-| Documents per second, nothing else running (4 writers) | 3,199 | 2,631 |
-| Documents per second, 8 writers | 5,334 | 3,542 |
-| Flush time per run (node counter) | 3.4 s | 14.8 s |
-| Same run while two readers stream source photos from the same NAS (167 MB/s) | 2,511 docs/s, bulk p95 2.6 s | 1,106 docs/s, bulk p95 14.7 s, flush 26 s |
-
-Alone, the NAS costs about 18 percent of write speed. Sharing the array with the image reads
-costs 2.3 times, and the slowest bulk request grows from 2.6 to 14.7 seconds. A 100,000-image
-run at 36 images per second needs about 200 documents per second, so OpenSearch on a NAS keeps up
-with ingest; the damage is the tail (stalls during merges and while other jobs use the array), and
-every other consumer of that array pays for the merge traffic.
-
-## Sizing
-
-| Quantity | Measured |
-|---|---:|
-| Index size per 100,000 small images (about 0.7 MP, 4.9 crops each) | 8.9 GiB (about 91 KB per image) |
-| Index size per 100,000 camera photos (20 MP, 2.4 crops each) | 4.4 GiB (about 47 KB per image) |
-| Index bytes per crop | about 19.5 KB |
-| Segments after a 100,000-image run (before any merge) | 128 to 159 |
-
-Plan for about 20 KB per crop plus the same again for merge headroom: a million small images is
-about 90 GiB of index and needs about 180 GiB free. Merges rewrite data many times over (one
-real index merged 68 GB in total to hold a few GB), so free space is a hard requirement, not a
-comfort.
+**Put the PostgreSQL data directory on local NVMe.** Do not put it on a network share (NFS, SMB, a NAS
+volume), and keep it off the disk that holds your source images when that disk is shared. PostgreSQL
+syncs its write-ahead log on every commit; that is many small synced writes, which a local SSD
+absorbs and a network share does not under load.
 
 ## Where your labels live
 
 A project's photos, items, boxes, labels, clusters and vectors are rows in PostgreSQL (the
 record). A label is a claim in an append-only log; the item's current class, boxes and flags are
 folded from the machine results and the live claims, so a machine write never overwrites what a
-person decided. OpenSearch holds only the core search indexes (`visual_search_*`). Back up the
+person decided. The core library (photos, vectors, recognised text) is in the same database. Back up the
 database with `./openprocessor db backup`; the commands are on
 [Upgrade, repair and back up](./upgrade-and-backup.mdx#back-up-your-data). The developer page
 [The storage record](../developer-guide/storage-record.mdx) lists the tables.
-
-The measured sizes above were taken with the per-project OpenSearch indexes that chapter 2 of the
-rebuild replaced. They describe OpenSearch as a store, not the record.
 
 ## What a rebuild is
 
@@ -66,23 +28,12 @@ record and writes only the rows that differ; it never changes a claim. The job k
 `fold_rebuild` refolds a project in chunks and resumes after a pause, and the periodic worker
 recounts the summaries and corrects any drift. Nothing is emptied while readers run.
 
-## An install made before this chapter
-
-Chapter 1 kept each project's search indexes and nothing reads them now. A project created
-before the record store has no record and ingest refuses it with `project_predates_record`: create a new project and ingest
-again (a wipe and re-ingest, not a conversion). Removing the old indexes is one manual step, and
-no code does it: delete the OpenSearch indexes whose names start with the old prefix
-(`op_prj_` unless you had set a prefix of your own) and end in `__images` or `__items`,
-for example `curl -X DELETE 'localhost:4607/op_prj_cars__items'`, one index at a time. Check the
-list first with `curl -s 'localhost:4607/_cat/indices?v'`, and never delete the
-`visual_search_*` indexes this way.
-
 ## Put the databases on SSD or NVMe (`OP_DATA_DIR`)
 
-PostgreSQL, OpenSearch and Valkey keep their data in Docker named volumes, which live in Docker's
+PostgreSQL, Valkey and the file store keep their data in Docker named volumes, which live in Docker's
 data root. When that root is a spinning array, every PostgreSQL commit waits on the write-ahead
 log: on one measured host the commit took 40 to 60 ms and the database phase was 78 to 87 percent
-of an ingest request. Solid-state storage is a requirement for all three data directories.
+of an ingest request. Solid-state storage is a requirement for all three data directories (`postgres`, `valkey`, `store`).
 
 Set one line in `.env` to an absolute directory on SSD or NVMe:
 
@@ -92,9 +43,7 @@ OP_DATA_DIR=/srv/openprocessor
 
 The CLI, `make` and `scripts/setup.sh` then add `docker-compose.data-dir.yml` by themselves (with
 plain Compose add `-f docker-compose.data-dir.yml`). The data goes to `$OP_DATA_DIR/postgres`,
-`$OP_DATA_DIR/opensearch` and `$OP_DATA_DIR/valkey`; `./openprocessor start` creates them. The
-OpenSearch directory must be owned by uid 1000 (start refuses and prints the `chown` command
-otherwise). `OP_OPENSEARCH_DATA` is gone: a `.env` that still sets it stops the start with these steps. Without the setting nothing changes.
+`$OP_DATA_DIR/valkey` and `$OP_DATA_DIR/store`; `./openprocessor start` creates them. Without the setting nothing changes.
 The installer and `./openprocessor status` warn when the data location is on a rotating disk
 (read from the kernel's `queue/rotational` flag, through md, LVM and device-mapper), or say they
 could not determine it.
@@ -107,21 +56,15 @@ matching directory is empty: it never starts with empty databases. Move the data
 ```bash
 ./openprocessor stop
 P=<COMPOSE_PROJECT_NAME>; D=/srv/openprocessor      # the value of OP_DATA_DIR
-sudo mkdir -p $D/postgres $D/opensearch $D/valkey
-for pair in openprocessor-pg:postgres opensearch_data:opensearch openprocessor-queue:valkey; do
+sudo mkdir -p $D/postgres $D/valkey $D/store
+for pair in openprocessor-pg:postgres openprocessor-queue:valkey openprocessor-store:store; do
   sudo docker run --rm -v ${P}_${pair%%:*}:/from:ro -v $D/${pair##*:}:/to \
     alpine sh -c 'cp -a /from/. /to/'
 done
-sudo chown -R 1000:1000 $D/opensearch               # OpenSearch runs as uid 1000
 sudo du -s $D/*                                      # compare with the volumes' sizes
 echo "OP_DATA_DIR=$D" >> .env
 ./openprocessor start
 ```
 
-Check `curl -s localhost:4607/_cluster/health` and the project document counts before you rely on
+Check `./openprocessor status` and the project item counts before you rely on
 it. The old volumes are kept; remove them (`docker volume rm`) only after you are satisfied.
-
-Index-level levers that were tried and are not recommended for bulk runs on this index type
-(`refresh_interval` -1 or 30 s were 28 percent slower, because the HNSW graph is then built in
-one large flush; `translog.durability: async` gained 3 to 12 percent and gives up the crash
-guarantee) are in the investigation file.

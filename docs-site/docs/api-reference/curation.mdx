@@ -32,7 +32,7 @@ The routes outside a project:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/curation/health` | Deployment facts only: `status`, Triton, OpenSearch, VLM, versions |
+| GET | `/curation/health` | Deployment facts only: `status`, Triton, VLM, versions |
 | GET | `/curation/events` | Server-sent events with `project: null`: `project.*`, `combine.*`, `vlm.changed`. Frames carry an `id`; reconnect with `Last-Event-ID` to replay |
 | GET | `/curation/jobs/{job_id}` | One deployment job by id |
 | GET | `/curation/projects` | List projects (`?include_archived=true`), shard capacity, slug limits, display labels |
@@ -61,7 +61,7 @@ is an HTTP error, never a silently empty result.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/curation/projects/{project}/health` | `status` `ok` / `degraded` / `down` plus `project`, `triton`, `opensearch`, `vlm`, `registry`, active `region_profile`, `mlflow_public_url` |
+| GET | `/curation/projects/{project}/health` | `status` `ok` / `degraded` / `down` plus `project`, `triton`, `vlm`, `registry`, active `region_profile`, `mlflow_public_url` |
 | GET | `/models/status` | Every model the curation pipeline depends on; VLM rows are one per registered endpoint (`kind: "vlm"`, with `active`) |
 | DELETE | `/models/{model_name}` | Unload a promoted model. Models the active profile depends on are refused (`403`); other core models need `?force=true` (`409` without it) |
 | GET | `/models/{model_name}/class_mapping` | How a model's classes map by name onto this project's classes |

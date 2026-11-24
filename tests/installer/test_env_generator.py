@@ -37,11 +37,9 @@ def _project(tmp_path: Path) -> Path:
 
 
 def _checkout_generate(proj: Path, tmp_path: Path, force: str = 'false') -> None:
-    meminfo = tmp_path / 'meminfo'
-    meminfo.write_text('MemTotal:       33554432 kB\n')
     done = _bash(
         f'PROJECT_DIR="{proj}"; source "{LIB}/config.sh"; generate_env_file standard 1 {force}',
-        OP_MEMINFO_PATH=str(meminfo),
+        OP_NPROC='16',
     )
     assert done.returncode == 0, done.stderr + done.stdout
 
@@ -56,7 +54,8 @@ def test_checkout_generator_writes_mode_600_and_every_active_template_key(tmp_pa
     assert wanted <= set(_ACTIVE_KEY.findall(env.read_text()))
     text = env.read_text()
     assert re.search(r'^GPU_ID=1$', text, re.MULTILINE)
-    assert re.search(r'^OPENSEARCH_HEAP=16g$', text, re.MULTILINE)
+    assert re.search(r'^API_WORKERS=16$', text, re.MULTILINE)
+    assert 'OPENSEARCH' not in text
 
 
 def test_the_file_is_never_world_readable_while_being_written(tmp_path: Path) -> None:

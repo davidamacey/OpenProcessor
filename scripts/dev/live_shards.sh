@@ -38,9 +38,9 @@ trap teardown EXIT
 shard_env() { # prints the environment of shard $1
   local i=$1 base=$((14700 + $1 * 10))
   echo "VERIFY_COMPOSE_PROJECT=op-live-s$i VERIFY_DATA_DIR=$OUT/data$i" \
-    "VERIFY_API_PORT=$((base + 1)) VERIFY_OPENSEARCH_PORT=$((base + 2)) VERIFY_FAKE_VLM_PORT=$((base + 4))" \
+    "VERIFY_API_PORT=$((base + 1)) VERIFY_FAKE_VLM_PORT=$((base + 4))" \
     "VERIFY_REPLICA1_PORT=$((base + 5)) VERIFY_REPLICA2_PORT=$((base + 6))" \
-    "VERIFY_API_URL=http://localhost:$((base + 1)) VERIFY_OPENSEARCH_URL=http://localhost:$((base + 2))" \
+    "VERIFY_API_URL=http://localhost:$((base + 1))" \
     "VERIFY_FAKE_VLM_URL=http://localhost:$((base + 4))" \
     "VERIFY_REPLICA1_URL=http://localhost:$((base + 5)) VERIFY_REPLICA2_URL=http://localhost:$((base + 6))"
 }

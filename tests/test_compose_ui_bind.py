@@ -15,7 +15,7 @@ import pytest
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-UI_SERVICES = {'grafana', 'prometheus', 'opensearch-dashboards', 'curation-mlflow', 'cropwright'}
+UI_SERVICES = {'grafana', 'prometheus', 'curation-mlflow', 'cropwright'}
 
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
 
@@ -70,7 +70,7 @@ def test_ui_variable_defaults_to_bind_address(tmp_path: Path) -> None:
 
 
 def test_cropwright_variable_moves_only_cropwright(tmp_path: Path) -> None:
-    """The installer opens just the web UI to a LAN (homelab default); the API, OpenSearch and the
+    """The installer opens just the web UI to a LAN (homelab default); the API and the
     monitoring UIs stay on loopback."""
     hosts = _hosts(tmp_path, {'OP_CROPWRIGHT_BIND_ADDRESS': '0.0.0.0'})
     for name, h in hosts.items():

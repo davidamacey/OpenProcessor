@@ -12,7 +12,7 @@
   {
     "title": "Embeddings and visual search",
     "icon": "search",
-    "desc": "MobileCLIP image and text embeddings (512-dim) indexed in OpenSearch k-NN: image-to-image, text-to-image, face, OCR-text and object-level search."
+    "desc": "MobileCLIP image and text embeddings (512-dim) stored in PostgreSQL and searched by nearest neighbour: image-to-image, text-to-image, face, OCR-text and object-level search."
   },
   {
     "title": "OCR",
@@ -22,7 +22,7 @@
   {
     "title": "Combined analysis and ingest",
     "icon": "layers",
-    "desc": "POST /analyze runs detection, faces, CLIP and OCR on one image; /ingest indexes everything into OpenSearch, one image, a batch of up to 64, or a server directory."
+    "desc": "POST /analyze runs detection, faces, CLIP and OCR on one image; /ingest stores everything in the core library, one image, a batch of up to 64, or a server directory."
   },
   {
     "title": "Curation backend",

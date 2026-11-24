@@ -459,7 +459,7 @@ The `box` space's `vector_field` for the upgraded PE space is the nested leaf `e
 `nested_path = 'region_box_embeddings'`; the unique constraint uses `vector_field` as written
 (`region_box_embeddings.embedding`).
 
-### 5.3 OpenSearch field naming and versioning (owner: lane ES-A for the builders; [opensearch_schema_design.md](../../opensearch_schema_design.md) documents it in lane ES-D)
+### 5.3 OpenSearch field naming and versioning (owner: lane ES-A for the builders; `docs/opensearch_schema_design.md` (deleted in 0.7.0) documents it in lane ES-D)
 
 | Rule | Detail |
 |---|---|

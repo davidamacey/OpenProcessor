@@ -5263,7 +5263,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
           <path data-graph-role="automatic-crossover-underlay" d="M 430 282 L 540 282" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="api" data-edge-to="opensearch" data-edge-label="index + k-NN + config" data-edge-key="2" data-edge-id="api-opensearch" data-composition-points="430,282;540,282" data-composition-crossover="halo" data-composition-independent="true" d="M 430 282 L 540 282" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="api" data-edge-to="postgres" data-edge-label="record + vectors" data-edge-key="2" data-edge-id="api-postgres" data-composition-points="430,282;540,282" data-composition-crossover="halo" data-composition-independent="true" d="M 430 282 L 540 282" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
           <path data-graph-role="automatic-crossover-underlay" d="M 362 314 L 362 354 Q 362 362 370 362 L 607 362 Q 615 362 615 370 L 615 410" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -5275,7 +5275,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
           <path data-graph-role="automatic-crossover-underlay" d="M 800 282 L 690 282" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="workers" data-edge-to="opensearch" data-edge-label="items per project" data-edge-key="5" data-edge-id="workers-opensearch" data-composition-points="800,282;690,282" data-composition-crossover="halo" data-composition-independent="true" d="M 800 282 L 690 282" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-edge-from="workers" data-edge-to="postgres" data-edge-label="items per project" data-edge-key="5" data-edge-id="workers-postgres" data-composition-points="800,282;690,282" data-composition-crossover="halo" data-composition-independent="true" d="M 800 282 L 690 282" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
           <path data-graph-role="automatic-crossover-underlay" d="M 885 250 L 885 130 Q 885 122 877 122 L 690 122" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
@@ -5355,16 +5355,16 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <text data-detail="fine" x="615" y="146" class="t-backend" font-size="7" text-anchor="middle">GPU</text>
         </g>
 
-        <g id="node-opensearch" data-node-id="opensearch" data-node-label="OpenSearch" tabindex="0" role="button" aria-label="Focus OpenSearch, k-NN :4607, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="k-NN :4607" data-node-context="Architecture component">
-          <title>OpenSearch · k-NN :4607 · Architecture component</title>
+        <g id="node-postgres" data-node-id="postgres" data-node-label="PostgreSQL" tabindex="0" role="button" aria-label="Focus PostgreSQL, record + vectors, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="record + vectors" data-node-context="Architecture component">
+          <title>PostgreSQL · record + vectors · Architecture component</title>
           <rect x="540" y="250" width="150" height="64" rx="8" class="c-mask"/>
           <rect x="540" y="250" width="150" height="64" rx="8" class="c-database" data-animate="node" style="--step:3" stroke-width="1.5"/>
           <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(546 256) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="615" y="280" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">OpenSearch</text>
-        <text data-detail="context" x="615" y="296" class="t-muted" font-size="9" text-anchor="middle">k-NN :4607</text>
+          <text data-node-label="" data-detail-anchor="" x="615" y="280" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">PostgreSQL</text>
+        <text data-detail="context" x="615" y="296" class="t-muted" font-size="9" text-anchor="middle">record + vectors</text>
         </g>
 
         <g id="node-jobs" data-node-id="jobs" data-node-label="Job volumes" tabindex="0" role="button" aria-label="Focus Job volumes, /jobs + state dir, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="/jobs + state dir" data-node-context="Architecture component">
@@ -5475,9 +5475,9 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="393.2" y="206" width="91.6" height="14" rx="3" class="c-mask"/>
           <text x="439" y="216" class="t-edge-emphasis" font-size="8" text-anchor="middle">gRPC infer + load</text>
         </g>
-        <g data-detail="context" data-edge-from="api" data-edge-to="opensearch" data-edge-label="index + k-NN + config" data-edge-key="2" data-edge-id="api-opensearch">
-          <rect x="429.6" y="262" width="110.8" height="14" rx="3" class="c-mask"/>
-          <text x="485" y="272" class="t-edge-default" font-size="8" text-anchor="middle">index + k-NN + config</text>
+        <g data-detail="context" data-edge-from="api" data-edge-to="postgres" data-edge-label="record + vectors" data-edge-key="2" data-edge-id="api-postgres">
+          <rect x="441.6" y="262" width="86.8" height="14" rx="3" class="c-mask"/>
+          <text x="485" y="272" class="t-edge-default" font-size="8" text-anchor="middle">record + vectors</text>
         </g>
         <g data-detail="context" data-edge-from="api" data-edge-to="jobs" data-edge-label="job.json" data-edge-key="3" data-edge-id="api-jobs">
           <rect x="464.3" y="342" width="48.4" height="14" rx="3" class="c-mask"/>
@@ -5487,7 +5487,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <rect x="327.55" y="158" width="38.8" height="14" rx="3" class="c-mask"/>
           <text x="346.95" y="168" class="t-edge-dashed" font-size="8" text-anchor="middle">scrape</text>
         </g>
-        <g data-detail="context" data-edge-from="workers" data-edge-to="opensearch" data-edge-label="items per project" data-edge-key="5" data-edge-id="workers-opensearch">
+        <g data-detail="context" data-edge-from="workers" data-edge-to="postgres" data-edge-label="items per project" data-edge-key="5" data-edge-id="workers-postgres">
           <rect x="699.2" y="262" width="91.6" height="14" rx="3" class="c-mask"/>
           <text x="745" y="272" class="t-edge-default" font-size="8" text-anchor="middle">items per project</text>
         </g>
@@ -5726,7 +5726,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Core (always on)</h3>
         </div>
         <ul>
-          <li>api, triton-server and opensearch are the only services without a compose profile</li>
+          <li>api, triton-server, postgres and valkey are among the services without a compose profile</li>
           <li>One shared Triton gRPC client lets Triton&#39;s dynamic batcher form batches</li>
           <li>No authentication on any route: run behind your own proxy</li>
         </ul>

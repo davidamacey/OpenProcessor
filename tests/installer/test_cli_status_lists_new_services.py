@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 inst = test_cli_project.inst
 
-ALL = 'opensearch\ntriton-server\nframe-engine\napi\napi-py\npostgres\nvalkey\ndb-migrate\njobs-worker\nperiodic-worker\nopen-vocab-worker\njobs-beat\n'
+ALL = 'triton-server\nframe-engine\napi\napi-py\npostgres\nvalkey\ndb-migrate\njobs-worker\nperiodic-worker\nopen-vocab-worker\njobs-beat\n'
 
 
 def _plain(text: str) -> str:

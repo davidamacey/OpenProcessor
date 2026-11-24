@@ -60,7 +60,7 @@ forwards every other request to the FastAPI app (`api-py`, not published).
 | `src/core/` | App-wide plumbing: CORS, dependencies, error handlers, logging, metrics, request origin, upload limits |
 | `src/routers/` | Core routers; `src/routers/curation/` holds the curation routers (thin HTTP adapters) |
 | `src/services/` | Logic with no FastAPI dependency: `curation/`, `config_store/`, `projects/`, `labeling/` (VLM), `detection/`, `training/` |
-| `src/clients/` | Triton, OpenSearch (`curation_opensearch/` has the index bodies and mapping migrations), OCC helpers (`occ*.py`, the lock rule in `occ_locks.py`), PE encoder |
+| `src/clients/` | Triton, the frame engine, the object store (`storage/`), the task queue, ExifTool, the PE encoder |
 | `src/db/` | PostgreSQL control plane: SQLAlchemy models, Alembic migrations (`migrations/versions/`), repositories (`repos/`), the session helpers `project_tx` and `deployment_tx` (`session.py`) |
 | `src/tasks/` | Celery app, the task modules (one per job family), the beat schedule and the reaper; routes for them are in `src/config/task_routes/` |
 | `src/config/` | `CurationConfig`, `DetectionProfile`, `RegionStatus`, project records and context, job kinds, task routes, retired-env guard |
@@ -96,9 +96,8 @@ connection pooler for PostgreSQL.
 | `frame-engine` | none | 4613 metrics (gRPC internal) | Decodes each photo once on the GPU and runs every model branch from that frame, calling the Triton models as a client (`native/frame_engine/`); must share Triton's card (`FRAME_ENGINE_GPU_ID`); ingest answers 503 `engine_unavailable` while it is down |
 | `api` | none | 4603 | The Rust front (`op-server api`): answers the routes ported to Rust (`/live`, its own metrics on `/metrics/front`; `/metrics` is the Python API's and is forwarded), forwards every other request, bodies and event streams included, to `api-py` |
 | `api-py` | none | | The Python FastAPI app behind the front, port 4613 inside the compose network, not published; `docker compose exec`, the CLI's Python commands and the dev source mounts address this service |
-| `opensearch` | none | 4607 | k-NN store for items, images and vectors (control data is in PostgreSQL) |
-| `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
-| `db-migrate` | none | | One-shot: Alembic upgrade and OpenSearch index migration; `api` and every worker wait for it |
+| `postgres`, `valkey` | none | | PostgreSQL 18 (projects, classes, items and vectors, recognised text, configs, jobs, events, spaces, partitions) and the Valkey 9 task broker; internal only, passwords from `secrets/` |
+| `db-migrate` | none | | One-shot: Alembic upgrade; `api` and every worker wait for it |
 | `jobs-worker`, `interactive-worker`, `periodic-worker`, `open-vocab-worker`, `jobs-beat` | none | | Celery workers for the `jobs`, `interactive` (label operations a person waits on), `periodic` and `open_vocab` queues, and the beat scheduler (one replica) |
 | `curation-detection-worker`, `curation-vlm-worker` | `curation` | | Region cascade and VLM loop stream workers; replicas share projects through claims in PostgreSQL |
 | `curation-auto-label-worker`, `curation-assist-loop-worker`, `cluster-worker` | `curation` | | Celery workers for the `autolabel`, `assist_loop` and `cluster` queues |
@@ -108,7 +107,7 @@ connection pooler for PostgreSQL.
 | `segmenter` | `segmenter` | 4611 | Region proposals from a text prompt |
 | `vlm` | `vlm` | 4612 | Local vLLM serving a catalog model |
 | `curation-trainer`, `curation-mlflow` | `training` | 4609 (MLflow) | Training jobs (queue `gpu_train`), tracking |
-| Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower, OpenSearch Dashboards | `monitoring` | 4604, 4605, 4606, 4610, 4613, 4608 | Opt in: `make up-monitoring` |
+| Prometheus, Grafana, Loki, Alloy, DCGM, node exporter, Valkey exporter, Flower | `monitoring` | 4604, 4605, 4606, 4610, 4613 | Opt in: `make up-monitoring` |
 | `cropwright` | `cropwright` | 5184 | Static Cropwright frontend (nginx), optional basic auth |
 | `triton-sdk` | `benchmark` | | Benchmark client |
 
@@ -123,10 +122,10 @@ root-owned empty folders there: set `OP_SECRETS_DIR` to the main checkout's `sec
 ## Commands
 
 ```bash
-make up                  # core stack (Triton + API + OpenSearch)
+make up                  # core stack (Triton + API + PostgreSQL)
 make up-monitoring       # core plus monitoring
 make down
-make logs-api            # the front and the Python API; also logs-triton, logs-opensearch
+make logs-api            # the front and the Python API; also logs-triton
 make restart-api         # restarts api-py; route/endpoint changes need it
 make status              # health of all services
 make curation-up         # start the curation workers
@@ -191,13 +190,14 @@ body. The core route list is in [README.md](README.md#api-endpoints).
 - **Regions are lists.** `region_boxes` is a nested list per item; one region
   is a list of one. Box elements have fixed keys (`box_id`, `bbox_norm`, `state`,
   `score`, `detector`, `text*`, `cluster_*`). Writes go through
-  `src/domain/region_boxes.py` and the OCC helpers. Per-box vectors
-  live in the sibling `region_box_embeddings`. `tests/test_no_legacy_region_scalars.py`
+  `src/domain/region_boxes.py` and the claim log. Per-box vectors
+  live in the vector tables. `tests/test_no_legacy_region_scalars.py`
   guards against single-box scalar fields.
 - **Lock rule.** Automated writers never overwrite a human- or
-  import-validated class or box, or an item in the frozen test holdout
-  (`src/clients/occ_locks.py`). Use the OCC read/merge/write helpers, not a
-  blind update.
+  import-validated class or box, or an item in the frozen test holdout: a
+  person's decision is a claim and a machine write is a machine result, so the
+  fold keeps the claim. Write through the record's repositories, not a blind
+  update.
 - **Jobs and Celery.** A job is a row in the `jobs` table (`src/db/repos/jobs.py`)
   run by a Celery worker; the cross-process claim is the fenced claim of that row
   or a Postgres advisory lock (`src/config/advisory_locks.py`), never a file lock:
@@ -208,11 +208,11 @@ body. The core route list is in [README.md](README.md#api-endpoints).
   task edit (it keeps the old module); one Alembic head
   (`tests/db/test_migrations.py`); every project query runs inside `project_tx`, which
   sets the row-level-security scope.
-- **Control data is in PostgreSQL.** Projects, classes, config documents and
+- **Everything is in PostgreSQL.** Projects, classes, config documents and
   activations, settings, events, jobs, embedding spaces, cluster partitions,
-  near-duplicate groups and the auto-label loop record are rows; OpenSearch holds
-  items, images and vectors only. Indexes and mappings are created and migrated
-  once, by `db-migrate`.
+  near-duplicate groups, the auto-label loop record, items, vectors and
+  recognised text are rows. There is no search service. Tables and indexes are
+  created and migrated once, by `db-migrate`.
 - **Embedding spaces and cluster partitions.** A vector field is named by the
   space registry (`embedding_spaces`), never by a constant. A cluster is a record
   of a versioned partition made by an assigner and carries a stable `cluster_uid`;
@@ -277,9 +277,8 @@ a browser; type checks do not prove a feature works.
 ## Configuration
 
 Settings live in `.env` (template `env.template`). The "Curation quick-config"
-block lists the keys the curation tiers need. Index names are not
-configurable: they come from the project. Ports: API 4603, Triton 4600-4602,
-Prometheus 4604, Grafana 4605, Loki 4606, OpenSearch 4607, Dashboards 4608,
+block lists the keys the curation tiers need. Ports: API 4603, Triton 4600-4602,
+Prometheus 4604, Grafana 4605, Loki 4606,
 MLflow 4609, DCGM 4610, segmenter 4611, VLM 4612, frame engine metrics 4613, Cropwright 5184. Set `OP_BIND_ADDRESS` to
 publish beyond loopback (the installer asks for consent).
 
@@ -293,6 +292,5 @@ The API has no authentication. Do not expose it. See [SECURITY.md](SECURITY.md).
 - [docs/design/v070_rebuild/00_master_plan.md](docs/design/v070_rebuild/00_master_plan.md): the backend rebuild plans for the next release, in order (start here; plans, not current behaviour)
 - [docs/CURATION.md](docs/CURATION.md): curation user guide
 - [docs/design/curation_api_contract.md](docs/design/curation_api_contract.md): routes and wire models
-- [docs/opensearch_schema_design.md](docs/opensearch_schema_design.md): index schemas
 - [contracts/README.md](contracts/README.md): generated contracts
 - [ATTRIBUTION.md](ATTRIBUTION.md): third-party licensing

@@ -35,7 +35,7 @@ def test_a_refused_probe_prints_one_http_code_not_two(shimmed: Shimmed, inst: Pa
 
 def test_status_probes_the_ports_in_this_installs_env(shimmed: Shimmed, inst: Path) -> None:
     with (inst / '.env').open('a') as env:
-        env.write('API_PORT=5703\nTRITON_HTTP_PORT=5700\nOPENSEARCH_PORT=5707\n')
+        env.write('API_PORT=5703\nTRITON_HTTP_PORT=5700\n')
     done = cli(shimmed, inst, 'status')
     assert done.returncode == 0, done.stderr
     urls = ' '.join(_probed_urls(shimmed))
@@ -48,7 +48,7 @@ def test_status_probes_the_ports_in_this_installs_env(shimmed: Shimmed, inst: Pa
 def test_a_service_outside_the_installed_tiers_is_not_probed(shimmed: Shimmed, inst: Path) -> None:
     # compose lists only the services of the active profiles and overlays; a
     # core install has no Grafana
-    shimmed.flag('services', 'opensearch\napi\n')
+    shimmed.flag('services', 'postgres\napi\n')
     done = cli(shimmed, inst, 'status')
     assert done.returncode == 0, done.stderr
     urls = ' '.join(_probed_urls(shimmed))

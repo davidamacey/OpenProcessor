@@ -6,8 +6,8 @@ title: Scale-out
 # Scale-out
 
 Any request may reach any API process of any replica, so the API keeps no state
-that another process would have to see. Shared state is in PostgreSQL, Valkey
-and OpenSearch.
+that another process would have to see. Shared state is in PostgreSQL, and
+Valkey.
 
 ## API workers and replicas
 
@@ -43,4 +43,4 @@ recovered by the reaper; see [Jobs](jobs.mdx).
   cache.
 - The GPU arbiter overlay is single-host.
 - Upgrades are stop-the-world: old and new processes never run together.
-- A project adds no OpenSearch index: its data is rows in PostgreSQL.
+- A project's data is rows in PostgreSQL.
