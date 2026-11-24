@@ -111,6 +111,15 @@ def _read(directory: Path) -> tuple[str, list[GeoRow]]:
     return version, rows
 
 
+async def loaded_version() -> str | None:
+    """The version of the data set in ``geo_places``, ``None`` while it is empty."""
+    async with (
+        async_session_factory()() as session,
+        deployment_tx(session, 'read the place data set') as tx,
+    ):
+        return await repo.dataset_version(tx)
+
+
 async def load(directory: Path) -> dict[str, int | str]:
     """Load the data set of ``directory``; its version and the counts of rows loaded, rows of an old
     version removed and ledger rows opened."""
