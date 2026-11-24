@@ -9,7 +9,11 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pytest
 
-from scripts.bench import library_eval_exclusion as ev, library_eval_people as people
+from scripts.bench import (
+    _eval_api as ea,
+    library_eval_exclusion as ev,
+    library_eval_people as people,
+)
 
 
 if TYPE_CHECKING:
@@ -44,17 +48,17 @@ def _answer(path: Path, *, n_identities: int, per_identity: int, scale: float = 
 
 
 def test_a_lower_bar_needs_the_rate_and_the_bound() -> None:
-    bar = ev.Bar('x', 0.9, 0.85, 'lower', 100, 2)
-    assert ev.judge(bar, 100, 100, 2)['verdict'] == 'pass'
-    assert ev.judge(bar, 90, 100, 2)['verdict'] == 'fail'  # rate passes, bound does not
-    assert ev.judge(bar, 99, 99, 1)['verdict'] == 'too_few'  # identities
-    assert ev.judge(bar, 98, 99, 2)['verdict'] == 'too_few'  # photos
+    bar = ea.Bar('x', 0.9, 0.85, 'lower', 100, 2)
+    assert ea.judge(bar, 100, 100, 2)['verdict'] == 'pass'
+    assert ea.judge(bar, 90, 100, 2)['verdict'] == 'fail'  # rate passes, bound does not
+    assert ea.judge(bar, 99, 99, 1)['verdict'] == 'too_few'  # identities
+    assert ea.judge(bar, 98, 99, 2)['verdict'] == 'too_few'  # photos
 
 
 def test_an_upper_bar_needs_the_rate_and_the_bound() -> None:
-    bar = ev.Bar('x', 0.05, 0.06, 'upper', 100)
-    assert ev.judge(bar, 0, 100, 0)['verdict'] == 'pass'
-    assert ev.judge(bar, 5, 100, 0)['verdict'] == 'fail'  # rate at the bar, upper bound above it
+    bar = ea.Bar('x', 0.05, 0.06, 'upper', 100)
+    assert ea.judge(bar, 0, 100, 0)['verdict'] == 'pass'
+    assert ea.judge(bar, 5, 100, 0)['verdict'] == 'fail'  # rate at the bar, upper bound above it
 
 
 def test_the_registered_bars_are_the_spec_numbers() -> None:
@@ -73,9 +77,9 @@ def test_the_registered_bars_are_the_spec_numbers() -> None:
 
 
 def test_exit_codes() -> None:
-    assert ev.exit_code([{'verdict': 'pass'}]) == 0
-    assert ev.exit_code([{'verdict': 'pass'}, {'verdict': 'too_few'}]) == ev.EXIT_TOO_FEW
-    assert ev.exit_code([{'verdict': 'fail'}, {'verdict': 'too_few'}]) == ev.EXIT_BARS_MISSED
+    assert ea.exit_code([{'verdict': 'pass'}]) == 0
+    assert ea.exit_code([{'verdict': 'pass'}, {'verdict': 'too_few'}]) == ea.EXIT_TOO_FEW
+    assert ea.exit_code([{'verdict': 'fail'}, {'verdict': 'too_few'}]) == ea.EXIT_BARS_MISSED
 
 
 def test_the_fit_reads_the_fit_half_only_and_prints_the_model(tmp_path: Path, capsys: Any) -> None:
@@ -210,7 +214,7 @@ def test_scoring_counts_each_surface_and_passes_a_perfect_product(small_bars: No
 def test_a_missed_photo_fails_the_recall_bar(small_bars: None) -> None:
     photos = _photos()
     result, code = ev.score(FakeApi(photos, miss={f'i0-{j}' for j in range(10, 18)}), photos, 5.0)
-    assert code == ev.EXIT_BARS_MISSED
+    assert code == ea.EXIT_BARS_MISSED
     assert {r['bar']: r['verdict'] for r in result['bars']}['recall_face_side_40px'] == 'fail'
 
 
@@ -218,7 +222,7 @@ def test_an_identity_with_no_person_counts_as_missed_and_apart(small_bars: None)
     photos = _photos()
     result, code = ev.score(FakeApi(photos, unknown={'id0'}), photos, 5.0)
     assert result['identities_without_person'] == 1
-    assert code == ev.EXIT_BARS_MISSED
+    assert code == ea.EXIT_BARS_MISSED
 
 
 def test_a_photo_of_a_kept_identity_that_is_excluded_is_a_false_exclusion(small_bars: None) -> None:

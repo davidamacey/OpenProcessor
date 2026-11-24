@@ -28,8 +28,8 @@ _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.bench._eval_api import HttpApi, Reader, exit_code
 from scripts.bench._eval_stats import rate
-from scripts.bench.library_eval_exclusion import HttpApi, Reader, exit_code
 
 
 TOP_AGREEMENT = 0.60  # point estimate

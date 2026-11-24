@@ -38,11 +38,9 @@ import argparse
 import json
 import sys
 import time
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-import httpx
 import numpy as np
 
 
@@ -52,20 +50,9 @@ if str(_REPO_ROOT) not in sys.path:
 
 import scripts.bench.library_eval_people as people
 import scripts.research.face_grouping.heldout as ho
+from scripts.bench._eval_api import Api, Bar, HttpApi, exit_code, judge
 from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
-
-
-@dataclass(frozen=True)
-class Bar:
-    """One registered bar: a rate on at least ``min_photos`` photos over at least ``min_identities``."""
-
-    name: str
-    point: float
-    bound: float
-    side: str  # 'lower': rate >= point and lower95 >= bound; 'upper': rate <= point and upper95 <= bound
-    min_photos: int
-    min_identities: int = 0
 
 
 MIN_FACE_SIDE_PX = 40  # a face this side or larger counts for the recall bar of clear faces
@@ -86,61 +73,7 @@ FIRST_EVENT = '2019-01-05 10:00:00'
 SWEEP_POLL_SECONDS = 2.0
 TERMINAL = {'completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted'}
 
-EXIT_BARS_MISSED = 1
 EXIT_NO_FIT = 2
-EXIT_TOO_FEW = 3
-
-
-class Reader(Protocol):
-    def get(self, path: str, **params: Any) -> Any: ...
-
-
-class Api(Reader, Protocol):
-    def post(self, path: str, body: dict[str, Any]) -> Any: ...
-
-
-class HttpApi:
-    """The project's routes over HTTP; every call has a timeout and a failed status raises."""
-
-    def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
-        self._client = httpx.Client(base_url=base_url, timeout=timeout)
-        self._prefix = f'/curation/projects/{project}'
-
-    def get(self, path: str, **params: Any) -> Any:
-        r = self._client.get(self._prefix + path, params=params or None)
-        r.raise_for_status()
-        return r.json()
-
-    def post(self, path: str, body: dict[str, Any]) -> Any:
-        r = self._client.post(self._prefix + path, json=body)
-        r.raise_for_status()
-        return r.json()
-
-
-# ------------------------------------------------------------------ bars
-
-
-def judge(bar: Bar, k: int, n: int, identities: int) -> dict[str, Any]:
-    """The rate of ``k`` in ``n`` against ``bar``: ``verdict`` is pass, fail or too_few."""
-    row = rate(k, n)
-    row['bar'] = bar.name
-    row['identities'] = identities
-    if n < bar.min_photos or identities < bar.min_identities:
-        row['verdict'] = 'too_few'
-    elif bar.side == 'lower':
-        ok = row['rate'] >= bar.point and row['lower95'] >= bar.bound
-        row['verdict'] = 'pass' if ok else 'fail'
-    else:
-        ok = row['rate'] <= bar.point and row['upper95'] <= bar.bound
-        row['verdict'] = 'pass' if ok else 'fail'
-    return row
-
-
-def exit_code(rows: list[dict[str, Any]]) -> int:
-    verdicts = {r['verdict'] for r in rows}
-    if 'fail' in verdicts:
-        return EXIT_BARS_MISSED
-    return EXIT_TOO_FEW if 'too_few' in verdicts else 0
 
 
 # ------------------------------------------------------------------ the fit
