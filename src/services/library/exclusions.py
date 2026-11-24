@@ -432,6 +432,9 @@ async def _check_place_policy(session: AsyncSession, project: uuid.UUID) -> None
 
 
 async def _check_room(session: AsyncSession, project: uuid.UUID) -> None:
+    """Refuse a rule past :data:`RULES_MAX`, counted under the rule lock (a create and an undo of a
+    delete both come here, so two of them cannot both see room for one rule; audit L8)."""
+    await lock_rules(session, project)
     n = (await session.execute(text(RULE_COUNT_SQL), {'project': project})).scalar_one()
     if int(n) >= RULES_MAX:
         raise rejection(

@@ -4,6 +4,7 @@ wave run, except the walk)."""
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import sys
 import uuid
@@ -536,6 +537,30 @@ async def test_a_library_holds_at_most_200_rules(world: dict[str, Any]) -> None:
     with pytest.raises(RequestRejectedError) as refused:
         await create_person_rule(world, 'hide')
     assert refused.value.status_code == 422
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_two_creates_at_the_cap_leave_200_rules(world: dict[str, Any]) -> None:
+    """Audit L8: with room for one rule, two concurrent creates leave exactly 200 (one is refused);
+    the count is read under the rule lock."""
+    _sql(
+        world['pg'],
+        'INSERT INTO exclusion_rules (project_id, subject_kind, subject, level, enabled, revision) '
+        "SELECT %s, 'text', jsonb_build_object('text', 'w' || i), 'hide', false, 1 "
+        'FROM generate_series(1, %s) i',
+        world['project'], exclusions.RULES_MAX - 1,
+    )  # fmt: skip
+    results = await asyncio.gather(
+        create_person_rule(world, 'block'), create_person_rule(world, 'block', 'bo'),
+        return_exceptions=True,
+    )  # fmt: skip
+    refused = [r for r in results if isinstance(r, RequestRejectedError)]
+    assert [r.status_code for r in refused] == [422]
+    ((n,),) = _sql(
+        world['pg'], 'SELECT count(*) FROM exclusion_rules WHERE project_id = %s', world['project']
+    )
+    assert n == exclusions.RULES_MAX
 
 
 # --- the surfaces that read photos with their own statement ---------------------------------------
