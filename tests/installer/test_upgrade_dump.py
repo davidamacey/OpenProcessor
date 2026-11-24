@@ -129,3 +129,25 @@ def test_a_failed_start_of_a_removed_postgres_stops_the_upgrade(
     assert _installed_version(shimmed.root / 'inst') == RELEASE
     assert not _dumps(shimmed.root / 'inst')
     assert any(c.endswith(' rm -s -f postgres') for c in _compose_calls(shimmed))
+
+
+def test_the_dump_of_a_data_dir_install_starts_postgres_with_the_data_dir_overlay(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    """Without the overlay postgres comes up on a new empty named volume and `pg_dump` finds no role."""
+    data = tmp_path / 'opdata'
+    (data / 'postgres').mkdir(parents=True)
+    _add_release(shimmed, tmp_path, NEXT)
+    assert install(shimmed).returncode == 0
+    inst = shimmed.root / 'inst'
+    with (inst / '.env').open('a') as fh:
+        fh.write(f'OP_DATA_DIR={data}\n')
+    shimmed.log.write_text('')
+    done = install(shimmed, '--version', NEXT, '--yes')
+    assert done.returncode == 0, done.stderr[-2000:]
+    calls = _compose_calls(shimmed)
+    up = next(c for c in calls if c.endswith(' up -d --wait postgres'))
+    assert (
+        f'-f {inst.resolve()}/docker-compose.yml -f {inst.resolve()}/docker-compose.data-dir.yml'
+        in up
+    )

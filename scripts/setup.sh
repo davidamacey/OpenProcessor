@@ -39,6 +39,7 @@ source "${SCRIPT_DIR}/lib/export.sh"
 source "${SCRIPT_DIR}/lib/config.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/setup_prereq.sh"
 source "${SCRIPT_DIR}/lib/setup_services.sh"
 
@@ -48,14 +49,8 @@ source "${SCRIPT_DIR}/lib/setup_services.sh"
 # checkout (it lives in scripts/), so it always needs that overlay --
 # detect it the same way the Makefile's COMPOSE var does, by checking for
 # src/main.py next to the compose file.
-DC_FILES=(-f "$PROJECT_DIR/docker-compose.yml")
-if [[ -f "$PROJECT_DIR/src/main.py" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.dev.yml")
-fi
-# OP_DATA_DIR in .env keeps the database, search and queue data on a chosen (SSD) directory.
-if [[ -f "$PROJECT_DIR/docker-compose.data-dir.yml" && -n "$(data_dir_value "$PROJECT_DIR/.env")" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.data-dir.yml")
-fi
+compose_file_args "$PROJECT_DIR"
+DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
 dc() { docker compose "${DC_FILES[@]}" "$@"; }
 
 # env_port() (scripts/lib/ports.sh) reads a single KEY=value

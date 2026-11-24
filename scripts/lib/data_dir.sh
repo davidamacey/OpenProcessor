@@ -5,7 +5,7 @@
 # OP_DATA_DIR in .env roots the PostgreSQL, Valkey and upload-store data under one host
 # directory through docker-compose.data-dir.yml. This library
 #   - says whether that overlay applies           (data_dir_value)
-#   - creates the three directories               (data_dir_prepare)
+#   - creates the three directories               (data_dir_create, data_dir_prepare)
 #   - refuses to start empty over an old volume   (data_dir_refuse_empty_over_volume)
 #   - reports whether a path is on a rotating disk (storage_rotational, storage_warn_if_rotational)
 # Needs log_warn / log_error (colors.sh or the installer's own).
@@ -24,12 +24,10 @@ data_dir_value() {
     awk '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == "OP_DATA_DIR" { v = substr($0, i + 1) } END { print v }' "$file"
 }
 
-# data_dir_prepare PROJECT_DIR PROJECT: create the directories, then refuse when they would
-# hide data. Prints nothing and returns 0 when OP_DATA_DIR is not set.
-data_dir_prepare() {
-    local root="$1" project="$2" dir sub
-    dir="$(data_dir_value "$root/.env")"
-    [[ -n "$dir" ]] || return 0
+# data_dir_create DIR: refuse a relative path, then create the directories under it (and the
+# store's landing folder).
+data_dir_create() {
+    local dir="$1" sub
     if [[ "$dir" != /* ]]; then
         log_error "OP_DATA_DIR=${dir} is not an absolute path"
         return 1
@@ -38,6 +36,15 @@ data_dir_prepare() {
         mkdir -p "$dir/$sub" || { log_error "cannot create ${dir}/${sub}"; return 1; }
     done
     mkdir -p "$dir/store/landing" || { log_error "cannot create ${dir}/store/landing"; return 1; }
+}
+
+# data_dir_prepare PROJECT_DIR PROJECT: create the directories, then refuse when they would
+# hide data. Prints nothing and returns 0 when OP_DATA_DIR is not set.
+data_dir_prepare() {
+    local root="$1" project="$2" dir
+    dir="$(data_dir_value "$root/.env")"
+    [[ -n "$dir" ]] || return 0
+    data_dir_create "$dir" || return 1
     _data_dir_check_owner "$dir" store "$DATA_DIR_STORE_UID" "the front and the engine" || return 1
     data_dir_refuse_empty_over_volume "$project" "$dir"
 }
