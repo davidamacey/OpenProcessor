@@ -6,6 +6,7 @@ import argparse
 import json
 from typing import TYPE_CHECKING, Any
 
+import httpx
 import pytest
 from PIL import Image
 from scipy.stats import binomtest
@@ -35,53 +36,88 @@ def _dataset(root: Path) -> None:
 def _profile(path: Path, *, offers_line_reader: bool = False) -> Path:
     body: dict[str, Any] = {'name': 'example', 'region_class_name': CLASS, '_comment': 'x'}
     if offers_line_reader:
-        body['text_recognizer'] = 'ocr'
+        body['text_line_reader_model'] = 'identity_text_reader'
+        body['text_line_reader_version'] = '1'
     path.write_text(json.dumps(body))
     return path
 
 
-class FakeApi(ev.Api):
-    """Answers the routes the script calls; the reread writes the reading its reader would give."""
+def _refused(status: int) -> httpx.HTTPStatusError:
+    request = httpx.Request('GET', 'http://api')
+    return httpx.HTTPStatusError(
+        f'refused {status}', request=request, response=httpx.Response(status, request=request)
+    )
+
+
+class FakeApi(ev.HttpApi):
+    """Answers the routes the script calls with the merged wire's shapes: the policy revision 0 before a
+    row exists, a ``JobRefWire`` (``id``) for a reread, one profile revision per reader; the reread writes
+    the reading the active revision's recogniser would give."""
 
     def __init__(
         self, truth: list[ev.Truth], wrong: dict[str, set[str]], policy_status: int = 200
     ) -> None:
-        self.prefix = ''
         self.truth = truth
         self.wrong = wrong  # reader -> truth ids it reads wrongly
         self.policy_status = policy_status
         self.calls: list[tuple[str, str]] = []
+        self.profiles: list[dict[str, Any]] = []
         self.current = ev.TODAYS
         self.imported = False
         self.posted: dict[str, Any] = {}
+        self.rereads: list[dict[str, Any]] = []
 
-    def request(
-        self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None
-    ) -> Any:
-        self.calls.append((method, path))
+    def get(self, path: str, **params: Any) -> Any:
+        self.calls.append(('GET', path))
         if path == '/identity_text/policy':
-            if method == 'PUT':
-                self.posted['policy'] = body
-                if self.policy_status != 200:
-                    raise ev.RouteError(self.policy_status, 'PUT policy')
-            return {'revision': 3}
+            return {'mode': 'off', 'revision': 0}
+        if path == '/region_profiles/example':
+            return {'revision': len(self.profiles)}
+        if path.startswith('/jobs/'):
+            return {'status': 'completed'}
+        if path == '/crops':
+            return {'crops': [self._crop(t) for t in self.truth], 'next_cursor': None}
+        raise AssertionError(f'unexpected route GET {path}')
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        self.calls.append(('POST', path))
         if path == '/region_profiles':
-            self.posted['profile'] = body
-            return {'revision': 1}
+            if self.profiles:
+                raise _refused(409)  # the profile exists: the next reader saves a revision of it
+            return self._save(body['body'])
         if path.endswith('/activate'):
+            self.current = (
+                ev.LINE_READER
+                if self.profiles[-1].get('text_recognizer') == ev.LINE_READER
+                else ev.TODAYS
+            )
+            self.posted['activate'] = body
             return {}
         if path == '/datasets/imports':
             self.posted['import'] = body
             self.imported = True
             return {'job_id': 'j-import', 'reused': False}
         if path == '/region_text/reread':
-            self.current = (body or {}).get('text_recognizer') or ev.TODAYS
-            return {'job_id': 'j-read'}
-        if path.startswith('/jobs/'):
-            return {'status': 'completed'}
-        if path == '/crops':
-            return {'crops': [self._crop(t) for t in self.truth], 'next_cursor': None}
-        raise AssertionError(f'unexpected route {method} {path}')
+            self.rereads.append(body)
+            return {'kind': 'region_text_reread', 'kind_label': 'Reread', 'id': 'j-read'}
+        raise AssertionError(f'unexpected route POST {path}')
+
+    def put(self, path: str, body: dict[str, Any]) -> Any:
+        self.calls.append(('PUT', path))
+        if path == '/identity_text/policy':
+            self.posted['policy'] = body
+            if self.policy_status != 200:
+                raise _refused(self.policy_status)
+            return {'revision': 1}
+        if path == '/region_profiles/example':
+            self.posted['expected_revision'] = body['expected_revision']
+            return self._save(body['body'])
+        raise AssertionError(f'unexpected route PUT {path}')
+
+    def _save(self, body: dict[str, Any]) -> dict[str, Any]:
+        self.profiles.append(body)
+        self.posted['profile'] = {'body': body}
+        return {'revision': len(self.profiles)}
 
     def _crop(self, t: ev.Truth) -> dict[str, Any]:
         text = 'WRONG1' if t.id in self.wrong.get(self.current, set()) else t.text
@@ -169,25 +205,23 @@ def test_tier_not_shown_and_vote_not_measured(data: Path) -> None:
     assert ev.vote_part(truth)['status'] == ev.EXPECTED_VOTE
 
 
-def test_wait_job_is_bounded() -> None:
-    class Stuck(ev.Api):
-        def __init__(self) -> None:
-            pass
+def test_a_job_that_outlives_its_bound_or_ends_badly_stops_the_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Stuck(FakeApi):
+        status = 'running'
 
-        def request(self, method: str, path: str, body: Any = None, params: Any = None) -> Any:
-            return {'status': 'running'}
+        def get(self, path: str, **params: Any) -> Any:
+            return {'status': self.status}
 
-    now = [0.0]
-
-    def clock() -> float:
-        return now[0]
-
-    def sleep(s: float) -> None:
-        now[0] += s
-
+    monkeypatch.setattr(ev, 'JOB_TIMEOUT_S', 0.0)
     with pytest.raises(TimeoutError):
-        ev.wait_job(Stuck(), 'j', timeout=10, poll=3, sleep=sleep, clock=clock)
-    assert now[0] >= 10
+        ev.wait_for(Stuck([], {}), 'j')
+    monkeypatch.setattr(ev, 'JOB_TIMEOUT_S', 5.0)
+    failed = Stuck([], {})
+    failed.status = 'failed'
+    with pytest.raises(RuntimeError, match='failed'):
+        ev.wait_for(failed, 'j')
 
 
 def test_run_end_to_end_on_a_fake_api(tmp_path: Path, data: Path) -> None:
@@ -196,8 +230,10 @@ def test_run_end_to_end_on_a_fake_api(tmp_path: Path, data: Path) -> None:
     args = _args(tmp_path, data, _profile(tmp_path / 'profile.json'))
     report = ev.run(args, api)
     assert api.calls[0] == ('GET', '/identity_text/policy')
-    assert api.posted['policy'] == {'mode': 'raw', 'expected_revision': 3}
+    assert api.posted['policy'] == {'mode': 'raw', 'expected_revision': 0}
     assert api.posted['profile']['body']['identity_text'] is True
+    assert api.posted['profile']['body']['text_recognizer'] == 'ocr'
+    assert api.rereads == [{'filter': None, 'reader': 'ocr'}]
     assert '_comment' not in api.posted['profile']['body']
     imp = api.posted['import']
     assert imp['mapping'] == [{'dataset_class': CLASS, 'action': 'region'}]
@@ -219,6 +255,12 @@ def test_two_readers_give_a_paired_difference(tmp_path: Path, data: Path) -> Non
     pair = report['paired']
     assert (pair['only_first'], pair['only_second']) == (0, 2)
     assert pair['mcnemar_p'] == score.mcnemar_exact(0, 2)
+    # one profile revision per reader: today's recogniser saved, then the line reader's as a revision of it
+    assert [p['text_recognizer'] for p in api.profiles] == ['ocr', ev.LINE_READER]
+    assert api.profiles[1]['text_line_reader_model'] == 'identity_text_reader'
+    assert api.posted['expected_revision'] == 1
+    assert api.calls.count(('PUT', '/region_profiles/example')) == 1
+    assert len(api.rereads) == 2
     score.assert_no_plate_strings(report)
 
 
@@ -234,3 +276,24 @@ def test_unmatched_boxes_fail_closed(tmp_path: Path, data: Path) -> None:
     api = FakeApi(truth[:-1], wrong={})
     with pytest.raises(ev.MatchRefusedError):
         ev.run(_args(tmp_path, data, _profile(tmp_path / 'p.json')), api)
+
+
+def test_the_shared_client_puts_a_json_body_under_the_projects_prefix() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={'revision': 1})
+
+    api = ev.HttpApi('http://api', 'proj')
+    api._client = httpx.Client(base_url='http://api', transport=httpx.MockTransport(handler))
+
+    assert api.put('/identity_text/policy', {'mode': 'raw', 'expected_revision': 0}) == {
+        'revision': 1
+    }
+    (request,) = seen
+    assert (request.method, request.url.path) == (
+        'PUT',
+        '/curation/projects/proj/identity_text/policy',
+    )
+    assert json.loads(request.content) == {'mode': 'raw', 'expected_revision': 0}
