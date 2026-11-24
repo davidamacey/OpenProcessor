@@ -38,6 +38,7 @@ from src.db.queries.library_filter.exclusions import (
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.queries.library_filter.time import grouped_buckets_sql
 from src.db.repos import (
+    core_people_reads as core_people,
     core_reads,
     library_people_reads as people,
     library_search_reads as suggest,
@@ -133,6 +134,11 @@ CASES: tuple[tuple[str, str, tuple[str, dict[str, Any]]], ...] = (
     ('core word search in view', 'ix_photo_search_doc',
      _built(core_reads._ocr_hits_sql(False, _VIEW.where),
             {**_VIEW.params, 'ocr_query': 'stop:*', 'min_score': 0.0})),
+    ('core face counts of a page of persons in view', 'ix_face_state_person_entity_key',
+     _built(str(core_people.face_counts_statement(_VIEW.where)),
+            {**_VIEW.params, 'ks': [_PERSON]})),
+    ('core faces of one person in view', 'ix_face_state_person_entity_key',
+     _built(str(core_people.person_faces_statement(_VIEW.where)), dict(_VIEW.params))),
     ('a face photo in view (the core face filter)', 'pk_photo_state',
      _built('SELECT f.face_key FROM faces f WHERE f.photo_key = ANY(CAST(%(keys)s AS bigint[])) AND '
             + _VIEW.on('f.photo_key')[0], dict(_VIEW.params))),

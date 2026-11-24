@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 ERASURE_KIND = 'library_erasure'
 PERSON_SUBJECT = 'person'
 DETAIL_FACE_LIMIT = 1000
-"""The most faces ``GET /persons/{person_id}`` lists; its ``face_count`` is always the true count."""
+"""The most faces ``GET /persons/{person_id}`` lists; its ``face_count`` counts them all (in view)."""
 
 
 @dataclass(frozen=True)
@@ -95,12 +95,15 @@ class GroupingResult:
 
 
 async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryRow]:
-    """The persons with a photo, most photos first, each with its true face count and the stored
-    crop of its cover face (``None`` while that crop was never written)."""
+    """The persons with a photo, most photos first, each with its face count and the stored crop of
+    its cover face (``None`` while that crop was never written). Under an exclusion rule the list
+    leaves out what the library's people list leaves out, a face count counts the faces on photos
+    in view and a cover on a hidden photo is not served (:func:`listing.viewed_rows`)."""
     project = current_project_id()
     sort = library_reads.PEOPLE_SORTS['photos']
     async with project_tx(session, project):
-        rows = await library_reads.people_page(
+        view = await view_filter(session, project)
+        page = await library_reads.people_page(
             session,
             project,
             sort,
@@ -108,13 +111,16 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
             named=None,
             after=None,
             limit=limit,
-            view=people_view(await view_filter(session, project)),
+            view=people_view(view),
+        )
+        rows = await listing.viewed_rows(
+            session, project, view, [library_reads.person_row(r) for r in page]
         )
         counts = await reads.face_counts_of_persons(
-            session, project, [r['entity_key'] for r in rows]
+            session, project, [r.entity_key for r in rows], view.where, view.params
         )
         covers = await reads.faces_by_ids(
-            session, project, [r['cover_face_id'] for r in rows if r['cover_face_id'] is not None]
+            session, project, [r.cover_face_id for r in rows if r.cover_face_id is not None]
         )
         photos = await photo_reads.photos_by_keys(
             session, project, [c.photo_key for c in covers.values()]
@@ -128,12 +134,12 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
     )
     return [
         PersonSummaryRow(
-            person_id=listing.person_wire(r['entity_id']),
-            name=r['name'],
-            face_count=counts.get(r['entity_key'], 0),
-            reference_face_id=None if r['cover_face_id'] is None else to_wire(r['cover_face_id']),
+            person_id=listing.person_wire(r.person_id),
+            name=r.name,
+            face_count=counts.get(r.entity_key, 0),
+            reference_face_id=None if r.cover_face_id is None else to_wire(r.cover_face_id),
             reference_thumbnail=(
-                None if r['cover_face_id'] is None else thumbs.get(to_wire(r['cover_face_id']))
+                None if r.cover_face_id is None else thumbs.get(to_wire(r.cover_face_id))
             ),
         )
         for r in rows
@@ -141,14 +147,24 @@ async def list_persons(session: AsyncSession, limit: int) -> list[PersonSummaryR
 
 
 async def person_detail(session: AsyncSession, person_id: str) -> PersonDetail:
-    """One person with at most :data:`DETAIL_FACE_LIMIT` of its faces and the true face count; each
-    face carries its stored crop when one exists."""
+    """One person with at most :data:`DETAIL_FACE_LIMIT` of its faces and their count, both over the
+    photos the exclusion rules keep; each face carries its stored crop when one exists.
+
+    Raises:
+        RequestRejectedError: 404 for an unknown person and for a person a hide rule names (the
+            people list leaves it out the same way).
+    """
     project = current_project_id()
     async with project_tx(session, project):
         person = await listing.require_person(session, project, person_id)
-        counts = await reads.face_counts_of_persons(session, project, [person.entity_key])
+        view = await view_filter(session, project)
+        if person.entity_key in view.hidden_persons:
+            raise rejection(404, 'not_found', f'no person {person_id!r} in this library')
+        counts = await reads.face_counts_of_persons(
+            session, project, [person.entity_key], view.where, view.params
+        )
         faces = await reads.faces_of_person_page(
-            session, project, person.entity_key, DETAIL_FACE_LIMIT
+            session, project, person.entity_key, DETAIL_FACE_LIMIT, view.where, view.params
         )
         photos = await photo_reads.photos_by_keys(session, project, [f.photo_key for f in faces])
     shown = [f for f in faces if f.photo_key in photos]

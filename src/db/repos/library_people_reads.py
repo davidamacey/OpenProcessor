@@ -374,7 +374,7 @@ async def face_counts(session: AsyncSession, project: uuid.UUID, person_key: int
     return {r.person_state: int(r.n) for r in rows}
 
 
-def _on_kept_photo(view: Sequence[str]) -> str:
+def on_kept_photo(view: Sequence[str]) -> str:
     """`` AND`` the face's photo passes ``view`` (conjuncts over ``photo_state s``; empty: no test),
     the photo by its primary key."""
     if not view:
@@ -394,7 +394,7 @@ def faces_page_statement(sort: SortSpec, *, keyset_sql: str, view: Sequence[str]
     return text(
         f'SELECT {_FACE_CARD}, {sort.select_list()} FROM face_state fs '  # nosec B608  constant fragments; values are bound
         'JOIN faces f ON f.face_key = fs.face_key JOIN photos ph ON ph.photo_key = f.photo_key '
-        f'WHERE {where}{_on_kept_photo(view)} ORDER BY {order_terms(sort)} LIMIT :limit'
+        f'WHERE {where}{on_kept_photo(view)} ORDER BY {order_terms(sort)} LIMIT :limit'
     ).bindparams(_STATES)
 
 
@@ -439,7 +439,7 @@ async def faces_total(
     budget."""
     statement = text(
         'SELECT count(*) FROM (SELECT 1 FROM face_state fs WHERE fs.project_id = :p '  # nosec B608  constant fragments; values are bound
-        f'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states){_on_kept_photo(view)} '
+        f'AND fs.person_entity_key = :k AND fs.person_state = ANY(:states){on_kept_photo(view)} '
         'LIMIT :cap) c'
     ).bindparams(_STATES)
     counted = await scalar_in_budget(

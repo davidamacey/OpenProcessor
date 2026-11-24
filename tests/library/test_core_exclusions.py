@@ -14,11 +14,15 @@ import pytest
 from _exclusion_worlds import _hide_june_first, _shown
 from db._library_people_seed import PeopleWorld, look, new_people_world, put_faces
 
+from src.core.exceptions import RequestRejectedError
 from src.db.queries.item_filter.registry import FilterSql
 from src.db.repos import core_reads as reads
+from src.db.session import async_session_factory
 from src.domain.embedding_spaces import Target
-from src.services import core_search
+from src.schemas.curation.library_curate import ExclusionRuleCreate
+from src.services import core_people, core_search
 from src.services.embedding_spaces.resolve import embedding_space
+from src.services.library import exclusions
 from src.services.library.exclusion_filters import view_filter
 from src.services.vector_index.search import search_space
 
@@ -81,3 +85,66 @@ def test_the_core_face_and_word_searches_leave_out_a_hidden_photo(world: PeopleW
     assert got['faces_now'] == [faces[1]]
     assert set(got['words_before']) == {hidden, kept}
     assert (got['words_now'], got['total_now']) == ([kept], 1)
+
+
+def _person_on_two_photos(world: PeopleWorld) -> tuple[int, list[int]]:
+    """A person (photo count 2) owning a face on photo 1 (the cover, taken on the first of June
+    2019) and one on photo 2 (undated)."""
+    person = world.person()
+    faces = put_faces(world, [(look(0), 1), (look(0), 2)])
+    for face in faces:
+        world.assign(face, person)
+    for n in (1, 2):
+        _shown(world, world.photo(n), 'a face')
+    world.sql(
+        "UPDATE photo_state SET taken_local = '2019-06-01 12:00' WHERE photo_key = %s",
+        world.photo(1),
+    )
+    world.sql(
+        'UPDATE entity_state SET member_count = 2, cover_photo_key = %s WHERE entity_key = %s',
+        world.photo(1),
+        person,
+    )
+    return person, faces
+
+
+def _wire(world: PeopleWorld, person: int) -> str:
+    return str(world.sql('SELECT entity_id FROM entities WHERE entity_key = %s', person)[0][0])
+
+
+def test_the_core_persons_routes_count_and_serve_only_the_faces_in_view(
+    world: PeopleWorld,
+) -> None:
+    person, faces = _person_on_two_photos(world)
+    asyncio.run(_hide_june_first(world))
+    person_id = _wire(world, person)
+    with world.bound():
+        detail = world.run(lambda s: core_people.person_detail(s, person_id))
+        listed = world.run(lambda s: core_people.list_persons(s, 10))
+    kept_face = world.sql('SELECT face_id FROM faces WHERE face_key = %s', faces[1])[0][0]
+    assert detail.face_count == 1
+    assert [f.face_id for f in detail.faces] == [kept_face.hex]
+    [row] = [r for r in listed if r.person_id == person_id]
+    assert row.face_count == 1
+    assert (row.reference_face_id, row.reference_thumbnail) == (None, None)  # its photo is hidden
+
+
+def test_a_person_a_hide_rule_names_is_not_found_on_the_core_route(world: PeopleWorld) -> None:
+    person, _faces = _person_on_two_photos(world)
+    person_id = _wire(world, person)
+    request = ExclusionRuleCreate.model_validate(
+        {'subject_kind': 'person', 'subject': {'person_id': person_id}, 'level': 'hide'}
+    )
+
+    async def hide() -> None:
+        async with async_session_factory()() as session:
+            await exclusions.create_rule(session, world.project, request)
+
+    asyncio.run(hide())
+    with world.bound(), pytest.raises(RequestRejectedError) as raised:
+        world.run(lambda s: core_people.person_detail(s, person_id))
+    assert raised.value.status_code == 404
+    with world.bound():
+        assert person_id not in [
+            r.person_id for r in world.run(lambda s: core_people.list_persons(s, 10))
+        ]
