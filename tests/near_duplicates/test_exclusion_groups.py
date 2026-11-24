@@ -13,6 +13,7 @@ import pytest_asyncio
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
 from src.schemas.curation.library_curate import ExclusionRuleCreate
+from src.schemas.curation.near_duplicates import NearDupDecisionIn
 from src.services import core_duplicates
 from src.services.library import exclusions
 from src.services.near_duplicates import status as service
@@ -84,6 +85,25 @@ async def test_a_hidden_member_leaves_its_group_and_a_group_of_one_is_gone(pg, p
         with pytest.raises(RequestRejectedError) as gone:
             await service.group(session, project, 'image', uuid.UUID(small[0]))
     assert gone.value.status_code == 404
+
+
+async def test_a_pinned_pair_with_a_hidden_member_leaves_the_decisions_list(pg, project) -> None:
+    lib = await _library(pg, project)
+    for a, b in (('a1', 'a2'), ('a2', 'a3')):
+        body = NearDupDecisionIn(level='image', a_id=lib.wire(a), b_id=lib.wire(b), decision='same')
+        async with async_session_factory()() as session:
+            await service.decide(session, project, body)
+
+    async def pairs() -> list[set[str]]:
+        async with async_session_factory()() as session:
+            page = await service.decisions(
+                session, project, level=None, member_id=None, cursor=None, limit=10
+            )
+        return [{d.a_id, d.b_id} for d in page.items]
+
+    assert len(await pairs()) == 2
+    await _hide_june_first_2019(project)
+    assert await pairs() == [{lib.wire('a2'), lib.wire('a3')}]
 
 
 async def test_the_duplicate_totals_leave_out_the_photos_a_rule_hides(

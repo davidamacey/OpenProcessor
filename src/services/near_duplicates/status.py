@@ -12,7 +12,7 @@ import base64
 import binascii
 import dataclasses
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from src.db.repos import (
     claims,
@@ -356,7 +356,9 @@ async def decisions(
     cursor: str | None,
     limit: int,
 ) -> wire.NearDupDecisionPage:
-    """The pinned pairs, newest first."""
+    """The pinned pairs, newest first; a pair with a member the library's exclusion rules hide is
+    not served (its ids and thumbnails would show the photo), so a page may hold fewer than
+    ``limit``."""
     before = _decode_decision_cursor(cursor)
     if member_id is not None:
         _check_members(member_id)
@@ -364,12 +366,35 @@ async def decisions(
         rows = await verdicts.page_verdicts(
             session, project, level=level, member=member_id, before=before, limit=limit + 1
         )
-    page = rows[:limit]
+        page = rows[:limit]
+        shown = await _pairs_in_view(session, project, page)
     last = page[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
-        items=[_decision_view(r) for r in page],
+        items=[_decision_view(r) for r in shown],
         next_cursor=None if last is None else _make_cursor(last.claim_id),
     )
+
+
+async def _pairs_in_view(
+    session: AsyncSession, project: uuid.UUID, rows: list[verdicts.VerdictRow]
+) -> list[verdicts.VerdictRow]:
+    """The pairs whose two members the view keeps (all of them while no hide rule is enabled); a
+    member that is gone counts as out of view. Per level: one key read and the two of
+    :func:`visible_members`."""
+    if not rows or not (await view_filter(session, project)).applies:
+        return rows
+    kept: set[tuple[str, str]] = set()
+    for level in sorted({r.level for r in rows}):
+        ids = sorted({m for r in rows if r.level == level for m in (r.first, r.second)})
+        if level == 'image':
+            keys = await photos.photo_keys_by_image_id(session, project, ids)
+        else:
+            keys = await items.item_keys_by_crop_id(session, project, ids)
+        shown = await visible_members(
+            session, project, cast('wire.Level', level), list(keys.values())
+        )
+        kept |= {(level, m) for m, k in keys.items() if k in shown}
+    return [r for r in rows if (r.level, r.first) in kept and (r.level, r.second) in kept]
 
 
 async def _lock_pair(
