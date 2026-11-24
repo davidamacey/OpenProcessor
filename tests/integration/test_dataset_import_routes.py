@@ -1,5 +1,5 @@
 """``/datasets/*`` read routes through the real app: preview and the format catalog. The
-OpenSearch/Triton/PE boundary is faked. Start, poll, resume, undo and upload are queued jobs
+Triton/PE boundary is faked. Start, poll, resume, undo and upload are queued jobs
 and are tested on a database in ``tests/families_b/``."""
 
 from __future__ import annotations
@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, get_args
 import pytest
 from _content_fake import serve_photos_from
 from curation.dataset_import.harness import write_yolo
-from curation.settings_fakes import SettingsFakeOpenSearch
 
 from integration.ingest_fakes import FakeTritonPool, curation_app
 
@@ -28,19 +27,12 @@ SAME = '0 0.3 0.3 0.4 0.4'
 
 
 @pytest.fixture
-def fake_os() -> SettingsFakeOpenSearch:
-    return SettingsFakeOpenSearch()
-
-
-@pytest.fixture
-def client(
-    fake_os: SettingsFakeOpenSearch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> Iterator[TestClient]:
+def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     from _class_registry_fake import InMemoryRegistry
 
     registry = InMemoryRegistry()
     registry.add('car')
-    with curation_app(fake_os, FakeTritonPool(), monkeypatch, registry=registry) as c:
+    with curation_app(FakeTritonPool(), monkeypatch, registry=registry) as c:
         yield c
 
 
@@ -66,7 +58,7 @@ def _body(root: Path, **extra) -> dict:
 
 
 def test_preview_reports_counts_suggestions_and_writes_nothing(
-    client: TestClient, fake_os: SettingsFakeOpenSearch, tmp_path: Path
+    client: TestClient, record_rows: Record, tmp_path: Path
 ) -> None:
     root = _dataset(tmp_path)
     resp = client.post(f'{BASE}/preview', json={'source': {'path': str(root)}})
@@ -95,8 +87,8 @@ def test_preview_reports_counts_suggestions_and_writes_nothing(
         body['import_key']
         == client.post(f'{BASE}/preview', json={'source': {'path': str(root)}}).json()['import_key']
     )
-    assert fake_os.bulk_calls == 0
-    assert not any(fake_os.store.values())
+    assert record_rows.photos == {}
+    assert record_rows.items == {}
 
 
 def test_preview_counts_the_images_the_project_already_holds(

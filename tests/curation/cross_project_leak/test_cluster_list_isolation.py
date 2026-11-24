@@ -1,6 +1,5 @@
 """``GET {P}/clusters``: cards, review counts, facets and representatives come from the bound
-project's serving partition in the record, and the route reaches no search index (pending the wave
-run: needs PostgreSQL 18)."""
+project's serving partition in the record (needs PostgreSQL 18)."""
 
 from __future__ import annotations
 
@@ -21,7 +20,7 @@ from curation.cross_project_leak._constants import (
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
 pytestmark = pytest.mark.db
@@ -33,22 +32,18 @@ def served(leak_env: LeakEnv) -> LeakEnv:
     return leak_env
 
 
-def _only_the_bound_project(leak_env: LeakEnv, slug: str, body: dict[str, Any]) -> None:
-    """The response names no other project's data, and the route read the record, not a search
-    index (the deployment-wide config index is shared by design: the project guard allows it)."""
+def _only_the_bound_project(slug: str, body: dict[str, Any]) -> None:
+    """The response names no other project's data."""
     text = json.dumps(body)
     for other in (s for s in SLUGS if s != slug):
         assert CLASS_NAMES[other] not in text
         assert cluster_uid(other) not in text
         assert all(crop_wire_id(other, n) not in text for n in CLUSTERED_ITEMS)
-    touched = {idx for _b, _m, _u, idx in leak_env.accesses if idx} - {'op_global_configs'}
-    assert not touched, f'a cluster screen reached the search service: {touched}'
 
 
 @pytest.mark.parametrize('slug', SLUGS)
 def test_cluster_list_serves_only_the_bound_projects_data(served: LeakEnv, slug: str) -> None:
     client = TestClient(served.app, raise_server_exceptions=False)
-    served.accesses.clear()
 
     resp = client.get(
         f'{SCOPED.format(project=slug)}/clusters',
@@ -67,26 +62,24 @@ def test_cluster_list_serves_only_the_bound_projects_data(served: LeakEnv, slug:
     assert {r['crop_id'] for r in card['representatives']} <= {
         crop_wire_id(slug, n) for n in CLUSTERED_ITEMS
     }
-    _only_the_bound_project(served, slug, body)
+    _only_the_bound_project(slug, body)
 
 
 @pytest.mark.parametrize('slug', SLUGS)
 def test_cluster_facets_serve_only_the_bound_projects_data(served: LeakEnv, slug: str) -> None:
     client = TestClient(served.app, raise_server_exceptions=False)
-    served.accesses.clear()
 
     resp = client.get(f'{SCOPED.format(project=slug)}/clusters/{cluster_uid(slug)}/facets')
 
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body['total'] == len(CLUSTERED_ITEMS)
-    _only_the_bound_project(served, slug, body)
+    _only_the_bound_project(slug, body)
 
 
 @pytest.mark.parametrize('slug', SLUGS)
 def test_cluster_card_serves_only_the_bound_projects_data(served: LeakEnv, slug: str) -> None:
     client = TestClient(served.app, raise_server_exceptions=False)
-    served.accesses.clear()
 
     resp = client.get(f'{SCOPED.format(project=slug)}/clusters/{cluster_uid(slug)}')
 
@@ -97,7 +90,7 @@ def test_cluster_card_serves_only_the_bound_projects_data(served: LeakEnv, slug:
     assert {r['crop_id'] for r in body['representatives']} <= {
         crop_wire_id(slug, n) for n in CLUSTERED_ITEMS
     }
-    _only_the_bound_project(served, slug, body)
+    _only_the_bound_project(slug, body)
 
 
 @pytest.mark.parametrize('slug', SLUGS)
@@ -105,7 +98,6 @@ def test_cluster_representatives_serve_only_the_bound_projects_items(
     served: LeakEnv, slug: str
 ) -> None:
     client = TestClient(served.app, raise_server_exceptions=False)
-    served.accesses.clear()
 
     resp = client.get(f'{SCOPED.format(project=slug)}/clusters/representatives')
 
@@ -115,7 +107,7 @@ def test_cluster_representatives_serve_only_the_bound_projects_items(
     assert {r['crop_id'] for r in body['clusters'][cluster_uid(slug)]} <= {
         crop_wire_id(slug, n) for n in CLUSTERED_ITEMS
     }
-    _only_the_bound_project(served, slug, body)
+    _only_the_bound_project(slug, body)
 
 
 def test_a_foreign_projects_cluster_is_not_found(served: LeakEnv) -> None:

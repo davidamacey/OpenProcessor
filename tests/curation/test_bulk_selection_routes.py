@@ -10,7 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.doc_store import DocStore
 from src.core.db_session import get_db
 from src.routers.curation import _common, crops_exclude
 from src.services.curation.exclusion import ExclusionResult
@@ -60,16 +60,15 @@ class _Registry:
 
 
 @pytest.fixture
-def fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch({'items': _items()})
+def fake() -> DocStore:
+    return DocStore({'items': _items()})
 
 
 class _Exclusions:
     """Stands in for the claim write (``tests/db/test_label_writes.py`` covers the real one): it
-    records what the route asked for and flags the fake index, which the selection reads (those
-    reads move to the record in lane S2b)."""
+    records what the route asked for and flags the documents it was given."""
 
-    def __init__(self, fake: QueryFakeOpenSearch) -> None:
+    def __init__(self, fake: DocStore) -> None:
         self.fake = fake
         self.reasons: list[str] = []
         self.targets: list[str] = []
@@ -93,7 +92,7 @@ class _Exclusions:
 
 
 @pytest.fixture
-def exclusions(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> _Exclusions:
+def exclusions(monkeypatch: pytest.MonkeyPatch, fake: DocStore) -> _Exclusions:
     stand_in = _Exclusions(fake)
     monkeypatch.setattr(crops_exclude, 'exclude_items', stand_in.exclude)
     monkeypatch.setattr(crops_exclude, 'restore_items', stand_in.restore)
@@ -101,9 +100,7 @@ def exclusions(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> _E
 
 
 @pytest.fixture
-def client(
-    monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch, exclusions: _Exclusions
-) -> Any:
+def client(monkeypatch: pytest.MonkeyPatch, fake: DocStore, exclusions: _Exclusions) -> Any:
     monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
     from _curation_app import mount_curation_routers
 
@@ -116,7 +113,7 @@ def client(
         yield c
 
 
-def _excluded(fake: QueryFakeOpenSearch) -> set[str]:
+def _excluded(fake: DocStore) -> set[str]:
     return {k for k, d in fake.docs('items').items() if d.get('class_excluded')}
 
 
@@ -138,7 +135,7 @@ def test_exactly_one_target_form_and_no_unbounded_selection(
     assert client.post(f'{P}/crops/batch_exclude', json=body).status_code == 422
 
 
-def test_explicit_ids_still_work_unchanged(client: TestClient, fake: QueryFakeOpenSearch) -> None:
+def test_explicit_ids_still_work_unchanged(client: TestClient, fake: DocStore) -> None:
     r = client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0', 'c0']})
     assert r.json() == {
         'excluded': 2,
@@ -150,7 +147,7 @@ def test_explicit_ids_still_work_unchanged(client: TestClient, fake: QueryFakeOp
 
 
 def test_an_exclude_and_a_restore_serve_the_operation_to_undo(
-    client: TestClient, fake: QueryFakeOpenSearch
+    client: TestClient, fake: DocStore
 ) -> None:
     client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0', 'p1']})
     r = client.post(f'{P}/crops/batch_unexclude', json={'crop_ids': ['p0', 'p1', 'p2']})

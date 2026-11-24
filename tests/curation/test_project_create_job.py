@@ -15,7 +15,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi import Response
 from fixtures.job_rows import sql
-from projects.conftest import FakeLifecycleOpenSearch
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
@@ -28,19 +27,14 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 
 
 @pytest.fixture(autouse=True)
-def fake_os(tmp_path, monkeypatch):
+def _project_env(tmp_path, monkeypatch):
     import src.config.curation_accessors as curation_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
     set_project_registry(ProjectRegistry())
-    client = FakeLifecycleOpenSearch()
-
-    monkeypatch.setattr(
-        'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: client
-    )
-    yield client
+    yield
     curation_mod._default_curation_config = None
     set_project_registry(None)
 
@@ -73,14 +67,11 @@ def _run(worker_app, job_id: str):
     return asyncio.run(go())
 
 
-def test_the_route_queues_a_job_and_creates_no_index(
-    pg, job_env, producer, wakes, kinds, fake_os
-) -> None:
+def test_the_route_queues_a_job(pg, job_env, producer, wakes, kinds) -> None:
     body, response = asyncio.run(_post('cars'))
     assert response.status_code == 202
     assert body.project.status == 'building'
     assert body.job_id == producer.sent()[0]
-    assert fake_os.indexes == {}, 'the handler created an index'
     assert sql(pg, "SELECT status FROM projects WHERE slug = 'cars'") == [('building',)]
     [(kind, scope, status)] = sql(
         pg, 'SELECT kind, scope, status FROM jobs WHERE id = %s', body.job_id
@@ -109,7 +100,7 @@ def test_a_repeat_with_the_same_key_answers_the_first_job(
 
 
 def test_the_task_builds_the_project_and_ends_it_active(
-    pg, job_env, producer, wakes, kinds, worker_app, fake_os
+    pg, job_env, producer, wakes, kinds, worker_app
 ) -> None:
     body, _ = asyncio.run(_post('cars'))
     outcome = _run(worker_app, body.job_id)
@@ -119,7 +110,6 @@ def test_the_task_builds_the_project_and_ends_it_active(
     assert status == 'completed'
     assert result['project'] == 'cars'
     assert {'project_create_vector_tables', 'project_create_finish'} <= set(result['stages'])
-    assert fake_os.indexes == {}, 'the task created an index'
     assert sql(pg, "SELECT payload->>'target' FROM events WHERE type = 'project.created'") == [
         ('cars',)
     ]
@@ -140,9 +130,7 @@ def test_a_failing_build_leaves_the_project_failed_and_the_job_failed(
     assert sql(pg, "SELECT 1 FROM events WHERE type = 'project.created'") == []
 
 
-def test_the_deployment_job_route_shows_the_create_job(
-    pg, job_env, producer, wakes, kinds, fake_os
-) -> None:
+def test_the_deployment_job_route_shows_the_create_job(pg, job_env, producer, wakes, kinds) -> None:
     body, _ = asyncio.run(_post('cars'))
 
     async def read():

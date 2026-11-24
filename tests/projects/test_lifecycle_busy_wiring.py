@@ -14,7 +14,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle, lifecycle_checks
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, seed_default_project
+from .conftest import seed_default_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
@@ -27,12 +27,11 @@ def test_running_jobs_delegates_to_busy_module() -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         # P3F item 3 (B2(a) residual): create_project's registry
         # refresh_strict() needs a real, reachable registry bound during
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         calls = []
@@ -60,9 +59,8 @@ def test_archive_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
@@ -97,9 +95,8 @@ def test_running_jobs_uses_the_real_label_when_the_source_provides_one(monkeypat
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
 
         monkeypatch.setattr(
@@ -119,9 +116,8 @@ def test_delete_busy_409_carries_typed_job_refs(monkeypatch) -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         _record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
 
@@ -155,9 +151,8 @@ def test_busy_message_names_the_jobs_and_hints_at_the_worker_settle(monkeypatch)
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
         monkeypatch.setattr(
             busy,
@@ -179,9 +174,8 @@ def test_a_maintenance_job_does_not_refuse_an_archive(monkeypatch) -> None:
     from src.services.projects import busy
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         record, _ = await lifecycle.create_project(slug='cars', display_name='Cars')
         monkeypatch.setattr(
             busy,

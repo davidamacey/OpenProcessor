@@ -266,14 +266,15 @@ def route_bodies(slug: str) -> dict[tuple[str, str], dict[str, Any]]:
         ('PUT', '/settings'): {
             'json': {'expected_revision': 1, 'defaults': {'prompt_pack': GENERIC_ITEM_PACK.name}}
         },
+        # a created project already holds its default keymap row, at revision 1
         ('PUT', '/keymap'): {
-            'json': {'expected_revision': 0, 'overrides': {'cluster.ignore': ['k']}}
+            'json': {'expected_revision': 1, 'overrides': {'cluster.ignore': ['k']}}
         },
         ('POST', '/keymap/validate'): {'json': {'overrides': {'cluster.ignore': ['k']}}},
         # Runs after PUT /keymap in route-declaration order, which already
-        # bumped the doc to revision 1.
+        # bumped the doc to revision 2.
         ('POST', '/keymap/reset'): {
-            'json': {'expected_revision': 1, 'action_ids': ['cluster.ignore']}
+            'json': {'expected_revision': 2, 'action_ids': ['cluster.ignore']}
         },
         ('POST', '/train/preflight'): {'json': {}},
         # force: the preflight's class-balance/disk gates are not what

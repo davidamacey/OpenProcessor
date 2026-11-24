@@ -11,7 +11,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, aseed_project, seed_default_project
+from .conftest import aseed_project, seed_default_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
@@ -30,23 +30,21 @@ def _reset_registry(tmp_path, monkeypatch):
     set_project_registry(None)
 
 
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
+def _registry_for() -> ProjectRegistry:
     registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
 
 
 def test_create_project_slug_invalid() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(lifecycle.create_project(slug='Bad_Slug', display_name='x'))
     assert exc_info.value.detail['error'] == 'slug_invalid'
 
 
 def test_create_project_success() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
     record, warnings = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     assert record.status == 'active'
     assert record.slug == 'cars'
@@ -54,8 +52,7 @@ def test_create_project_success() -> None:
 
 
 def test_create_project_slug_taken() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
     asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars 2'))
@@ -66,8 +63,7 @@ def test_create_project_concurrent_same_slug_exactly_one_wins() -> None:
     """M1: two concurrent creates of the same slug must not both land as
     'active'. The storage-level op_type='create' guard (not just the
     in-memory snapshot check) must decide the race."""
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
     async def _race() -> tuple[Any, ...]:
         return await asyncio.gather(
@@ -86,8 +82,7 @@ def test_create_project_concurrent_same_slug_exactly_one_wins() -> None:
 
 
 def test_create_project_slug_retired_after_delete() -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
@@ -99,9 +94,7 @@ def test_create_project_slug_retired_after_delete() -> None:
 
 
 def test_create_project_never_asks_the_search_cluster_for_capacity() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
-    assert not hasattr(client, 'transport')  # a capacity probe would have to read the cluster
+    _registry_for()
 
     record, warnings = asyncio.run(lifecycle.create_project(slug='anywhere', display_name='x'))
 
@@ -111,8 +104,7 @@ def test_create_project_never_asks_the_search_cluster_for_capacity() -> None:
 
 def test_create_20_projects_on_roomy_cluster() -> None:
     """No fixed project-count cap (owner D4)."""
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
     for i in range(20):
         record, _ = asyncio.run(
             lifecycle.create_project(slug=f'proj-{i}', display_name=f'Project {i}')
@@ -121,8 +113,7 @@ def test_create_20_projects_on_roomy_cluster() -> None:
 
 
 def test_patch_project_occ() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
     record, _ = asyncio.run(lifecycle.create_project(slug='cars', display_name='Cars'))
     updated = asyncio.run(
         lifecycle.patch_project(
@@ -148,8 +139,7 @@ def test_patch_project_occ() -> None:
 
 
 def test_archive_then_write_is_read_only_and_unarchive_restores() -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     record, _ = asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))  # keep >1 active
     archived = asyncio.run(
@@ -168,9 +158,8 @@ def test_archive_last_active_project_refused() -> None:
     """``default`` always exists in the snapshot, so archiving the only
     *other* project succeeds (default is still active); archiving
     default next, with nothing else active, is the refusal case."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(seed_default_project(client))
+    registry = _registry_for()
+    asyncio.run(seed_default_project())
     record, _ = asyncio.run(lifecycle.create_project(slug='only', display_name='Only'))
     asyncio.run(lifecycle.archive_project(slug='only', expected_revision=record.revision))
     asyncio.run(registry.ensure_fresh())
@@ -188,8 +177,7 @@ def test_create_with_bad_clone_source_burns_no_slug_and_leaves_no_indexes() -> N
     write -- no record, no indexes, no retired slug. Previously the
     'building' record and indexes were created first, the clone check
     ran last, and the slug was left permanently 'failed'."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
@@ -201,7 +189,6 @@ def test_create_with_bad_clone_source_burns_no_slug_and_leaves_no_indexes() -> N
 
     asyncio.run(registry.ensure_fresh())
     assert registry.get('gamma') is None
-    assert client.indexes == {}
 
     # The slug is free to try again, cleanly, with the typo fixed.
     asyncio.run(lifecycle.create_project(slug='alpah', display_name='Alpah'))
@@ -212,8 +199,7 @@ def test_create_with_bad_clone_source_burns_no_slug_and_leaves_no_indexes() -> N
 
 
 def test_create_with_bad_clone_axis_burns_no_slug() -> None:
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
@@ -231,8 +217,7 @@ def test_create_with_bad_clone_axis_burns_no_slug() -> None:
 
 def test_create_cloning_into_itself_is_a_clean_4xx_not_500() -> None:
     """m9: previously a 500 SameFileError from shutil.copy2."""
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
@@ -246,8 +231,7 @@ def test_create_cloning_into_itself_is_a_clean_4xx_not_500() -> None:
 
 def test_create_cloning_from_a_building_source_is_refused() -> None:
     """m9: only active/archived projects can be cloned from."""
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
+    _registry_for()
     asyncio.run(aseed_project('building-src', status='building'))
 
     with pytest.raises(RequestRejectedError) as exc_info:

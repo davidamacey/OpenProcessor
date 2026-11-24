@@ -1,4 +1,4 @@
-"""``POST /ingest/objects`` against the real app with the OpenSearch, Triton and
+"""``POST /ingest/objects`` against the real app with the Triton and
 object-store boundaries faked: the fail-closed allow-list, the stored object
 reference, the no-download skip of an already stored version, and per-object failure
 classification."""
@@ -11,13 +11,7 @@ import pytest
 from _fake_object_store import FakeObjectStore
 from _object_front_fake import install_object_front
 
-from integration.ingest_fakes import (
-    FakeOpenSearch,
-    FakePEEncoder,
-    FakeTritonPool,
-    curation_app,
-    jpeg_bytes,
-)
+from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, curation_app, jpeg_bytes
 from src.routers.curation import ingest_objects
 
 
@@ -41,25 +35,19 @@ def store() -> FakeObjectStore:
 
 
 @pytest.fixture
-def opensearch() -> FakeOpenSearch:
-    return FakeOpenSearch()
-
-
-@pytest.fixture
 def front(store: FakeObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObjectFront:
     return install_object_front(store, tmp_path, monkeypatch)
 
 
 @pytest.fixture
 def client(  # type: ignore[misc]
-    opensearch: FakeOpenSearch,
     store: FakeObjectStore,
     front: ObjectFront,
     monkeypatch: pytest.MonkeyPatch,
 ) -> TestClient:
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
     monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
-    with curation_app(opensearch, FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder()) as c:
+    with curation_app(FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder()) as c:
         yield c
 
 
@@ -68,10 +56,10 @@ def _items(store: FakeObjectStore, *keys: str, bucket: str = 'imgs') -> list[dic
 
 
 def test_s3_is_off_until_configured(
-    opensearch: FakeOpenSearch, store: FakeObjectStore, monkeypatch: pytest.MonkeyPatch
+    store: FakeObjectStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv('OP_S3_ALLOWED', raising=False)
-    with curation_app(opensearch, FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder()) as c:
+    with curation_app(FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder()) as c:
         resp = c.post(URL, json={'items': _items(store, 'in/a0.jpg')})
     assert resp.status_code == 503
     assert resp.json()['detail']['error'] == 's3_not_configured'

@@ -3,6 +3,7 @@ record's stored items (a double of the repository read: no database, no search i
 
 from __future__ import annotations
 
+import copy
 import uuid
 from types import SimpleNamespace
 from typing import Any
@@ -13,7 +14,6 @@ from config_store.memory_settings import current
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.settings_fakes import SettingsFakeOpenSearch
 from curation.sqlite_record import passthrough_tx
 from src.db.repos.policy_preview_reads import PreviewRow
 
@@ -25,11 +25,6 @@ def _row(photo: int, name: str, conf: float, area: float, **kw: Any) -> PreviewR
     return PreviewRow(photo, conf, area, None, name, 'detector', False, False, 'embedded')._replace(
         **kw
     )
-
-
-@pytest.fixture
-def fake() -> SettingsFakeOpenSearch:
-    return SettingsFakeOpenSearch({})
 
 
 @pytest.fixture
@@ -64,7 +59,7 @@ def stored(monkeypatch: pytest.MonkeyPatch) -> list[PreviewRow]:
 
 
 @pytest.fixture
-def client(fake: SettingsFakeOpenSearch, tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
+def client(tmp_path: Any, monkeypatch: pytest.MonkeyPatch):
     registry = InMemoryRegistry()
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
     monkeypatch.setattr('src.routers.curation.ingest_policy.get_class_registry', lambda: registry)
@@ -99,9 +94,7 @@ def test_get_returns_defaults_when_never_written(client: TestClient) -> None:
     assert 'detector' not in body
 
 
-def test_put_round_trips_and_bumps_the_revision(
-    client: TestClient, fake: SettingsFakeOpenSearch
-) -> None:
+def test_put_round_trips_and_bumps_the_revision(client: TestClient) -> None:
     put = {'expected_revision': 0, 'embedding': {'mode': 'selected', 'classes': ['Car', 'unicorn']}}
     first = client.put(URL, json=put)
     assert first.status_code == 200, first.text
@@ -122,14 +115,12 @@ def test_put_round_trips_and_bumps_the_revision(
     assert current().policies['ingest_policy']['revision'] == 2
 
 
-def test_stale_expected_revision_is_409_and_writes_nothing(
-    client: TestClient, fake: SettingsFakeOpenSearch
-) -> None:
+def test_stale_expected_revision_is_409_and_writes_nothing(client: TestClient) -> None:
     assert client.put(URL, json={'expected_revision': 0}).status_code == 200
-    writes = fake.write_calls
+    stored_policies = copy.deepcopy(current().policies)
     stale = client.put(URL, json={'expected_revision': 0, 'embedding': {'mode': 'lazy'}})
     assert stale.status_code == 409
-    assert fake.write_calls == writes
+    assert current().policies == stored_policies
     assert client.get(URL).json()['embedding']['mode'] == 'all'
 
 
@@ -139,9 +130,9 @@ def test_selected_without_a_criterion_is_422(client: TestClient) -> None:
 
 
 def test_preview_counts_over_stored_items_and_writes_nothing(
-    client: TestClient, fake: SettingsFakeOpenSearch, stored: list[PreviewRow]
+    client: TestClient, stored: list[PreviewRow]
 ) -> None:
-    writes = fake.write_calls
+    stored_policies = copy.deepcopy(current().policies)
     r = client.post(
         f'{URL}/preview',
         json={'embedding': {'mode': 'selected', 'classes': ['car'], 'min_confidence': 0.5}},
@@ -153,7 +144,7 @@ def test_preview_counts_over_stored_items_and_writes_nothing(
     by = {c['name']: (c['would_embed'], c['would_not_embed']) for c in body['by_class']}
     assert by == {'car': (1, 1), 'person': (0, 1), 'traffic light': (0, 1)}
     assert body['estimated_vector_mb'] == pytest.approx(1 * 1024 * 4 / 1e6, abs=0.01)
-    assert fake.write_calls == writes
+    assert current().policies == stored_policies
 
 
 def test_preview_caps_per_image_using_one_images_items(

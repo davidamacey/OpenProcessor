@@ -23,7 +23,7 @@ from src.core.exceptions import RequestRejectedError
 from src.services.projects import busy, delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
-from .conftest import FakeLifecycleOpenSearch, amutate_project, seed_default_project
+from .conftest import amutate_project, seed_default_project
 
 
 pytestmark = [
@@ -32,7 +32,7 @@ pytestmark = [
 ]
 
 
-def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:
+def _registry_for() -> ProjectRegistry:
     registry = ProjectRegistry()
     set_project_registry(registry)
     return registry
@@ -46,9 +46,8 @@ def test_slow_create_cannot_resurrect_a_stale_building_delete(monkeypatch) -> No
     fix, create's final ``active`` write always succeeded (a fresh
     read right before the write trivially matches, so OCC alone never
     catches it) -- the tombstoned slug came back to life."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
-    asyncio.run(seed_default_project(client))
+    registry = _registry_for()
+    asyncio.run(seed_default_project())
 
     entered_create_vector_tables = asyncio.Event()
     release_create = asyncio.Event()
@@ -121,8 +120,7 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
     write (by then far too late: an 'active' project record whose data is
     already gone). With the F1 claim write, B must stop at that claim,
     before touching a single index."""
-    client = FakeLifecycleOpenSearch()
-    registry = _registry_for(client)
+    registry = _registry_for()
     asyncio.run(lifecycle.create_project(slug='alpha', display_name='Alpha'))
     asyncio.run(lifecycle.create_project(slug='beta', display_name='Beta'))
     asyncio.run(registry.ensure_fresh())
@@ -195,8 +193,4 @@ def test_second_finish_on_a_different_worker_cannot_destroy_a_project_a_first_fi
     assert final.status == 'active', (
         'F1: a project A already rolled back to active must never be destroyed by a '
         "cross-worker finish B that never shared A's in-process guard"
-    )
-    assert client.deleted_indexes == [], (
-        'F1: B must be stopped by its own claim write BEFORE deleting a single index -- '
-        'a finish that only refuses at the final tombstone write is too late'
     )

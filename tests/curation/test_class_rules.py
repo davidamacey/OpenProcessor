@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
@@ -37,19 +36,6 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 
 @pytest.fixture
-def fake_os() -> AsyncMock:
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'aggregations': {}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    from opensearchpy.exceptions import NotFoundError
-
-    fake.get = AsyncMock(side_effect=NotFoundError('not found'))
-    fake.update = AsyncMock(return_value={})
-    fake.index = AsyncMock(return_value={})
-    return fake
-
-
-@pytest.fixture
 def merge_counts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
     """``class_counts`` of the merge route (holdout, relabel, validated), read from the record in
     production; a test sets ``merge_counts[0]``; the ``client`` serves them."""
@@ -59,7 +45,6 @@ def merge_counts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
 @pytest.fixture
 def client(
     registry: InMemoryRegistry,
-    fake_os: AsyncMock,
     monkeypatch: pytest.MonkeyPatch,
     merge_counts: list[tuple[int, int, int]],
 ):
@@ -162,7 +147,6 @@ def test_list_serves_reserved_hotkeys_and_added_at(client: TestClient) -> None:
 def test_merge_dry_run_reports_counts_without_writing(
     client: TestClient,
     registry: InMemoryRegistry,
-    fake_os: AsyncMock,
     merge_counts: list[tuple[int, int, int]],
 ) -> None:
     merge_counts[0] = (2, 40, 7)
@@ -181,7 +165,6 @@ def test_merge_dry_run_reports_counts_without_writing(
         'blocked': True,
     }
     assert not _entry(registry, 1).deprecated
-    fake_os.update_by_query.assert_not_called()
 
 
 def test_merge_dry_run_unknown_class_is_400(client: TestClient) -> None:

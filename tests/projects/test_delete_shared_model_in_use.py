@@ -19,7 +19,7 @@ from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
 from . import _promoted_seed as promoted_seed
-from .conftest import FakeLifecycleOpenSearch, seed_default_project
+from .conftest import seed_default_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
@@ -50,12 +50,11 @@ def test_delete_refuses_when_project_owns_a_shared_model(tmp_path) -> None:
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=True)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         # P3F item 3 (B2(a) residual): create_project's registry
         # refresh_strict() needs a real, reachable registry bound during
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
@@ -83,12 +82,11 @@ def test_delete_force_bypasses_shared_model_block_and_logs(tmp_path, monkeypatch
     )
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         # P3F item 3 (B2(a) residual): create_project's registry
         # refresh_strict() needs a real, reachable registry bound during
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
@@ -109,12 +107,11 @@ def test_delete_allowed_when_project_has_no_shared_models(tmp_path) -> None:
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=False)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         # P3F item 3 (B2(a) residual): create_project's registry
         # refresh_strict() needs a real, reachable registry bound during
         # the create itself -- set it before create_project runs.
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
@@ -137,9 +134,8 @@ def test_delete_refusal_names_the_project_whose_active_profile_uses_the_model(
     monkeypatch.setattr('src.services.config_store.project_usage.active_detector_users', _users)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
@@ -163,9 +159,8 @@ def test_delete_fails_closed_when_another_project_cannot_be_read(tmp_path, monke
     monkeypatch.setattr('src.services.config_store.project_usage.active_detector_users', _broken)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
@@ -178,15 +173,13 @@ def test_delete_fails_closed_when_another_project_cannot_be_read(tmp_path, monke
     asyncio.run(_run())
 
 
-async def _two_projects(tmp_path, *, origin: str, shared: bool = True) -> FakeLifecycleOpenSearch:
+async def _two_projects(tmp_path, *, origin: str, shared: bool = True) -> None:
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=shared, origin=origin)
-    client = FakeLifecycleOpenSearch()
     set_project_registry(ProjectRegistry())
-    await seed_default_project(client)
+    await seed_default_project()
     await lifecycle.create_project(slug='cars', display_name='Cars')
     await promoted_seed.seed()
     await lifecycle.create_project(slug='dogs', display_name='Dogs')
-    return client
 
 
 async def _status(slug: str) -> str:

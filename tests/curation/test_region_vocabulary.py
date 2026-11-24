@@ -10,10 +10,8 @@ instead.
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
-from _msearch_fake import install_msearch
 from _region_profile_fixture import (
     EXAMPLE_LICENSE_PLATE_PROFILE_PATH,
     REFERENCE_REGION_DETECTOR_MODEL,
@@ -21,7 +19,6 @@ from _region_profile_fixture import (
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation._vlm_test_support import empty_registry_reads
 from src.config.region_source import CANDIDATE_SOURCES
 from src.services.curation.review_tabs import QUEUES
 
@@ -35,10 +32,6 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    # GET /review/tabs now also serves empty_state, which issues a
-    # couple of `count` calls against opensearch.
-    fake = install_msearch(empty_registry_reads(AsyncMock()))
-    fake.count = AsyncMock(return_value={'count': 0})
     serve_review_rail(app, monkeypatch)
     with TestClient(app) as c:
         yield c

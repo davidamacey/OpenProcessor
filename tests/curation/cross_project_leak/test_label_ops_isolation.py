@@ -11,7 +11,7 @@ from curation.cross_project_leak._constants import SCOPED
 
 
 if TYPE_CHECKING:
-    from curation.cross_project_leak._transport import LeakEnv
+    from curation.cross_project_leak._env_types import LeakEnv
 
 
 pytestmark = pytest.mark.db
@@ -82,20 +82,6 @@ def test_an_operation_is_listed_and_stored_only_in_its_own_project(leak_env: Lea
     assert _stored_op_ids(leak_env, 'alpha') == [op_id]
     for slug in ('beta', 'default'):
         assert _stored_op_ids(leak_env, slug) == [], 'the row exists only under the owning project'
-
-
-def test_listing_reads_no_search_index(leak_env: LeakEnv) -> None:
-    """The counts come from the record, so listing touches no index, of any project."""
-    client = TestClient(leak_env.app, raise_server_exceptions=False)
-    _record_op(leak_env, 'alpha')
-    leak_env.accesses.clear()
-
-    resp = client.get(f'{SCOPED.format(project="alpha")}/label_ops')
-
-    assert resp.status_code == 200, resp.text
-    assert len(resp.json()['items']) == 1
-    touched = {idx for _b, _m, _u, idx in leak_env.accesses if idx} - {'op_global_configs'}
-    assert touched == set(), f'the list reached search indexes: {touched}'
 
 
 def test_another_projects_operation_id_is_404_and_nothing_changes(leak_env: LeakEnv) -> None:

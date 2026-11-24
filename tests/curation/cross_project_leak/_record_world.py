@@ -3,8 +3,7 @@ routes that read the record are reached with real rows and a foreign id names a 
 
 Rows are written as the superuser past row-level security, in the shapes ``tests/db`` seeds.
 Every wire id embeds the project slug through ``uuid5``, so it differs per project and is
-greppable. The same items also exist as search documents (``_seeded_files._docs``) for the routes
-that still read the search index.
+greppable.
 """
 
 from __future__ import annotations

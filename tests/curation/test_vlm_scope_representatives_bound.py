@@ -14,7 +14,6 @@ from typing import Any
 
 import pytest
 
-from curation.settings_fakes import SettingsFakeOpenSearch
 from src.services.curation import vlm_scope
 from src.services.curation.vlm_policy import VlmPolicy, VlmPolicyBody
 from src.services.curation.vlm_policy_store import put_vlm_policy
@@ -57,11 +56,6 @@ class _World:
 
     def label(self, crop_ids: list[str]) -> None:
         self.labelled.update(crop_ids)
-
-
-@pytest.fixture(autouse=True)
-def _store() -> SettingsFakeOpenSearch:
-    return SettingsFakeOpenSearch({ITEMS: {}})
 
 
 async def _run_rounds(world: _World, per_cluster: int, rounds: int = 8) -> set[str]:

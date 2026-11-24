@@ -15,7 +15,7 @@ from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.training import triton_promote
 
 from . import _promoted_seed as promoted_seed
-from .conftest import FakeLifecycleOpenSearch, seed_default_project
+from .conftest import seed_default_project
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
@@ -46,9 +46,8 @@ def test_dry_run_reports_owned_promoted_model(tmp_path) -> None:
     _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=True)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
 
@@ -67,9 +66,8 @@ def test_dry_run_reports_a_private_promoted_model_too(tmp_path) -> None:
     _write_promote_json(tmp_path, 'cars__private_v1', project='cars', shared=False)
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
 
@@ -102,9 +100,8 @@ def test_real_delete_unloads_owned_promoted_model(tmp_path, monkeypatch) -> None
     monkeypatch.setattr(triton_promote, 'unload_triton_model', AsyncMock(side_effect=_fake_unload))
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')
@@ -138,9 +135,8 @@ def test_real_delete_unloads_a_private_promoted_model_with_no_force(tmp_path, mo
     monkeypatch.setattr(triton_promote, 'unload_triton_model', AsyncMock(side_effect=_fake_unload))
 
     async def _run() -> None:
-        client = FakeLifecycleOpenSearch()
         set_project_registry(ProjectRegistry())
-        await seed_default_project(client)
+        await seed_default_project()
         await lifecycle.create_project(slug='cars', display_name='Cars')
         await promoted_seed.seed()
         await lifecycle.create_project(slug='dogs', display_name='Dogs')

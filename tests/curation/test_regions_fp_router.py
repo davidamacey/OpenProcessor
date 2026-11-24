@@ -1,5 +1,5 @@
 """Tests for ``src/routers/curation/regions_fp.py`` over production-shaped
-items (box lists + per-box vectors) in the query-evaluating fake.
+items (box lists + per-box vectors) held as plain documents.
 
 Covers the region-cluster cards of the serving partition (``GET /regions/clusters``: the reads are
 faked here and the SQL is ``tests/db/test_region_cluster_reads.py``'s), the "no centroids built yet" short-circuit and
@@ -17,7 +17,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.config_test_stack import record_of
-from curation.query_fakes import QueryFakeOpenSearch
 from src.db.repos import region_cluster_reads as reads
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.domain.wire_ids import to_wire
@@ -34,7 +33,6 @@ from src.services.curation.wire import serialize_record
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 
-ITEMS = 'items'
 PREFIX = '/curation/projects/default'
 PART = uuid.UUID(int=500)
 
@@ -109,12 +107,12 @@ def _rows_from_the_docs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(region_fp_clusters, 'current_project_id', lambda: _PROJECT)
 
 
-def _client(fake: Any) -> TestClient:
+def _client(docs: dict[str, dict[str, Any]] | None = None) -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import router as curation_router
 
     _DOCS.clear()
-    _DOCS.update(fake.docs(ITEMS) if hasattr(fake, 'docs') else {})
+    _DOCS.update(docs or {})
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
@@ -206,7 +204,7 @@ def test_cluster_cards_serve_the_display_name_the_item_clusters_do(
             _card(_crop(3)),
         ],
     )
-    cards = _cards(_client(QueryFakeOpenSearch({ITEMS: {}})))
+    cards = _cards(_client())
 
     def named(n: int) -> tuple[str, str]:
         c = cards[str(_crop(n))]
@@ -227,7 +225,7 @@ def test_cluster_cards_keep_the_order_and_counts_of_the_read(
             _card(_crop(3), size=1, box_count=1),
         ],
     )
-    body = _client(QueryFakeOpenSearch({ITEMS: {}})).get(f'{PREFIX}/regions/clusters').json()
+    body = _client().get(f'{PREFIX}/regions/clusters').json()
     assert body['count'] == 2
     assert [c['cluster_uid'] for c in body['clusters']] == [str(_crop(9)), str(_crop(3))]
     nine = body['clusters'][0]
@@ -238,7 +236,7 @@ def test_cluster_cards_ask_for_the_good_boxes_and_pass_the_request_bounds(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     asked = _serve_cards(monkeypatch, [_card(_crop(1))])
-    _cards(_client(QueryFakeOpenSearch({ITEMS: {}})), max_clusters=7, per_cluster=2, max_rank=3)
+    _cards(_client(), max_clusters=7, per_cluster=2, max_rank=3)
     cards_call, reps_call = asked
     assert cards_call['parts'] == [PART]
     assert (cards_call['states'], cards_call['max_rank'], cards_call['max_clusters']) == (
@@ -258,7 +256,7 @@ def test_a_project_with_no_served_region_partition_has_no_cards(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _serve_cards(monkeypatch, [_card(_crop(1))], parts=[])
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    client = _client()
     assert client.get(f'{PREFIX}/regions/clusters').json() == {'clusters': [], 'count': 0}
 
 
@@ -271,9 +269,7 @@ def test_cluster_cards_serve_representative_rows_with_their_box_ids(
     }
     _serve_cards(monkeypatch, [_card(_crop(9))], {_crop(9): [(_crop(1), 'b1'), (_crop(2), 'b1')]})
     # The rows are built from these docs, keyed by the wire crop id the read's uuid becomes.
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
-    _DOCS.clear()
-    _DOCS.update(docs)
+    client = _client(docs)
 
     nine = _cards(client)[str(_crop(9))]
 
@@ -304,11 +300,7 @@ def test_the_cluster_cards_route_takes_no_search_service_dependency() -> None:
 def test_suspected_false_positives_short_circuits_when_no_centroids_built(
     fp_store_dir: Any,
 ) -> None:
-    body = (
-        _client(QueryFakeOpenSearch({ITEMS: {}}))
-        .get(f'{PREFIX}/regions/suspected_false_positives')
-        .json()
-    )
+    body = _client().get(f'{PREFIX}/regions/suspected_false_positives').json()
 
     assert body['items'] == []
     assert body['total'] == body['total_rows'] == 0
@@ -353,7 +345,7 @@ def test_suspected_false_positives_are_boxes_not_items(
         Match(12, _crop(2), 'b2', 0.1, 0),
         Match(10, _crop(1), 'b1', 0.2, 0),
     ]
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    client = _client()
     _suspected(monkeypatch, hits, docs)
 
     resp = client.get(f'{PREFIX}/regions/suspected_false_positives')
@@ -377,7 +369,7 @@ def test_suspected_fp_rows_are_read_from_the_record_for_the_served_page_only(
     _save_centroid(B)
     docs = {_crop(i).hex: _item(_crop(i).hex, [(_box('b1'), B)]) for i in range(3)}
     hits = [Match(i, _crop(i), 'b1', 0.01 * i, 0) for i in range(3)]
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    client = _client()
     asked_thresholds = _suspected(monkeypatch, hits, docs)
 
     body = client.get(f'{PREFIX}/regions/suspected_false_positives?page_size=2').json()
@@ -399,7 +391,7 @@ def test_suspected_fp_second_page_within_ttl_does_not_read_the_pool_again(
     _save_centroid(B)
     docs = {_crop(i).hex: _item(_crop(i).hex, [(_box('b1'), B)]) for i in range(3)}
     hits = [Match(i, _crop(i), 'b1', 0.01 * i, 0) for i in range(3)]
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    client = _client()
     asked = _suspected(monkeypatch, hits, docs)
 
     r1 = client.get(f'{PREFIX}/regions/suspected_false_positives?page=1&page_size=2')
@@ -427,9 +419,7 @@ def test_a_project_with_no_box_vectors_is_refused_not_served_as_empty(
     monkeypatch.setattr(regions_fp, 'match_candidates', refuse)
     monkeypatch.setattr(regions_fp, 'project_tx', lambda *_a: contextlib.nullcontext())
 
-    resp = _client(QueryFakeOpenSearch({ITEMS: {}})).get(
-        f'{PREFIX}/regions/suspected_false_positives'
-    )
+    resp = _client().get(f'{PREFIX}/regions/suspected_false_positives')
 
     assert resp.status_code == 409
     assert 'no primary box embedding space' in resp.json()['detail']
@@ -460,7 +450,7 @@ def test_building_centroids_queues_a_job(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr(regions_fp, 'start_job', fake_start)
     monkeypatch.setattr(regions_fp, 'current_project_id', lambda: 'p')
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
+    client = _client()
 
     async def no_db() -> object:
         return object()
