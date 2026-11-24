@@ -33,7 +33,7 @@ function capture(body: unknown = {}) {
       url: String(url),
       method: init.method ?? 'GET',
       body: init.body ? JSON.parse(String(init.body)) : undefined,
-      headers: init.headers as Record<string, string>,
+      headers: new Headers(init.headers),
     };
   };
 }
@@ -72,7 +72,7 @@ describe('embedding space wrappers', () => {
       method: 'POST',
       body: { model_key: 'mobileclip2_s2', model_version: 1, target: 'item', dim: null },
     });
-    expect(c.headers['Idempotency-Key']).toBe('try-12345678');
+    expect(c.headers.get('Idempotency-Key')).toBe('try-12345678');
   });
 
   it('build, promote and retire name the target in the query and encode the key', async () => {

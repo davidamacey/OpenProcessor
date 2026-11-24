@@ -26,8 +26,6 @@ import type {
   TrashRequest,
 } from '$contracts/ts/libraryWire';
 
-const JSON_HEADERS = { 'content-type': 'application/json' };
-
 const id = encodeURIComponent;
 
 /** `GET {L}/albums`: the albums, the served Favourites album among them. */
@@ -48,7 +46,6 @@ export function getAlbum(albumId: string, signal?: AbortSignal): Promise<Album> 
 export function createAlbum(body: AlbumCreate): Promise<Album> {
   return apiFetch<Album>(`${scoped()}/library/albums`, {
     method: 'POST',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -57,7 +54,6 @@ export function createAlbum(body: AlbumCreate): Promise<Album> {
 export function patchAlbum(albumId: string, body: AlbumPatch): Promise<Album> {
   return apiFetch<Album>(`${scoped()}/library/albums/${id(albumId)}`, {
     method: 'PATCH',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -76,7 +72,7 @@ export function removeFromAlbum(
 ): Promise<LibraryOpResponse> {
   return apiFetch<LibraryOpResponse>(
     `${scoped()}/library/albums/${id(albumId)}/photos/remove`,
-    { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
+    { method: 'POST', body: JSON.stringify(body) },
   );
 }
 
@@ -108,7 +104,6 @@ export function getSmartAlbum(
 export function createSmartAlbum(body: SmartAlbumWrite): Promise<SmartAlbum> {
   return apiFetch<SmartAlbum>(`${scoped()}/library/smart_albums`, {
     method: 'POST',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -120,7 +115,6 @@ export function saveSmartAlbum(
 ): Promise<SmartAlbum> {
   return apiFetch<SmartAlbum>(`${scoped()}/library/smart_albums/${id(smartAlbumId)}`, {
     method: 'PUT',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -139,7 +133,7 @@ export function previewRule(
 ): Promise<RulePreview> {
   return apiFetch<RulePreview>(
     `${scoped()}/library/smart_albums/preview`,
-    { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify(body) },
+    { method: 'POST', body: JSON.stringify(body) },
     signal,
   );
 }
@@ -165,7 +159,6 @@ export function listKeywords(
 export function createKeyword(body: KeywordCreate): Promise<Keyword> {
   return apiFetch<Keyword>(`${scoped()}/library/keywords`, {
     method: 'POST',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -174,7 +167,6 @@ export function createKeyword(body: KeywordCreate): Promise<Keyword> {
 export function patchKeyword(keywordId: string, body: KeywordPatch): Promise<Keyword> {
   return apiFetch<Keyword>(`${scoped()}/library/keywords/${id(keywordId)}`, {
     method: 'PATCH',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -207,7 +199,6 @@ export function listTrash(
 export function restorePhotos(body: TrashRequest): Promise<LibraryOpResponse> {
   return apiFetch<LibraryOpResponse>(`${scoped()}/library/photos/restore`, {
     method: 'POST',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }
@@ -217,7 +208,6 @@ export function restorePhotos(body: TrashRequest): Promise<LibraryOpResponse> {
 export function emptyTrash(body: TrashEmptyRequest): Promise<TrashEmptyResponse> {
   return apiFetch<TrashEmptyResponse>(`${scoped()}/library/trash/empty`, {
     method: 'POST',
-    headers: JSON_HEADERS,
     body: JSON.stringify(body),
   });
 }

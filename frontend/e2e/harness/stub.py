@@ -94,6 +94,11 @@ class Stub:
         # the stub, not the app under test — recorded and asserted on so it
         # fails the test loudly instead of the route just hanging.
         self.handler_errors: list[str] = []
+        # A request that carried more than one content-type value (the same name sent twice,
+        # which the browser joins as `application/json, application/json`). A real FastAPI
+        # then reads the JSON body as a string and answers 422, so the stub answers 415 and
+        # the test fails at teardown instead of passing against a lenient fake.
+        self.bad_content_types: list[str] = []
 
         # Defaults every test needs; tests may override with a later `.on(...)`
         # (dispatch checks the most-recently-registered handler first).
@@ -474,6 +479,17 @@ class Stub:
             path = re.sub(r'^https?://[^/]+', '', request.url).split('?')[0]
             method = request.method
             body: Any = None
+            content_type = request.headers.get('content-type', '')
+            if ',' in content_type:
+                self.bad_content_types.append(f'{method} {path}: {content_type!r}')
+                route.fulfill(
+                    status=415,
+                    content_type='application/json',
+                    body=json.dumps(
+                        {'detail': f'e2e stub: more than one content-type value: {content_type}'}
+                    ),
+                )
+                return
             if request.post_data:
                 try:
                     body = json.loads(request.post_data)
@@ -529,6 +545,9 @@ class Stub:
 
     def assert_fail_closed(self) -> None:
         assert self.handler_errors == [], f'a stub handler raised: {self.handler_errors}'
+        assert self.bad_content_types == [], (
+            f'request(s) sent more than one content-type value: {self.bad_content_types}'
+        )
         assert self.unhandled == [], f'unhandled request(s) hit the stub: {self.unhandled}'
         assert self.handled, (
             'no stubbed request was ever hit — an API-prefix change or route '
