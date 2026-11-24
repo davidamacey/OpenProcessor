@@ -431,7 +431,11 @@ def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[st
         root = args.root.resolve()
         local = [p.relative_to(root).as_posix() for p in list_files(root, videos)]
         source = ApiSource.connect(args.api_base, args.project, local)
-        return source.videos() if videos else source.photos()
+        served = source.videos() if videos else source.photos()
+        print(
+            f'served files under --root: {len(served)}; left out (outside --root): {source.left_out}'
+        )
+        return served
     raise ParityError('give --served, or --api-base with --project')
 
 

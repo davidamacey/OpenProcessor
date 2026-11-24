@@ -121,3 +121,18 @@ def test_the_script_runs_with_isolated_python_from_any_directory(tmp_path: Path)
     )
     assert done.returncode == 0, done.stderr
     assert '--media-ids' not in done.stdout
+
+
+def test_a_served_photo_outside_root_is_left_out_and_counted() -> None:
+    api = _photo_api()  # serves d1/x.jpg and y.jpg; only d1/x.jpg is under --root
+    source = ApiSource(api, 'lib', ['d1/x.jpg'])  # type: ignore[arg-type]
+    served = source.photos()
+    assert sorted(served) == ['d1/x.jpg']
+    assert source.left_out == 1
+    assert [p for p in api.asked if p.endswith('/media/b/metadata')] == []
+
+
+def test_a_name_that_matches_two_files_still_stops_the_run_when_photos_are_read() -> None:
+    source = ApiSource(_photo_api(), 'lib', ['d1/x.jpg', 'a/y.jpg', 'b/y.jpg'])  # type: ignore[arg-type]
+    with pytest.raises(ApiParityError, match='matches 2'):
+        source.photos()
