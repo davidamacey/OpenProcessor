@@ -157,6 +157,35 @@ async def orphans_page(
     return [NewOrphan(r.role, r.storage_key, r.size_bytes, r.orphan_key) for r in rows]
 
 
+async def orphan_sizes(
+    session: AsyncSession, project_id: uuid.UUID, storage_keys: Sequence[str]
+) -> dict[str, int]:
+    """``{storage_key: size_bytes}`` of the orphans among these files (``uq_orphan_files_storage_key``)."""
+    if not storage_keys:
+        return {}
+    rows = await session.execute(
+        select(OrphanFile.storage_key, OrphanFile.size_bytes).where(
+            OrphanFile.project_id == project_id, any_of(OrphanFile.storage_key, storage_keys)
+        )
+    )
+    return {r.storage_key: r.size_bytes for r in rows}
+
+
+async def member_sizes(
+    session: AsyncSession, photo_keys: Sequence[int], storage_keys: Sequence[str]
+) -> dict[str, int]:
+    """``{storage_key: size_bytes}`` of these files among the members of these photos: the primary
+    key of ``photo_files`` (``photo_key`` leads), the storage key a filter within each photo."""
+    if not photo_keys or not storage_keys:
+        return {}
+    rows = await session.execute(
+        select(PhotoFile.storage_key, PhotoFile.size_bytes).where(
+            any_of(PhotoFile.photo_key, photo_keys), any_of(PhotoFile.storage_key, storage_keys)
+        )
+    )
+    return {r.storage_key: r.size_bytes for r in rows}
+
+
 async def photos_after(
     session: AsyncSession,
     project_id: uuid.UUID,

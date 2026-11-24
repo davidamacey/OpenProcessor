@@ -27,6 +27,7 @@ from src.services.library.metadata.bundles import (
     motion_candidates,
     photo_candidates,
     record_photo_files,
+    recorded_members,
     within_pair_window,
 )
 
@@ -303,6 +304,35 @@ async def test_a_clip_scanned_before_its_still_becomes_a_motion_member_on_the_ne
     assert [r[:2] for r in _rows(pg, _FILES, project)] == [('motion', clip)]
     left = _rows(pg, 'SELECT path FROM library_videos WHERE project_id = %s', project)
     assert left == [(other,)], 'the clip of the Live Photo is no video of its own'
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+@pytest.mark.usefixtures('bound_async_engine')
+async def test_a_recorded_member_is_known_by_its_size_whether_it_has_a_photo_or_not(
+    pg: PgDatabase, project: uuid.UUID
+) -> None:
+    _photo(pg, project, PHOTO, '2023-05-01T10:00:00')
+    linked = MemberFile('recipe', f'{DIR}IMG_1234.AAE', 7, recipe=RECIPE)
+    orphan = MemberFile('recipe', f'{DIR}IMG_0001.AAE', 6, recipe=RECIPE)
+    async with _Ctx(project).session() as session:
+        await link_members(session, project, 7, [linked, orphan])
+
+    async with _Ctx(project).session() as session:
+        known = await recorded_members(
+            session,
+            project,
+            [
+                ('recipe', linked.storage_key, 7),
+                ('recipe', orphan.storage_key, 6),
+                ('recipe', f'{DIR}IMG_1234.xmp', 3),  # never linked
+                ('recipe', f'{DIR}IMG_5555.AAE', 7),  # never seen
+            ],
+        )
+        changed = await recorded_members(session, project, [('recipe', linked.storage_key, 8)])
+
+    assert known == {linked.storage_key, orphan.storage_key}
+    assert changed == set(), 'a member that grew is read again'
 
 
 def test_the_counts_of_two_chunks_add_up_including_the_adopted_clips() -> None:

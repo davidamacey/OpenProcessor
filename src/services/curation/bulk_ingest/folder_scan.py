@@ -1,10 +1,12 @@
 """Scan a local folder into a source's queue (the folder watcher's discovery).
 
-The same contract as the S3 pass: new or changed files only, a watermark on the
-modification time that moves forward after a completed pass, rows idempotent by
-``(path, "<mtime_ns>:<size>")``. A file modified in the last :data:`SETTLE_S`
-seconds is left for the next pass, so a copy still in progress is not ingested half
-written.
+A pass lists every file and the queue keeps what is new: rows are idempotent by
+``(path, "<mtime_ns>:<size>")`` (``INSERT ... ON CONFLICT DO NOTHING`` writes nothing for a
+known key), so a file added with its old modification time (a camera import, ``cp -p``,
+``rsync -t``, a restore) is found, and a file rewritten with a new size or time is queued again.
+The S3 pass keeps a watermark on the object's upload time instead, which a copy cannot keep.
+A file modified in the last :data:`SETTLE_S` seconds is left for the next pass, so a copy still
+in progress is not ingested half written.
 """
 
 from __future__ import annotations
@@ -19,12 +21,7 @@ from src.services.curation.bulk_ingest.limits import (
     TRACK_EXTENSIONS,
     VIDEO_EXTENSIONS,
 )
-from src.services.curation.bulk_ingest.s3_listing import (
-    LAST_SCAN_META,
-    WATERMARK_META,
-    WATERMARK_OVERLAP_S,
-    ScanResult,
-)
+from src.services.curation.bulk_ingest.s3_listing import LAST_SCAN_META, ScanResult
 from src.services.curation.bulk_ingest.source import iter_manifest_paths
 from src.services.curation.bulk_ingest.source_queue import QueueEntry
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
@@ -59,11 +56,10 @@ def scan_folder(
     full: bool = False,
     skip: Callable[[Path], bool] | None = None,
 ) -> ScanResult:
-    """One pass. ``full`` ignores the watermark and the settle delay and queues every file: a
-    one-shot start names a folder a person has finished writing, and has no next pass. ``skip`` names
+    """One pass. ``full`` ignores the settle delay and queues every file: a one-shot start names a
+    folder a person has finished writing, and has no next pass. ``skip`` names
     the files that belong to another file (a library's member of a photo) and are not queued."""
     started = now if now is not None else time.time()
-    watermark: float | None = None if full else queue.meta_get(WATERMARK_META)
     result = ScanResult()
     chunk: list[QueueEntry] = []
 
@@ -90,8 +86,6 @@ def scan_folder(
         result.listed += 1
         if not full and stat.st_mtime > started - SETTLE_S:
             continue
-        if watermark is not None and stat.st_mtime < watermark:
-            continue
         chunk.append(
             QueueEntry(str(path), f'{stat.st_mtime_ns}:{stat.st_size}', None, stat.st_size)
         )
@@ -108,8 +102,6 @@ def scan_folder(
         ]
     if should_stop():
         return result
-    # A file deferred as unsettled is newer than this mark and so is seen next pass.
-    queue.meta_set(WATERMARK_META, started - WATERMARK_OVERLAP_S)
     queue.meta_set(
         LAST_SCAN_META,
         {
@@ -142,17 +134,17 @@ class MediaEntry:
 def scan_library_media(
     root: Path,
     *,
-    watermark: float | None,
     should_stop: Callable[[], bool],
     now: float | None = None,
     workers: int = 8,
     stats: WalkStats | None = None,
 ) -> Iterator[MediaEntry]:
-    """The files of ``root`` the media pass reads, one at a time: the walk of :func:`scan_folder` over
-    :data:`LIBRARY_MEDIA_EXTENSIONS`, with its settle delay and its watermark rule (a file older than
-    ``watermark`` was seen by an earlier pass; ``None`` lists every file). The caller keeps the
-    watermark (``LIBRARY_MEDIA_WATERMARK_META`` of the source's queue) and moves it only after a
-    pass that was not stopped."""
+    """Every settled file of ``root`` the media pass can read, one at a time: the walk of
+    :func:`scan_folder` over :data:`LIBRARY_MEDIA_EXTENSIONS` with its settle delay. The listing is
+    whole whatever the files' times: a file copied in with its old time kept (``cp -p``, ``rsync -t``,
+    a camera import) is older than any earlier pass. The caller keeps ``LIBRARY_MEDIA_WATERMARK_META``
+    in the source's queue (a file at or after it is read again; an older one only when no stored row
+    holds it) and moves it only after a pass that was not stopped."""
     started = now if now is not None else time.time()
     for path in iter_image_paths(
         root, frozenset(LIBRARY_MEDIA_EXTENSIONS), workers, stats=stats, should_stop=should_stop
@@ -164,8 +156,6 @@ def scan_library_media(
         except OSError:
             continue
         if stat.st_mtime > started - SETTLE_S:
-            continue
-        if watermark is not None and stat.st_mtime < watermark:
             continue
         yield MediaEntry(path, stat.st_size, stat.st_mtime_ns)
 

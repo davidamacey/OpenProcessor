@@ -20,6 +20,8 @@ from src.db.repos.library_files import (
     delete_orphans,
     delete_videos,
     insert_orphans,
+    member_sizes,
+    orphan_sizes,
     photos_by_storage_key,
     taken_local_of,
     upsert_photo_files,
@@ -245,6 +247,25 @@ async def link_members(
     await insert_orphans(session, project_id, orphans)
     await delete_orphans(session, project_id, list(result.linked))
     return result
+
+
+async def recorded_members(
+    session: AsyncSession, project_id: uuid.UUID, items: Sequence[tuple[str, str, int]]
+) -> set[str]:
+    """The ``(role, storage key, size)`` files that :func:`link_members` already recorded with this size,
+    as a photo's member or as an orphan: a scan that lists them again has nothing to read. Three reads
+    for the batch (the orphans, the photos by storage key, the members of those photos)."""
+    keys = sorted({key for _role, key, _size in items})
+    sizes = await orphan_sizes(session, project_id, keys)
+    candidates = {key: photo_candidates(key, role) for role, key, _size in items}
+    found = await photos_by_storage_key(
+        session, project_id, sorted({c for names in candidates.values() for c in names})
+    )
+    photo_of = {
+        key: found[c] for key, names in candidates.items() for c in reversed(names) if c in found
+    }
+    sizes.update(await member_sizes(session, sorted(set(photo_of.values())), list(photo_of)))
+    return {key for _role, key, size in items if sizes.get(key) == size}
 
 
 async def adopt_clips(
