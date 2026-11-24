@@ -90,7 +90,7 @@ def test_the_job_refuses_parameters_it_cannot_act_on(
     async def no_project(_project_id: uuid.UUID) -> Any:
         return type('Row', (), {'kind': 'library'})()
 
-    monkeypatch.setattr(runner, '_project', no_project)
+    monkeypatch.setattr(runner, 'project_of', no_project)
     with pytest.raises(runner.ErasureParamsError):
         asyncio.run(runner.run(ctx))
 
@@ -118,7 +118,7 @@ def test_the_photo_subject_erases_the_named_photos_as_one_chunk(
         seen.update(subject=subject, reach_copies=reach_copies)
         return runner.ErasureResult(2, 3, 1, 4, kept.kept_answer({}))
 
-    monkeypatch.setattr(runner, '_project', project)
+    monkeypatch.setattr(runner, 'project_of', project)
     monkeypatch.setattr(runner, 'erase_photos', erase)
     out = asyncio.run(runner.run(ctx))
     assert seen == {'subject': runner.PhotoKeys((7, 9)), 'reach_copies': True}
