@@ -40,3 +40,24 @@ def test_labels_come_from_a_csv_or_from_the_commons_pin(tmp_path: Path) -> None:
     assert bench.read_commons(pin, {'Lisbon': 'PT'}) == [(1.0, 2.0, 'PT')]
     with pytest.raises(SystemExit, match='Lisbon'):
         bench.read_commons(pin, {})
+
+
+def test_the_lookup_connects_as_the_app_role_never_the_superuser(monkeypatch) -> None:
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    from src.db import engine
+
+    asked: list[tuple[str, ...]] = []
+    conn = SimpleNamespace(autocommit=False)
+
+    @contextmanager
+    def fake(role='app', application_name=None, **_):
+        asked.append((role,))
+        yield SimpleNamespace(connection=SimpleNamespace(driver_connection=conn))
+
+    monkeypatch.setattr(engine, 'one_off_connection', fake)
+    monkeypatch.setattr(bench, 'lookup', lambda c, labels: ['PT'] * len(labels))
+    assert bench.lookup_as_app([(1.0, 2.0, 'PT')]) == ['PT']
+    assert asked == [('app',)]
+    assert conn.autocommit is True
