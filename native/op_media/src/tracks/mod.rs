@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 pub use codec::{audio_codec_string, video_bit_depth, video_codec_string};
 pub use embedded::Point;
-use embedded::{EMBEDDED_TAGS, SpeedUnit, read_points, thin_per_second};
+use embedded::{EMBEDDED_TAGS, SpeedUnit, gopro_speed_unit, read_points, thin_per_second};
 pub use streams::{AudioStream, Container, Streams, Transfer, VideoStream};
 use streams::{FIRST_PASS_TAGS, read_streams};
 use time::iso_utc;
@@ -34,9 +34,9 @@ use crate::exiftool::{ExifToolError, ExifToolPool};
 /// The version of this reader's output, sent with every answer. The API stores it with the video
 /// (`library_videos.tracks_reader`) and reads a file again whose stored version is not the one it
 /// expects, so change it with any change that alters which points or stream facts a file gives
-/// (`tracks@2`: fixes with no satellite lock are dropped), and change
-/// `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
-pub const READER_VERSION: &str = "tracks@2";
+/// (`tracks@2`: fixes with no satellite lock are dropped; `tracks@3`: GoPro speeds follow the
+/// ExifTool version's unit), and change `TRACKS_READER_VERSION` in `src/domain/gps_track.py` with it.
+pub const READER_VERSION: &str = "tracks@3";
 /// The most points of one segment: an hour at one point per second.
 pub const SEGMENT_POINTS: usize = 3_600;
 /// More segments than this is a refusal, not a long answer.
@@ -106,7 +106,7 @@ pub async fn read_tracks(
     let mut points = Vec::new();
     if hints.timed_metadata {
         let unit = if hints.gopro {
-            SpeedUnit::MetresPerSecond
+            gopro_speed_unit(pool.version())
         } else {
             SpeedUnit::KilometresPerHour
         };

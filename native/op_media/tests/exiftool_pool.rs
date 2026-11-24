@@ -62,6 +62,15 @@ impl Dir {
 }
 
 #[tokio::test]
+async fn the_pool_knows_the_version_the_processes_answered_to_ver() {
+    // the fake answers `12.76` to `-ver`
+    assert_eq!(
+        pool(&[("OP_EXIFTOOL_POOL_SIZE", "2")]).await.version(),
+        (12, 76)
+    );
+}
+
+#[tokio::test]
 async fn a_read_sends_group_family_one_and_fast_framed_with_execute() {
     let dir = Dir::new();
     let pool = pool(&[("OP_EXIFTOOL_POOL_SIZE", "1")]).await;
