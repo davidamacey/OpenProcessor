@@ -189,6 +189,27 @@ def test_geotag_mode(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     assert par.score_geotag(cases, tmp_path, bad)['failed'] == 1
 
 
+class _Source:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, str, str]] = []
+
+    def apply_gpx_geotag(self, gpx_name: str, taken_from: str, taken_to: str) -> int:
+        self.calls.append((gpx_name, taken_from, taken_to))
+        return 2
+
+
+def test_the_geotag_cases_are_applied_from_the_library_track_before_the_score() -> None:
+    cases = [
+        {'file': 'a.jpg', 'gpx': '/o/photos/track.gpx', 'time_utc': '2019-11-18T23:42:12Z'},
+        {'file': 'b.jpg', 'gpx': '/o/photos/track.gpx', 'time_utc': '2019-11-18T23:42:09Z'},
+    ]
+    source = _Source()
+    assert par.apply_cases(source, cases) == 2  # type: ignore[arg-type]
+    assert source.calls == [('track.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:12')]
+    with pytest.raises(par.ParityError, match='time_utc'):
+        par.apply_cases(source, [{'file': 'a.jpg', 'gpx': 'x.gpx'}])  # type: ignore[arg-type]
+
+
 def test_roundtrip_mode() -> None:
     eff = {
         'taken_local': 'T',

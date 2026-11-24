@@ -177,6 +177,45 @@ class ApiSource:
             }
         return out
 
+    def apply_gpx_geotag(self, gpx_name: str, taken_from: str, taken_to: str) -> int:
+        """Place the photos with no position and a capture time in the window from the track the
+        library holds for the GPX file ``gpx_name`` (a GPX beside the photos is a track after the
+        scan): what a person does with "geotag from this track", in the camera's own time. Returns
+        the photos placed; a queued job or a missing track stops the run."""
+        found = [
+            card
+            for card in _pages(self._get, f'{self._lib}/tracks', 'tracks')
+            if card.get('file_name') == gpx_name and not card.get('video_id')
+        ]
+        if not found:
+            raise ApiParityError(
+                f'the library holds no track from a file named {gpx_name!r}: load the folder that '
+                'holds it and wait for its metadata scan'
+            )
+        placed = 0
+        for card in found:
+            answer = self._api.post(
+                f'{self._lib}/tracks/{card["track_id"]}/geotag',
+                {
+                    'selection': {
+                        'filter': {
+                            'has_location': False,
+                            'taken_from': taken_from,
+                            'taken_to': taken_to,
+                        }
+                    },
+                    'camera_offset_minutes': 0,
+                    'dry_run': False,
+                },
+            )
+            if answer.get('job_id'):
+                raise ApiParityError(
+                    f'the geotag of {gpx_name!r} was queued as job {answer["job_id"]}: '
+                    'use fewer photos than one inline edit takes'
+                )
+            placed += answer['n_media']
+        return placed
+
     def _points(self, track_id: str) -> list[dict[str, Any]]:
         points: list[dict[str, Any]] = []
         url = f'{self._lib}/tracks/{track_id}?limit={TRACK_POINTS_PAGE}'

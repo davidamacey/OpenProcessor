@@ -15,6 +15,10 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
                of its own first fix. At least MIN_TRACK_VIDEOS fixtures.
     geotag     positions the product gives a photo from a GPX file equal ExifTool's ``-geotag``
                result on a temporary copy within GEOTAG_TOL_DEG; at least MIN_GEOTAG_PHOTOS photos.
+               With ``--api-base`` the harness first geotags the cases' photos as a person does:
+               ``POST {L}/tracks/{track_id}/geotag`` from the track the library holds for the GPX
+               file beside the photos (a library scan stores it), over the photos with no position
+               in the time window of the cases; then it reads the served positions.
     roundtrip  effective values after exporting sidecars and reading them into a fresh library
                equal the values before, for every compared field; at least MIN_ROUNDTRIP_FILES.
 
@@ -544,7 +548,21 @@ def _load(path: Path) -> Any:
     return json.loads(path.read_text(encoding='utf-8'))
 
 
-def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[str, Any]]:
+def apply_cases(source: ApiSource, cases: list[dict[str, Any]]) -> int:
+    """Geotag the case photos the way a person does, from the track the library holds for the GPX
+    file beside them, over the time window of the cases; returns the photos placed."""
+    if any('time_utc' not in case for case in cases):
+        raise ParityError(
+            'the cases carry no time_utc: build them again with library_geotag_cases.py'
+        )
+    times = [case['time_utc'].removesuffix('Z') for case in cases]
+    names = sorted({Path(case['gpx']).name for case in cases})
+    return sum(source.apply_gpx_geotag(name, min(times), max(times)) for name in names)
+
+
+def _served(
+    args: argparse.Namespace, videos: bool = False, cases: list[dict[str, Any]] | None = None
+) -> dict[str, dict[str, Any]]:
     if args.served:
         return _load(args.served)  # type: ignore[no-any-return]
     if args.api_base and args.project:
@@ -556,6 +574,8 @@ def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[st
             )
         hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
         source = ApiSource.connect(args.api_base, args.project, local, hosts, root)
+        if cases is not None:
+            print(f'geotag applied from the library tracks: {apply_cases(source, cases)} placed')
         served = source.videos() if videos else source.photos()
         print(
             f'served files under --root: {len(served)}; left out (outside --root): {source.left_out}'
@@ -581,7 +601,8 @@ def run(args: argparse.Namespace) -> int:
         short, ok = res['videos_with_track'] < MIN_TRACK_VIDEOS, res['failed'] == 0
     else:
         root = args.root.resolve()
-        res = score_geotag(_load(args.cases), root, _served(args))
+        cases = _load(args.cases)
+        res = score_geotag(cases, root, _served(args, cases=cases))
         short, ok = res['photos'] < MIN_GEOTAG_PHOTOS, res['failed'] == 0
     if args.out:
         args.out.write_text(json.dumps(res, indent=2, sort_keys=True) + '\n', encoding='utf-8')
