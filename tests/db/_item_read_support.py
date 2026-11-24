@@ -106,8 +106,8 @@ def sorted_rows(plan: str) -> int:
 def seed_plan_world(conn: psycopg.Connection[Any], *, detector_scored: bool = False) -> uuid.UUID:
     """A project of :data:`PLAN_ROWS` items among another project's rows of the same size, the
     shape a plan test reads at: a project filter is selective, so an index is the right plan.
-    ``detector_scored`` gives both projects' items a detector confidence, all but a hundredth (the
-    walk's missing segment): a project that runs a detector looks like this, and the column's
+    ``detector_scored`` gives both projects' items a detector confidence and class name, all but a
+    hundredth (the walk's missing segment): a project that runs a detector looks like this, and the column's
     statistics then describe each project rather than one scored beside one unscored."""
     other = new_project(conn)
     seed_items(conn, other, PLAN_ROWS)
@@ -122,6 +122,11 @@ def seed_plan_world(conn: psycopg.Connection[Any], *, detector_scored: bool = Fa
     if detector_scored:
         conn.execute(
             'UPDATE item_state SET detector_confidence = random() '
+            'WHERE project_id IN (%s, %s) AND item_key %% 100 <> 0',
+            (project, other),
+        )
+        conn.execute(
+            "UPDATE item_state SET detector_class_name = 'c' || (item_key %% 5) "
             'WHERE project_id IN (%s, %s) AND item_key %% 100 <> 0',
             (project, other),
         )

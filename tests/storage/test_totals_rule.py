@@ -16,6 +16,7 @@ from src.db.queries.item_filter import FilterScope, FilterSql
 from src.db.queries.totals import count_items, estimate_matches, exact_total_sql
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import TOTAL_CAP, Total
+from src.services.curation import list_counts
 
 
 if TYPE_CHECKING:
@@ -104,6 +105,43 @@ def test_the_exact_statement_binds_its_values() -> None:
     sql, params = built
     assert 'DROP' not in sql
     assert "x'; DROP TABLE items; --" in params.values()
+
+
+def test_a_list_of_a_lone_label_source_is_summed_and_never_counted_or_guarded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The fourth FX-IX gate item: ``label_source`` has no index of its own because the list never reads
+    it capped. Its total is the summary's exact sum, so the page takes the sort or walk path of its
+    sort index and no capped, guarded read of ``label_source`` is issued; a queue's own predicate (an
+    ``extra_filter``) is what makes a total a count."""
+    counted: list[str] = []
+
+    async def count(*_args: Any, **_kwargs: Any) -> Total:
+        counted.append('count')
+        return Total(TOTAL_CAP, capped=True)
+
+    monkeypatch.setattr(list_counts, 'count_items', count)
+    f = ItemFilter(label_source='human')
+    where = FilterSql('s.label_source = :x', {})
+
+    def total(**extra: Any) -> Total:
+        return asyncio.run(
+            list_counts.list_total(
+                cast('AsyncSession', _Session(count=42)),
+                PROJECT,
+                f,
+                SCOPE,
+                where,
+                include_test=False,
+                include_excluded=False,
+                **extra,
+            )
+        )
+
+    assert total() == Total.exact(42)
+    assert counted == []
+    assert total(extra_filter=['s.class_validated']).capped
+    assert counted == ['count']
 
 
 def test_total_states() -> None:
