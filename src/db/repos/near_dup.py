@@ -139,31 +139,37 @@ async def lineage_members(
     return out
 
 
-async def group_totals_in_view(
+async def group_totals_left_out(
     session: AsyncSession,
     run_id: uuid.UUID,
     purpose: str,
     min_size: int,
-    view_on: Sequence[str],
+    left_out: str,
     view_params: Mapping[str, Any],
 ) -> tuple[int, int]:
-    """The groups of an image-level run with at least ``min_size`` members in view, and those
-    members: one pass over the run's members (the primary key of ``near_dup_members`` leads with
-    ``run_id, purpose``); ``view_on`` is the view as a test on the member's photo key
-    ``m.member_id``."""
-    kept = ''.join(f' AND {w}' for w in view_on)
+    """What a view takes out of an image-level run's group totals: the groups of at least
+    ``min_size`` members it leaves with fewer, and the members it takes out of the groups (all of a
+    group it drops, else the hidden ones). ``left_out`` is ``ViewFilter.left_out``; each hidden photo
+    probes ``pk_near_dup_members`` (``run_id, purpose, member_id``), each group it hits counts its
+    members by ``ix_near_dup_members_group``, so the cost follows the hidden photos, never the run.
+    The hidden photos are materialised first, so the planner starts from them (PostgreSQL 18, 7.8.3
+    "Common Table Expression Materialization")."""
     statement = text(
-        'SELECT count(*) AS groups, coalesce(sum(n), 0)::bigint AS members FROM ('  # nosec B608  constant fragments; values are bound
-        'SELECT m.group_id, count(*) AS n FROM near_dup_members m '
-        f'WHERE m.run_id = :run AND m.purpose = :purpose{kept} '
-        'GROUP BY m.group_id HAVING count(*) >= :min_size) g'
+        f'WITH left_out AS MATERIALIZED ({left_out}) '  # nosec B608  constant fragments; values are bound
+        'SELECT count(*) FILTER (WHERE g.n - g.gone < :min_size) AS groups, '
+        'coalesce(sum(CASE WHEN g.n - g.gone < :min_size THEN g.n ELSE g.gone END), 0)::bigint '
+        'AS members FROM (SELECT h.gone, (SELECT count(*) FROM near_dup_members x '
+        'WHERE x.group_id = h.group_id) AS n FROM (SELECT m.group_id, count(*) AS gone '
+        'FROM left_out o JOIN near_dup_members m ON m.run_id = :run '
+        'AND m.purpose = :purpose AND m.member_id = o.photo_key GROUP BY m.group_id) h) g '
+        'WHERE g.n >= :min_size'
     )
-    row = (
+    groups, members = (
         await session.execute(
             statement, {**view_params, 'run': run_id, 'purpose': purpose, 'min_size': min_size}
         )
     ).one()
-    return int(row.groups), int(row.members)
+    return int(groups), int(members)
 
 
 async def member_facts(

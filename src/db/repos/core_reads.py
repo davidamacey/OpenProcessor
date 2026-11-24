@@ -242,17 +242,15 @@ async def image_counts(session: AsyncSession, photo_key: int) -> ImageCounts:
     return ImageCounts(list(row.item_classes), int(row.faces), int(row.text_lines))
 
 
-def _left_out(view: Sequence[str]) -> str:
-    """The photos of the project the view leaves out, as a materialised ``left_out`` (one pass over the
-    project's ``photo_state`` rows; each conjunct of a view is TRUE or FALSE, never NULL)."""
-    return (
-        'WITH left_out AS MATERIALIZED (SELECT s.photo_key FROM photo_state s '  # nosec B608  constant fragments; values are bound
-        f'WHERE s.project_id = :project AND NOT ({" AND ".join(view)})) '
-    )
+def _left_out(left_out: str) -> str:
+    """The photos of the project a view leaves out (``ViewFilter.left_out``: the photos each rule may
+    cover through its own index, one ``photo_state`` probe each), materialised once as ``left_out``
+    (PostgreSQL 18, 7.8.3 "Common Table Expression Materialization")."""
+    return f'WITH left_out AS MATERIALIZED ({left_out}) '  # nosec B608  constant fragments; values are bound
 
 
-def _left_out_stats_sql(view: Sequence[str]) -> str:
-    return _left_out(view) + (  # nosec B608  constant fragments; values are bound
+def _left_out_stats_sql(left_out: str) -> str:
+    return _left_out(left_out) + (  # nosec B608  constant fragments; values are bound
         'SELECT (SELECT count(*) FROM left_out) AS photos, '
         '(SELECT count(*) FROM face_state fs JOIN faces f ON f.face_key = fs.face_key '
         'JOIN left_out o ON o.photo_key = f.photo_key WHERE fs.project_id = :project) AS faces, '
@@ -261,8 +259,8 @@ def _left_out_stats_sql(view: Sequence[str]) -> str:
     )
 
 
-def _left_out_classes_sql(view: Sequence[str]) -> str:
-    return _left_out(view) + (  # nosec B608  constant fragments; values are bound
+def _left_out_classes_sql(left_out: str) -> str:
+    return _left_out(left_out) + (  # nosec B608  constant fragments; values are bound
         'SELECT pc.name, count(*)::bigint AS n FROM item_state i '
         'JOIN left_out o ON o.photo_key = i.photo_key '
         'LEFT JOIN project_classes pc ON pc.project_id = i.project_id AND pc.class_id = i.class_id '
@@ -273,18 +271,19 @@ def _left_out_classes_sql(view: Sequence[str]) -> str:
 async def stats_counts(
     session: AsyncSession,
     project_id: uuid.UUID,
-    view: Sequence[str] = (),
+    left_out: str = '',
     view_params: Mapping[str, Any] | None = None,
 ) -> StatsCounts:
     """The project's photo, face and text-photo totals (summary view and index-only counts), less
-    those of the photos ``view`` (the exclusion conjuncts over ``photo_state s``) leaves out."""
+    those of the photos ``left_out`` (``ViewFilter.left_out``, its values in ``view_params``) holds:
+    the cost follows the photos a rule hides, never the library."""
     row = (await session.execute(STATS_SQL, {'project': project_id})).one()
     counts = StatsCounts(int(row.photos), int(row.faces), int(row.ocr_images))
-    if not view:
+    if not left_out:
         return counts
     gone = (
         await session.execute(
-            text(_left_out_stats_sql(view)), {**(view_params or {}), 'project': project_id}
+            text(_left_out_stats_sql(left_out)), {**(view_params or {}), 'project': project_id}
         )
     ).one()
     return StatsCounts(
@@ -297,17 +296,17 @@ async def stats_counts(
 async def item_counts_by_class(
     session: AsyncSession,
     project_id: uuid.UUID,
-    view: Sequence[str] = (),
+    left_out: str = '',
     view_params: Mapping[str, Any] | None = None,
 ) -> dict[str | None, int]:
     """Items per class name (``None``: no class) from ``sum_items_now``, less the items on the photos
-    ``view`` leaves out."""
+    ``left_out`` holds (``ix_item_state_photo_rank``)."""
     rows = await session.execute(STATS_CLASSES_SQL, {'project': project_id})
     counts = {r.name: int(r.n) for r in rows}
-    if not view:
+    if not left_out:
         return counts
     gone = await session.execute(
-        text(_left_out_classes_sql(view)), {**(view_params or {}), 'project': project_id}
+        text(_left_out_classes_sql(left_out)), {**(view_params or {}), 'project': project_id}
     )
     for r in gone:
         counts[r.name] = counts.get(r.name, 0) - int(r.n)

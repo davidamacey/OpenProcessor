@@ -507,6 +507,11 @@ def _hidden_rows(candidates: str, where: Sequence[str], columns: str) -> str:
     )
 
 
+def hidden_photos_sql(candidates: str, where: Sequence[str]) -> str:
+    """The keys of the candidate photos ``where`` keeps, as a statement another one reads from."""
+    return f'SELECT xh.photo_key {_hidden_rows(candidates, where, "1 AS one")}'  # nosec B608  constant fragments
+
+
 def hidden_count_sql(candidates: str, where: Sequence[str]) -> str:
     """How many of the candidate photos ``where`` keeps."""
     return f'SELECT count(*) {_hidden_rows(candidates, where, "1 AS one")}'  # nosec B608  constant fragments

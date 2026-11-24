@@ -16,11 +16,14 @@ import psycopg
 import pytest
 from _research_seed import make_project
 
+from src.db.queries.library_filter.objects import LibraryScope
 from src.db.repos import core_cluster_reads as reads, state, sum_compact
 from src.db.session import async_session_factory, project_tx
 from src.domain.fold_state import ItemFold
+from src.domain.library_visibility import ActiveRule
 from src.domain.results import ItemRow
 from src.services.clustering import fill
+from src.services.library.exclusion_filters import view_filter_of
 from tests.domain.fold_support import folded, inputs, t
 
 
@@ -84,6 +87,40 @@ async def test_the_sizes_after_a_run_equal_the_recount_and_the_unplaced_base(wor
         2: 1,
     }  # the excluded and the held-out items of the world are not counted
     assert items == recount_items == 2
+
+
+@pytest.mark.asyncio
+async def test_the_sizes_in_view_leave_out_the_items_on_photos_a_rule_hides(world) -> None:
+    """A rule hiding the photo of item 0 (cluster 1's only live item of the classes) and of the
+    held-out item 3: cluster 1 is gone even under a cap of one cluster, cluster 2 keeps item 4, and
+    the category counts one live item."""
+    pg, w = world
+    await _fill(w)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO photo_state (photo_key, project_id, revision, updated_at) '
+            'SELECT DISTINCT photo_key, project_id, 1, now() FROM item_state WHERE project_id = %s '
+            'ON CONFLICT DO NOTHING',
+            (w.project,),
+        )
+        conn.execute(
+            "UPDATE photo_state SET taken_local = '2019-06-01 12:00' WHERE photo_key = "
+            '(SELECT photo_key FROM item_state WHERE item_key = %s)',
+            (w.items[0],),
+        )
+    rule = ActiveRule(None, 'date_range', 'hide', {'from': '2019-06-01', 'to': '2019-06-01'})
+    view = view_filter_of(
+        LibraryScope(project_id=w.project, location_policy='store', exclusion_rules=(rule,))
+    )
+    async with async_session_factory()() as session, project_tx(session, w.project):
+        capped = await reads.category_counts(
+            session, w.pending, CLASSES, 1, view.left_out, view.params
+        )
+        counts = await reads.category_counts(
+            session, w.pending, CLASSES, 1000, view.left_out, view.params
+        )
+        items = await reads.category_items(session, w.project, CLASSES, view.left_out, view.params)
+    assert (capped, counts, items) == ({2: 1}, {2: 1}, 1)
 
 
 def _fold(pg, w: cw.ClusterWorld, index: int, **fields: object) -> tuple[int, ItemFold]:

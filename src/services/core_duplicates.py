@@ -69,17 +69,20 @@ async def _current_run(session: AsyncSession, project: uuid.UUID) -> repo.RunRow
 async def stats(session: AsyncSession) -> DuplicateStats:
     """The run's counters beside the library's photo count; zeros while no run is served. While a
     hide rule is enabled, the photos, groups and grouped members are those in view: a group counts
-    when at least :data:`MIN_GROUP_SIZE` of its members are, as the groups list shows it."""
+    when at least :data:`MIN_GROUP_SIZE` of its members are, as the groups list shows it. Each is the
+    stored total less what the hidden photos take out of it, read at a cost that follows them."""
     project = current_project_id()
     async with project_tx(session, project):
         run = await _current_run(session, project)
         view = await view_filter(session, project)
-        counts = await photo_reads.stats_counts(session, project, view.where, view.params)
+        counts = await photo_reads.stats_counts(session, project, view.left_out, view.params)
         if run is not None and view.applies:
-            groups_in_view, members_in_view = await repo.group_totals_in_view(
-                session, run.id, PURPOSE, MIN_GROUP_SIZE, view.on('m.member_id'), view.params
+            groups_gone, members_gone = await repo.group_totals_left_out(
+                session, run.id, PURPOSE, MIN_GROUP_SIZE, view.left_out, view.params
             )
-            return DuplicateStats(counts.photos, members_in_view, groups_in_view)
+            return DuplicateStats(
+                counts.photos, run.grouped_members - members_gone, run.dedup_groups - groups_gone
+            )
     if run is None:
         return DuplicateStats(counts.photos, 0, 0)
     return DuplicateStats(counts.photos, run.grouped_members, run.dedup_groups)

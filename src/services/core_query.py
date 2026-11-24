@@ -155,8 +155,8 @@ async def index_stats(session: AsyncSession) -> AllIndexStatsResponse:
     project = current_project_id()
     async with project_tx(session, project):
         view = await view_filter(session, project)
-        totals = await reads.stats_counts(session, project, view.where, view.params)
-        by_class = await reads.item_counts_by_class(session, project, view.where, view.params)
+        totals = await reads.stats_counts(session, project, view.left_out, view.params)
+        by_class = await reads.item_counts_by_class(session, project, view.left_out, view.params)
         frame_b, item_b, face_b, ocr_b = await _sizes(session, project)
     vehicles = sum(
         n for c, n in by_class.items() if category_of_name(c) is DetectionCategory.VEHICLE

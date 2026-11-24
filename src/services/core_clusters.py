@@ -85,9 +85,7 @@ async def _scope(session: AsyncSession, index: str) -> IndexScope:
         run = await reads.serving_run(session, project, space.vector_field)
         class_ids = await photo_reads.class_ids_of(session, project, names)
         view = await view_filter(session, project)
-        items = await reads.category_items(
-            session, project, class_ids, view.on('s.photo_key'), view.params
-        )
+        items = await reads.category_items(session, project, class_ids, view.left_out, view.params)
     return IndexScope(run, class_ids, items, view)
 
 
@@ -101,7 +99,7 @@ async def _stats(session: AsyncSession, scope: IndexScope) -> ClusterStats | Non
             scope.run.partition_id,
             scope.class_ids,
             COUNT_CAP,
-            scope.view.on('s.photo_key'),
+            scope.view.left_out,
             scope.view.params,
         )
     sizes = list(counts.items())

@@ -24,6 +24,8 @@ from typing import Any
 import _library_people_seed as seed
 import psycopg
 import pytest
+from _research_seed import make_profile
+from _vector_world import _plan_run
 from test_core_library_plans import _text_world
 
 from src.db.queries.library_filter.exclusions import (
@@ -35,11 +37,16 @@ from src.db.queries.library_filter.exclusions import (
 )
 from src.db.queries.library_filter.objects import LibraryScope
 from src.db.queries.library_filter.time import grouped_buckets_sql
-from src.db.repos import core_reads, library_people_reads as people, library_search_reads as suggest
+from src.db.repos import (
+    core_reads,
+    library_people_reads as people,
+    library_search_reads as suggest,
+    near_dup,
+)
 from src.domain.library_filter import LibraryFilterSpec
 from src.domain.library_visibility import ActiveRule
 from src.services.library import query
-from src.services.library.exclusion_filters import view_filter_of
+from src.services.library.exclusion_filters import ViewFilter, view_filter_of
 
 
 pytestmark = pytest.mark.db
@@ -278,3 +285,97 @@ def test_the_counts_under_a_hide_rule_cost_what_it_hides_not_the_library(planner
         costs.append(months_cost)
     logging.getLogger(__name__).info('; '.join(record))
     assert costs[0] < costs[1], '; '.join(record)
+
+
+def _core_counts(view: ViewFilter) -> tuple[tuple[str, str], ...]:
+    """The statements that take the photos ``view`` hides out of the totals of ``GET /query/stats``
+    and ``GET /duplicates/stats``."""
+    return (
+        ('photos, faces and text photos', core_reads._left_out_stats_sql(view.left_out)),
+        ('items per class', core_reads._left_out_classes_sql(view.left_out)),
+    )
+
+
+def test_the_core_counts_under_a_hide_rule_cost_what_it_hides_not_the_library(planner) -> None:
+    """The core totals under a rule hiding 1% and 20% of the library are the stored totals less those
+    of the photos the rule hides: no sequential scan of ``photo_state``, the rule's own index read
+    (``ix_photo_state_taken``), and at 1% a cost below one pass over the library's photos under the
+    view (the statement this replaced). The costs are logged for the gate's record."""
+    conn, base = planner
+    record: list[str] = []
+    for share in (0.01, 0.20):
+        view = view_filter_of(_hiding_share(conn, base['p'], share))
+        one_pass = (
+            'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '  # nosec B608  constant fragments; values are bound
+            f'AND NOT ({" AND ".join(view.where)})'
+        )
+        _, pass_cost = _plan(conn, base, _built(one_pass, view.params))
+        for case, sql in _core_counts(view):
+            plan, cost = _plan(conn, base, _built(sql, view.params))
+            record.append(f'{share:.0%} hidden, {case}: {cost:.2f} (one pass {pass_cost:.2f})')
+            assert 'Seq Scan on photo_state' not in plan, f'{record[-1]}\n{plan}'
+            assert 'ix_photo_state_taken' in plan, f'{record[-1]}\n{plan}'
+            if share < 0.1:
+                assert cost < pass_cost, f'{record[-1]}\n{plan}'
+    logging.getLogger(__name__).info('; '.join(record))
+
+
+_DUP_GROUPS, _OLDER_DUP_GROUPS = 10_000, 50_000
+
+
+def _dup_run(conn: Any, project: uuid.UUID) -> uuid.UUID:
+    """A current image run of ``_DUP_GROUPS`` groups of two consecutive photos of the library,
+    beside two earlier runs of ``_OLDER_DUP_GROUPS`` groups each, so the current run holds a tenth
+    of ``near_dup_members`` as a library with a history does."""
+    profile = make_profile(conn, project, 'near_dup_profile')
+    runs = [
+        conn.execute(
+            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+            'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
+            "'image', 'full', %s, '{}'::jsonb, 'frame', 'v1', %s, %s, now()) RETURNING id",
+            (project, status, *profile),
+        ).fetchone()[0]
+        for status in ('superseded', 'superseded', 'current')
+    ]
+    for run, groups in zip(runs, (_OLDER_DUP_GROUPS, _OLDER_DUP_GROUPS, _DUP_GROUPS), strict=True):
+        _dup_groups(conn, project, run, groups)
+    for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members'):
+        conn.execute(f'ANALYZE {table}')
+    return runs[-1]
+
+
+def _dup_groups(conn: Any, project: uuid.UUID, run: uuid.UUID, groups: int) -> None:
+    """``groups`` groups of two consecutive photos of the library in ``run``."""
+    conn.execute(
+        'WITH ks AS (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
+        'WHERE project_id = %(project)s ORDER BY photo_key LIMIT %(n)s), '
+        'g AS (INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+        "member_count, min_edge_cosine, min_cosine_to_rep) SELECT %(run)s, 'dedup', "
+        'gen_random_uuid(), a.photo_key, 2, 0.99, 0.99 FROM ks a WHERE a.r %% 2 = 1 '
+        'RETURNING id, representative_id) '
+        'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
+        "cosine_to_rep) SELECT %(run)s, 'dedup', g.representative_id, g.id, true, 1.0 FROM g "
+        "UNION ALL SELECT %(run)s, 'dedup', b.photo_key, g.id, false, 0.99 FROM g "
+        'JOIN ks a ON a.photo_key = g.representative_id JOIN ks b ON b.r = a.r + 1',
+        {'project': project, 'n': 2 * groups, 'run': run},
+    )
+
+
+def test_the_duplicate_totals_in_view_cost_what_the_rule_hides(pg, planner) -> None:
+    """The groups and grouped photos of ``GET /duplicates/stats`` under a rule hiding 1% of the
+    library: every statement the read sends reads the rule's own index and never scans
+    ``photo_state``, ``near_dup_members`` or ``near_dup_groups``."""
+    conn, base = planner
+    run = _dup_run(conn, base['p'])
+    view = view_filter_of(_hiding_share(conn, base['p'], 0.01))
+
+    async def call(session: Any) -> Any:
+        return await near_dup.group_totals_left_out(
+            session, run, 'dedup', 2, view.left_out, view.params
+        )
+
+    _, plans = _plan_run(pg, call)
+    assert any('ix_photo_state_taken' in p for p in plans), plans
+    for plan in plans:
+        for table in ('photo_state', 'near_dup_members', 'near_dup_groups'):
+            assert f'Seq Scan on {table}' not in plan, plan

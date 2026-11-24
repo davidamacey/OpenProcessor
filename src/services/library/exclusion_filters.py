@@ -23,6 +23,8 @@ from src.db.queries.library_filter.exclusions import (
     PERSON_MERGES_SQL,
     VIEW_REVISIONS_SQL,
     ExclusionSql,
+    hidden_keys_sql,
+    hidden_photos_sql,
     rules_of,
     subset_sql,
     video_view_clauses,
@@ -52,13 +54,20 @@ VIEW_PREFIX = 'xv'
 @dataclass(frozen=True)
 class ViewFilter:
     """The view conjuncts of a library's enabled hide-level rules over ``photo_state s``, with their
-    bound values (none while no such rule is enabled), the live persons those rules name, and the
-    conjuncts of the date rules over a video (``library_videos v``)."""
+    bound values (none while no such rule is enabled), the live persons those rules name, the
+    conjuncts of the date rules over a video (``library_videos v``), and the statement of the keys
+    of the library's photos the view leaves out (empty while no such rule is enabled).
+
+    ``left_out`` reads the photos each rule kind may cover through its own index
+    (``exclusions.hidden_keys_sql``), then probes ``photo_state`` once per such photo, so a count
+    taken as a stored total less what ``left_out`` holds costs what the rules hide, never a pass over
+    the library."""
 
     where: tuple[str, ...] = ()
     params: dict[str, Any] = field(default_factory=dict)
     hidden_persons: frozenset[int] = frozenset()
     videos: tuple[str, ...] = ()
+    left_out: str = ''
 
     @property
     def applies(self) -> bool:
@@ -90,7 +99,12 @@ def view_filter_of(scope: FilterScope, prefix: str = VIEW_PREFIX) -> ViewFilter:
         if r.subject_kind == PERSON_RULE and r.level in VIEW_LEVELS and r.person_key is not None
     )
     videos = tuple(video_view_clauses(rules, b))
-    return ViewFilter(where, b.params, persons, videos)
+    project = b.bind(scope.project_id, cast='uuid')
+    left_out = hidden_photos_sql(
+        hidden_keys_sql(rules, scope, b),
+        (f's.project_id = {project}', f'NOT ({" AND ".join(where)})'),
+    )
+    return ViewFilter(where, b.params, persons, videos, left_out)
 
 
 async def view_filter(session: AsyncSession, project: uuid.UUID) -> ViewFilter:

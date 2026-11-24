@@ -10,7 +10,9 @@ index it uses (planned by ``tests/db/test_core_people_plans.py``):
   prefix ``partition_id`` and ``ix_sum_deltas_cluster``, never the memberships of the run. It counts the
   live members: not excluded and not held out (the definition of every cluster card). The items of the
   category are read from ``sum_items_now`` the same way (``pk_sum_items``). A run whose summaries are
-  still being written is ``ServingRun.filling`` and has no counts yet;
+  still being written is ``ServingRun.filling`` and has no counts yet. While an exclusion rule hides
+  photos, both are the summary less the live items on the hidden photos (``ViewFilter.left_out``:
+  ``ix_item_state_photo_rank``, then ``pk_cluster_memberships``), a cost that follows those photos;
 - the members of one cluster: ``ix_cluster_memberships_cluster`` in its own order
   (``score DESC NULLS LAST, subject_key DESC``), which is the keyset order of the page; the scored
   members and the unscored tail are read by statements of their own, each an index range with a limit.
@@ -123,23 +125,33 @@ async def serving_run(session: AsyncSession, project: uuid.UUID, field: str) -> 
 _LIVE = 'NOT s.excluded AND NOT s.holdout'
 
 
-def _counts_in_view(view_on: Sequence[str]) -> TextClause:
-    kept = ''.join(f' AND {w}' for w in view_on)
+def _hidden_items(left_out: str) -> TextClause:
+    """The live items of the classes on the photos ``left_out`` holds (``ViewFilter.left_out``), each
+    photo's items read by ``ix_item_state_photo_rank``."""
     return text(
-        'SELECT pc.display_no, count(*)::bigint AS n FROM cluster_memberships m '  # nosec B608  constant fragments; values are bound
-        'JOIN item_state s ON s.item_key = m.subject_key '
-        'JOIN partition_clusters pc ON pc.partition_id = m.partition_id '
-        'AND pc.cluster_uid = m.cluster_uid '
-        f'WHERE m.partition_id = :part AND s.class_id = ANY(:ids) AND {_LIVE}{kept} '
-        'GROUP BY pc.display_no ORDER BY n DESC, pc.display_no LIMIT :cap'
+        f'{_materialised(left_out)}SELECT count(*) FROM left_out o '  # nosec B608  constant fragments; values are bound
+        'JOIN item_state s ON s.photo_key = o.photo_key '
+        f'WHERE s.project_id = :p AND s.class_id = ANY(:ids) AND {_LIVE}'
     ).bindparams(_CLASSES)
 
 
-def _items_in_view(view_on: Sequence[str]) -> TextClause:
-    kept = ''.join(f' AND {w}' for w in view_on)
+def _materialised(left_out: str) -> str:
+    """The hidden photos read first, so the planner starts from them and never from the run's
+    clusters (PostgreSQL 18, 7.8.3 "Common Table Expression Materialization")."""
+    return f'WITH left_out AS MATERIALIZED ({left_out}) '  # nosec B608  constant fragments; values are bound
+
+
+def _hidden_counts(left_out: str) -> TextClause:
+    """Per ``display_no`` of the run, the live items of the classes on the hidden photos: each item
+    probes ``pk_cluster_memberships`` (``partition_id, subject_key``), then its cluster by
+    ``partition_clusters``' primary key."""
     return text(
-        'SELECT count(*) FROM item_state s WHERE s.project_id = :p '  # nosec B608  constant fragments; values are bound
-        f'AND s.class_id = ANY(:ids) AND {_LIVE}{kept}'
+        f'{_materialised(left_out)}SELECT pc.display_no, count(*)::bigint AS n '  # nosec B608  constant fragments; values are bound
+        'FROM left_out o JOIN item_state s ON s.photo_key = o.photo_key '
+        'JOIN cluster_memberships m ON m.partition_id = :part AND m.subject_key = s.item_key '
+        'JOIN partition_clusters pc ON pc.partition_id = m.partition_id '
+        'AND pc.cluster_uid = m.cluster_uid '
+        f'WHERE s.class_id = ANY(:ids) AND {_LIVE} GROUP BY pc.display_no'
     ).bindparams(_CLASSES)
 
 
@@ -148,34 +160,43 @@ async def category_counts(
     partition: uuid.UUID,
     class_ids: Sequence[int],
     cap: int,
-    view_on: Sequence[str] = (),
+    left_out: str = '',
     view_params: Mapping[str, Any] | None = None,
 ) -> dict[int, int]:
     """Live items of these classes per ``display_no`` of the run, largest first, at most ``cap``
     clusters; read from the kept summary, so the cost is the run's clusters, not its members.
-    While ``view_on`` holds the exclusion view as a test on the item's photo (``s.photo_key``), the
-    summary counts photos a rule hides, so the run's members are grouped instead (the partition's
-    range of ``ix_cluster_memberships_cluster``, then ``item_state`` by primary key)."""
-    params = {'part': partition, 'ids': list(class_ids), 'cap': cap}
-    statement = _counts_in_view(view_on) if view_on else _COUNTS
-    rows = await session.execute(statement, {**(view_params or {}), **params})
-    return {int(r.display_no): int(r.n) for r in rows}
+    While ``left_out`` holds the photos an exclusion view hides (``ViewFilter.left_out``, its values
+    in ``view_params``), every cluster's summary (``LIMIT NULL`` is no limit: PostgreSQL 18, SELECT,
+    "LIMIT Clause") less the live items on those photos, then the order and the cap."""
+    params = {'part': partition, 'ids': list(class_ids), 'cap': cap if not left_out else None}
+    rows = await session.execute(_COUNTS, params)
+    counts = {int(r.display_no): int(r.n) for r in rows}
+    if not left_out:
+        return counts
+    gone = await session.execute(_hidden_counts(left_out), {**(view_params or {}), **params})
+    for r in gone:
+        counts[int(r.display_no)] = counts.get(int(r.display_no), 0) - int(r.n)
+    kept = sorted(((no, n) for no, n in counts.items() if n > 0), key=lambda c: (-c[1], c[0]))
+    return dict(kept[:cap])
 
 
 async def category_items(
     session: AsyncSession,
     project: uuid.UUID,
     class_ids: Sequence[int],
-    view_on: Sequence[str] = (),
+    left_out: str = '',
     view_params: Mapping[str, Any] | None = None,
 ) -> int:
-    """Live items of these classes in the project (the base ``unplaced`` is measured against); while
-    ``view_on`` holds the exclusion view, only the items on photos in view, counted from
-    ``item_state``."""
-    statement = _items_in_view(view_on) if view_on else _CATEGORY_ITEMS
-    params = {**(view_params or {}), 'p': project, 'ids': list(class_ids)}
-    row = (await session.execute(statement, params)).first()
-    return 0 if row is None else int(row[0])
+    """Live items of these classes in the project (the base ``unplaced`` is measured against), from
+    the kept summary; while ``left_out`` holds the photos an exclusion view hides, less the live
+    items on them."""
+    params = {'p': project, 'ids': list(class_ids)}
+    row = (await session.execute(_CATEGORY_ITEMS, params)).first()
+    items = 0 if row is None else int(row[0])
+    if not left_out:
+        return items
+    gone = await session.execute(_hidden_items(left_out), {**(view_params or {}), **params})
+    return items - int(gone.scalar_one())
 
 
 async def cluster_uid_of(
