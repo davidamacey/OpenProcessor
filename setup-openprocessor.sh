@@ -43,6 +43,10 @@
 #   OP_VLM_CATALOG_ID / --vlm-model-id   explicit local VLM catalog entry
 #   OP_BIND_ADDRESS / --bind         publish address (default 127.0.0.1)
 #   OP_PORT_BASE / --port-base       shift the whole 46xx block to N..N+12
+#   OP_DATA_DIR / --data-dir DIR     keep the database, queue and upload-store data under DIR (absolute;
+#                                    an SSD); created if missing, the store owned by uid 1000
+#   OP_SOURCE_ROOT_HOST / --source-root DIR   the host folder the API and workers read photos from
+#                                    (absolute; mounted read-only at /data/source)
 #   OP_WITH_MONITORING / --with-monitoring, OP_SAMPLE_DATA / --sample-data
 #   OP_UNATTENDED / --unattended     no prompts (auto when /dev/tty is unusable)
 #   OP_DRY_RUN / --dry-run           print every mutating command, run none
@@ -2381,6 +2385,8 @@ Usage: setup-openprocessor.sh [options]
   --bind ADDR             publish address (default 127.0.0.1); a specific non-loopback
                           address also narrows Cropwright to that interface
   --port-base N           shift the 46xx port block to N..N+12
+  --data-dir DIR          database, queue and upload-store data under DIR (absolute path, ideally an SSD)
+  --source-root DIR       host folder with your photos (absolute path; read-only at /data/source)
   --with-monitoring       add Prometheus/Grafana/Loki (default-open dashboards)
   --sample-data           fetch the public COCO sample after install
   --no-faces              face models off (OP_FACES_ENABLED=false): no face detection, no faces group
@@ -2428,6 +2434,8 @@ parse_args() {
     OP_VLM_KEY_FILE="${OP_VLM_KEY_FILE:-}"
     OP_VLM_CATALOG_ID="${OP_VLM_CATALOG_ID:-}"
     OP_PORT_BASE="${OP_PORT_BASE:-}"
+    OP_DATA_DIR="${OP_DATA_DIR:-}"
+    OP_SOURCE_ROOT_HOST="${OP_SOURCE_ROOT_HOST:-}"
     _OP_PROJECT_FLAG="${OP_PROJECT:-}"
     OP_ACTION="install"
     local unattended="${OP_UNATTENDED:-0}" dry="${OP_DRY_RUN:-0}" cpu="${OP_FORCE_CPU:-0}"
@@ -2455,6 +2463,8 @@ parse_args() {
             --vlm-model-id) need_arg "$@"; OP_VLM_CATALOG_ID="$2"; shift 2 ;;
             --bind) need_arg "$@"; OP_BIND_ADDRESS="$2"; shift 2 ;;
             --port-base) need_arg "$@"; OP_PORT_BASE="$2"; shift 2 ;;
+            --data-dir) need_arg "$@"; OP_DATA_DIR="$2"; shift 2 ;;
+            --source-root) need_arg "$@"; OP_SOURCE_ROOT_HOST="$2"; shift 2 ;;
             --with-monitoring) mon=1; shift ;;
             --sample-data) sample=1; shift ;;
             --no-faces) OP_FACES_ENABLED=false; shift ;;
@@ -2535,6 +2545,12 @@ parse_args() {
     local b
     b="$(normalize_bind "$OP_BIND_ADDRESS")" || exit "$EXIT_USAGE"
     OP_BIND_ADDRESS="$b"
+    if [[ -n "$OP_DATA_DIR" && "$OP_DATA_DIR" != /* ]]; then
+        die "--data-dir must be an absolute path (got '${OP_DATA_DIR}')" "$EXIT_USAGE"
+    fi
+    if [[ -n "$OP_SOURCE_ROOT_HOST" && "$OP_SOURCE_ROOT_HOST" != /* ]]; then
+        die "--source-root must be an absolute path (got '${OP_SOURCE_ROOT_HOST}')" "$EXIT_USAGE"
+    fi
     [[ -z "$OP_VERSION" ]] || validate_version "$OP_VERSION" || die "--version must look like v1.2.3 (got '${OP_VERSION}')" "$EXIT_USAGE"
     local base
     for base in "${OP_ARTIFACT_BASE_URL:-}" "${OP_RAW_BASE_URL:-}"; do
@@ -2789,6 +2805,9 @@ do_install() {
     # --- consent ------------------------------------------------------------
     require_bind_consent "$OP_BIND_ADDRESS"
     env_set OP_BIND_ADDRESS "$OP_BIND_ADDRESS"
+    # An explicit --data-dir wins; without it a value already in .env (the user's own, or the one
+    # recorded by an earlier run) is left alone.
+    [[ -z "$OP_DATA_DIR" ]] || env_set OP_DATA_DIR "$OP_DATA_DIR"
     if [[ -n "$OP_VLM_URL" ]]; then
         require_external_vlm_consent "$OP_VLM_URL"
     fi
@@ -2914,7 +2933,14 @@ do_install() {
     [[ "$OP_WITH_MONITORING" == 1 ]] && profiles+=(monitoring)
     env_set COMPOSE_PROFILES "$(IFS=,; echo "${profiles[*]:-}")"
     host_sizing_defaults || die "could not read host memory or the CPU count to size API_WORKERS"
-    env_set_default OP_SOURCE_ROOT_HOST ./data
+    if [[ -n "$OP_SOURCE_ROOT_HOST" ]]; then
+        [[ -d "$OP_SOURCE_ROOT_HOST" ]] || log_warn "--source-root ${OP_SOURCE_ROOT_HOST} is not a directory yet; the API reads photos from it once it exists"
+        env_set OP_SOURCE_ROOT_HOST "$OP_SOURCE_ROOT_HOST"
+    else
+        # The default is the folder an earlier --source-root recorded, else ./data: a re-run must not
+        # turn the recorded value back into the template default.
+        env_set_default OP_SOURCE_ROOT_HOST "$(read_env_var "${OP_DIR}/.install/managed.env" OP_SOURCE_ROOT_HOST || echo ./data)"
+    fi
     # The API's /models/status sam3 row and the segmenter leg read this (#113).
     _has_tier segmenter && env_set_default OP_SEGMENTER_URL http://segmenter:8000
 
@@ -2974,13 +3000,31 @@ do_install() {
     gpu_container_probe "${ids[@]}"
 
     # --- host dir ownership (containers run as uid 1000) ----------------------
+    local api_img
+    api_img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
+    [[ -n "$api_img" ]] || api_img="${OP_IMAGE_REPO}/openprocessor:${OP_IMAGE_TAG}"
     if [[ "$(id -u)" != 1000 ]]; then
-        local api_img
-        api_img="$(read_env_var "$ENV_FILE" OP_API_IMAGE || true)"
-        [[ -n "$api_img" ]] || api_img="${OP_IMAGE_REPO}/openprocessor:${OP_IMAGE_TAG}"
         docker_mut run --rm --user 0 --entrypoint chown -v "${OP_DIR}:/w" "$api_img" \
             -R 1000:1000 /w/models /w/pytorch_models /w/data /w/cache \
             || die "could not hand models/ data/ cache/ to the container user (uid 1000)"
+    fi
+
+    # --- OP_DATA_DIR: the directories `openprocessor start` prepares, made before compose can
+    # create them as root. The store must belong to uid 1000 (scripts/lib/data_dir.sh).
+    local data_dir
+    data_dir="$(data_dir_value "$ENV_FILE")"
+    if [[ -n "$data_dir" ]]; then
+        if [[ "$OP_DRY_RUN" == 1 ]]; then
+            echo "DRY: create ${data_dir}/{postgres,valkey,store/landing}, store owned by uid 1000"
+        else
+            if [[ "$(id -u)" != 1000 ]]; then
+                data_dir_create "$data_dir" || die "could not create ${data_dir}"
+                docker_mut run --rm --user 0 --entrypoint chown -v "${data_dir}:/w" "$api_img" \
+                    -R 1000:1000 /w/store \
+                    || die "could not hand ${data_dir}/store to the container user (uid 1000)"
+            fi
+            data_dir_prepare "$OP_DIR" "$OP_PROJECT" || die "OP_DATA_DIR=${data_dir} is not ready"
+        fi
     fi
 
     if [[ "$OP_NO_START" == 1 ]]; then

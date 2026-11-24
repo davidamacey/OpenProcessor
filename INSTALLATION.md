@@ -50,7 +50,7 @@ State lives in `<dir>/.install/` (`state.json`, `install.log`, mode 600).
   (tier sizes: [README](README.md#tiers)), plus 20 GB headroom.
 - Solid-state storage for the PostgreSQL and Valkey data. Docker's data root is often a
   spinning array, where every database commit waits on the disk and ingest is several times slower.
-  Set `OP_DATA_DIR=/path/on/ssd` in `.env`; the installer and `./openprocessor status` warn about a
+  Pass `--data-dir /path/on/ssd` to the installer (or set `OP_DATA_DIR=/path/on/ssd` in `.env`); the installer and `./openprocessor status` warn about a
   rotating disk. Moving existing data:
   [Storage and sizing](docs-site/docs/operations/storage.mdx#moving-existing-databases).
 - For the `segmenter` tier: a HuggingFace token with access to SAM 3 (gated).
@@ -121,6 +121,8 @@ Every flag also has an environment variable (the flag wins).
 | `--bind ADDR` | `OP_BIND_ADDRESS` | publish address for the API and backend ports (default `127.0.0.1`); see [Network access](#network-access) |
 | `--local-only` | | keep Cropwright on `127.0.0.1` too |
 | `--port-base N` | `OP_PORT_BASE` | move the whole 46xx port block to `N..N+12` |
+| `--data-dir DIR` | `OP_DATA_DIR` | keep the database, queue and upload-store data under `DIR` (absolute path, ideally an SSD): written to `.env`, the folders created if missing with the store owned by uid 1000 |
+| `--source-root DIR` | `OP_SOURCE_ROOT_HOST` | the host folder your photos are read from, mounted read-only at `/data/source` (absolute path; default `./data`) |
 | `--with-monitoring` | `OP_WITH_MONITORING` | add Prometheus, Grafana, Loki and Alloy (default-open dashboards) |
 | `--sample-data` | `OP_SAMPLE_DATA` | fetch the public COCO sample after the install |
 | `--no-faces` | `OP_FACES_ENABLED=false` | turn the face models off: no face detection or embedding, the `faces` model group is skipped (written to `.env`) |
@@ -279,7 +281,7 @@ for 800) into `data/samples/`. Details: [docs/CURATION.md](docs/CURATION.md).
 #### Where your images live (the source root)
 
 The API and the workers read images from one source root, mounted read-only at `/data/source`; its host side is
-`OP_SOURCE_ROOT_HOST` (the installer writes `./data`). Which services mount it, how to change it and the
+`OP_SOURCE_ROOT_HOST` (the installer writes `./data`, or the folder you pass as `--source-root`; a re-run keeps it). Which services mount it, how to change it and the
 aliases are in [Basic configuration](docs-site/docs/configuration/basic.mdx). Second roots need your own
 `docker-compose.local.yml` (next).
 
@@ -319,7 +321,7 @@ workers) at its own path, the one `OP_SOURCE_PATH_ALIASES` names. For the alias 
 The upload store is the named volume `openprocessor-store` at `/data/store` (the landing folder is
 `/data/store/landing`, inside it). Mounting `project_state` from the state volume needs Docker
 Engine 26 or newer with a current Compose v2 (`volume.subpath`; the stack was checked with Compose 5.7). With `OP_DATA_DIR` set, the store is
-the folder `${OP_DATA_DIR}/store`, which must be owned by uid 1000 (the front and the engine run as it).
+the folder `${OP_DATA_DIR}/store`, which must be owned by uid 1000 (the front and the engine run as it); the installer (`--data-dir`) and `./openprocessor start` create it that way.
 
 Then `./openprocessor start` (or `make up`) recreates the services. Check the merged result with
 `docker compose -p <project> -f docker-compose.yml -f docker-compose.local.yml config`.

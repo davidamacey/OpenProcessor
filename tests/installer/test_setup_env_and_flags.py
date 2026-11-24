@@ -326,3 +326,66 @@ def test_an_upgrade_of_a_control_plane_only_install_refuses_before_touching_anyt
     assert 'control-plane-only' in result.stderr
     assert 'Triton' in result.stderr
     assert not (inst / 'backups').exists()
+
+
+# --- --data-dir and --source-root --------------------------------------------------
+
+
+def _managed(shimmed: Shimmed) -> str:
+    return (shimmed.root / 'inst' / '.install' / 'managed.env').read_text()
+
+
+def test_data_dir_and_source_root_flags_write_the_env_and_managed_lines(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    fast, photos = tmp_path / 'fast', tmp_path / 'photos'
+    photos.mkdir()
+    result = configure(shimmed, '--data-dir', str(fast), '--source-root', str(photos))
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    assert env['OP_DATA_DIR'] == str(fast)
+    assert env['OP_SOURCE_ROOT_HOST'] == str(photos)
+    assert f'OP_DATA_DIR={fast}' in _managed(shimmed)
+    assert f'OP_SOURCE_ROOT_HOST={photos}' in _managed(shimmed)
+    for sub in ('postgres', 'valkey', 'store', 'store/landing'):
+        assert (fast / sub).is_dir(), sub
+
+
+def test_the_env_vars_do_what_the_flags_do(shimmed: Shimmed, tmp_path: Path) -> None:
+    fast, photos = tmp_path / 'fast', tmp_path / 'photos'
+    result = configure(shimmed, OP_DATA_DIR=str(fast), OP_SOURCE_ROOT_HOST=str(photos))
+    assert result.returncode == 0, result.stderr
+    env = env_file(shimmed)
+    assert (env['OP_DATA_DIR'], env['OP_SOURCE_ROOT_HOST']) == (str(fast), str(photos))
+    assert (fast / 'store' / 'landing').is_dir()
+
+
+@pytest.mark.parametrize('flag', ['--data-dir', '--source-root'])
+def test_a_relative_path_is_refused_before_anything_is_written(shimmed: Shimmed, flag: str) -> None:
+    result = configure(shimmed, flag, 'relative/dir')
+    assert result.returncode == 2
+    assert 'absolute' in result.stderr
+    assert not (shimmed.root / 'inst' / '.env').exists()
+
+
+def test_a_rerun_without_the_flags_keeps_the_values(shimmed: Shimmed, tmp_path: Path) -> None:
+    fast, photos = tmp_path / 'fast', tmp_path / 'photos'
+    assert configure(shimmed, '--data-dir', str(fast), '--source-root', str(photos)).returncode == 0
+    assert configure(shimmed).returncode == 0
+    env = env_file(shimmed)
+    assert (env['OP_DATA_DIR'], env['OP_SOURCE_ROOT_HOST']) == (str(fast), str(photos))
+
+
+def test_a_flag_wins_over_the_value_already_there_and_a_users_own_value_survives_without_it(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    mine, other = tmp_path / 'mine', tmp_path / 'other'
+    assert configure(shimmed).returncode == 0
+    env_path = shimmed.root / 'inst' / '.env'
+    env_path.write_text(
+        env_path.read_text().replace('OP_SOURCE_ROOT_HOST=./data', f'OP_SOURCE_ROOT_HOST={mine}')
+    )
+    assert configure(shimmed).returncode == 0
+    assert env_file(shimmed)['OP_SOURCE_ROOT_HOST'] == str(mine)
+    assert configure(shimmed, '--source-root', str(other)).returncode == 0
+    assert env_file(shimmed)['OP_SOURCE_ROOT_HOST'] == str(other)
