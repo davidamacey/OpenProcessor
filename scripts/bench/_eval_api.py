@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
 EXIT_BARS_MISSED = 1
 EXIT_TOO_FEW = 3
 JOB_POLL_SECONDS = 2.0
@@ -48,7 +50,7 @@ class HttpApi:
 
     def __init__(self, base_url: str, project: str, timeout: float = 60.0) -> None:
         self._client = httpx.Client(base_url=base_url, timeout=timeout)
-        self._prefix = f'/curation/projects/{project}'
+        self._prefix = f'{API_PREFIX}/projects/{project}'
 
     def get(self, path: str, **params: Any) -> Any:
         r = self._client.get(self._prefix + path, params=params or None)

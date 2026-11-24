@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from collections.abc import Callable
@@ -50,6 +51,7 @@ from scripts.research.identity_text.read_plates import photo_path
 from src.domain.region_text import normalize
 
 
+API_PREFIX = os.environ.get('OP_API_PREFIX', '/curation')
 EXIT_OK = 0
 EXIT_MISSED = 1
 EXIT_UNREGISTERED = 2
@@ -343,7 +345,7 @@ class Api:
     """The project's routes over one HTTP client; tests replace ``request``."""
 
     def __init__(self, base: str, project: str, client: httpx.Client | None = None) -> None:
-        self.prefix = f'/curation/projects/{project}'
+        self.prefix = f'{API_PREFIX}/projects/{project}'
         self.client = client or httpx.Client(base_url=base, timeout=HTTP_TIMEOUT_S)
 
     def request(
