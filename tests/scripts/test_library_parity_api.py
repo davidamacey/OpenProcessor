@@ -29,11 +29,16 @@ class FakeApi:
     def __init__(self, answers: dict[str, dict[str, Any]]) -> None:
         self.answers = answers
         self.asked: list[str] = []
+        self.posted: list[tuple[str, dict[str, Any]]] = []
 
     def get(self, path: str) -> dict[str, Any]:
         self.asked.append(path)
         key = path.split('&cursor=', maxsplit=1)[0]
         return self.answers[key]
+
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        self.posted.append((path, body))
+        return self.answers[path]
 
 
 def _photo_api() -> FakeApi:
@@ -118,6 +123,69 @@ def test_the_served_wire_names_and_a_sub_second_compare_at_the_references_precis
     assert (got['lat'], got['lon']) == (1.5, 2.5)
     assert got['taken_local'] == '2024-05-01T10:20:30'
     assert got['taken_utc'] == '2024-05-01T08:20:30'
+
+
+def test_the_served_altitude_is_read_from_the_location_block() -> None:
+    # CaptureLocationWire carries altitude_m inside `location`, beside latitude and longitude.
+    entry = {'read': {'location': {'latitude': 1.5, 'longitude': 2.5, 'altitude_m': 409.0}}}
+    assert par.served_fields(entry)['altitude_m'] == 409.0
+    assert 'altitude_m' not in par.served_fields(
+        {'read': {'location': {'latitude': 1.5, 'longitude': 2.5}}}
+    )
+
+
+def _gpx_api(geotag: dict[str, Any]) -> FakeApi:
+    return FakeApi(
+        {
+            f'{LIB}/tracks?limit=500': {
+                'tracks': [
+                    {'track_id': 't0', 'video_id': 'v1', 'file_name': 'track.gpx'},
+                    {'track_id': 't1', 'video_id': None, 'file_name': 'track.gpx'},
+                    {'track_id': 't2', 'video_id': None, 'file_name': 'other.gpx'},
+                ],
+                'next_cursor': None,
+            },
+            f'{LIB}/tracks/t1/geotag': geotag,
+        }
+    )
+
+
+def test_a_gpx_beside_the_photos_is_applied_to_the_unplaced_photos_of_its_time_window() -> None:
+    api = _gpx_api({'n_media': 3, 'job_id': None, 'op_id': 'op1', 'dry_run': False, 'samples': []})
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    placed = source.apply_gpx_geotag('track.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:20')
+    assert placed == 3
+    assert api.posted == [
+        (
+            f'{LIB}/tracks/t1/geotag',
+            {
+                'selection': {
+                    'filter': {
+                        'has_location': False,
+                        'taken_from': '2019-11-18T23:42:09',
+                        'taken_to': '2019-11-18T23:42:20',
+                    }
+                },
+                'camera_offset_minutes': 0,
+                'dry_run': False,
+            },
+        )
+    ]
+
+
+def test_a_gpx_the_library_does_not_hold_stops_the_run_with_its_name() -> None:
+    api = _gpx_api({})
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    with pytest.raises(ApiParityError, match=r"no track from a file named 'gone.gpx'"):
+        source.apply_gpx_geotag('gone.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:20')
+    assert api.posted == []
+
+
+def test_a_geotag_that_is_queued_as_a_job_stops_the_run() -> None:
+    api = _gpx_api({'n_media': 900, 'job_id': 'j1', 'op_id': None, 'dry_run': False, 'samples': []})
+    source = ApiSource(api, 'lib', [], HOSTS, ROOT)  # type: ignore[arg-type]
+    with pytest.raises(ApiParityError, match='job j1'):
+        source.apply_gpx_geotag('track.gpx', '2019-11-18T23:42:09', '2019-11-18T23:42:20')
 
 
 def test_the_script_runs_with_isolated_python_from_any_directory(tmp_path: Path) -> None:

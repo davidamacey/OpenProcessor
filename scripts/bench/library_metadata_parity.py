@@ -8,11 +8,17 @@ moved). Plan: 00_photo_library_plan.md, phase P2a-0 exit bar items 1 to 4.
                n >= MIN_FILES files over >= MIN_MODELS camera models; coordinates within
                COORD_TOL_DEG, times and offsets exact.
     tracks     on every video fixture that has a track: point count, first fix and last fix equal
-               the ExifTool ``-p gpx.fmt -ee3`` reference (coordinates within COORD_TOL_DEG, time
-               exact); the video's served capture time (UTC) is within VIDEO_TIME_TOL_S of the UTC
+               the ExifTool reference (``-j -n -G3:4 -ee3 -a``: every fix of every sample, thinned
+               by the registered rule of one point per second and the last; coordinates within
+               COORD_TOL_DEG, time within FIX_TIME_TOL_S), and every served point is a recorded
+               fix; the video's served capture time (UTC) is within VIDEO_TIME_TOL_S of the UTC
                of its own first fix. At least MIN_TRACK_VIDEOS fixtures.
     geotag     positions the product gives a photo from a GPX file equal ExifTool's ``-geotag``
                result on a temporary copy within GEOTAG_TOL_DEG; at least MIN_GEOTAG_PHOTOS photos.
+               With ``--api-base`` the harness first geotags the cases' photos as a person does:
+               ``POST {L}/tracks/{track_id}/geotag`` from the track the library holds for the GPX
+               file beside the photos (a library scan stores it), over the photos with no position
+               in the time window of the cases; then it reads the served positions.
     roundtrip  effective values after exporting sidecars and reading them into a fresh library
                equal the values before, for every compared field; at least MIN_ROUNDTRIP_FILES.
 
@@ -76,6 +82,7 @@ FIELD_PARITY_BAR = 1.0
 COORD_TOL_DEG = 1e-7
 GEOTAG_TOL_DEG = 1e-6
 VIDEO_TIME_TOL_S = 1.0
+FIX_TIME_TOL_S = 0.001  # ExifTool prints a fix time to the millisecond or finer
 EXIFTOOL_TIMEOUT_S = 600
 GPX_FMT_DIRS = (
     Path('/usr/share/doc/libimage-exiftool-perl/fmt_files'),
@@ -99,7 +106,7 @@ def bars_text(mode: str) -> str:
     """The registered bars and minimum samples of ``mode``, printed before any score."""
     lines = {
         'fields': f'fields: parity {FIELD_PARITY_BAR:.0%} of present fields, n >= {MIN_FILES} files over >= {MIN_MODELS} models, coordinates within {COORD_TOL_DEG} deg, times and offsets exact',
-        'tracks': f'tracks: count, first and last fix equal (coordinates within {COORD_TOL_DEG} deg, time exact); video time within {VIDEO_TIME_TOL_S} s of its first fix; >= {MIN_TRACK_VIDEOS} videos',
+        'tracks': f'tracks: count, first and last fix equal (coordinates within {COORD_TOL_DEG} deg, time within {FIX_TIME_TOL_S} s), every point a recorded fix; video time within {VIDEO_TIME_TOL_S} s of its first fix; >= {MIN_TRACK_VIDEOS} videos',
         'geotag': f'geotag: positions within {GEOTAG_TOL_DEG} deg of ExifTool -geotag; >= {MIN_GEOTAG_PHOTOS} photos',
         'roundtrip': f'roundtrip: identical effective values ({", ".join(ROUNDTRIP_FIELDS)}) and keyword set; >= {MIN_ROUNDTRIP_FILES} files',
     }
@@ -190,10 +197,9 @@ def reference_fields(row: dict[str, Any]) -> dict[str, Any]:
     if isinstance(lat, int | float) and isinstance(lon, int | float):
         ref['lat'] = -abs(lat) if _first(row, 'GPS:GPSLatitudeRef') == 'S' else abs(lat)
         ref['lon'] = -abs(lon) if _first(row, 'GPS:GPSLongitudeRef') == 'W' else abs(lon)
-    alt = _first(row, 'GPS:GPSAltitude')
+    alt = _first(row, 'Composite:GPSAltitude')
     if isinstance(alt, int | float):
-        below = str(_first(row, 'GPS:GPSAltitudeRef')) == '1'
-        ref['altitude_m'] = -abs(alt) if below else abs(alt)
+        ref['altitude_m'] = alt
     return ref
 
 
@@ -203,6 +209,8 @@ def served_fields(entry: dict[str, Any]) -> dict[str, Any]:
     loc = block.pop('location', None) or {}
     if 'latitude' in loc and 'longitude' in loc:
         block['lat'], block['lon'] = loc['latitude'], loc['longitude']
+    if loc.get('altitude_m') is not None:
+        block['altitude_m'] = loc['altitude_m']
     for key in TIME_FIELDS:
         if isinstance(block.get(key), str):
             block[key] = whole_seconds(block[key])
@@ -228,6 +236,8 @@ def compare_fields(
     """Field-by-field parity over every file; a present reference field with no served value fails."""
     checked = Counter[str]()
     failed = Counter[str]()
+    not_served = Counter[str]()
+    served_checked = served_failed = 0
     mismatches: list[dict[str, Any]] = []
     models: set[str] = set()
     files = 0
@@ -237,12 +247,15 @@ def compare_fields(
         files += 1
         if 'camera_model' in ref:
             models.add(f'{ref.get("camera_make", "")}|{ref["camera_model"]}')
+        if rel not in served:
+            not_served[Path(rel).suffix.lower() or '(none)'] += 1
         got = served_fields(served[rel]) if rel in served else {}
         for key, want in ref.items():
-            tol = COORD_TOL_DEG
             checked[key] += 1
-            if rel not in served or not _same(key, want, got.get(key), tol):
+            served_checked += rel in served
+            if rel not in served or not _same(key, want, got.get(key), COORD_TOL_DEG):
                 failed[key] += 1
+                served_failed += rel in served
                 if len(mismatches) < 200:
                     mismatches.append(
                         {'file': rel, 'field': key, 'reference': want, 'served': got.get(key)}
@@ -254,6 +267,12 @@ def compare_fields(
         'fields_checked': total,
         'fields_failed': bad,
         'parity': (total - bad) / total if total else 0.0,
+        # The bar counts every file the reference reads; this is what the product gets right of
+        # the files it serves, so a missing photo and a wrong value are told apart.
+        'not_served_files': dict(not_served),
+        'parity_of_served_files': (served_checked - served_failed) / served_checked
+        if served_checked
+        else 0.0,
         'per_field_failed': dict(failed),
         'mismatches': mismatches,
     }
@@ -290,58 +309,159 @@ def parse_gpx(text: str) -> list[dict[str, Any]]:
     return points
 
 
-def reference_track(path: Path, fmt: Path) -> list[dict[str, Any]]:
-    """``exiftool -p gpx.fmt -ee3 FILE``."""
-    return parse_gpx(run_exiftool(['-p', str(fmt), '-ee3', str(path)]))
+_DOC_KEY = re.compile(r'^Doc(\d+)(?::Copy(\d+))?:(\w+)$')
+_NO_COPY = sys.maxsize  # the last value a sample holds of a tag has no copy number
+_CELL = 1e-6  # fixes are looked up by the cell of this size around the position
+
+
+def embedded_documents(row: dict[str, Any]) -> dict[int, dict[str, list[Any]]]:
+    """The ``-G3:4`` keys of ``-ee3 -a`` (``Doc2:Copy5:GPSLatitude``) as ``{sample: {tag: values in
+    file order}}``: a sample holds several values of a tag, the copy numbers ascending and the
+    unnumbered one last (https://exiftool.org/exiftool_pod.html, ``-a`` and ``-G``)."""
+    found: dict[int, dict[str, list[tuple[int, Any]]]] = {}
+    for key, value in row.items():
+        m = _DOC_KEY.match(key)
+        if m:
+            copy = int(m[2]) if m[2] else _NO_COPY
+            found.setdefault(int(m[1]), {}).setdefault(m[3], []).append((copy, value))
+    return {
+        doc: {tag: [v for _, v in sorted(vals, key=lambda c: c[0])] for tag, vals in tags.items()}
+        for doc, tags in found.items()
+    }
+
+
+def sample_fixes(tags: dict[str, list[Any]]) -> list[dict[str, Any]]:
+    """The fixes one GPMF sample recorded: GPS5 holds about 18 of them (18 Hz), GPSU is the UTC time
+    of the first (https://github.com/gopro/gpmf-parser README), so fix i of n is ``i x duration / n``
+    later unless the sample carries a time for every fix. A position of (0, 0) is no position."""
+    lat, lon = tags.get('GPSLatitude', []), tags.get('GPSLongitude', [])
+    times = [
+        datetime.fromisoformat(t) for t in map(parse_exif_time, tags.get('GPSDateTime', [])) if t
+    ]
+    count = min(len(lat), len(lon))
+    if not count or not times:
+        return []
+    duration = float((tags.get('SampleDuration') or [0])[0])
+    return [
+        {
+            't': times[i]
+            if len(times) >= count
+            else times[0] + timedelta(seconds=duration * i / count),
+            'lat': float(lat[i]),
+            'lon': float(lon[i]),
+        }
+        for i in range(count)
+        if lat[i] or lon[i]
+    ]
+
+
+def thin_per_second(fixes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The registered thinning (plan 05, section 2.2): the first fix of each second, then the last."""
+    kept: list[dict[str, Any]] = []
+    second = None
+    for fix in fixes:
+        if fix['t'].replace(microsecond=0) != second:
+            second = fix['t'].replace(microsecond=0)
+            kept.append(fix)
+    if fixes and kept[-1] is not fixes[-1]:
+        kept.append(fixes[-1])
+    return kept
+
+
+def reference_fixes(path: Path) -> list[dict[str, Any]]:
+    """Every fix the file recorded, in time order: ``exiftool -j -n -G3:4 -ee3 -a`` per sample.
+
+    ``-p gpx.fmt -ee3`` is no reference for a fix: without ``-a`` ExifTool gives each sample's LAST
+    position under its FIRST fix's time, and the file's own atom position as an untimed first point.
+    """
+    out = run_exiftool(
+        [
+            *('-j', '-n', '-G3:4', '-ee3', '-a'),
+            *('-SampleDuration', '-GPSDateTime', '-GPSLatitude', '-GPSLongitude'),
+            str(path),
+        ]
+    )
+    rows = json.loads(out) if out.strip() else []
+    docs = embedded_documents(rows[0]) if rows else {}
+    fixes = [fix for _, tags in sorted(docs.items()) for fix in sample_fixes(tags)]
+    return sorted(fixes, key=lambda fix: fix['t'])
+
+
+def stored_points(fixes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """``fixes`` thinned to the points the library stores, in the served point names."""
+    return [
+        {'t_utc': fix['t'].isoformat(), 'lat': fix['lat'], 'lon': fix['lon']}
+        for fix in thin_per_second(fixes)
+    ]
+
+
+def _moment(text: str) -> datetime:
+    return datetime.fromisoformat(text.removesuffix('Z'))
 
 
 def _fix_equal(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return bool(
         abs(a['lat'] - b['lat']) <= COORD_TOL_DEG
         and abs(a['lon'] - b['lon']) <= COORD_TOL_DEG
-        and a['t_utc'].removesuffix('Z') == b['t_utc'].removesuffix('Z')
+        and abs((_moment(a['t_utc']) - _moment(b['t_utc'])).total_seconds()) <= FIX_TIME_TOL_S
     )
 
 
-def compare_track(ref: list[dict[str, Any]], got: list[dict[str, Any]]) -> list[str]:
-    """Reasons the served track differs from the reference (empty list: equal)."""
-    if len(ref) != len(got):
-        return [f'count {len(got)} != reference {len(ref)}']
+def _cells(fixes: list[dict[str, Any]]) -> set[tuple[int, int]]:
+    return {(round(f['lat'] / _CELL), round(f['lon'] / _CELL)) for f in fixes}
+
+
+def _is_recorded(point: dict[str, Any], cells: set[tuple[int, int]]) -> bool:
+    """Whether a recorded fix lies within COORD_TOL_DEG of ``point`` (the cell and its neighbours)."""
+    a, b = round(point['lat'] / _CELL), round(point['lon'] / _CELL)
+    return any((a + da, b + db) in cells for da in (-1, 0, 1) for db in (-1, 0, 1))
+
+
+def compare_track(
+    ref: list[dict[str, Any]], got: list[dict[str, Any]], recorded: list[dict[str, Any]]
+) -> list[str]:
+    """Reasons the served track differs from the reference (empty list: equal). ``recorded`` holds
+    every fix of the file: a served point must be one of them, never a made-up position."""
     problems = []
-    if ref and not _fix_equal(ref[0], got[0]):
+    if len(ref) != len(got):
+        problems.append(f'count {len(got)} != reference {len(ref)}')
+    if ref and got and not _fix_equal(ref[0], got[0]):
         problems.append('first fix differs')
-    if ref and not _fix_equal(ref[-1], got[-1]):
+    if ref and got and not _fix_equal(ref[-1], got[-1]):
         problems.append('last fix differs')
+    cells = _cells(recorded)
+    problems += [
+        f'point {i} is no recorded fix' for i, p in enumerate(got) if not _is_recorded(p, cells)
+    ]
     return problems
 
 
 def video_time_problem(entry: dict[str, Any], ref: list[dict[str, Any]]) -> str | None:
-    """The served UTC capture time of a video against the UTC of its own first timed fix (a GoPro
-    track often starts with points written before the GPS clock was set, which carry no time)."""
+    """The served UTC capture time of a video against the UTC of its own first fix."""
     taken = served_fields(entry).get('taken_utc')
-    if not taken or not ref:
-        return 'no served UTC capture time' if ref else None
-    first = next((p['t_utc'] for p in ref if p.get('t_utc')), None)
-    if first is None:
-        return 'the reference track has no timed fix'
-    delta = abs((datetime.fromisoformat(taken) - datetime.fromisoformat(first)).total_seconds())
+    if not ref:
+        return None
+    if not taken:
+        return 'no served UTC capture time'
+    delta = abs((datetime.fromisoformat(taken) - _moment(ref[0]['t_utc'])).total_seconds())
     return None if delta <= VIDEO_TIME_TOL_S else f'capture time {delta:.1f} s from its first fix'
 
 
 def score_tracks(
-    videos: list[Path], root: Path, served: dict[str, dict[str, Any]], fmt: Path
+    videos: list[Path], root: Path, served: dict[str, dict[str, Any]]
 ) -> dict[str, Any]:
     """Count, first and last fix and the capture-time agreement over every video with a track."""
     failures: list[dict[str, Any]] = []
     with_track = 0
     for video in videos:
-        ref = reference_track(video, fmt)
+        recorded = reference_fixes(video)
+        ref = stored_points(recorded)
         if not ref:
             continue
         with_track += 1
         rel = video.relative_to(root).as_posix()
         entry = served.get(rel, {})
-        problems = compare_track(ref, entry.get('track') or [])
+        problems = compare_track(ref, entry.get('track') or [], recorded)
         time_problem = video_time_problem(entry, ref)
         if time_problem:
             problems.append(time_problem)
@@ -427,7 +547,21 @@ def _load(path: Path) -> Any:
     return json.loads(path.read_text(encoding='utf-8'))
 
 
-def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[str, Any]]:
+def apply_cases(source: ApiSource, cases: list[dict[str, Any]]) -> int:
+    """Geotag the case photos the way a person does, from the track the library holds for the GPX
+    file beside them, over the time window of the cases; returns the photos placed."""
+    if any('time_utc' not in case for case in cases):
+        raise ParityError(
+            'the cases carry no time_utc: build them again with library_geotag_cases.py'
+        )
+    times = [case['time_utc'].removesuffix('Z') for case in cases]
+    names = sorted({Path(case['gpx']).name for case in cases})
+    return sum(source.apply_gpx_geotag(name, min(times), max(times)) for name in names)
+
+
+def _served(
+    args: argparse.Namespace, videos: bool = False, cases: list[dict[str, Any]] | None = None
+) -> dict[str, dict[str, Any]]:
     if args.served:
         return _load(args.served)  # type: ignore[no-any-return]
     if args.api_base and args.project:
@@ -439,6 +573,8 @@ def _served(args: argparse.Namespace, videos: bool = False) -> dict[str, dict[st
             )
         hosts = SourceHosts(args.source_root, SourceHosts.parse_aliases(args.source_alias))
         source = ApiSource.connect(args.api_base, args.project, local, hosts, root)
+        if cases is not None:
+            print(f'geotag applied from the library tracks: {apply_cases(source, cases)} placed')
         served = source.videos() if videos else source.photos()
         print(
             f'served files under --root: {len(served)}; left out (outside --root): {source.left_out}'
@@ -460,13 +596,12 @@ def run(args: argparse.Namespace) -> int:
         ok = res['parity'] >= FIELD_PARITY_BAR
     elif args.mode == 'tracks':
         root = args.root.resolve()
-        res = score_tracks(
-            list_files(root, True), root, _served(args, videos=True), find_gpx_fmt(args.gpx_fmt)
-        )
+        res = score_tracks(list_files(root, True), root, _served(args, videos=True))
         short, ok = res['videos_with_track'] < MIN_TRACK_VIDEOS, res['failed'] == 0
     else:
         root = args.root.resolve()
-        res = score_geotag(_load(args.cases), root, _served(args))
+        cases = _load(args.cases)
+        res = score_geotag(cases, root, _served(args, cases=cases))
         short, ok = res['photos'] < MIN_GEOTAG_PHOTOS, res['failed'] == 0
     if args.out:
         args.out.write_text(json.dumps(res, indent=2, sort_keys=True) + '\n', encoding='utf-8')
@@ -506,7 +641,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--cases', type=Path, help='geotag: JSON [{"file", "gpx", "geosync_s"?}]')
     p.add_argument('--before', type=Path)
     p.add_argument('--after', type=Path)
-    p.add_argument('--gpx-fmt', type=Path)
     p.add_argument('--out', type=Path)
     return p
 
