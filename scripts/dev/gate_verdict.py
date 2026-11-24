@@ -105,9 +105,10 @@ def read_junit(path: Path) -> Tier:
 def junit_id(node_id: str) -> str:
     """A pytest node id (`tests/test_x.py::Class::test_y[1]`) as junit names it (xunit2:
     `tests.test_x.Class::test_y[1]`)."""
-    parts = node_id.split('::')
+    base, bracket, param = node_id.partition('[')  # a parameter id may itself contain '::'
+    parts = base.split('::')
     module = parts[0].removesuffix('.py').replace('/', '.')
-    return f'{module}{"".join("." + p for p in parts[1:-1])}::{parts[-1]}'
+    return f'{module}{"".join("." + p for p in parts[1:-1])}::{parts[-1]}{bracket}{param}'
 
 
 def read_ids(path: Path) -> list[str]:

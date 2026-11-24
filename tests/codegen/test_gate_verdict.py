@@ -149,6 +149,11 @@ def test_collected_ids_that_never_ran_make_the_tier_not_measured(tmp_path):
     [
         ('tests/test_a.py::test_x', 'tests.test_a::test_x'),
         ('tests/db/test_b.py::TestC::test_y[p-1]', 'tests.db.test_b.TestC::test_y[p-1]'),
+        # a parameter id may itself hold '::' (wave c4s5: the parity-ledger rows)
+        (
+            'tests/test_p.py::test_z[tests/old.py::test_a\\t]',
+            'tests.test_p::test_z[tests/old.py::test_a\\t]',
+        ),
     ],
 )
 def test_a_node_id_maps_to_the_name_junit_gives(node, expected):
