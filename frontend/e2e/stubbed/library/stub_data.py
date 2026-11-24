@@ -255,6 +255,10 @@ def metadata_report(cameras: int = 3, **over: Any) -> dict[str, Any]:
         'with_location': 800,
         'tracks': 4,
         'parser': 'capture@2',
+        'time_source_labels': {'exif_original': 'Camera clock', 'gps_utc': 'GPS time'},
+        'offset_labels': {'none': 'Not recorded'},
+        'computed_at': '2026-11-20T10:00:00Z',
+        'refreshing': False,
     }
     return {**report, **over}
 
