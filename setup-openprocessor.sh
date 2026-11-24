@@ -624,7 +624,8 @@ dump_database_before_upgrade() {
 # backups/<UTC timestamp>/ and prints that directory
 backup_install() {
     local ts dest rel
-    dump_database_before_upgrade || return 1
+    # stdout of this function is the backup directory; the dump logs to stderr
+    dump_database_before_upgrade >&2 || return 1
     ts="$(date -u +%Y%m%dT%H%M%SZ)"
     dest="${OP_DIR}/backups/${ts}"
     mkdir -p "$dest"
@@ -2426,6 +2427,7 @@ parse_args() {
     OP_BRANCH="${OP_BRANCH:-}"
     OP_IMAGE_TAG="${OP_IMAGE_TAG:-}"
     OP_RELEASE_DIR="${OP_RELEASE_DIR:-}"
+    OP_IMAGE_REPO_GIVEN="${OP_IMAGE_REPO:-}"
     OP_IMAGE_REPO="${OP_IMAGE_REPO:-$OP_IMAGE_NAMESPACE}"
     OP_GPU_PLAN="${OP_GPU_PLAN:-}"
     GPU_PROFILE_FLAG="${GPU_PROFILE:-}"
@@ -2664,6 +2666,9 @@ do_install() {
     fi
     if (( existing )); then
         # A re-run or upgrade keeps what is installed unless told otherwise.
+        if [[ -z "$OP_IMAGE_REPO_GIVEN" ]]; then
+            OP_IMAGE_REPO="$(read_env_var "$ENV_FILE" OP_IMAGE_REPO || echo "$OP_IMAGE_REPO")"
+        fi
         if [[ -z "$OP_TIERS" ]]; then
             OP_TIERS="$(state_get tiers)"
             OP_TIERS="${OP_TIERS// /,}"
