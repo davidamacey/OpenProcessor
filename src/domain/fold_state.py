@@ -50,6 +50,14 @@ class BoxState:
     text_confidence: float | None = None
     text_disagreement: bool | None = None
     text_fold: str | None = None
+    text_tier: str | None = None
+    text_reader: str | None = None
+    text_reader_version: str | None = None
+    text_conf_char_min: float | None = None
+    text_frame: str | None = None
+    text_frames: int | None = None
+    text_frames_agree: int | None = None
+    text_vote_id: str | None = None
     detected_at: str | None = None
     from_claims_only: bool = False
     """The box exists only through a claim: no machine box matched it (``box_key`` NULL)."""

@@ -12,14 +12,21 @@ are refused.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from src.config.ingest_profiles import ingest_primary_name
 from src.db.repos import config as repo
 from src.domain.fold_state import FoldSettings
 from src.domain.results import DEFAULT_PRECEDENCE, MachineText
-from src.domain.text_consensus import TEXT_SOURCE_VLM, VLM_READER, Reader, resolve_region_text
+from src.domain.text_consensus import (
+    TEXT_SOURCE_VLM,
+    VLM_READER,
+    VOTE_READER,
+    Reader,
+    resolve_region_text,
+)
+from src.domain.wire_ids import to_wire
 from src.services.config_store.project_usage import UnreadableRegionProfileError
 from src.services.record.apply import FoldContext
 
@@ -107,6 +114,22 @@ async def _text_rules(
     return region_text_rules(profile, pack)
 
 
+def _with_row(text: MachineText, row: BoxReading) -> MachineText:
+    """``text`` with what the winning ``box_texts`` row says of itself: its tier, its analyser, the
+    reader's own reading of this frame and, for a vote, the frames and the vote's id."""
+    return replace(
+        text,
+        tier=row.tier,
+        reader=row.analyser_name,
+        reader_version=row.analyser_version,
+        conf_char_min=row.conf_char_min,
+        frame=row.text_frame,
+        frames=row.n_frames,
+        frames_agree=row.n_agree,
+        vote_id=None if row.vote_id is None else to_wire(row.vote_id),
+    )
+
+
 def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> TextConsensus:
     """The reader consensus of a box from its stored readings, under ``profile``.
 
@@ -120,6 +143,7 @@ def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> T
         by_reader = {r.reader: r for r in readings}
         vlm = by_reader.get(VLM_READER)
         ocr = by_reader.get(OCR_READER)
+        vote = by_reader.get(VOTE_READER)
         out = resolve_region_text(
             mode,
             vlm_text=vlm.text if vlm else None,
@@ -132,6 +156,10 @@ def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> T
             normalizer=rules.normalizer,
             confusables=confusables,
             rules=rules,
+            vote=_OcrVerdict(vote.text, vote.text_raw or '', vote.confidence, vote.conf_char_min)
+            if vote
+            else None,
+            vote_reader=Reader(vote.analyser_name, vote.analyser_version) if vote else None,
         )
         if not out:
             return None
@@ -139,7 +167,7 @@ def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> T
         confidence = out.get('text_confidence')
         if source == TEXT_SOURCE_VLM and vlm is not None and vlm.confidence is not None:
             confidence = vlm.confidence
-        return MachineText(
+        text = MachineText(
             text=out.get('text'),
             source=source,
             choice=out.get('text_choice'),
@@ -147,6 +175,8 @@ def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> T
             confidence=confidence,
             fold=out.get('text_fold'),
         )
+        winner = by_reader.get(source) if source else None
+        return text if winner is None else _with_row(text, winner)
 
     return consensus
 

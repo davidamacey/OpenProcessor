@@ -146,6 +146,14 @@ def box_state_row(
         'text_fold': b.text_fold,
         'ordinal': b.ordinal,
         'detected_at': None if b.detected_at is None else datetime.fromisoformat(b.detected_at),
+        'text_frame': b.text_frame,
+        'text_tier': b.text_tier,
+        'text_reader': b.text_reader,
+        'text_reader_version': b.text_reader_version,
+        'text_conf_char_min': b.text_conf_char_min,
+        'text_frames': b.text_frames,
+        'text_frames_agree': b.text_frames_agree,
+        'text_vote_id': _uuid(b.text_vote_id),
     }
 
 

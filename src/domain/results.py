@@ -146,7 +146,7 @@ class ClassOpinion:
 
 @dataclass(frozen=True)
 class MachineText:
-    """The reader consensus of a box (VLM and OCR readings, resolved by the text stage).
+    """The reader consensus of a box (a vote, else the VLM and OCR readings, resolved by the text stage).
 
     The consensus function still lives in ``src/services/detection/region_text.py``; the lane
     that wires the fold moves it here. The fold takes its answer as an input.
@@ -158,6 +158,17 @@ class MachineText:
     disagreement: bool | None = None
     confidence: float | None = None
     fold: str | None = None
+    tier: str | None = None
+    reader: str | None = None
+    reader_version: str | None = None
+    conf_char_min: float | None = None
+    frame: str | None = None
+    frames: int | None = None
+    frames_agree: int | None = None
+    vote_id: str | None = None
+    """The winning reading's own row: its tier, its analyser's name and version, its lowest
+    character probability, the reader's own reading of this frame, and (a ``vote`` row) the frames
+    read, the frames that agree and the vote's wire id."""
 
 
 @dataclass(frozen=True)
