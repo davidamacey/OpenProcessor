@@ -128,6 +128,12 @@ export interface SlotBox {
   textChoice: string | null;
   /** Why the VLM's own reading was rejected as not text, when it was. */
   textVlmInvalid: string | null;
+  /** What a vote over the frames of one object decided: its confidence tier (a served id), the
+   *  frames that voted, the frames that agree, and the vote's id. Null on a box nobody voted over. */
+  textTier: string | null;
+  textFrames: number | null;
+  textFramesAgree: number | null;
+  textVoteId: string | null;
   /** The served name: the read text, else the region name and the box's place in the list. */
   displayName: string | null;
   /** The box's cluster in the serving region partition, and its score. */

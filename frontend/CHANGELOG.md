@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Text on an object, in a box's panel: a reading that a vote over the frames of one object decided shows its confidence tier and how many frames agree, with the vote id behind an info button. Nothing shows for a box nobody voted over, or while text is off.
 - Library: the generated wire types carry the models of exclusions, stacks and assisted culling (no screen uses them yet).
 - Library: the generated photo types carry `stack_size`, the `stack` badge and `excluded_by` (no screen shows them yet).
 - Library: the generated library filter type has `collapse_stacks` and `quality` (not sent by any screen yet).

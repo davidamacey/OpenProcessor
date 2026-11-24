@@ -60,6 +60,33 @@ describe('multi-box mapping (region_boxes)', () => {
     expect(box?.clusterScore).toBeCloseTo(0.8);
   });
 
+  it('maps the vote fields of a reading: tier, frames seen, frames that agree and the vote id', () => {
+    const box = mapRegionBoxWire({
+      box_id: 'b1',
+      text: 'AB0112XYZ987',
+      text_tier: 'confident',
+      text_frames: 6,
+      text_frames_agree: 5,
+      text_vote_id: 'a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+    });
+    expect(box).toMatchObject({
+      textTier: 'confident',
+      textFrames: 6,
+      textFramesAgree: 5,
+      textVoteId: 'a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d',
+    });
+  });
+
+  it('leaves the vote fields null on a box nobody voted over', () => {
+    const box = mapRegionBoxWire({ box_id: 'b1', state: 'accepted' });
+    expect(box).toMatchObject({
+      textTier: null,
+      textFrames: null,
+      textFramesAgree: null,
+      textVoteId: null,
+    });
+  });
+
   it('leaves the text keys null when the profile serves none (a text-free box)', () => {
     const box = mapRegionBoxWire({ box_id: 'b1', state: 'accepted' });
     expect(box?.text).toBeNull();
