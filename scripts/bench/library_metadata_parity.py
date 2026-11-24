@@ -316,13 +316,15 @@ def compare_track(ref: list[dict[str, Any]], got: list[dict[str, Any]]) -> list[
 
 
 def video_time_problem(entry: dict[str, Any], ref: list[dict[str, Any]]) -> str | None:
-    """The served UTC capture time of a video against the UTC of its own first fix."""
+    """The served UTC capture time of a video against the UTC of its own first timed fix (a GoPro
+    track often starts with points written before the GPS clock was set, which carry no time)."""
     taken = served_fields(entry).get('taken_utc')
     if not taken or not ref:
         return 'no served UTC capture time' if ref else None
-    delta = abs(
-        (datetime.fromisoformat(taken) - datetime.fromisoformat(ref[0]['t_utc'])).total_seconds()
-    )
+    first = next((p['t_utc'] for p in ref if p.get('t_utc')), None)
+    if first is None:
+        return 'the reference track has no timed fix'
+    delta = abs((datetime.fromisoformat(taken) - datetime.fromisoformat(first)).total_seconds())
     return None if delta <= VIDEO_TIME_TOL_S else f'capture time {delta:.1f} s from its first fix'
 
 

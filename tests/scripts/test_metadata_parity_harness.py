@@ -172,3 +172,19 @@ def test_fetch_helpers_and_licence_refusal(tmp_path: Path) -> None:
     fetch.merge_manifest(tmp_path, rows)
     merged = fetch.merge_manifest(tmp_path, [{'path': 'b/y.jpg', 'sha256': '2'}])
     assert [r['path'] for r in merged['files']] == ['a/x.jpg', 'b/y.jpg']
+
+
+def test_the_video_time_is_compared_with_the_first_fix_that_has_a_time() -> None:
+    # A GoPro track often starts with points written before the GPS clock was set.
+    entry = {'read': {'taken_utc': '2020-01-01T10:00:00'}}
+    ref = [
+        {'t_utc': '', 'lat': 1.0, 'lon': 2.0},
+        {'t_utc': '2020-01-01T10:00:00.400', 'lat': 1.0, 'lon': 2.0},
+    ]
+    assert par.video_time_problem(entry, ref) is None
+
+
+def test_a_reference_track_with_no_time_is_named_not_crashed() -> None:
+    entry = {'read': {'taken_utc': '2020-01-01T10:00:00'}}
+    ref = [{'t_utc': '', 'lat': 1.0, 'lon': 2.0}]
+    assert par.video_time_problem(entry, ref) == 'the reference track has no timed fix'
