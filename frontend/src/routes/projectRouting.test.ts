@@ -132,7 +132,10 @@ describe('/p/[project] layout', () => {
 
   it('selects a listed selectable slug and boots it on its served prefix', async () => {
     const fetchMock = stubScopedBoot();
-    const data = await call(projectLayoutLoad, { params: { project: 'alpha' } });
+    const data = await call(projectLayoutLoad, {
+      params: { project: 'alpha' },
+      url: new URL('http://x/p/alpha/dashboard'),
+    });
     expect(data.resolution).toMatchObject({ kind: 'ok', project: { slug: 'alpha' } });
     expect(projectsStore.current?.slug).toBe('alpha');
     expect(scoped()).toBe(ALPHA.prefix);
@@ -143,7 +146,10 @@ describe('/p/[project] layout', () => {
 
   it('a served non-selectable slug is "unavailable" and never becomes active', async () => {
     const fetchMock = stubScopedBoot();
-    const data = await call(projectLayoutLoad, { params: { project: 'wip' } });
+    const data = await call(projectLayoutLoad, {
+      params: { project: 'wip' },
+      url: new URL('http://x/p/wip/dashboard'),
+    });
     expect(data.resolution).toMatchObject({
       kind: 'unavailable',
       project: { slug: 'wip' },
@@ -164,11 +170,64 @@ describe('/p/[project] layout', () => {
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
-    const data = await call(projectLayoutLoad, { params: { project: 'ghost' } });
+    const data = await call(projectLayoutLoad, {
+      params: { project: 'ghost' },
+      url: new URL('http://x/p/ghost/dashboard'),
+    });
     expect(data.resolution).toEqual({ kind: 'not_found', slug: 'ghost' });
     expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual([
       `${API_PREFIX}/projects/ghost`,
     ]);
     expect(scoped()).toBe(API_PREFIX);
+  });
+});
+
+describe('/p/[project] layout for a library', () => {
+  const LIB = testProject({ slug: 'lib', kind: 'library' });
+  const open = (path: string) =>
+    call(projectLayoutLoad, {
+      params: { project: 'lib' },
+      url: new URL(`http://x/p/lib${path}`),
+    });
+  const asked = (fetchMock: ReturnType<typeof vi.fn>) =>
+    fetchMock.mock.calls.map((c) => String(c[0]));
+
+  beforeEach(() => {
+    projectsStore.list = [DEFAULT, ALPHA, LIB];
+  });
+
+  function stubFetch(): ReturnType<typeof vi.fn> {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 404 }));
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+
+  it('sends a workspace section to the library home before any scoped call', async () => {
+    const fetchMock = stubFetch();
+    expect(await outcome(() => open('/workspace'))).toEqual({
+      location: '/p/lib/library',
+      status: 307,
+    });
+    expect(await outcome(() => open('/train'))).toEqual({
+      location: '/p/lib/library',
+      status: 307,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('opens a library section and never asks the workspace map', async () => {
+    const fetchMock = stubFetch();
+    const data = await open('/library/albums');
+    expect(data.resolution).toMatchObject({ kind: 'ok', project: { slug: 'lib' } });
+    expect(asked(fetchMock).some((u) => u.endsWith('/map'))).toBe(false);
+  });
+
+  it('a workspace still asks for its map and keeps every section', async () => {
+    const fetchMock = stubFetch();
+    await call(projectLayoutLoad, {
+      params: { project: 'alpha' },
+      url: new URL('http://x/p/alpha/workspace'),
+    });
+    expect(asked(fetchMock).some((u) => u.endsWith('/map'))).toBe(true);
   });
 });

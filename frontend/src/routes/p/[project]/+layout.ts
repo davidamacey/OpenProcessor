@@ -1,4 +1,6 @@
+import { redirect } from '@sveltejs/kit';
 import { regionRuleWarnings } from '$lib/annotations/registeredSlots';
+import { sectionRedirect } from '$lib/projectPaths';
 import { kindOf } from '$lib/projects/projectKind';
 import { loadKeymap } from '$stores/keymap.svelte';
 import { mapAvailabilityStore } from '$stores/mapAvailability.svelte';
@@ -22,12 +24,18 @@ let ruleWarningsLogged = false;
 export const load: LayoutLoad = async ({
   params,
   parent,
+  url,
 }): Promise<{ resolution: ProjectResolution | null }> => {
   const { projectsError } = await parent();
   if (projectsError) return { resolution: null };
 
   const resolution = await projectsStore.resolve(params.project);
   if (resolution.kind !== 'ok') return { resolution };
+
+  // A library has no pages of the workspace sections (their routes refuse it): a bookmark to one
+  // lands on the library home, before any scoped call fires.
+  const away = sectionRedirect(url.pathname, kindOf(resolution.project));
+  if (away) redirect(307, away);
 
   projectsStore.select(resolution.project);
   // The switcher's "paused" chip. Not awaited: it never blocks render,
