@@ -31,6 +31,7 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     '/cluster_profiles',
     '/assist_loop_presets',
     '/near_dup_profiles',
+    '/meaning_sets',
     '/embedding',
     '/location_policy',
     '/library/media',
@@ -39,6 +40,9 @@ POSTGRES_BACKED_PREFIXES: tuple[str, ...] = (
     # lane L-A5: albums; a delete hides the sweep's one album, so the isolation is proven in
     # tests/library/test_albums.py
     '/library/albums',
+    # lane L-C7a: the things of a library read tables under row-level security (see
+    # tests/db/test_meanings_plans.py)
+    '/library/meanings',
     '/library/people',
     '/library/faces',
 )
