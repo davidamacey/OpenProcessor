@@ -184,3 +184,10 @@ _.MeaningsQuery  # wire model of src/schemas/curation/library_create.py: first c
 _.PhotoMeanings  # wire model of src/schemas/curation/library_create.py: first caller lane L-C7a (chapter 5); entry removed by that lane
 _.PhotoMeaningsQuery  # wire model of src/schemas/curation/library_create.py: first caller lane L-C7a (chapter 5); entry removed by that lane
 _.MeaningsBuildRequest  # wire model of src/schemas/curation/library_create.py: first caller lane L-C7b (chapter 5); entry removed by that lane
+_.IdentityTextGroups  # src/schemas/curation/library_identity_text.py, the answer of GET identity_text/groups: first caller lane PT1 (chapter 5); entry removed by that lane
+_.IdentityTextPolicy  # src/schemas/curation/library_identity_text.py, the answer of GET and PUT identity_text/policy: first caller lane PT3a (chapter 5); entry removed by that lane
+_.IdentityTextPolicyUpdate  # src/schemas/curation/library_identity_text.py, the body of PUT identity_text/policy: first caller lane PT3a (chapter 5); entry removed by that lane
+_.IdentityTextErrorDetail  # src/schemas/curation/library_identity_text.py, the detail of the policy route refusals (409, 422): first caller lane PT3a (chapter 5); entry removed by that lane
+_.RegionTextRereadRequest  # src/schemas/curation/library_identity_text.py, the body of POST region_text/reread: first caller lane PT2 (chapter 5); entry removed by that lane
+_.RegionTextVoteRequest  # src/schemas/curation/library_identity_text.py, the body of POST region_text/vote: first caller lane PT2 (chapter 5); entry removed by that lane
+_.RegionTextRuns  # src/schemas/curation/library_identity_text.py, the answer of GET region_text/runs: first caller lane PT2 (chapter 5); entry removed by that lane

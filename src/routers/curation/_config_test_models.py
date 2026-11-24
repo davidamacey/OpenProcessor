@@ -147,6 +147,10 @@ class RegionTestCandidate(BaseModel):
     text_conf_char_min: float | None
     text_reader: str | None
     text_reader_version: str | None
+    text_tier: str | None
+    text_frames: int | None
+    text_frames_agree: int | None
+    text_vote_id: str | None
     text_vlm: str | None
     text_ocr: str | None
     text_choice: str | None

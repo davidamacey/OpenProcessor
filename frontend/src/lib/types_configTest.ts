@@ -157,6 +157,10 @@ export interface RegionTestCandidate {
   text_conf_char_min: number | null;
   text_reader: string | null;
   text_reader_version: string | null;
+  text_tier: string | null;
+  text_frames: number | null;
+  text_frames_agree: number | null;
+  text_vote_id: string | null;
   text_ocr: string | null;
   text_raw: string | null;
   text_source: string | null;

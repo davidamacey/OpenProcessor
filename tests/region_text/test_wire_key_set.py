@@ -35,11 +35,17 @@ def test_the_box_wire_key_set_is_pinned() -> None:
         'text_confidence',
         'text_disagreement',
         'text_frame',
+        'text_frames',
+        'text_frames_agree',
         'text_ocr',
         'text_raw',
         'text_reader',
         'text_reader_version',
         'text_source',
+        'text_tier',
         'text_vlm',
         'text_vlm_invalid',
+        'text_vote_id',
     ]
+    assert (wire['text_tier'], wire['text_frames'], wire['text_frames_agree']) == (None, None, None)
+    assert wire['text_vote_id'] is None

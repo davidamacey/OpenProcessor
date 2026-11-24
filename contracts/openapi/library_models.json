@@ -3564,6 +3564,34 @@
         "title": "ForgetResponse",
         "type": "object"
       },
+      "GeoBox": {
+        "properties": {
+          "east": {
+            "title": "East",
+            "type": "number"
+          },
+          "north": {
+            "title": "North",
+            "type": "number"
+          },
+          "south": {
+            "title": "South",
+            "type": "number"
+          },
+          "west": {
+            "title": "West",
+            "type": "number"
+          }
+        },
+        "required": [
+          "west",
+          "south",
+          "east",
+          "north"
+        ],
+        "title": "GeoBox",
+        "type": "object"
+      },
       "GeotagRequest": {
         "additionalProperties": false,
         "description": "``POST {L}/tracks/{track_id}/geotag``: place photos that have no position from the track.",
@@ -3871,6 +3899,926 @@
           "url"
         ],
         "title": "IcsUrlRequest",
+        "type": "object"
+      },
+      "IdentityTextErrorDetail": {
+        "additionalProperties": false,
+        "description": "The ``detail`` of the policy route's refusals: 409 and 422.",
+        "examples": [
+          {
+            "error": "identity_text_mode_above_ceiling",
+            "message": "The deployment ceiling is off; the mode cannot be raw."
+          }
+        ],
+        "properties": {
+          "error": {
+            "enum": [
+              "revision_conflict",
+              "identity_text_mode_above_ceiling"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "IdentityTextErrorDetail",
+        "type": "object"
+      },
+      "IdentityTextGroup": {
+        "additionalProperties": false,
+        "description": "The items whose boxes carry one folded text (confident readings only).",
+        "examples": [
+          {
+            "first_indexed_at": "2026-06-02T08:14:00Z",
+            "last_indexed_at": "2026-06-02T08:16:30Z",
+            "n_items": 14,
+            "representative": {
+              "bbox_norm": [
+                0.42,
+                0.55,
+                0.61,
+                0.63
+              ],
+              "box_id": "b2",
+              "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+              "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+              "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+            },
+            "text": "AB0112XYZ987"
+          }
+        ],
+        "properties": {
+          "first_indexed_at": {
+            "title": "First Indexed At",
+            "type": "string"
+          },
+          "last_indexed_at": {
+            "title": "Last Indexed At",
+            "type": "string"
+          },
+          "n_items": {
+            "description": "Items with a box of this text.",
+            "title": "N Items",
+            "type": "integer"
+          },
+          "representative": {
+            "$ref": "#/components/schemas/RepresentativeBox"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The folded text; null unless the effective mode is `raw`.",
+            "title": "Text"
+          }
+        },
+        "required": [
+          "text",
+          "n_items",
+          "first_indexed_at",
+          "last_indexed_at",
+          "representative"
+        ],
+        "title": "IdentityTextGroup",
+        "type": "object"
+      },
+      "IdentityTextGroups": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/groups``: a page of groups, largest first; the page query is ``PageQuery``.",
+        "examples": [
+          {
+            "effective_mode": "raw",
+            "groups": [
+              {
+                "first_indexed_at": "2026-06-02T08:14:00Z",
+                "last_indexed_at": "2026-06-02T08:16:30Z",
+                "n_items": 14,
+                "representative": {
+                  "bbox_norm": [
+                    0.42,
+                    0.55,
+                    0.61,
+                    0.63
+                  ],
+                  "box_id": "b2",
+                  "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+                  "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+                  "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+                },
+                "text": "AB0112XYZ987"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "effective_mode": {
+            "description": "The mode the page was read under; `off` answers no group.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityTextGroup"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Groups in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "effective_mode",
+          "groups"
+        ],
+        "title": "IdentityTextGroups",
+        "type": "object"
+      },
+      "IdentityTextPolicy": {
+        "additionalProperties": false,
+        "description": "``GET`` and ``PUT {P}/identity_text/policy``: the library's privacy mode for text on an object.",
+        "examples": [
+          {
+            "ceiling": "raw",
+            "effective_mode": "raw",
+            "mode": "raw",
+            "modes_offered": [
+              "off",
+              "raw"
+            ],
+            "raw_retention_days": 90,
+            "revision": 3
+          },
+          {
+            "ceiling": "off",
+            "effective_mode": "off",
+            "mode": "raw",
+            "modes_offered": [
+              "off",
+              "raw"
+            ],
+            "raw_retention_days": null,
+            "revision": 1
+          }
+        ],
+        "properties": {
+          "ceiling": {
+            "description": "The deployment ceiling (`OP_IDENTITY_TEXT_MAX_MODE`); no project goes above it.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Ceiling",
+            "type": "string"
+          },
+          "effective_mode": {
+            "description": "The lower of `mode` and `ceiling`: nothing is read, stored, shown, searched or exported while it is `off`.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "mode": {
+            "description": "What the project asked for; `off` while the project has no policy row.",
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "modes_offered": {
+            "description": "The modes this build offers, for the mode picker.",
+            "items": {
+              "enum": [
+                "off",
+                "raw"
+              ],
+              "type": "string"
+            },
+            "title": "Modes Offered",
+            "type": "array"
+          },
+          "raw_retention_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Days a stored reading is kept in `raw` mode; null keeps it until a purge.",
+            "title": "Raw Retention Days"
+          },
+          "revision": {
+            "description": "Send it back as `expected_revision`; 0 while the project has no policy row.",
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "ceiling",
+          "effective_mode",
+          "modes_offered",
+          "raw_retention_days",
+          "revision"
+        ],
+        "title": "IdentityTextPolicy",
+        "type": "object"
+      },
+      "IdentityTextPolicyUpdate": {
+        "additionalProperties": false,
+        "description": "``PUT {P}/identity_text/policy``; the first call of a project creates its row.",
+        "examples": [
+          {
+            "expected_revision": 3,
+            "mode": "raw",
+            "raw_retention_days": 90
+          }
+        ],
+        "properties": {
+          "expected_revision": {
+            "description": "The `revision` last read; a stale one answers 409 `revision_conflict`.",
+            "minimum": 0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "off",
+              "raw"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "raw_retention_days": {
+            "anyOf": [
+              {
+                "maximum": 36500,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Days a stored reading is kept; null keeps it until a purge.",
+            "title": "Raw Retention Days"
+          }
+        },
+        "required": [
+          "mode",
+          "expected_revision"
+        ],
+        "title": "IdentityTextPolicyUpdate",
+        "type": "object"
+      },
+      "ItemFilter": {
+        "additionalProperties": false,
+        "description": "Predicates over stored items. Every field unset = no constraint.",
+        "properties": {
+          "audit_outcome": {
+            "items": {
+              "enum": [
+                "agree",
+                "detector_wrong",
+                "vlm_wrong",
+                "both_wrong"
+              ],
+              "type": "string"
+            },
+            "title": "Audit Outcome",
+            "type": "array"
+          },
+          "class_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Class Id"
+          },
+          "class_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Class Names",
+            "type": "array"
+          },
+          "class_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Class Source"
+          },
+          "classifier_conf_lt": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Classifier Conf Lt"
+          },
+          "cluster_uids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Cluster Uids",
+            "type": "array"
+          },
+          "conf_max": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Conf Max"
+          },
+          "conf_min": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Conf Min"
+          },
+          "dataset_split": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Dataset Split"
+          },
+          "detector_class_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Detector Class Names",
+            "type": "array"
+          },
+          "detector_conf_max": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detector Conf Max"
+          },
+          "detector_conf_min": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Detector Conf Min"
+          },
+          "detectors": {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`, OR; every configuration of the name and version).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Detectors",
+            "type": "array"
+          },
+          "embedding_state": {
+            "items": {
+              "enum": [
+                "embedded",
+                "not_selected",
+                "deferred",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "title": "Embedding State",
+            "type": "array"
+          },
+          "exclude_class_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude Class Names",
+            "type": "array"
+          },
+          "excluded_reason": {
+            "description": "Excluded objects whose exclusion reason is one of these (OR); lists only with `include_excluded`.",
+            "items": {
+              "enum": [
+                "ignore",
+                "blurry",
+                "unidentifiable",
+                "not_the_subject",
+                "partial_crop",
+                "not_an_object",
+                "left_out_of_training"
+              ],
+              "type": "string"
+            },
+            "title": "Excluded Reason",
+            "type": "array"
+          },
+          "geo_bbox": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GeoBox"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "geo_polygon": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Geo Polygon"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "image_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "title": "Image Ids",
+            "type": "array"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Import Id"
+          },
+          "in_training_set": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "true: the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training). false: objects with a class that are out by exclusion or by a switched-off detector; excluded ones list only with `include_excluded`. An object with no class is in neither list.",
+            "title": "In Training Set"
+          },
+          "item_text": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Item Text"
+          },
+          "label_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Label Source"
+          },
+          "label_validated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Label Validated"
+          },
+          "max_area": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Area"
+          },
+          "max_rank": {
+            "anyOf": [
+              {
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Max Rank"
+          },
+          "min_area": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Area"
+          },
+          "min_blur_ratio": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Min Blur Ratio"
+          },
+          "near_dup_group": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Near Dup Group"
+          },
+          "needs_new_class": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Needs New Class"
+          },
+          "on_negative_frame": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "On Negative Frame"
+          },
+          "open_vocab_set": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Open Vocab Set"
+          },
+          "origin": {
+            "items": {
+              "enum": [
+                "detector",
+                "sam3",
+                "human",
+                "import",
+                "drawn"
+              ],
+              "type": "string"
+            },
+            "title": "Origin",
+            "type": "array"
+          },
+          "proposed_by_import": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Proposed By Import"
+          },
+          "region_gate_skipped": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Region Gate Skipped"
+          },
+          "region_text": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Region Text"
+          },
+          "region_text_match": {
+            "default": "exact",
+            "enum": [
+              "exact",
+              "fuzzy",
+              "fragment"
+            ],
+            "title": "Region Text Match",
+            "type": "string"
+          },
+          "review_dismissed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Review Dismissed"
+          },
+          "review_status": {
+            "items": {
+              "enum": [
+                "pending",
+                "validated",
+                "dismissed",
+                "excluded"
+              ],
+              "type": "string"
+            },
+            "title": "Review Status",
+            "type": "array"
+          },
+          "review_tab": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Review Tab"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          },
+          "source_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source Prompt"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Taken To"
+          },
+          "viz_box": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Viz Box"
+          }
+        },
+        "title": "ItemFilter",
         "type": "object"
       },
       "JobRefWire": {
@@ -10671,6 +11619,278 @@
         "title": "ReasonItem",
         "type": "object"
       },
+      "RegionTextRereadRequest": {
+        "additionalProperties": false,
+        "description": "``POST {P}/region_text/reread``: read the boxes of the items the filter keeps again.\n\nAnswers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.",
+        "examples": [
+          {
+            "filter": {
+              "class_names": [
+                "car"
+              ]
+            },
+            "reader": "ocr"
+          }
+        ],
+        "properties": {
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The items to read again; null reads every item."
+          },
+          "reader": {
+            "anyOf": [
+              {
+                "enum": [
+                  "vlm",
+                  "ocr",
+                  "vlm_then_ocr",
+                  "both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A reader mode for this pass instead of the profile's own.",
+            "title": "Reader"
+          }
+        },
+        "title": "RegionTextRereadRequest",
+        "type": "object"
+      },
+      "RegionTextRun": {
+        "additionalProperties": false,
+        "description": "One reader configuration and pass; codes and counts, never a reading.",
+        "examples": [
+          {
+            "counts": {
+              "boxes_changed": 212,
+              "boxes_read": 1840
+            },
+            "created_by": "admin",
+            "finished_at": "2026-11-20T09:04:12Z",
+            "job_id": "0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b",
+            "profile_config_id": null,
+            "profile_revision": null,
+            "reader": "paddleocr_rec_trt_uint8",
+            "reader_version": "1",
+            "run_id": "a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+            "started_at": "2026-11-20T09:00:00Z",
+            "trigger": "reread"
+          }
+        ],
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Counts by code; no text.",
+            "title": "Counts",
+            "type": "object"
+          },
+          "created_by": {
+            "title": "Created By",
+            "type": "string"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null while the run is open.",
+            "title": "Finished At"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "profile_config_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Config Id"
+          },
+          "profile_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Revision"
+          },
+          "reader": {
+            "title": "Reader",
+            "type": "string"
+          },
+          "reader_version": {
+            "title": "Reader Version",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "region_pass",
+              "reread",
+              "vote"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "trigger",
+          "reader",
+          "reader_version",
+          "profile_config_id",
+          "profile_revision",
+          "job_id",
+          "started_at",
+          "finished_at",
+          "created_by",
+          "counts"
+        ],
+        "title": "RegionTextRun",
+        "type": "object"
+      },
+      "RegionTextRuns": {
+        "additionalProperties": false,
+        "description": "``GET {P}/region_text/runs``: the runs, newest first; the page query is ``PageQuery``.",
+        "examples": [
+          {
+            "next_cursor": null,
+            "runs": [
+              {
+                "counts": {
+                  "boxes_changed": 212,
+                  "boxes_read": 1840
+                },
+                "created_by": "admin",
+                "finished_at": "2026-11-20T09:04:12Z",
+                "job_id": "0f7d3c9a-1b2e-4d5f-8a6b-7c8d9e0f1a2b",
+                "profile_config_id": null,
+                "profile_revision": null,
+                "reader": "paddleocr_rec_trt_uint8",
+                "reader_version": "1",
+                "run_id": "a4b1c2d3-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+                "started_at": "2026-11-20T09:00:00Z",
+                "trigger": "reread"
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/RegionTextRun"
+            },
+            "title": "Runs",
+            "type": "array"
+          },
+          "total": {
+            "description": "Runs in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "runs"
+        ],
+        "title": "RegionTextRuns",
+        "type": "object"
+      },
+      "RegionTextVoteRequest": {
+        "additionalProperties": false,
+        "description": "``POST {P}/region_text/vote``: vote again over the frames of the items the filter keeps.\n\nAnswers a ``JobRefWire`` (202); the route accepts an ``Idempotency-Key`` header.",
+        "examples": [
+          {
+            "filter": null
+          }
+        ],
+        "properties": {
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The items to vote over; null votes over every item."
+          }
+        },
+        "title": "RegionTextVoteRequest",
+        "type": "object"
+      },
       "Render": {
         "additionalProperties": false,
         "description": "``GET {L}/renders/{render_id}``.",
@@ -10844,6 +12064,63 @@
           "job_id"
         ],
         "title": "RenderStarted",
+        "type": "object"
+      },
+      "RepresentativeBox": {
+        "additionalProperties": false,
+        "description": "One box that stands for a group: where to draw it and how to open the group.",
+        "examples": [
+          {
+            "bbox_norm": [
+              0.42,
+              0.55,
+              0.61,
+              0.63
+            ],
+            "box_id": "b2",
+            "crop_id": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17",
+            "same_text_as": "7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17:b2",
+            "thumbnail_url": "/curation/crops/7c0e5d1a-3b52-4c8e-9a41-6d2f8b0c3e17/region_thumbnail?box_id=b2"
+          }
+        ],
+        "properties": {
+          "bbox_norm": {
+            "description": "[x1, y1, x2, y2], normalised 0..1 in the source image.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox Norm",
+            "type": "array"
+          },
+          "box_id": {
+            "title": "Box Id",
+            "type": "string"
+          },
+          "crop_id": {
+            "description": "The item the box belongs to.",
+            "title": "Crop Id",
+            "type": "string"
+          },
+          "same_text_as": {
+            "description": "`<crop_id>:<box_id>`: the `same_text_as` of the crops list that opens the group.",
+            "title": "Same Text As",
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "title": "Thumbnail Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "crop_id",
+          "box_id",
+          "bbox_norm",
+          "thumbnail_url",
+          "same_text_as"
+        ],
+        "title": "RepresentativeBox",
         "type": "object"
       },
       "RuleCondition": {

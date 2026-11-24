@@ -38148,6 +38148,28 @@
             ],
             "title": "Text Frame"
           },
+          "text_frames": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Frames"
+          },
+          "text_frames_agree": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Frames Agree"
+          },
           "text_ocr": {
             "anyOf": [
               {
@@ -38203,6 +38225,17 @@
             ],
             "title": "Text Source"
           },
+          "text_tier": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Tier"
+          },
           "text_vlm": {
             "anyOf": [
               {
@@ -38224,6 +38257,17 @@
               }
             ],
             "title": "Text Vlm Invalid"
+          },
+          "text_vote_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Vote Id"
           },
           "thumbnail_url": {
             "anyOf": [
@@ -38256,6 +38300,10 @@
           "text_conf_char_min",
           "text_reader",
           "text_reader_version",
+          "text_tier",
+          "text_frames",
+          "text_frames_agree",
+          "text_vote_id",
           "text_vlm",
           "text_ocr",
           "text_choice",
