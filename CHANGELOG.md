@@ -11,6 +11,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`openprocessor faces purge` and `ocr purge` run on an installed product.** The API image did not carry the two purge scripts, so both commands failed with `ModuleNotFoundError`; the image now copies them, and a test checks that every `python -m scripts.x` the command line runs is in its service's image.
+
 ### Added
 
 - **Place names are loaded on an install.** `./openprocessor places install [--force]` fetches the GeoNames data (CC BY 4.0) and loads it with the existing loader; the installer runs it once after the health check and warns `places: not loaded` (without failing) when the network is missing. Until a data set is loaded the place job never starts and the library summary (`GET {L}`) serves `places_data_set: null`; once loaded it names the version (`geonames-<date>`). The API image now carries `scripts/library/`.
