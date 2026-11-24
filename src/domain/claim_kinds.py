@@ -85,6 +85,11 @@ class ClaimKind(StrEnum):
     MEMBER_REMOVED = 'member_removed'
     FACE_CONFIRMED = 'face_confirmed'
     FACE_REJECTED = 'face_rejected'
+    EXCLUSION_FORCED = 'exclusion_forced'
+    EXCLUSION_RELEASED = 'exclusion_released'
+    STACK_PICK_SET = 'stack_pick_set'
+    MEMORY_STATE_SET = 'memory_state_set'
+    MEMORY_TIMELINE_SET = 'memory_timeline_set'
 
 
 class Layer(StrEnum):
@@ -135,6 +140,9 @@ _PHOTO_FLAGS = (
     ClaimKind.PICK_SET,
     ClaimKind.TRASHED,
     ClaimKind.UNTRASHED,
+    ClaimKind.EXCLUSION_FORCED,
+    ClaimKind.EXCLUSION_RELEASED,
+    ClaimKind.STACK_PICK_SET,
 )
 _ENTITY_KINDS = (
     ClaimKind.ENTITY_CREATED,
@@ -146,6 +154,8 @@ _ENTITY_KINDS = (
     ClaimKind.ENTITY_SORT_SET,
     ClaimKind.MEMBER_ADDED,
     ClaimKind.MEMBER_REMOVED,
+    ClaimKind.MEMORY_STATE_SET,
+    ClaimKind.MEMORY_TIMELINE_SET,
 )
 KINDS: dict[ClaimKind, KindInfo] = dict(
     (
@@ -242,6 +252,11 @@ RANK_EFFECT: dict[ClaimKind, bool] = {
     ClaimKind.MEMBER_REMOVED: False,
     ClaimKind.FACE_CONFIRMED: False,
     ClaimKind.FACE_REJECTED: False,
+    ClaimKind.EXCLUSION_FORCED: False,
+    ClaimKind.EXCLUSION_RELEASED: False,
+    ClaimKind.STACK_PICK_SET: False,
+    ClaimKind.MEMORY_STATE_SET: False,
+    ClaimKind.MEMORY_TIMELINE_SET: False,
 }
 RANK_CHANGING_KINDS = frozenset(k for k, changes in RANK_EFFECT.items() if changes)
 

@@ -211,3 +211,8 @@ _.CullingProfilePut  # src/schemas/curation/library_curate.py: wire model of the
 _.CullingSuggestionsQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.CullingSuggestions  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.CullingApplyRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.exclusion_forced  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
+_.exclusion_released  # src/domain/claim_builders_library_advanced.py: claim builder of a person's decision on an excluded photo: first caller lane L-B2 (chapter 5); entry removed by that lane
+_.stack_pick_set  # src/domain/claim_builders_library_advanced.py: claim builder of a stack's chosen top: first caller lane L-B3 (chapter 5); entry removed by that lane
+_.memory_state_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's saved or dismissed state: first caller lane L-C3a (chapter 5); entry removed by that lane
+_.memory_timeline_set  # src/domain/claim_builders_library_advanced.py: claim builder of a memory's edited timeline: first caller lane L-C4a (chapter 5); entry removed by that lane

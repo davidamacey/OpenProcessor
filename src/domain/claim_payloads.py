@@ -271,9 +271,10 @@ def _wire(value: str) -> str:
 WireId = Annotated[str, AfterValidator(_wire)]
 """A content id as the wire carries it (``image_id``, a face id): 32 lowercase hex digits."""
 
-EntityKind = Literal['person', 'place', 'event', 'trip', 'album', 'keyword', 'memory']
+EntityKind = Literal['person', 'place', 'event', 'trip', 'album', 'keyword', 'memory', 'meaning']
 """``entities.kind`` (the check of ``src.db.models.gallery.ENTITY_KINDS``)."""
 AlbumSort = Literal['position', 'taken_asc', 'taken_desc']
+MemoryState = Literal['suggested', 'saved', 'dismissed']
 
 
 class FlagSet(Payload):
@@ -385,6 +386,30 @@ class FaceDecision(Payload):
     person_entity_id: uuid.UUID
 
 
+class ExclusionDecision(Payload):
+    """``exclusion_forced``, ``exclusion_released``: the rule's wire id; the fold turns it into the
+    rule's key with one set read, and a claim of a deleted rule is ignored."""
+
+    rule_id: uuid.UUID
+
+
+class StackPickSet(Payload):
+    """The stack a photo is the chosen top of: the stack's ``lineage_id``, the id the wire serves as
+    ``group_id``."""
+
+    group_id: uuid.UUID
+
+
+class MemoryStateSet(Payload):
+    state: MemoryState
+
+
+class MemoryTimelineSet(Payload):
+    """A person's edited timeline of a memory; the body model is the timeline lane's."""
+
+    timeline: dict[str, Any]
+
+
 def _box_state(value: str) -> str:
     if value not in BOX_STATES:
         msg = f'box state {value!r} is not one of {BOX_STATES}'
@@ -435,6 +460,11 @@ PAYLOAD_MODELS: dict[ClaimKind, type[Payload]] = {
     ClaimKind.MEMBER_REMOVED: MemberChange,
     ClaimKind.FACE_CONFIRMED: FaceDecision,
     ClaimKind.FACE_REJECTED: FaceDecision,
+    ClaimKind.EXCLUSION_FORCED: ExclusionDecision,
+    ClaimKind.EXCLUSION_RELEASED: ExclusionDecision,
+    ClaimKind.STACK_PICK_SET: StackPickSet,
+    ClaimKind.MEMORY_STATE_SET: MemoryStateSet,
+    ClaimKind.MEMORY_TIMELINE_SET: MemoryTimelineSet,
 }
 
 

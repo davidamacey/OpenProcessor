@@ -192,7 +192,7 @@ def test_claim_kinds_are_seeded_from_the_domain_catalogue() -> None:
         for k, i in KINDS.items()
     }
     assert rows == expected
-    assert len(rows) == len(KINDS) == 42  # 23 of the item record, 19 of the gallery (lane GF)
+    assert len(rows) == len(KINDS) == 47  # 23 of the item record, 19 of the gallery, 5 of chapter 5
 
 
 def test_the_migration_creates_no_schema_extension_or_role_because_its_role_may_not() -> None:
