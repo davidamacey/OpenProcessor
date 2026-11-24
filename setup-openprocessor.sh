@@ -3080,6 +3080,12 @@ do_install() {
             log_warn "sample data skipped: the stack is not healthy"
         fi
     fi
+    log_step "Place names (GeoNames, CC BY 4.0)"
+    if [[ "$OP_DRY_RUN" == 1 || "$health_rc" == 0 ]]; then
+        model_setup_places || log_warn "places: not loaded; the library shows no place names until ./openprocessor places install succeeds (it needs the network)"
+    else
+        log_warn "places: not loaded: the stack is not healthy; run ./openprocessor places install once it is"
+    fi
     state_write
     print_summary "$(_health_host)"
     if [[ "$OP_DRY_RUN" == 1 ]]; then

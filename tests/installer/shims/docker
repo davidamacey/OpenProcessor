@@ -33,6 +33,7 @@
 #   compose_ps          the answer to `compose ps --format ...` (one line per service)
 #   volume_data/<vol>   the files a named volume holds, one per line: `docker run --entrypoint ls`
 #                       on it prints them (read-only; an absent file is an empty volume)
+#   places_fail         present -> `compose run ... scripts.library.install_places` exits 1
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
 #                       long recreate a test can interrupt)
 # Writes mutations.log: every state-changing call, whether allowed or not.
@@ -285,6 +286,7 @@ JSON
             ;;
         run)
             refuse compose run
+            if [[ " ${args[*]:-} " == *" scripts.library.install_places"* && -e "${state}/places_fail" ]]; then exit 1; fi
             ;;
         stop)
             refuse compose stop

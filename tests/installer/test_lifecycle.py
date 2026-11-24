@@ -125,7 +125,8 @@ def test_install_performs_every_step_in_order(shimmed: Shimmed) -> None:
     yolo = index_of(m, 'export/ultralytics_export.py')
     up = index_of(m, ' up -d --remove-orphans')
     probes = index_of(m, ' exec -T api-py python -c')
-    assert pull < probe < triton < preflight < yolo < up < probes
+    places = index_of(m, 'api-py python -m scripts.library.install_places')
+    assert pull < probe < triton < preflight < yolo < up < probes < places
     for line in m:
         if 'docker compose' in line:
             assert f' -p {PROJECT} ' in line, line
@@ -135,6 +136,24 @@ def test_install_performs_every_step_in_order(shimmed: Shimmed) -> None:
     log = shimmed.root / 'inst' / '.install' / 'logs' / 'yolo_export.log'
     assert stat.S_IMODE(log.stat().st_mode) == 0o600
     assert stat.S_IMODE(log.parent.stat().st_mode) == 0o700
+
+
+def test_a_failed_place_name_load_warns_and_does_not_fail_the_install(shimmed: Shimmed) -> None:
+    shimmed.flag('places_fail')
+    result = install(shimmed)
+    assert result.returncode == 0, result.stderr[-3000:]
+    assert 'places: not loaded' in result.stdout + result.stderr
+    assert f'OpenProcessor {RELEASE} is installed and healthy' in result.stdout
+
+
+def test_place_names_are_not_loaded_into_an_unhealthy_stack(shimmed: Shimmed) -> None:
+    shimmed.flag('health_down')
+    result = install(shimmed, '--skip-models')
+    assert result.returncode == 8
+    assert 'places: not loaded' in result.stdout + result.stderr
+    assert not [
+        ln for ln in shimmed.mutating_docker_calls() if 'scripts.library.install_places' in ln
+    ]
 
 
 def test_digest_mismatch_after_pull_stops_before_anything_starts(shimmed: Shimmed) -> None:
