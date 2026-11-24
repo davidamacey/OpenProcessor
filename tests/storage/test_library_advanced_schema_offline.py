@@ -354,3 +354,23 @@ def test_old_revisions_keep_the_sql_they_always_rendered() -> None:
     kinds = re.findall(r"'([^']*)'", analysers.group(1))
     assert len(kinds) == 18
     assert not {'events', 'signals'} & set(kinds)
+
+
+def test_every_new_table_states_its_writer_and_reader() -> None:
+    from src.db.table_use import TABLE_USE
+
+    assert plan.TABLES - set(TABLE_USE) == set()
+    assert all(len(TABLE_USE[t]) == 3 and all(TABLE_USE[t]) for t in plan.TABLES)
+
+
+def test_every_catalogue_kind_is_seeded_by_the_revision_and_the_new_ones_are_in_the_catalogue() -> (
+    None
+):
+    from src.domain.claim_kinds import KINDS
+
+    sql = upgrade_sql()
+    insert = sql[sql.index('INSERT INTO claim_kinds') :].split(';')[0]
+    assert 'ON CONFLICT (kind) DO NOTHING' in insert
+    for kind in KINDS:
+        assert f"'{kind.value}'" in insert
+    assert set(plan.CLAIM_KINDS) <= {k.value for k in KINDS}

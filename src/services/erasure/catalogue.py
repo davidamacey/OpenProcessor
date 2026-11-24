@@ -93,11 +93,37 @@ CATALOGUE: tuple[Entry, ...] = (
         'cascade', 'entities', 'entity_key', 'entity_state', 'entity_edges', 'membership_state'
     ),
     Entry('claims', 'subject_entity_key', 'cascade', 'entities'),
+    # chapter 5: a photo's decisions, candidates, memberships, featured days and render members
+    *_entries(
+        'cascade',
+        'photos',
+        'photo_key',
+        'photo_exclusions',
+        'exclusion_candidates',
+        'memory_member_details',
+        'featured_log',
+        'render_members',
+    ),
+    Entry('exclusion_candidates', 'face_key', 'cascade', 'faces'),
+    # chapter 5: what hangs on an entity (an event, a memory, a meaning); the photos stay
+    *_entries(
+        'cascade',
+        'entities',
+        'entity_key',
+        'event_details',
+        'memory_details',
+        'memory_chapters',
+        'memory_member_details',
+        'memory_timelines',
+        'meaning_details',
+        'event_meanings',
+    ),
     # the job that erases keeps its row and its counts; its subject columns are nulled at done
     Entry('erasure_jobs', 'entity_key', 'explicit'),
     # ON DELETE SET NULL: the row stays, the key goes
     Entry('entity_state', 'cover_photo_key', 'set_null', 'photos'),
     Entry('dataset_import_images', 'photo_key', 'set_null', 'photos'),
+    Entry('near_dup_groups', 'auto_top_key', 'set_null', 'photos'),
     # no foreign key by design (the key is a text id, or a table that must not cascade): deleted by key
     Entry('vector_gaps', 'subject_key', 'explicit'),
     # pending per-photo count deltas: listed so the catalogue test knows the table; the runner
