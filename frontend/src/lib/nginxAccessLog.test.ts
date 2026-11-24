@@ -1,0 +1,87 @@
+/**
+ * The Google sign-in sends the browser back to `/?code=...&state=...` on Cropwright's root page. The
+ * nginx access log must not record that code, neither in the request line nor in the Referer of the
+ * assets the page then loads. The access log format is read from `nginx.conf` and the two `map` blocks
+ * that clean the request line and the referrer are run here on sample addresses (nginx maps match the
+ * first regular expression in file order, else the default).
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const conf = readFileSync(path.resolve(process.cwd(), 'nginx.conf'), 'utf-8');
+
+/** Run the `map $source $target { ... }` block of `nginx.conf` on `value`. */
+function mapped(source: string, target: string, value: string): string {
+  const block = conf.match(new RegExp(`map \\$${source} \\$${target} \\{([^}]*)\\}`));
+  expect(block, `no map ${source} ${target}`).not.toBeNull();
+  let fallback = '';
+  for (const line of block![1]!.split('\n').map((l) => l.trim().replace(/;$/, ''))) {
+    if (!line) continue;
+    const [pattern, result] = line.split(/\s+(?=\S+$)/) as [string, string];
+    if (pattern === 'default') {
+      fallback = result;
+      continue;
+    }
+    expect(pattern.startsWith('~')).toBe(true);
+    const found = value.match(new RegExp(pattern.slice(1)));
+    if (found) {
+      const name = result.slice(1);
+      return found.groups?.[name] ?? '';
+    }
+  }
+  return fallback === '$' + source ? value : fallback;
+}
+
+const request = (uri: string) => mapped('request_uri', 'logged_request_uri', uri);
+const referer = (uri: string) => mapped('http_referer', 'logged_referer', uri);
+
+describe('the access log of the Google sign-in redirect', () => {
+  it('logs the request path without the query when the query holds a code', () => {
+    expect(request('/?code=4%2F0AUTH&state=memories.abc&scope=x')).toBe('/');
+    expect(request('/?state=memories.abc&code=4%2F0AUTH')).toBe('/');
+    expect(request('/?scope=x&state=s&code=1&authuser=0')).toBe('/');
+  });
+
+  it('keeps every other query, a cancelled sign-in and a field that only ends in code', () => {
+    expect(request('/?error=access_denied&state=memories.abc')).toBe(
+      '/?error=access_denied&state=memories.abc',
+    );
+    expect(request('/curation/projects/p/library/search?q=code=1')).toBe(
+      '/curation/projects/p/library/search?q=code=1',
+    );
+    expect(request('/x?zipcode=12345&a=1')).toBe('/x?zipcode=12345&a=1');
+    expect(request('/index.html')).toBe('/index.html');
+  });
+
+  it('never logs the query of a referrer (the assets of the callback page carry its address)', () => {
+    expect(referer('http://127.0.0.1:5184/?code=4%2F0AUTH&state=s')).toBe(
+      'http://127.0.0.1:5184/',
+    );
+    expect(referer('http://127.0.0.1:5184/library/calendars')).toBe(
+      'http://127.0.0.1:5184/library/calendars',
+    );
+    expect(referer('')).toBe('');
+  });
+
+  it('writes the server log in a format that uses only the cleaned variables', () => {
+    const format = conf.match(/log_format cropwright([^;]*);/);
+    expect(format).not.toBeNull();
+    const text = format![1]!;
+    expect(text).toContain('$logged_request_uri');
+    expect(text).toContain('$logged_referer');
+    for (const raw of [
+      '$request ',
+      '$request"',
+      '$request_uri',
+      '$args',
+      '$query_string',
+      '$http_referer',
+    ]) {
+      expect(text, `the format uses ${raw}`).not.toContain(raw);
+    }
+    expect(conf).toMatch(
+      /server \{[\s\S]*?access_log \/var\/log\/nginx\/access\.log cropwright;/,
+    );
+  });
+});

@@ -243,9 +243,9 @@ no listed key opens, sets the account to `needs_reauth`; nothing is decrypted wi
 access token is never stored. The sign-in uses PKCE and a single-use state (ten minutes, in Valkey), asks
 only for the two read-only calendar scopes, and a state belongs to the project that started it. No token,
 code, key or sign-in address is written to a log or echoed in an error, including a 422. Disconnecting
-revokes the grant at Google and deletes the secret. Cropwright's web server may record the redirect
-address, and so the sign-in code, in its access log once; the code is useless without the one-time PKCE
-verifier, which never leaves the API. Treat
+revokes the grant at Google and deletes the secret. Cropwright's access log writes a request whose query
+holds a `code` as its path only, and never the query of a Referer, so the sign-in code is not logged there
+either. Treat
 `secrets/library/` like `secrets/postgres/`.
 
 ## Monitoring profile and the container runtime socket
