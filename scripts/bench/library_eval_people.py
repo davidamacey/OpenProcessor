@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """People evaluation on held-out identities (phase P2a-2 of the photo-library plan).
 
-    python -I scripts/bench/library_eval_people.py --set commons=<commons_faces.npz> [--set lfw=<lfw.npz>] \
-        --out <result.json> [--seed 0]
+    python -I scripts/bench/library_eval_people.py --set lfw=<lfw.npz> --set calfw=<calfw.npz> \
+        --set cplfw=<cplfw.npz> --out <result.json> [--seed 0]
+
+The precision bar is registered on ``eval_faces`` (LFW, CALFW, CPLFW: one centred face per photo; section 11.5 of
+``docs/design/photo_library/00_photo_library_plan.md``). ``commons_faces`` is the recall set: its identity is the
+Commons depicts statement of the photo and most of its photos hold several faces, so the face nearest the centre is
+often someone else, and it holds too few held-out faces for 2,000 accepted assignments.
 
 Each ``--set`` is the stored answer of ``POST /faces/recognize`` for a labelled set, written by
 ``scripts/research/face_grouping/extract_embeddings.py`` (needs the stack; the evaluation itself is CPU only).
 Identities are pooled over the sets by their stored name, so a person in several sets (LFW, CALFW and CPLFW share
-people) is one identity, and split by identity: the thresholds are fitted on one half and every score below is measured on the other half, whose identities the fit never saw.
+people) is one identity, and split by identity: the thresholds are fitted on one half and every score below is
+measured on the other half, whose identities the fit never saw.
 
 Protocol (the assignment protocol of run R1, ``heldout.library_persons`` / ``best_person``): the faces of a half are
 split into a library (grouped into persons) and new faces; each new face is assigned to the best person by
