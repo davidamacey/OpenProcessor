@@ -76,6 +76,12 @@ describe('ingest contract', () => {
       'n_filtered',
       'n_not_embedded',
       'detector_failures',
+      'indexed_global',
+      'indexed_vehicles',
+      'indexed_people',
+      'indexed_faces',
+      'indexed_ocr',
+      'near_duplicates',
     ] satisfies (keyof BatchIngestSummary)[];
     expect([...SUMMARY_KEYS].sort()).toEqual(keysOf('BatchIngestSummaryResponse'));
   });

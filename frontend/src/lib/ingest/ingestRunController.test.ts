@@ -32,6 +32,12 @@ function successResponse(identifiers: string[]): BatchIngestResponse {
       n_embed_failed: 0,
       n_filtered: 0,
       detector_failures: 0,
+      indexed_global: 0,
+      indexed_vehicles: 0,
+      indexed_people: 0,
+      indexed_faces: 0,
+      indexed_ocr: 0,
+      near_duplicates: 0,
     },
     results: identifiers.map((image_path) => ({
       status: 'success',
@@ -255,6 +261,12 @@ describe('createIngestRun — response handling', () => {
         n_embed_failed: 0,
         n_filtered: 0,
         detector_failures: 0,
+        indexed_global: 0,
+        indexed_vehicles: 0,
+        indexed_people: 0,
+        indexed_faces: 0,
+        indexed_ocr: 0,
+        near_duplicates: 0,
       },
       results: [
         {
@@ -348,6 +360,12 @@ describe('createIngestRun — response handling', () => {
           n_embed_failed: 0,
           n_filtered: 0,
           detector_failures: 0,
+          indexed_global: 0,
+          indexed_vehicles: 0,
+          indexed_people: 0,
+          indexed_faces: 0,
+          indexed_ocr: 0,
+          near_duplicates: 0,
         },
         results: req.identifiers.map((identifier, i) => ({
           status: 'success' as const,
@@ -407,6 +425,12 @@ describe('createIngestRun — response handling', () => {
           n_embed_failed: 0,
           n_filtered: 0,
           detector_failures: 0,
+          indexed_global: 0,
+          indexed_vehicles: 0,
+          indexed_people: 0,
+          indexed_faces: 0,
+          indexed_ocr: 0,
+          near_duplicates: 0,
         },
         results: [
           {
@@ -603,6 +627,12 @@ describe('createIngestRun — retry failed', () => {
             n_embed_failed: 0,
             n_filtered: 0,
             detector_failures: 0,
+            indexed_global: 0,
+            indexed_vehicles: 0,
+            indexed_people: 0,
+            indexed_faces: 0,
+            indexed_ocr: 0,
+            near_duplicates: 0,
           },
           results: [
             {
