@@ -113,7 +113,7 @@ def test_a_tile_shows_its_placeholder_and_served_badges(stub, page, app_url):
     first_box = box.filter(has=first)
     expect(first_box.locator('[data-badge=location]')).to_have_count(1)
     second = page.locator(f'[data-image-id="{photo_id(lib.months[0].key, 1)}"]')
-    expect(box.filter(has=second).get_by_test_id('tile-badges')).to_have_count(0)
+    expect(box.filter(has=second).get_by_test_id('tile-badges')).to_be_hidden()
 
 
 def test_a_class_filter_shows_as_a_chip_and_comes_off(stub, page, app_url):

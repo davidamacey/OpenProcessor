@@ -72,6 +72,8 @@ def test_a_list_that_does_not_read_the_terms_does_not_show_them(stub, page, app_
     serve_stacks(stub)
     _open(page, app_url, f'{LIBRARY_URL}/hidden', 'photo-tile')
     expect(page.get_by_role('radio', name='Collapsed')).to_have_count(0)
+    # A filler that draws nothing leaves no empty toolbar behind.
+    expect(page.get_by_test_id('library-filter-bar')).to_be_hidden()
 
 
 def test_the_sidebar_has_a_curate_group_with_stacks(stub, page, app_url):

@@ -158,6 +158,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Library list screens: the filter bar is hidden when nothing in it draws a control, so a list the stack and quality terms do not apply to (Hidden, Archived, an album) no longer shows an empty toolbar above its photos.
 - Toasts: Dismiss and Undo are control-tier buttons (tooltip on Dismiss, at least 24 px targets, 44 px at 430 px wide).
 - Library, Places: the trail links (All places and the steps) are control-tier links, at least 24 px high.
 - UX audit: focus returned to a control drawn again after its screen closed (a track pin, a photo link) is judged on the control of the same kind and photo, not on the old element; stubbed tests press Escape in the viewer from a pin and a photo link and assert focus within 1 s.
