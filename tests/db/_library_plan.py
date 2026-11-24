@@ -180,6 +180,15 @@ COLUMNS_0019F = {
     'media_tracks': ('trashed_at', 'source_sha256'),
 }
 TABLES_0019F = {'erased_originals'}
+# revision 0019l: the track reader that made a video's stored track (a newer reader reads it again)
+COLUMNS_0019L = {'library_videos': ('tracks_reader',)}
+
+
+def later_columns(table: str) -> tuple[str, ...]:
+    """The columns later library revisions append to ``table``, in revision order."""
+    return (*COLUMNS_0019F.get(table, ()), *COLUMNS_0019L.get(table, ()))
+
+
 COLUMNS_ERASED_ORIGINALS = {
     'erased_originals': ('project_id', 'content_sha256', 'size_bytes', 'erased_at'),
 }
