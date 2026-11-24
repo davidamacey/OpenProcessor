@@ -152,6 +152,7 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
         detector='d', detector_version='1', source=None, bbox_correct=None, confidence=None,
         rejection_reason=None, text='ABC123', text_source='ocr', text_choice=None,
         text_disagreement=None, text_fold='abc123', ordinal=0, detected_at=NOW,
+        text_reader='paddleocr_rec_trt_uint8', text_reader_version='1',
         texts=(BoxTextRecord('ocr', 3, 'ABC123', 'abc 123', 'frame', None, 0.9, 0.8, None, None),),
     )  # fmt: skip
     record = _record(
@@ -174,7 +175,10 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
     assert served['box_id'] == 'b1'
     assert served['text'] == 'ABC123'
     assert served['text_ocr'] == 'ABC123'
-    assert served['text_reader'] == 'ocr'
+    assert (served['text_reader'], served['text_reader_version']) == (
+        'paddleocr_rec_trt_uint8',
+        '1',
+    )
     assert served['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/region_thumbnail?box_id=b1'
     assert wired['capture'] == {
         **dict.fromkeys(wired['capture']),
