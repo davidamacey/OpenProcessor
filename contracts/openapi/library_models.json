@@ -3054,6 +3054,7 @@
             "favourites": 120,
             "photos_total": 48210,
             "photos_undated": 12,
+            "places_data_set": "geonames-2026-11-24",
             "places_total": 87,
             "tracks_total": 4,
             "videos_total": 310
@@ -3084,6 +3085,18 @@
             "title": "Photos Undated",
             "type": "integer"
           },
+          "places_data_set": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of the GeoNames place data loaded on this deployment (`geonames-<date>`); null while none is loaded, so no photo has a place name until `openprocessor places install` has run.",
+            "title": "Places Data Set"
+          },
           "places_total": {
             "title": "Places Total",
             "type": "integer"
@@ -3105,7 +3118,8 @@
           "coverage",
           "favourites",
           "albums",
-          "places_total"
+          "places_total",
+          "places_data_set"
         ],
         "title": "LibrarySummary",
         "type": "object"
