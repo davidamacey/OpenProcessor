@@ -904,7 +904,8 @@ profile's `text_reader`:
   `true` or `false` when both valid readings exist, else `null`.
 - `text_choice` is why the chosen reading won: `readers_agree`,
   `vlm_preferred`, `vlm_only`, `ocr_only`, `ocr_mode`, `vlm_invalid`,
-  `no_valid_reading` (`text` is `null`) or `human`.
+  `no_valid_reading` (`text` is `null`), `vote` (a vote over the frames of one object won) or
+  `human`.
 - `text_vlm_invalid` says why a VLM reading is not text: `placeholder`,
   `no_reading`, `sequence`, `charset`, `too_short`, `too_long`, `format`.
 - The rules and the choice values are served as `text_rules` and
