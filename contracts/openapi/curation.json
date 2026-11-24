@@ -22832,6 +22832,21 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -23046,6 +23061,21 @@
             ],
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -71520,6 +71550,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "fields",
             "required": true,
@@ -72279,6 +72351,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -73910,6 +74024,48 @@
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
             }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
           }
         ],
         "responses": {
@@ -74874,6 +75030,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "description": "`timeline`, `album:<id>`, `smart_album:<id>`, `search:<token>` or `track:<id>`.",
             "in": "query",
             "name": "context",
@@ -75403,6 +75601,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -75954,6 +76194,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -77051,6 +77333,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "bucket",
             "required": true,
@@ -77520,6 +77844,48 @@
             }
           },
           {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
+            }
+          },
+          {
             "in": "query",
             "name": "granularity",
             "required": false,
@@ -77976,6 +78342,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {
@@ -78497,6 +78905,48 @@
               ],
               "description": "`low` keeps only photos below the blur limit; `ok` the others.",
               "title": "Quality"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s.",
+            "in": "query",
+            "name": "event",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s.",
+              "title": "Event"
+            }
+          },
+          {
+            "description": "Any of these `event_id`s of a trip.",
+            "in": "query",
+            "name": "trip",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any of these `event_id`s of a trip.",
+              "title": "Trip"
             }
           },
           {

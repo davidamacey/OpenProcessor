@@ -47,6 +47,8 @@ NO_FILTER: dict[str, Any] = {
     'visibility': 'default',
     'collapse_stacks': None,
     'quality': None,
+    'event': None,
+    'trip': None,
 }
 FILTER_PARAMS = (
     'taken_from',

@@ -153,6 +153,8 @@ const LIBRARY_FILTER_KEYS = [
   'visibility',
   'collapse_stacks',
   'quality',
+  'event',
+  'trip',
 ];
 
 /** The query keys `getPlayback` sends: the generated `PlaybackQuery`, repeated keys (`supported`,

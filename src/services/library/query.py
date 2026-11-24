@@ -79,7 +79,7 @@ SELECTION_CHUNK = 1_000
 _IDS_SORT = 'selection_ids'
 _TUPLE_FIELDS = (
     'class_name', 'place', 'geo_bbox', 'camera_model', 'lens_model', 'keyword', 'person',
-    'person_any',
+    'person_any', 'event', 'trip',
 )  # fmt: skip
 
 
