@@ -88,9 +88,10 @@ def make_identity(conn: Any, project: uuid.UUID, target: str = 'item') -> uuid.U
 
 def add_cluster(conn: Any, partition: uuid.UUID, uid: uuid.UUID, display_no: int = 1) -> None:
     conn.execute(
-        'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, transition, size) '
-        "VALUES (%s, %s, %s, 'new', 3)",
-        (partition, uid, display_no),
+        'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
+        "transition, size) SELECT %s, %s, project_id, %s, 'new', 3 FROM cluster_partitions "
+        'WHERE id = %s',
+        (partition, uid, display_no, partition),
     )
 
 

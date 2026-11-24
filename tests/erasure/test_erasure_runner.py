@@ -406,9 +406,9 @@ def _ready_partition(pg: Any, project: uuid.UUID, items: list[int]) -> uuid.UUID
             (project,),
         ).fetchall()
         conn.execute(
-            'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, transition, '
-            "size) VALUES (%s, %s, 1, 'new', %s)",
-            (partition, uid, len(items)),
+            'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
+            "transition, size) VALUES (%s, %s, %s, 1, 'new', %s)",
+            (partition, uid, project, len(items)),
         )
         for key in items:
             conn.execute(

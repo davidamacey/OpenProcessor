@@ -72,9 +72,9 @@ def _partition(conn: Any, project: uuid.UUID) -> uuid.UUID:
         (project,),
     ).fetchone()[0]
     conn.execute(
-        'INSERT INTO partition_clusters (partition_id, cluster_uid, display_no, transition, size) '
-        "VALUES (%s, %s, 1, 'new', 3)",
-        (partition, uid),
+        'INSERT INTO partition_clusters (partition_id, cluster_uid, project_id, display_no, '
+        "transition, size) VALUES (%s, %s, %s, 1, 'new', 3)",
+        (partition, uid, project),
     )
     for key, owner in ((1, uid), (2, None)):
         conn.execute(
