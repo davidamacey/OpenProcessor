@@ -5,6 +5,8 @@
  */
 import type { Component } from 'svelte';
 import MemberFiles from '$components/library/bundles/MemberFiles.svelte';
+import StackBadge from '$components/library/stacks/StackBadge.svelte';
+import StackFilterControls from '$components/library/stacks/StackFilterControls.svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -33,8 +35,8 @@ export interface LibrarySlots {
 }
 
 export const SLOTS: LibrarySlots = {
-  'tile.badge': [],
-  'list.filterbar': [],
+  'tile.badge': [StackBadge],
+  'list.filterbar': [StackFilterControls],
   'class.chip.menu': [],
   'viewer.banner': [],
   'info.panel': [],
