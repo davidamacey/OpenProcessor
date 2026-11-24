@@ -44,7 +44,9 @@ def _dockerfiles() -> list[str]:
 
 
 def _instructions(rel: str) -> list[tuple[str, str]]:
-    text = (REPO_ROOT / rel).read_text(encoding='utf-8').replace('\\\n', ' ')
+    # Docker drops comment lines before it joins continuations, so a comment inside a RUN does not end it.
+    lines = (REPO_ROOT / rel).read_text(encoding='utf-8').splitlines(keepends=True)
+    text = ''.join(ln for ln in lines if not ln.lstrip().startswith('#')).replace('\\\n', ' ')
     return [(m.group(1), m.group(2)) for m in _INSTRUCTION_RE.finditer(text)]
 
 
@@ -85,6 +87,48 @@ def test_final_stage_runs_as_a_non_root_user(rel: str) -> None:
     users = [rest.split()[0] for kind, rest in _stages(rel)[-1] if kind == 'USER']
     assert users, f'{rel}: the final stage never sets USER'
     assert users[-1] not in {'root', '0'}, f'{rel}: the final stage ends as root'
+
+
+_UPGRADE_RE = re.compile(r'\b(?:apt-get|apk)\b[^;&|]*\bupgrade\b')
+_REFRESH_ARG = 'OS_PACKAGES_REFRESH'
+
+
+def _upgrading_dockerfiles() -> list[str]:
+    return [
+        r
+        for r in _dockerfiles()
+        if any(_UPGRADE_RE.search(rest) for k, rest in _instructions(r) if k == 'RUN')
+    ]
+
+
+def test_the_os_refresh_check_covers_every_release_image_dockerfile() -> None:
+    assert {
+        'Dockerfile',
+        'Dockerfile.triton',
+        'docker/frame-engine/Dockerfile',
+        'docker/op-server/Dockerfile',
+        'docker/segmenter/Dockerfile',
+        'docker/trainer/Dockerfile',
+        'frontend/Dockerfile',
+    } <= set(_upgrading_dockerfiles())
+
+
+@pytest.mark.parametrize('rel', _upgrading_dockerfiles())
+def test_an_os_package_upgrade_is_preceded_by_the_refresh_arg(rel: str) -> None:
+    # A RUN's cache key is its command text plus the ARG values declared before it
+    # (https://docs.docker.com/reference/dockerfile/#impact-on-build-caching), so without the ARG
+    # a warm cache replays an old `apt-get upgrade` and a published fix never reaches the image.
+    # The RUN names the ARG so the dependency does not rest on builder internals.
+    for stage in _stages(rel):
+        declared = False
+        for kind, rest in stage:
+            if kind == 'ARG' and rest.split('=')[0].strip() == _REFRESH_ARG:
+                declared = True
+            if kind == 'RUN' and _UPGRADE_RE.search(rest):
+                assert declared, f'{rel}: an OS upgrade RUN comes before ARG {_REFRESH_ARG}'
+                assert re.search(r'\$\{?' + _REFRESH_ARG + r'\b', rest), (
+                    f'{rel}: the upgrade RUN does not use ${_REFRESH_ARG}'
+                )
 
 
 @pytest.mark.parametrize('rel', ['docker/segmenter/Dockerfile'])

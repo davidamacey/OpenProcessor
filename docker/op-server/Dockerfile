@@ -43,12 +43,16 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # -- Stage 2: runtime -------------------------------------------------------------------------
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
 
+# Cache key for the OS package upgrade below: build_and_publish.sh passes a new value per day (or
+# --os-refresh), so a warm build cache re-runs the upgrade; the default keeps a plain build cached.
+ARG OS_PACKAGES_REFRESH=initial
 # Debian point-release security fixes, then what the binary needs at run time: ExifTool
 # (libimage-exiftool-perl depends on Perl), util-linux (`setpriv --pdeathsig` starts every ExifTool
 # child so it dies with the server; already in the base, named so a base change cannot drop it)
 # and ca-certificates (rustls's platform verifier reads the system roots for S3; the slim base has
 # none). No libssl: TLS is rustls with the ring provider and the lock file holds no openssl crate.
-RUN apt-get update && apt-get upgrade -y \
+RUN echo "OS packages refresh: ${OS_PACKAGES_REFRESH}" \
+    && apt-get update && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends libimage-exiftool-perl util-linux ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \
