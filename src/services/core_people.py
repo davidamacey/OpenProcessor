@@ -22,6 +22,7 @@ from src.db.repos import (
     library_people_reads as library_reads,
 )
 from src.db.session import async_session_factory, project_tx
+from src.domain.library_visibility import PERSON_RULE
 from src.domain.person_identity import GROUPING_FLOOR, MIN_PERSON_FACES
 from src.domain.wire_ids import public_image_id, to_wire
 from src.schemas.curation.library_people import GroupingRunRequest, PeopleMergeRequest, PersonPatch
@@ -31,6 +32,7 @@ from src.services.jobs.service import start_job
 from src.services.library.exclusion_filters import view_filter
 from src.services.library.people import edits, grouping, listing
 from src.services.library.people.listing import people_view
+from src.services.library.query import library_scope
 from src.services.rejections import rejection
 
 
@@ -242,10 +244,23 @@ async def delete_person(person_id: str, *, delete_faces: bool) -> DeleteOutcome:
 
     Raises:
         RequestRejectedError: 404 unknown person, 409 ``job_busy`` while an erasure of the library
-            runs.
+            runs, 409 ``person_has_exclusion_rules`` when the faces stay while an enabled exclusion
+            rule names the person (the rule would cover nothing; forget removes both).
     """
     project = current_project_id()
     (person,) = await edits.live_people(project, [person_id])
+    if not delete_faces:
+        async with async_session_factory()() as session, project_tx(session, project):
+            scope = await library_scope(session, project, positions=False)
+        if any(
+            r.subject_kind == PERSON_RULE and r.person_key == person.entity_key
+            for r in scope.exclusion_rules
+        ):
+            raise rejection(
+                409,
+                'person_has_exclusion_rules',
+                'an exclusion rule names this person: forget the person, or delete the rule first',
+            )
     faces = await _face_count(project, person.entity_key)
     wire = listing.person_wire(person.person_id)
     async with async_session_factory()() as session:

@@ -119,6 +119,63 @@ def test_a_person_delete_is_a_queued_job_with_the_counts_known_before(
     assert erased.json()['faces_unassigned'] is None
 
 
+def _stub_delete(monkeypatch: pytest.MonkeyPatch, rules: tuple[Any, ...]) -> list[str]:
+    """``delete_person`` around the person 5 under ``rules`` (the library's enabled rules); the
+    jobs it started."""
+    from src.db.queries.library_filter.objects import LibraryScope
+
+    started: list[str] = []
+    person = SimpleNamespace(entity_key=5, person_id=uuid.UUID(PID))
+
+    async def live(_p: object, _ids: list[str]) -> list[Any]:
+        return [person]
+
+    async def count(_p: object, _k: int) -> int:
+        return 3
+
+    @contextlib.asynccontextmanager
+    async def session() -> Any:
+        yield None
+
+    @contextlib.asynccontextmanager
+    async def tx(_s: object, _p: object) -> Any:
+        yield
+
+    async def scope(_s: object, project: uuid.UUID, **_k: Any) -> LibraryScope:
+        return LibraryScope(project_id=project, location_policy='store', exclusion_rules=rules)
+
+    async def start(_s: object, kind: str, *_a: Any, **_k: Any) -> Any:
+        started.append(kind)
+        return SimpleNamespace(job=SimpleNamespace(id='job-1'))
+
+    monkeypatch.setattr(core_people, 'current_project_id', lambda: uuid.UUID(int=99))
+    monkeypatch.setattr(core_people.edits, 'live_people', live)
+    monkeypatch.setattr(core_people, '_face_count', count)
+    monkeypatch.setattr(core_people, 'async_session_factory', lambda: session)
+    monkeypatch.setattr(core_people, 'project_tx', tx)
+    monkeypatch.setattr(core_people, 'library_scope', scope)
+    monkeypatch.setattr(core_people, 'start_job', start)
+    return started
+
+
+def test_a_person_a_rule_names_is_not_deleted_with_its_faces_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Its faces would stay, unassigned, and the rule would cover nothing: forget removes both."""
+    from src.domain.library_visibility import ActiveRule
+
+    rule = ActiveRule(1, 'person', 'block', {'entity_key': 4}, person_key=5)
+    started = _stub_delete(monkeypatch, (rule,))
+    with pytest.raises(RequestRejectedError) as raised:
+        asyncio.run(core_people.delete_person(PID, delete_faces=False))
+    assert raised.value.status_code == 409
+    assert raised.value.detail['error'] == 'person_has_exclusion_rules'
+    assert started == []
+    other = ActiveRule(2, 'person', 'hide', {'entity_key': 6}, person_key=6)
+    _stub_delete(monkeypatch, (other,))
+    assert asyncio.run(core_people.delete_person(PID, delete_faces=False)).job_id == 'job-1'
+
+
 def test_a_merge_of_a_person_into_itself_is_400(client: TestClient) -> None:
     resp = client.post('/persons/merge', json={'source_person_id': PID, 'target_person_id': PID})
     assert resp.status_code == 400

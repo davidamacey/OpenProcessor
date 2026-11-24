@@ -104,6 +104,12 @@ _UNDER_FORGET = text(
     "WHERE project_id = :p AND subject_kind = 'person' AND state = 'running' "
     'AND entity_key IS NOT NULL'
 )
+# The persons the library's exclusion rules name, enabled or not (at most 200 rules of the project:
+# uq_exclusion_rules_rule_id, led by project_id).
+_RULE_PERSONS = text(
+    "SELECT DISTINCT (subject ->> 'entity_key')::bigint AS entity_key FROM exclusion_rules "
+    "WHERE project_id = :p AND subject_kind = 'person'"
+)
 # The reference faces of every person with each face's state now (ix_entity_edges_subject on
 # project and subject kind; the face's state by pk_face_state).
 _PROTOTYPES = text(
@@ -218,6 +224,11 @@ async def persons(session: AsyncSession, project: uuid.UUID) -> list[PersonRow]:
 async def persons_under_forget(session: AsyncSession, project: uuid.UUID) -> set[int]:
     """The persons whose erasure is running: no face is added to them meanwhile."""
     return {r.entity_key for r in await session.execute(_UNDER_FORGET, {'p': project})}
+
+
+async def persons_named_by_rules(session: AsyncSession, project: uuid.UUID) -> set[int]:
+    """The persons an exclusion rule of the library names, by the key the rule stores."""
+    return {int(r.entity_key) for r in await session.execute(_RULE_PERSONS, {'p': project})}
 
 
 @dataclass(frozen=True)

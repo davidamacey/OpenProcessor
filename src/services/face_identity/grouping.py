@@ -164,8 +164,11 @@ async def read_decisions(session: AsyncSession, project: uuid.UUID) -> Decisions
     merged = {p.entity_key: p.merged_into for p in persons if p.merged_into is not None}
     ends = {chain_end(k, merged) for k in merged}
     named = {chain_end(p.entity_key, merged) for p in persons if p.named}
+    # A rule names its person by key: were the faces regrouped under a new key, the rule would
+    # cover nothing, so a person a rule names is one a person acted on, as a named one.
+    ruled = {chain_end(k, merged) for k in await repo.persons_named_by_rules(session, project)}
     closed = {chain_end(k, merged) for k in await repo.persons_under_forget(session, project)}
-    return Decisions(merged, named | ends, closed)
+    return Decisions(merged, named | ends | ruled, closed)
 
 
 async def refusals(

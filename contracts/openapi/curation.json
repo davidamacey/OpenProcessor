@@ -9201,7 +9201,8 @@
               "not_a_queue",
               "project_predates_record",
               "embedded_track",
-              "holiday_rule_not_available"
+              "holiday_rule_not_available",
+              "person_has_exclusion_rules"
             ],
             "title": "Error",
             "type": "string"

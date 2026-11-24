@@ -203,6 +203,7 @@ ErrorCode = Literal[
     'project_predates_record',
     'embedded_track',
     'holiday_rule_not_available',
+    'person_has_exclusion_rules',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
