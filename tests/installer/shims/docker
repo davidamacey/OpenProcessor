@@ -26,6 +26,7 @@
 #   postgres_volume     present -> `docker volume ls --filter label=com.docker.compose.volume=openprocessor-pg`
 #                       lists the data volume (a `compose down` removed the container, the data stayed);
 #                       `up postgres` then starts a container, `rm -s -f postgres` removes it
+#   gpus_after_stop.csv replaces gpus.csv when `compose stop` runs (the project's containers freed the card)
 #   pg_up_fail          present -> `compose up ... postgres` fails
 #   pg_dump_fail        present -> `compose exec ... pg_dump` prints nothing and fails
 #   pg_dump / pg_restore / psql: `compose exec ... pg_dump` prints a fake custom-format header;
@@ -291,6 +292,10 @@ JSON
         stop)
             refuse compose stop
             if [[ " ${args[*]:-} " == *" postgres "* ]]; then rm -f "${state}/postgres_container"; fi
+            # gpus_after_stop.csv: what nvidia-smi reports once the project's containers are stopped
+            if [[ -e "${state}/allow_mutations" && -f "${state}/gpus_after_stop.csv" ]]; then
+                cp "${state}/gpus_after_stop.csv" "${state}/gpus.csv"
+            fi
             ;;
         rm)
             refuse compose rm
