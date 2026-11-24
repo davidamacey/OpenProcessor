@@ -6,8 +6,8 @@
 
 Each ``--set`` is the stored answer of ``POST /faces/recognize`` for a labelled set, written by
 ``scripts/research/face_grouping/extract_embeddings.py`` (needs the stack; the evaluation itself is CPU only).
-Identities are pooled over the sets (prefixed by the set name) and split by identity: the thresholds are
-fitted on one half and every score below is measured on the other half, whose identities the fit never saw.
+Identities are pooled over the sets by their stored name, so a person in several sets (LFW, CALFW and CPLFW share
+people) is one identity, and split by identity: the thresholds are fitted on one half and every score below is measured on the other half, whose identities the fit never saw.
 
 Protocol (the assignment protocol of run R1, ``heldout.library_persons`` / ``best_person``): the faces of a half are
 split into a library (grouped into persons) and new faces; each new face is assigned to the best person by
@@ -104,7 +104,7 @@ class Faces:
         self.side_px = side_px
 
 
-def load_set(name: str, path: Path) -> Faces:
+def load_set(path: Path) -> Faces:
     """Main face of every image of one stored extraction; images without a detection are dropped."""
     z = np.load(path)
     n = len(z['files'])
@@ -116,7 +116,7 @@ def load_set(name: str, path: Path) -> Faces:
     emb /= np.maximum(np.linalg.norm(emb, axis=1, keepdims=True), 1e-9)
     w = (box[:, 2] - box[:, 0]) * z['width'][has]
     h = (box[:, 3] - box[:, 1]) * z['height'][has]
-    identity = np.array([f'{name}/{i}' for i in z['identity'][has]])
+    identity = z['identity'][has].astype(str)
     return Faces(emb, identity, np.sqrt(np.maximum(w, 0) * np.maximum(h, 0)).astype(np.float32))
 
 
@@ -273,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument('--out', type=Path, required=True)
     ap.add_argument('--seed', type=int, default=0)
     args = ap.parse_args(argv)
-    faces = pool({name: load_set(name, path) for name, path in args.sets})
+    faces = pool({name: load_set(path) for name, path in args.sets})
     result, code = evaluate(faces, args.seed)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, indent=1, default=float))

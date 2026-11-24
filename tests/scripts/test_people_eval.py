@@ -82,7 +82,7 @@ def small_scale(monkeypatch) -> None:
 
 def test_evaluate_on_three_identities_is_split_by_identity(tmp_path: Path, small_scale) -> None:
     _answer(tmp_path / 'a.npz')
-    faces = ev.pool({'fix': ev.load_set('fix', tmp_path / 'a.npz')})
+    faces = ev.pool({'fix': ev.load_set(tmp_path / 'a.npz')})
     result, code = ev.evaluate(faces, seed=0)
     assert code == 0, result['verdict']
     assert result['identities_fit'] == 1
@@ -96,17 +96,29 @@ def test_evaluate_on_three_identities_is_split_by_identity(tmp_path: Path, small
     assert bins[-1]['reviewed']['rate'] == 1.0
 
 
+def test_a_person_in_two_sets_is_one_identity(tmp_path: Path, small_scale) -> None:
+    # LFW, CALFW and CPLFW hold the same people: the split keeps a person on one side and a face of a person
+    # from one set assigned to the same person's faces from the other set is a correct assignment
+    _answer(tmp_path / 'a.npz')
+    _answer(tmp_path / 'b.npz')
+    faces = ev.pool({n: ev.load_set(tmp_path / f'{n}.npz') for n in ('a', 'b')})
+    result, code = ev.evaluate(faces, seed=0)
+    assert result['identities_fit'] + result['identities_test'] == 3
+    assert code == 0, result['verdict']
+    assert result['precision']['rate'] == 1.0
+
+
 def test_run_stops_when_fewer_than_the_minimum_are_accepted(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(ev, 'PRECISION_LOWER_BAR', 0.5)
     _answer(tmp_path / 'a.npz')
-    result, code = ev.evaluate(ev.load_set('fix', tmp_path / 'a.npz'), seed=0)
+    result, code = ev.evaluate(ev.load_set(tmp_path / 'a.npz'), seed=0)
     assert code == ev.EXIT_TOO_FEW
     assert result['verdict'].startswith('stop:')
 
 
 def test_indistinguishable_identities_fail_the_fit(tmp_path: Path) -> None:
     _answer(tmp_path / 'a.npz', same_vector=True)
-    result, code = ev.evaluate(ev.load_set('fix', tmp_path / 'a.npz'), seed=0)
+    result, code = ev.evaluate(ev.load_set(tmp_path / 'a.npz'), seed=0)
     assert code == ev.EXIT_NO_FIT
     assert result['fit']['fitted_auto_cosine'] is None
     assert 'precision' not in result
