@@ -200,6 +200,10 @@ services:
     volumes:
       - ./fake_triton.py:/fake/fake_triton.py:ro
       - ${VERIFY_DATA_DIR:-./verify-data}/triton_models:/triton-models:ro
+      # The tracked config.pbtxt of the models whose tensors it reads (fake_triton.py, _CONFIGURED).
+      - ../../models:/model-configs:ro
+    environment:
+      FAKE_TRITON_CONFIG_DIR: /model-configs
     healthcheck:
       test:
         - CMD
