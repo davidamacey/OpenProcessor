@@ -40,3 +40,4 @@ monitoring/**	optional
 docker-compose.faces-off.yml	optional
 docker-compose.data-dir.yml	optional
 scripts/lib/data_dir.sh
+scripts/lib/compose_files.sh

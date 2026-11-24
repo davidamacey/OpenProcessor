@@ -28,6 +28,7 @@ source "${SCRIPT_DIR}/lib/gpu.sh"
 source "${SCRIPT_DIR}/lib/ports.sh"
 source "${SCRIPT_DIR}/lib/bind_dirs.sh"
 source "${SCRIPT_DIR}/lib/data_dir.sh"
+source "${SCRIPT_DIR}/lib/compose_files.sh"
 source "${SCRIPT_DIR}/lib/vlm_catalog.sh"
 source "${SCRIPT_DIR}/lib/vlm_switch.sh"
 source "${SCRIPT_DIR}/lib/retired_env.sh"
@@ -39,9 +40,9 @@ source "${SCRIPT_DIR}/lib/api_ready.sh"
 # PROJECT_DIR is the directory holding docker-compose.yml, whether that's a
 # checkout or an install dir; in a checkout (src/main.py exists next to the
 # compose file) it adds the dev overlay for hot-reload.
-DC_FILES=(-f "$PROJECT_DIR/docker-compose.yml")
+compose_file_args "$PROJECT_DIR"
+DC_FILES=("${COMPOSE_FILE_ARGS[@]}")
 if [[ -f "$PROJECT_DIR/src/main.py" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.dev.yml")
     IS_CHECKOUT=1
 else
     IS_CHECKOUT=0
@@ -52,34 +53,6 @@ _env_value() {
     [[ -f "$file" ]] || return 0
     awk -v k="$key" '{ i = index($0, "=") } i > 1 && substr($0, 1, i - 1) == k { v = substr($0, i + 1) } END { print v }' "$file"
 }
-
-# The opt-in ingest load profile (OP_LOAD_PROFILE=ingest in .env): Triton preloads only the models
-# photo ingest calls.
-if [[ -f "$PROJECT_DIR/docker-compose.ingest-focus.yml" && "$(_env_value OP_LOAD_PROFILE)" == "ingest" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.ingest-focus.yml")
-fi
-# Faces off (OP_FACES_ENABLED=false in .env): Triton does not preload the face models. The
-# ingest-focus overlay already omits them and both replace `command`, so never add both.
-case "$(_env_value OP_FACES_ENABLED | tr '[:upper:]' '[:lower:]')" in
-    0|false|no|off)
-        if [[ -f "$PROJECT_DIR/docker-compose.faces-off.yml" && "$(_env_value OP_LOAD_PROFILE)" != "ingest" ]]; then
-            DC_FILES+=(-f "$PROJECT_DIR/docker-compose.faces-off.yml")
-        fi
-        ;;
-esac
-# The database, search and queue data under OP_DATA_DIR (an SSD directory) instead of named volumes.
-if [[ -f "$PROJECT_DIR/docker-compose.data-dir.yml" && -n "$(_env_value OP_DATA_DIR)" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.data-dir.yml")
-fi
-# One Triton server per card, written by the installer for a TRITON_GPU_ID that lists several.
-if [[ -f "$PROJECT_DIR/docker-compose.triton-cards.yml" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.triton-cards.yml")
-fi
-# The user's own overrides (extra bind mounts, a second source root), last so
-# they win. docker-compose.override.yml is not read: the file name is yours.
-if [[ -f "$PROJECT_DIR/docker-compose.local.yml" ]]; then
-    DC_FILES+=(-f "$PROJECT_DIR/docker-compose.local.yml")
-fi
 
 # B3: the project name comes from this directory's own .env (and must match
 # .install/state.json), never from a default. With nothing resolvable the

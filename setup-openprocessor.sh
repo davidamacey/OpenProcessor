@@ -136,8 +136,12 @@ _dc_is_readonly() {
 # dc() clears them (and the Cropwright overrides) and pins COMPOSE_PROJECT_NAME.
 dc() {
     local project="${OP_PROJECT:?OP_PROJECT not set}" dir="${OP_DIR:?OP_DIR not set}"
+    declare -F compose_file_args >/dev/null || die "internal error: dc() called before load_compose_files_lib"
+    # The same file list the CLI uses (scripts/lib/compose_files.sh), read from the install's own
+    # files and .env: a postgres started for a dump must sit on the install's data, not a new volume.
+    compose_file_args "$dir"
     local -a cmd=(docker compose -p "$project" --env-file "${dir}/.env"
-        --project-directory "$dir" -f "${dir}/docker-compose.yml")
+        --project-directory "$dir" "${COMPOSE_FILE_ARGS[@]}")
     cmd+=("$@")
     if [[ "${OP_DRY_RUN:-0}" == "1" ]] && ! _dc_is_readonly "$@"; then
         echo "DRY: ${cmd[*]//"$dir"/"${OP_REAL_DIR:-$dir}"}"
@@ -145,6 +149,16 @@ dc() {
     fi
     env -u COMPOSE_PROFILES -u COMPOSE_FILE -u COMPOSE_ENV_FILES -u OP_CROPWRIGHT_BIND_ADDRESS \
         -u OP_CROPWRIGHT_IMAGE -u OP_CROPWRIGHT_PORT COMPOSE_PROJECT_NAME="$project" "${cmd[@]}"
+}
+
+# load_compose_files_lib DIR -- source DIR/scripts/lib/compose_files.sh, the one compose file list
+# (shared with the CLI). Before an upgrade's backup DIR is the verified staging dir of the new
+# release: the install being backed up may be older than the library.
+load_compose_files_lib() {
+    local dir="$1"
+    [[ -f "${dir}/scripts/lib/compose_files.sh" ]] || die "${dir}/scripts/lib/compose_files.sh is missing: this install is older than the shared compose file list; re-run setup-openprocessor.sh to upgrade it first" "$EXIT_VERIFY"
+    # shellcheck source=scripts/lib/compose_files.sh
+    source "${dir}/scripts/lib/compose_files.sh"
 }
 
 # docker_mut ARGS... -- a state-changing plain docker call (pull/run/rmi)
@@ -2198,6 +2212,7 @@ require_destructive_consent() {
 do_uninstall() {
     [[ -d "$OP_DIR" ]] || die "no install at ${OP_DIR}"
     require_owned_install
+    load_compose_files_lib "$OP_DIR"
     require_docker
     guard_projects
 
@@ -2314,6 +2329,7 @@ do_rollback() {
     # Load this installer's library before the restore swaps scripts/lib/ for the older release's; never re-source after it.
     # shellcheck source=scripts/lib/image_keys.sh
     source "${OP_DIR}/scripts/lib/image_keys.sh"
+    load_compose_files_lib "$OP_DIR"
     mkdir -p "$undo"
     chmod 700 "${OP_DIR}/.install/rollback-undo" "$undo"
     while IFS= read -r -d '' rel; do
@@ -2703,6 +2719,9 @@ do_install() {
     log_success "release $(_short_ref "$INSTALL_REF") downloaded$([[ "$RESOLVED_MODE" == branch ]] || echo " and verified")"
     if (( existing )); then
         local bdir
+        # The backup starts postgres with the CURRENT install's files and .env; only the library that
+        # builds the file list comes from the new, verified release.
+        load_compose_files_lib "${OP_DIR}/.install/staging"
         bdir="$(backup_install)" || die "could not back up the current install; nothing was changed"
         log_info "backed up the current install to ${bdir}"
     fi
@@ -2727,6 +2746,7 @@ do_install() {
     source "${OP_DIR}/scripts/lib/cropwright_auth.sh"
     # shellcheck source=scripts/lib/data_dir.sh
     source "${OP_DIR}/scripts/lib/data_dir.sh"
+    load_compose_files_lib "$OP_DIR"
     # shellcheck source=scripts/lib/install_summary.sh
     source "${OP_DIR}/scripts/lib/install_summary.sh"
     # shellcheck source=scripts/lib/api_ready.sh
