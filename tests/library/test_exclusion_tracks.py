@@ -75,7 +75,7 @@ def _track(world: dict[str, Any], start: dt.datetime, box: tuple[float, ...]) ->
         'INSERT INTO media_tracks (project_id, source_kind, file_name, start_utc, end_utc, '
         'n_points, min_lon, min_lat, max_lon, max_lat, simplified, policy_applied) '
         "VALUES (%s, 'gpx_upload', 'walk.gpx', %s, %s, 2, %s, %s, %s, %s, "
-        "'{\"coordinates\": []}'::jsonb, 'store') RETURNING track_id",
+        "'{\"type\": \"LineString\", \"coordinates\": []}'::jsonb, 'store') RETURNING track_id",
         world['project'], start, start + dt.timedelta(hours=2), *box,
     )[0]  # fmt: skip
     return str(track_id)
