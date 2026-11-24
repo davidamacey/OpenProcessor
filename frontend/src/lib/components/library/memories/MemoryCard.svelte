@@ -25,7 +25,10 @@
     testid="memory-link"
   />
   {#if memory.is_new}
-    <span class="pointer-events-none absolute left-2 top-2" data-testid="memory-new">
+    <span
+      class="pointer-events-none absolute left-2 top-2 rounded-full bg-surface-1"
+      data-testid="memory-new"
+    >
       <Badge tone="accent">New</Badge>
     </span>
   {/if}

@@ -49,7 +49,7 @@
     />
     <input
       type="range"
-      class="min-w-0 flex-1 max-md:h-11"
+      class="h-6 min-w-0 flex-1 max-md:h-11"
       style:accent-color="var(--color-accent-fill)"
       min="0"
       max={length}

@@ -243,13 +243,15 @@
     />
   {:else if memory && served && draft}
     <div class="grid items-start gap-6 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <MemoryPlayer
-        timeline={draft}
-        previewUrls={served.preview_urls}
-        {aspects}
-        {alts}
-        {musicLabel}
-      />
+      <div class="md:sticky md:top-16">
+        <MemoryPlayer
+          timeline={draft}
+          previewUrls={served.preview_urls}
+          {aspects}
+          {alts}
+          {musicLabel}
+        />
+      </div>
       {#if editing}
         <MemoryEditor
           {memory}

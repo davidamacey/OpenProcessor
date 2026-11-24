@@ -37,6 +37,10 @@ def test_the_memory_shows_its_title_chapters_cover_and_reasons(stub, page, app_u
         expect(chapters.get_by_role('heading', name=name)).to_be_visible()
     expect(page.get_by_test_id('chapter-photo')).to_have_count(7)
     expect(page.get_by_test_id('cover-mark')).to_have_count(1)
+    # a picture link has no words of its own: its name is also its tooltip (UX rule 2.5)
+    expect(page.get_by_test_id('chapter-photo').first).to_have_attribute(
+        'title', 'A photo from mem-1-p1'
+    )
     expect(page.get_by_test_id('memory-reasons')).to_contain_text('Photos from one trip')
     assert data.details['mem-1']['revision'] == 4
 
@@ -47,6 +51,7 @@ def test_the_player_starts_on_the_served_title_card_and_ends_on_the_end_card(stu
     stage = page.get_by_test_id('memory-stage')
     expect(stage.get_by_test_id('stage-title')).to_have_text('Lisbon, June 2026')
     expect(page.get_by_test_id('player-time')).to_have_text('0s / 23s')
+    assert page.get_by_test_id('player-position').bounding_box()['height'] >= 24
     _seek(page, 22.8)
     expect(stage).to_contain_text('Music: Dawn by A. Artist, CC0')
     expect(page.get_by_test_id('player-time')).to_have_text('23s / 23s')

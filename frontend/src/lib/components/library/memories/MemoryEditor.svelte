@@ -87,7 +87,7 @@
 </script>
 
 <div class="flex flex-col gap-2" data-testid="memory-editor">
-  <Section title="Title">
+  <Section title="Title and subtitle">
     <MemoryTitleForm {memory} onsaved={onmemory} />
   </Section>
 

@@ -57,24 +57,44 @@ def build() -> list[Any]:
 
     def press(test_id: str, shows: str) -> Callable[[Any], None]:
         def run(page: Any) -> None:
-            page.get_by_test_id(test_id).click()
+            page.get_by_test_id(test_id).first.click()
             page.locator(shows).first.wait_for(state='visible', timeout=states.STEP_TIMEOUT_MS)
 
         return run
 
-    def stale(stub: Any) -> None:
-        data = memories.serve_memories(stub)
-        data.render_script = ['running', 'stale']
+    def scripted(*statuses: str) -> Callable[[Any], None]:
+        def run(stub: Any) -> None:
+            memories.serve_memories(stub).render_script = list(statuses)
+
+        return run
 
     def no_tracks(stub: Any) -> None:
         memories.serve_memories(stub, tracks=0)
 
-    def open_render_and_start(page: Any) -> None:
-        press('memory-render', '[data-testid=render-dialog]')(page)
-        page.get_by_test_id('render-start').click()
+    def render_to(shows: str) -> Callable[[Any], None]:
+        def run(page: Any) -> None:
+            press('memory-render', '[data-testid=render-dialog]')(page)
+            page.get_by_test_id('render-start').click()
+            page.locator(shows).first.wait_for(state='visible', timeout=states.STEP_TIMEOUT_MS)
+
+        return run
+
+    def seek(seconds: float, shows: str) -> Callable[[Any], None]:
+        def run(page: Any) -> None:
+            page.get_by_test_id('player-position').fill(str(seconds))
+            page.locator(shows).first.wait_for(state='visible', timeout=states.STEP_TIMEOUT_MS)
+
+        return run
 
     memory_states = (
         State('full', served(), player),
+        State('player-crop', served(), player, seek(4, '[data-fit=crop]')),
+        State('player-whole-photo', served(), player, seek(8.5, '[data-fit=whole]')),
+        State(
+            'player-dissolve', served(), player, seek(5.6, '[data-layer=shot] ~ [data-layer=shot]')
+        ),
+        State('player-caption', served(), player, seek(10.5, '[data-testid=stage-caption]')),
+        State('player-end-card', served(), player, seek(22.8, '[data-layer=end]')),
         State(
             'loading',
             held(r'/library/memories/mem-1$', fail=False),
@@ -105,8 +125,25 @@ def build() -> list[Any]:
             player,
             press('memory-render', '[data-testid=render-dialog]'),
         ),
-        State('render-done', served(), player, open_render_and_start),
-        State('render-stale', stale, player, open_render_and_start),
+        State(
+            'render-running',
+            scripted('running'),
+            player,
+            render_to('[data-testid=render-status]'),
+        ),
+        State(
+            'render-failed',
+            scripted('failed'),
+            player,
+            render_to('[data-testid=render-failed]'),
+        ),
+        State('render-done', served(), player, render_to('[data-testid=render-done]')),
+        State(
+            'render-stale',
+            scripted('running', 'stale'),
+            player,
+            render_to('[data-testid=render-stale]'),
+        ),
     )
     music = '[data-testid=music-page]'
 

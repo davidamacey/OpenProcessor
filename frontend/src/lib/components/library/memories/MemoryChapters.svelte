@@ -29,6 +29,7 @@
                 ) as '/',
               )}
               class="block overflow-hidden rounded-card focus-visible:outline-offset-2"
+              title={photo.alt}
               data-testid="chapter-photo"
             >
               <img
@@ -40,7 +41,7 @@
             </a>
             {#if photo.role === 'cover'}
               <span
-                class="pointer-events-none absolute left-1 top-1"
+                class="pointer-events-none absolute left-1 top-1 rounded-chip bg-surface-1"
                 data-testid="cover-mark"
               >
                 <Chip tone="accent">Cover</Chip>

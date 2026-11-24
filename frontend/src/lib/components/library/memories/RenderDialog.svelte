@@ -76,7 +76,7 @@
   label="Make a video"
   {onclose}
   data-testid="render-dialog"
-  panelClass="w-full max-w-2xl"
+  panelClass="max-h-full w-full max-w-2xl overflow-y-auto rounded-modal border border-line bg-surface-3 p-5 shadow-e3"
 >
   <h2 class="mb-1 text-title font-semibold text-fg-1">Make a video</h2>
   <p class="mb-3 text-meta text-fg-2">{title}</p>

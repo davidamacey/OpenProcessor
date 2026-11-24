@@ -25,7 +25,7 @@
 </script>
 
 <fieldset class="flex flex-col gap-1" data-testid="music-picker">
-  <legend class="mb-1 text-meta text-fg-2">Music</legend>
+  <legend class="sr-only">Music</legend>
   <label
     class="flex min-h-9 items-center gap-2 rounded-control px-2 hover:bg-surface-2 max-md:min-h-11"
   >
