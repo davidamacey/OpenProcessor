@@ -236,17 +236,7 @@ class FakeRepo:
         found = [r for r in self.rows.values() if r.account_id == account_id]
         return self._shown(found[0]) if found else None
 
-    async def find_google_account(
-        self, session: Any, project: uuid.UUID, display_name: str
-    ) -> AccountRow | None:
-        found = [
-            r
-            for r in self.rows.values()
-            if r.provider == 'google' and r.display_name == display_name
-        ]
-        return self._shown(found[0]) if found else None
-
-    async def insert_account(
+    async def upsert_google_account(
         self,
         session: Any,
         project: uuid.UUID,
@@ -256,6 +246,17 @@ class FakeRepo:
         key_id: str,
         scopes: Any,
     ) -> AccountRow:
+        found = [
+            r
+            for r in self.rows.values()
+            if r.provider == 'google' and r.display_name == display_name
+        ]
+        if found:
+            key = found[0].account_key
+            await self.replace_secret(
+                session, project, key, ciphertext=ciphertext, key_id=key_id, scopes=scopes
+            )
+            return self._shown(self.rows[key])
         key = next(self._keys)
         row = AccountRow(key, uuid.uuid4(), 'google', display_name, 'active', None, None, 0)
         self.rows[key] = row

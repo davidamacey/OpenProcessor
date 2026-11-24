@@ -66,6 +66,18 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_calendar_events_date ON calendar_events (project_id, start_date) '
         'WHERE start_date IS NOT NULL'
     ),
+    # L-C2a: the recurring entries (masters with a rule) a window read expands; WHERE project_id AND
+    # recurrence IS NOT NULL, a handful of rows beside every entry of a library
+    (
+        'CREATE INDEX ix_calendar_events_recurring ON calendar_events '
+        '(project_id, calendar_event_key) WHERE recurrence IS NOT NULL'
+    ),
+    # L-C2a: one Google account per address in a project, the key of a sign-in's INSERT ... ON CONFLICT,
+    # so two sign-ins at once make one row; WHERE project_id AND provider = 'google' AND display_name = :address
+    (
+        'CREATE UNIQUE INDEX uq_calendar_accounts_google_identity ON calendar_accounts '
+        "(project_id, display_name) WHERE provider = 'google'"
+    ),
     # L-C4b: the renders of a memory, newest first
     'CREATE INDEX ix_renders_memory ON renders (memory_entity_key, render_key DESC)',
     # L-C7a, L-C3a, L-C3b: the foreign key and the erasure of a meaning

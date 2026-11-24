@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.library_advanced import (
@@ -96,25 +96,6 @@ async def get_account(
     return None if found is None else _row(found)
 
 
-async def find_google_account(
-    session: AsyncSession, project: uuid.UUID, display_name: str
-) -> AccountRow | None:
-    """The project's Google account of this identity (its primary calendar's address), if any."""
-    found = (
-        await session.execute(
-            select(*_ROW)
-            .where(
-                CalendarAccount.project_id == project,
-                CalendarAccount.provider == 'google',
-                CalendarAccount.display_name == display_name,
-            )
-            .order_by(CalendarAccount.account_key)
-            .limit(1)
-        )
-    ).first()
-    return None if found is None else _row(found)
-
-
 async def secret_of(
     session: AsyncSession, project: uuid.UUID, account_key: int
 ) -> tuple[bytes | None, str | None]:
@@ -129,7 +110,7 @@ async def secret_of(
     return (None, None) if found is None else (found[0], found[1])
 
 
-async def insert_account(
+async def upsert_google_account(
     session: AsyncSession,
     project: uuid.UUID,
     *,
@@ -138,27 +119,37 @@ async def insert_account(
     key_id: str,
     scopes: Sequence[str],
 ) -> AccountRow:
-    """A new active Google account holding the sealed secret."""
+    """The project's Google account of this address with the sealed secret, made if it is new and
+    replaced if it exists, in one statement on ``uq_calendar_accounts_google_identity``: two sign-ins at
+    once make one row. An account that was disconnected (``disabled``) is active again with its calendars
+    and entries."""
+    insert = pg_insert(CalendarAccount).values(
+        project_id=project,
+        provider='google',
+        display_name=display_name,
+        status='active',
+        secret_ciphertext=ciphertext,
+        secret_key_id=key_id,
+        scopes=list(scopes),
+    )
     key = (
         await session.execute(
-            pg_insert(CalendarAccount)
-            .values(
-                project_id=project,
-                provider='google',
-                display_name=display_name,
-                status='active',
-                secret_ciphertext=ciphertext,
-                secret_key_id=key_id,
-                scopes=list(scopes),
-            )
-            .returning(CalendarAccount.account_key)
+            insert.on_conflict_do_update(
+                index_elements=['project_id', 'display_name'],
+                index_where=text("provider = 'google'"),
+                set_={
+                    'secret_ciphertext': insert.excluded.secret_ciphertext,
+                    'secret_key_id': insert.excluded.secret_key_id,
+                    'scopes': insert.excluded.scopes,
+                    'status': 'active',
+                    'last_error': None,
+                },
+            ).returning(CalendarAccount.account_key)
         )
     ).scalar_one()
-    created = (
-        await session.execute(select(*_ROW).where(CalendarAccount.account_key == key))
-    ).first()
-    assert created is not None
-    return _row(created)
+    saved = (await session.execute(select(*_ROW).where(CalendarAccount.account_key == key))).first()
+    assert saved is not None
+    return _row(saved)
 
 
 async def replace_secret(

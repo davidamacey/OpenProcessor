@@ -178,9 +178,8 @@ async def _store_grant(
     sealed = await asyncio.to_thread(calendar_secrets.seal, grant.refresh_token)
     scopes = sorted(grant.scopes)
     async with project_tx(session, project):
-        row = await _target_account(session, project, name, reconnect_id)
-        if row is None:
-            row = await repo.insert_account(
+        if reconnect_id is None:
+            row = await repo.upsert_google_account(
                 session,
                 project,
                 display_name=name,
@@ -189,6 +188,7 @@ async def _store_grant(
                 scopes=scopes,
             )
         else:
+            row = await _reconnected_account(session, project, name, reconnect_id)
             await repo.replace_secret(
                 session,
                 project,
@@ -203,13 +203,10 @@ async def _store_grant(
     return to_wire(saved)
 
 
-async def _target_account(
-    session: AsyncSession, project: uuid.UUID, name: str, reconnect_id: str | None
-) -> repo.AccountRow | None:
-    """The account the grant belongs to: the reconnected one (which must be the same Google account),
-    else the project's account of that identity, else none (a new one)."""
-    if reconnect_id is None:
-        return await repo.find_google_account(session, project, name)
+async def _reconnected_account(
+    session: AsyncSession, project: uuid.UUID, name: str, reconnect_id: str
+) -> repo.AccountRow:
+    """The account being reconnected, which the signed-in Google account must be."""
     row = await repo.get_account(session, project, account_uuid(reconnect_id))
     if row is None:
         raise not_found(reconnect_id)

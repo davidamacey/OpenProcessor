@@ -239,6 +239,7 @@ CALENDAR_EVENTS = Table(
         'external_id text NOT NULL',
         'recurring_event_id text NULL',
         'original_start timestamptz NULL',
+        'recurrence text[] NULL',
         'summary text NOT NULL',
         'description text NULL',
         'location_text text NULL',

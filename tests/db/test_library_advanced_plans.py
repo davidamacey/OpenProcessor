@@ -113,6 +113,19 @@ CASES: tuple[tuple[str, str, str], ...] = (
         "AND start_date >= DATE '2025-03-01' AND start_date < DATE '2025-03-08'"),
     ),
     (
+        'ix_calendar_events_recurring',
+        'calendar_events',
+        ('SELECT calendar_event_key FROM calendar_events WHERE project_id = %(p)s '
+        "AND recurrence IS NOT NULL AND (start_at < TIMESTAMPTZ '2025-03-08' "
+        "OR start_date <= DATE '2025-03-07')"),
+    ),
+    (
+        'uq_calendar_accounts_google_identity',
+        'calendar_accounts',
+        ('SELECT account_key FROM calendar_accounts WHERE project_id = %(p)s '
+        "AND provider = 'google' AND display_name = 'g-77'"),
+    ),
+    (
         'uq_calendar_events_source_external',
         'calendar_events',
         ('SELECT calendar_event_key FROM calendar_events WHERE source_key = %(source)s '
@@ -223,17 +236,22 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
             "SELECT %(p)s, 'ics_file', 'a' || g, 'active' FROM generate_series(1, 20) g"
         ),
         (
+            'INSERT INTO calendar_accounts (project_id, provider, display_name, status) '
+            "SELECT %(p)s, 'google', 'g-' || g, 'active' FROM generate_series(1, 5000) g"
+        ),
+        (
             'INSERT INTO calendar_sources (project_id, account_key, external_id, title, time_zone) '
             'SELECT %(p)s, (SELECT min(account_key) FROM calendar_accounts WHERE project_id = %(p)s) + mod(g, 20), '
             "'c-' || g, 't', 'UTC' FROM generate_series(1, 2000) g"
         ),
         (
             'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_at, start_date, '
-            'time_zone, event_type, status, visibility, updated_at) SELECT %(p)s, '
+            'time_zone, event_type, status, visibility, updated_at, recurrence) SELECT %(p)s, '
             '(SELECT min(source_key) FROM calendar_sources WHERE project_id = %(p)s) + mod(g, 2000), '
             "'e-' || g, 's', CASE WHEN mod(g, 5) <> 0 THEN TIMESTAMPTZ '2020-01-01' + g * interval '30 minutes' END, "
             "CASE WHEN mod(g, 5) = 0 THEN DATE '2020-01-01' + (g / 20) END, 'UTC', 'default', 'confirmed', "
-            "'default', now() FROM generate_series(1, %(n)s) g"
+            "'default', now(), CASE WHEN mod(g, 1000) = 0 THEN ARRAY['RRULE:FREQ=YEARLY'] END "
+            'FROM generate_series(1, %(n)s) g'
         ),
         (
             'INSERT INTO event_meanings SELECT %(base)s + g, %(base)s + 1 + mod(g, 50), %(p)s, 0.5, NULL, %(det)s '

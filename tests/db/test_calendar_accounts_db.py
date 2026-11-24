@@ -48,7 +48,7 @@ def _account(w: PeopleWorld, name: str) -> tuple[int, uuid.UUID]:
     sealed = calendar_secrets.seal(REFRESH)
 
     async def make(session: Any) -> tuple[int, uuid.UUID]:
-        row = await repo.insert_account(
+        row = await repo.upsert_google_account(
             session,
             w.project,
             display_name=name,
