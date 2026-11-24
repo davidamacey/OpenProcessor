@@ -21,17 +21,24 @@ from fastapi.responses import JSONResponse
 from src.config.project_context import current_project, current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.wire_json import WireRoute
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.library_create import (
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,
     CalendarDisconnectQuery,
+    CalendarEvents,
+    CalendarEventsQuery,
+    CalendarSources,
+    CalendarSourcesPatch,
     GoogleCompleteRequest,
     GoogleStartRequest,
     OAuthStart,
 )
-from src.services.library.calendar import accounts
+from src.services.curation.list_cursor import CursorError
+from src.services.library.calendar import accounts, events, sources
 from src.services.library.scope import require_library
 
 
@@ -131,3 +138,59 @@ async def disconnect_calendar_account(
     return await accounts.disconnect(
         session, current_project_id(), account_id, purge=q.purge, dry_run=q.dry_run
     )
+
+
+@router.get(
+    '/library/calendar/accounts/{account_id}/sources',
+    response_model=CalendarSources,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_sources(account_id: str, session: DbSessionDep) -> CalendarSources:
+    """The account's calendars, each switched on or off. A new sign-in lists them all switched off."""
+    return await sources.list_sources(session, current_project_id(), account_id)
+
+
+@router.patch(
+    '/library/calendar/accounts/{account_id}/sources',
+    response_model=CalendarSources,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def patch_calendar_sources(
+    account_id: str, body: CalendarSourcesPatch, session: DbSessionDep
+) -> CalendarSources:
+    """Switch calendars on or off. The sync reads the calendars that are on; the entries of one that is
+    switched off stay stored and are left out of every list. 404 for a calendar the account does not hold."""
+    return await sources.patch_sources(session, current_project_id(), account_id, body)
+
+
+@router.post(
+    '/library/calendar/accounts/{account_id}/sync',
+    status_code=202,
+    response_model=JobRefWire,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def sync_calendar_account(account_id: str, session: DbSessionDep) -> JobRefWire:
+    """Sync the account's switched-on calendars now (the 15-minute tick starts the same job). 409
+    `calendar_needs_reauth` until the person reconnects, 409 `job_busy` while one of its syncs runs."""
+    return await sources.start_sync(session, current_project_id(), account_id)
+
+
+@router.get(
+    '/library/calendar/events',
+    response_model=CalendarEvents,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_calendar_events(
+    q: Annotated[CalendarEventsQuery, Query()], session: DbSessionDep
+) -> CalendarEvents:
+    """The entries of the switched-on calendars that start between `from` and `to` (ISO dates,
+    inclusive, at most 800 days), recurring entries expanded, in start order. A timed entry is at its
+    own local time, an all-day one a date; a private entry's title is a served word."""
+    try:
+        return await events.list_events(session, current_project_id(), q)
+    except CursorError as exc:
+        raise api_error(400, 'cursor_invalid', str(exc)) from exc

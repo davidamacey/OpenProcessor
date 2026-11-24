@@ -72,6 +72,12 @@ INDEXES: tuple[str, ...] = (
         'CREATE INDEX ix_calendar_events_recurring ON calendar_events '
         '(project_id, calendar_event_key) WHERE recurrence IS NOT NULL'
     ),
+    # L-C2a: the changed or cancelled occurrences of recurring entries, WHERE source_key = ANY(:sources)
+    # AND recurring_event_id = ANY(:masters): the occurrences a window read must not expand
+    (
+        'CREATE INDEX ix_calendar_events_instances ON calendar_events '
+        '(source_key, recurring_event_id) WHERE recurring_event_id IS NOT NULL'
+    ),
     # L-C2a: one Google account per address in a project, the key of a sign-in's INSERT ... ON CONFLICT,
     # so two sign-ins at once make one row; WHERE project_id AND provider = 'google' AND display_name = :address
     (

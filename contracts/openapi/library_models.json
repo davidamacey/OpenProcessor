@@ -768,7 +768,18 @@
                 "status": "active"
               }
             ],
-            "google_client_configured": true
+            "google_client_configured": true,
+            "labels": {
+              "match_states": {
+                "suggested": "New"
+              },
+              "providers": {
+                "google": "Google"
+              },
+              "states": {
+                "active": "On"
+              }
+            }
           }
         ],
         "properties": {
@@ -783,11 +794,15 @@
             "description": "False until the owner has set the Google client; the screen then says so.",
             "title": "Google Client Configured",
             "type": "boolean"
+          },
+          "labels": {
+            "$ref": "#/components/schemas/CalendarLabels"
           }
         },
         "required": [
           "accounts",
-          "google_client_configured"
+          "google_client_configured",
+          "labels"
         ],
         "title": "CalendarAccounts",
         "type": "object"
@@ -835,7 +850,7 @@
         "properties": {
           "dry_run": {
             "default": false,
-            "description": "Delete nothing and answer the counts a purge would delete, for the confirmation.",
+            "description": "Counts only: delete nothing.",
             "title": "Dry Run",
             "type": "boolean"
           },
@@ -1029,6 +1044,53 @@
           "to"
         ],
         "title": "CalendarEventsQuery",
+        "type": "object"
+      },
+      "CalendarLabels": {
+        "additionalProperties": false,
+        "description": "The words of the calendar codes, keyed by code: an account kind, an account state, a match state.",
+        "examples": [
+          {
+            "match_states": {
+              "suggested": "New"
+            },
+            "providers": {
+              "google": "Google"
+            },
+            "states": {
+              "active": "On"
+            }
+          }
+        ],
+        "properties": {
+          "match_states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Match States",
+            "type": "object"
+          },
+          "providers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Providers",
+            "type": "object"
+          },
+          "states": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "States",
+            "type": "object"
+          }
+        },
+        "required": [
+          "providers",
+          "states",
+          "match_states"
+        ],
+        "title": "CalendarLabels",
         "type": "object"
       },
       "CalendarMatch": {

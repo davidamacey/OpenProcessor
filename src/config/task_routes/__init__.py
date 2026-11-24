@@ -19,6 +19,7 @@ from src.config.task_routes import (
     gpu_train,
     infra,
     library_albums,
+    library_calendar,
     library_erasure,
     library_events,
     library_metadata,
@@ -71,6 +72,7 @@ _MODULES = (
     library_send,
     library_places,
     library_events,
+    library_calendar,
 )
 
 

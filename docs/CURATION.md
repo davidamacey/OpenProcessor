@@ -531,6 +531,25 @@ is good for ten minutes and for one use (`400 oauth_state_invalid` otherwise); l
 `400 oauth_scope_missing` and cancelling is `400 oauth_cancelled`. Your calendars are listed, all switched
 off until you pick.
 
+**Pick calendars and sync.** `GET {L}/calendar/accounts/{account_id}/sources` lists the calendars and
+`PATCH {L}/calendar/accounts/{account_id}/sources` switches them on or off. Every 15 minutes a job
+(`library_calendar_sync`, one at a time per account) reads the switched-on calendars from Google: a full
+read the first time, then only what changed (Google's sync token); `POST {L}/calendar/accounts/{account_id}/sync`
+runs it now. A rate limit or a Google server error is retried with a growing wait; when Google drops the
+sync token (`410`) the calendar's entries are read again from scratch. If Google ends the connection, or the
+stored secret can no longer be opened, the account becomes `needs_reauth`, a `calendar.needs_reauth` event
+reaches the project's event feed and the sync of that account stops until it is reconnected. Only a title,
+place, start, end, kind, status and visibility of an entry are stored (never who is invited);
+the description is stored only when the library setting `calendar_store_descriptions` is on.
+
+**The list.** `GET {L}/calendar/events?from=&to=` lists the entries of the switched-on calendars that start
+between two dates (inclusive, at most 800 days), in start order, a page at a time. A timed entry is shown
+at its own local time, an all-day entry as a date. A recurring entry (a birthday that repeats every year) is
+stored once with its rule, and its occurrences in the window are made when the list is read, leaving out the
+occurrences you cancelled or moved in Google. The title of a private entry is shown as "Private". The
+accounts answer carries the words for the account kinds, account states and match states
+(`labels`), so a screen shows no word of its own.
+
 **Reconnect.** When Google ends the connection (you removed the app in your Google account, or it sat
 unused for six months) the account is `needs_reauth`. Call `start` again with that `account_id`: the new
 connection replaces the secret and keeps the calendars and entries. Signing in to a different Google

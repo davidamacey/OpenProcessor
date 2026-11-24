@@ -1,0 +1,31 @@
+"""The words of the calendar codes, served so no screen keeps its own list.
+
+The accounts answer carries these tables (``CalendarAccounts.labels``): what kind of calendar an account
+is, whether it is working, where a match stands. ``tests/library/test_calendar_words.py`` pins each table
+to the codes the wire declares, so a code added to the wire fails there until it has a word.
+"""
+
+from __future__ import annotations
+
+from typing import Final
+
+
+PROVIDER_LABELS: Final = {
+    'google': 'Google Calendar',
+    'ics_file': 'ICS file',
+    'ics_url': 'ICS link',
+    'caldav': 'CalDAV calendar',
+}
+STATE_LABELS: Final = {
+    'active': 'Connected',
+    'needs_reauth': 'Needs reconnecting',
+    'disabled': 'Switched off',
+}
+MATCH_STATE_LABELS: Final = {
+    'suggested': 'To review',
+    'accepted': 'Accepted',
+    'rejected': 'Rejected',
+}
+PRIVATE_SUMMARY: Final = 'Private'
+"""What the list of calendar entries shows for the title of a private or confidential entry."""
+PRIVATE_VISIBILITIES: Final = frozenset({'private', 'confidential'})

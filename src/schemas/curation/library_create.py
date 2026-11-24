@@ -277,13 +277,30 @@ class CalendarAccount(LibraryResponse):
     sources_enabled: int = Field(description='How many of its calendars are switched on.')
 
 
+class CalendarLabels(LibraryResponse):
+    """The words of the calendar codes, keyed by code: an account kind, an account state, a match state."""
+
+    model_config = example(
+        providers={'google': 'Google'}, states={'active': 'On'}, match_states={'suggested': 'New'}
+    )
+
+    providers: dict[str, str]
+    states: dict[str, str]
+    match_states: dict[str, str]
+
+
 class CalendarAccounts(LibraryResponse):
-    model_config = example(accounts=[sample(CalendarAccount)], google_client_configured=True)
+    model_config = example(
+        accounts=[sample(CalendarAccount)],
+        google_client_configured=True,
+        labels=sample(CalendarLabels),
+    )
 
     accounts: list[CalendarAccount]
     google_client_configured: bool = Field(
         description='False until the owner has set the Google client; the screen then says so.'
     )
+    labels: CalendarLabels
 
 
 class GoogleStartRequest(LibraryWire):
@@ -347,10 +364,7 @@ class CalendarDisconnectQuery(LibraryWire):
     model_config = example(purge=False, dry_run=False)
 
     purge: bool = Field(default=False, description='Also delete the stored events and matches.')
-    dry_run: bool = Field(
-        default=False,
-        description='Delete nothing and answer the counts a purge would delete, for the confirmation.',
-    )
+    dry_run: bool = Field(default=False, description='Counts only: delete nothing.')
 
 
 class CalendarDisconnect(LibraryResponse):

@@ -26,6 +26,7 @@ from src.schemas.curation.library_create import (
     CalendarAccount,
     CalendarAccounts,
     CalendarDisconnect,
+    CalendarLabels,
     OAuthStart,
 )
 from src.services.library.calendar import google_api, google_auth, secrets as calendar_secrets
@@ -36,6 +37,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.calendar_remote import RemoteCalendar
+from src.domain.calendar_words import MATCH_STATE_LABELS, PROVIDER_LABELS, STATE_LABELS
+
 
 logger = get_logger(__name__)
 
@@ -77,6 +80,11 @@ async def list_accounts(session: AsyncSession, project: uuid.UUID) -> CalendarAc
     return CalendarAccounts(
         accounts=[to_wire(r) for r in rows],
         google_client_configured=await asyncio.to_thread(calendar_secrets.google_client_configured),
+        labels=CalendarLabels(
+            providers=dict(PROVIDER_LABELS),
+            states=dict(STATE_LABELS),
+            match_states=dict(MATCH_STATE_LABELS),
+        ),
     )
 
 

@@ -224,6 +224,10 @@ def test_one_google_account_per_address_and_the_recurrence_lines_are_stored() ->
         'CREATE INDEX ix_calendar_events_recurring ON calendar_events '
         '(project_id, calendar_event_key) WHERE recurrence IS NOT NULL'
     ) in sql
+    assert (
+        'CREATE INDEX ix_calendar_events_instances ON calendar_events '
+        '(source_key, recurring_event_id) WHERE recurring_event_id IS NOT NULL'
+    ) in sql
 
 
 def test_music_tracks_are_identified_by_music_track_key_not_track_key() -> None:

@@ -120,6 +120,22 @@ CASES: tuple[tuple[str, str, str], ...] = (
         "OR start_date <= DATE '2025-03-07')"),
     ),
     (
+        'ix_calendar_events_start',
+        'calendar_events',
+        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND e.status <> 'cancelled' AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
+    ),
+    (
+        'ix_calendar_events_date',
+        'calendar_events',
+        "SELECT e.calendar_event_key FROM calendar_events e JOIN calendar_sources s ON s.source_key = e.source_key WHERE e.project_id = %(p)s AND e.recurrence IS NULL AND e.status <> 'cancelled' AND s.enabled AND ((e.start_at >= TIMESTAMPTZ '2025-03-01' AND e.start_at < TIMESTAMPTZ '2025-03-08') OR (e.start_date >= DATE '2025-03-01' AND e.start_date <= DATE '2025-03-07')) ORDER BY coalesce(e.start_at, timezone('UTC', e.start_date::timestamp)), e.calendar_event_key LIMIT 101",
+    ),
+    (
+        'ix_calendar_events_instances',
+        'calendar_events',
+        ('SELECT recurring_event_id, original_start FROM calendar_events WHERE source_key = %(source)s '
+        "AND recurring_event_id = ANY(ARRAY['r-5', 'r-9'])"),
+    ),
+    (
         'uq_calendar_accounts_google_identity',
         'calendar_accounts',
         ('SELECT account_key FROM calendar_accounts WHERE project_id = %(p)s '
@@ -246,11 +262,12 @@ def _load(conn: Any, project: uuid.UUID, base: int, det: int) -> None:
         ),
         (
             'INSERT INTO calendar_events (project_id, source_key, external_id, summary, start_at, start_date, '
-            'time_zone, event_type, status, visibility, updated_at, recurrence) SELECT %(p)s, '
+            'time_zone, event_type, status, visibility, updated_at, recurrence, recurring_event_id) SELECT %(p)s, '
             '(SELECT min(source_key) FROM calendar_sources WHERE project_id = %(p)s) + mod(g, 2000), '
             "'e-' || g, 's', CASE WHEN mod(g, 5) <> 0 THEN TIMESTAMPTZ '2020-01-01' + g * interval '30 minutes' END, "
             "CASE WHEN mod(g, 5) = 0 THEN DATE '2020-01-01' + (g / 20) END, 'UTC', 'default', 'confirmed', "
-            "'default', now(), CASE WHEN mod(g, 1000) = 0 THEN ARRAY['RRULE:FREQ=YEARLY'] END "
+            "'default', now(), CASE WHEN mod(g, 1000) = 0 THEN ARRAY['RRULE:FREQ=YEARLY'] END, "
+            "CASE WHEN mod(g, 500) = 1 THEN 'r-' || (g / 500) END "
             'FROM generate_series(1, %(n)s) g'
         ),
         (

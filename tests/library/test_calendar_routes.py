@@ -17,14 +17,15 @@ from src.schemas.curation.library_create import CalendarAccount
 
 
 CANARY = 'CODE-CANARY-4Z'
-PREFIX = '/curation/projects/{project}/library/calendar/accounts'
+CALENDAR = '/curation/projects/{project}/library/calendar'
+PREFIX = f'{CALENDAR}/accounts'
 
 
 def _paths() -> set[tuple[str, str]]:
     return {
         (m, r.path)
         for r in api_routes(app)
-        if r.path.startswith(PREFIX)
+        if r.path.startswith(CALENDAR)
         for m in r.original_route.methods
     }
 
@@ -35,6 +36,10 @@ def test_the_sign_in_routes_are_mounted() -> None:
     assert ('POST', f'{PREFIX}/google/start') in mounted
     assert ('POST', f'{PREFIX}/google/complete') in mounted
     assert ('DELETE', f'{PREFIX}/{{account_id}}') in mounted
+    assert ('GET', f'{PREFIX}/{{account_id}}/sources') in mounted
+    assert ('PATCH', f'{PREFIX}/{{account_id}}/sources') in mounted
+    assert ('POST', f'{PREFIX}/{{account_id}}/sync') in mounted
+    assert ('GET', f'{CALENDAR}/events') in mounted
 
 
 def test_there_is_no_reconnect_route() -> None:

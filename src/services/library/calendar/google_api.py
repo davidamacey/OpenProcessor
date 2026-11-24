@@ -20,6 +20,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, Literal
+from urllib.parse import quote
 
 import requests
 from google.auth.exceptions import GoogleAuthError, RefreshError
@@ -28,6 +29,7 @@ from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import Flow
 from oauthlib.oauth2.rfc6749.errors import OAuth2Error
 
+from src.domain.calendar_events import FIELDS as EVENT_FIELDS
 from src.domain.calendar_remote import RemoteCalendar
 
 
@@ -44,6 +46,7 @@ TIMEOUT_S: Final = (10.0, 30.0)
 TOTAL_S: Final = 90.0
 """The most one ``AuthorizedSession`` call may take, a token refresh included."""
 CALENDAR_PAGE: Final = 250
+EVENT_PAGE: Final = 250
 MAX_PAGES: Final = 40
 
 # requests-oauthlib and oauthlib log the token request body (the code, the PKCE verifier, the client
@@ -225,6 +228,34 @@ class GoogleApi:
             if not token:
                 break
         return found
+
+    def list_events(
+        self,
+        calendar_id: str,
+        *,
+        sync_token: str | None,
+        page_token: str | None,
+        with_description: bool,
+    ) -> dict[str, Any]:
+        """One page of ``events.list`` of a calendar. With a ``sync_token`` the call sends the same
+        parameters as the full pass (Google refuses a token with a time window or a filter) and answers
+        what changed since, deleted entries included; ``nextSyncToken`` is on the last page only.
+
+        Raises:
+            GoogleError: ``gone`` when the sync token was dropped (410), else as :meth:`get`.
+        """
+        item = f'{EVENT_FIELDS},description' if with_description else EVENT_FIELDS
+        params: dict[str, Any] = {
+            'maxResults': EVENT_PAGE,
+            'singleEvents': 'false',
+            'showDeleted': 'true',
+            'fields': f'nextPageToken,nextSyncToken,items({item})',
+        }
+        if sync_token:
+            params['syncToken'] = sync_token
+        if page_token:
+            params['pageToken'] = page_token
+        return self.get(f'/calendars/{quote(calendar_id, safe="")}/events', params)
 
 
 def _json_or_error(answer: requests.Response) -> dict[str, Any]:

@@ -12,8 +12,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, select, text, update
-from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Text,
+    Uuid,
+    all_,
+    and_,
+    any_,
+    cast,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+    text,
+    tuple_,
+    update,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, insert as pg_insert
 
 from src.db.models.library_advanced import (
     CalendarAccount,
@@ -21,6 +38,7 @@ from src.db.models.library_advanced import (
     CalendarMatch,
     CalendarSource,
 )
+from src.db.repos.upserts import upsert_distinct
 
 
 if TYPE_CHECKING:
@@ -28,7 +46,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from sqlalchemy import Select
+    from sqlalchemy import ColumnElement, Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.calendar_remote import RemoteCalendar
@@ -274,3 +292,391 @@ async def delete_account(session: AsyncSession, project: uuid.UUID, account_key:
             CalendarAccount.project_id == project, CalendarAccount.account_key == account_key
         )
     )
+
+
+@dataclass(frozen=True)
+class SyncTarget:
+    """What a sync job needs of an account, the sealed secret included (the one read besides
+    :func:`secret_of`)."""
+
+    account_key: int
+    account_id: uuid.UUID
+    provider: str
+    status: str
+    ciphertext: bytes | None
+
+
+@dataclass(frozen=True)
+class SourceRow:
+    """A calendar of an account: its switch, time zone and the sync state of its entries."""
+
+    source_key: int
+    source_id: uuid.UUID
+    external_id: str
+    title: str
+    enabled: bool
+    time_zone: str
+    sync_token: str | None
+    full_synced_at: dt.datetime | None
+
+
+_SOURCE = (
+    CalendarSource.source_key,
+    CalendarSource.source_id,
+    CalendarSource.external_id,
+    CalendarSource.title,
+    CalendarSource.enabled,
+    CalendarSource.time_zone,
+    CalendarSource.sync_token,
+    CalendarSource.full_synced_at,
+)
+
+
+async def sync_target(
+    session: AsyncSession, project: uuid.UUID, account_id: uuid.UUID
+) -> SyncTarget | None:
+    found = (
+        await session.execute(
+            select(
+                CalendarAccount.account_key,
+                CalendarAccount.account_id,
+                CalendarAccount.provider,
+                CalendarAccount.status,
+                CalendarAccount.secret_ciphertext,
+            ).where(CalendarAccount.project_id == project, CalendarAccount.account_id == account_id)
+        )
+    ).first()
+    return None if found is None else SyncTarget(*found)
+
+
+async def sources_of(
+    session: AsyncSession, project: uuid.UUID, account_key: int, *, enabled_only: bool = False
+) -> list[SourceRow]:
+    """The calendars of an account in the order they were listed, by
+    ``uq_calendar_sources_account_external`` (its ``account_key`` prefix)."""
+    statement = select(*_SOURCE).where(
+        CalendarSource.project_id == project, CalendarSource.account_key == account_key
+    )
+    if enabled_only:
+        statement = statement.where(CalendarSource.enabled)
+    rows = await session.execute(statement.order_by(CalendarSource.source_key))
+    return [SourceRow(*r) for r in rows]
+
+
+async def set_enabled(
+    session: AsyncSession,
+    project: uuid.UUID,
+    account_key: int,
+    source_ids: Sequence[uuid.UUID],
+    enabled: bool,
+) -> None:
+    """Switch calendars of one account on or off, by set."""
+    if not source_ids:
+        return
+    await session.execute(
+        update(CalendarSource)
+        .where(
+            CalendarSource.project_id == project,
+            CalendarSource.account_key == account_key,
+            CalendarSource.source_id == any_(literal(list(source_ids), type_=ARRAY(Uuid()))),
+        )
+        .values(enabled=enabled)
+    )
+
+
+async def upsert_events(
+    session: AsyncSession, project: uuid.UUID, source_key: int, rows: Sequence[dict[str, Any]]
+) -> int:
+    """The entries of a page by ``uq_calendar_events_source_external``; an unchanged entry is not written."""
+    return await upsert_distinct(
+        session,
+        CalendarEvent,
+        [{**r, 'project_id': project, 'source_key': source_key} for r in rows],
+        key=('source_key', 'external_id'),
+        no_compare=('updated_at',),
+    )
+
+
+async def delete_events(
+    session: AsyncSession, project: uuid.UUID, source_key: int, external_ids: Sequence[str]
+) -> int:
+    if not external_ids:
+        return 0
+    result = await session.execute(
+        delete(CalendarEvent).where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.source_key == source_key,
+            CalendarEvent.external_id == any_(literal(list(external_ids), type_=ARRAY(Text()))),
+        )
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def delete_events_not_in(
+    session: AsyncSession, project: uuid.UUID, source_key: int, external_ids: Sequence[str]
+) -> int:
+    """The entries of a calendar a full pass did not list (deleted at Google while no token followed)."""
+    result = await session.execute(
+        delete(CalendarEvent).where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.source_key == source_key,
+            CalendarEvent.external_id != all_(literal(list(external_ids), type_=ARRAY(Text()))),
+        )
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def wipe_events(session: AsyncSession, project: uuid.UUID, source_key: int) -> None:
+    """A token Google dropped (410): the calendar's entries go and its next pass is a full one."""
+    await session.execute(
+        delete(CalendarEvent).where(
+            CalendarEvent.project_id == project, CalendarEvent.source_key == source_key
+        )
+    )
+    await session.execute(
+        update(CalendarSource)
+        .where(CalendarSource.project_id == project, CalendarSource.source_key == source_key)
+        .values(sync_token=None)
+    )
+
+
+async def finish_source(
+    session: AsyncSession, project: uuid.UUID, source_key: int, sync_token: str | None
+) -> None:
+    """A pass over a calendar ended: its new sync token, and the time of the pass."""
+    await session.execute(
+        update(CalendarSource)
+        .where(CalendarSource.project_id == project, CalendarSource.source_key == source_key)
+        .values(sync_token=sync_token, full_synced_at=func.now())
+    )
+
+
+async def finish_account(
+    session: AsyncSession, project: uuid.UUID, account_key: int, error: str | None
+) -> None:
+    await session.execute(
+        update(CalendarAccount)
+        .where(CalendarAccount.project_id == project, CalendarAccount.account_key == account_key)
+        .values(last_sync_at=func.now(), last_error=error)
+    )
+
+
+async def mark_needs_reauth(
+    session: AsyncSession, project: uuid.UUID, account_key: int, reason: str
+) -> None:
+    """The grant is gone or unreadable: the account stops syncing until the person reconnects."""
+    await session.execute(
+        update(CalendarAccount)
+        .where(CalendarAccount.project_id == project, CalendarAccount.account_key == account_key)
+        .values(status='needs_reauth', last_error=reason)
+    )
+
+
+async def syncable_account_ids(session: AsyncSession, project: uuid.UUID) -> list[uuid.UUID]:
+    """The tick's list: active Google accounts that hold a secret and have a calendar switched on."""
+    on = (
+        select(1)
+        .where(CalendarSource.account_key == CalendarAccount.account_key, CalendarSource.enabled)
+        .correlate(CalendarAccount)
+        .exists()
+    )
+    rows = await session.execute(
+        select(CalendarAccount.account_id)
+        .where(
+            CalendarAccount.project_id == project,
+            CalendarAccount.provider == 'google',
+            CalendarAccount.status == 'active',
+            CalendarAccount.secret_ciphertext.is_not(None),
+            on,
+        )
+        .order_by(CalendarAccount.account_key)
+    )
+    return [r[0] for r in rows]
+
+
+# --- the window read of GET calendar/events ------------------------------------------------------
+
+TOTAL_CAP = 10_000
+
+
+@dataclass(frozen=True)
+class EntryRow:
+    """An entry as the list serves it (a stored one, or the master of an expanded one)."""
+
+    sort_at: dt.datetime
+    calendar_event_key: int
+    calendar_event_id: uuid.UUID
+    summary: str
+    start_at: dt.datetime | None
+    end_at: dt.datetime | None
+    start_date: dt.date | None
+    end_date: dt.date | None
+    time_zone: str
+    event_type: str
+    visibility: str
+    source_title: str
+
+
+@dataclass(frozen=True)
+class MasterRow:
+    """A recurring entry with the lines of its rule."""
+
+    entry: EntryRow
+    source_key: int
+    external_id: str
+    recurrence: list[str]
+
+
+@dataclass(frozen=True)
+class InstanceRow:
+    """An occurrence of a recurring entry that Google changed or cancelled (stored on its own)."""
+
+    source_key: int
+    recurring_event_id: str
+    original_start: dt.datetime
+
+
+_SORT_AT = func.coalesce(
+    CalendarEvent.start_at, func.timezone('UTC', cast(CalendarEvent.start_date, DateTime))
+)
+_ENTRY = (
+    _SORT_AT.label('sort_at'),
+    CalendarEvent.calendar_event_key,
+    CalendarEvent.calendar_event_id,
+    CalendarEvent.summary,
+    CalendarEvent.start_at,
+    CalendarEvent.end_at,
+    CalendarEvent.start_date,
+    CalendarEvent.end_date,
+    CalendarEvent.time_zone,
+    CalendarEvent.event_type,
+    CalendarEvent.visibility,
+    CalendarSource.title,
+)
+_SHOWN = (
+    CalendarEvent.status != 'cancelled',
+    CalendarSource.enabled,
+)
+
+
+def _entry(values: Sequence[Any]) -> EntryRow:
+    return EntryRow(*values)
+
+
+def _starts_in(
+    lo: dt.datetime, hi: dt.datetime, first: dt.date, last: dt.date
+) -> ColumnElement[bool]:
+    """Timed entries by ``ix_calendar_events_start``, all-day ones by ``ix_calendar_events_date``: a
+    BitmapOr of the two."""
+    return or_(
+        and_(CalendarEvent.start_at >= lo, CalendarEvent.start_at < hi),
+        and_(CalendarEvent.start_date >= first, CalendarEvent.start_date <= last),
+    )
+
+
+def window_statement(
+    project: uuid.UUID,
+    lo: dt.datetime,
+    hi: dt.datetime,
+    first: dt.date,
+    last: dt.date,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> Any:
+    """The entries that start in ``[lo, hi)`` (or on ``first``..``last`` when all-day), switched-on
+    calendars only, recurring entries left out (they are expanded), in (start, key) order after ``after``."""
+    statement = (
+        select(*_ENTRY)
+        .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
+        .where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.recurrence.is_(None),
+            *_SHOWN,
+            _starts_in(lo, hi, first, last),
+        )
+    )
+    if after is not None:
+        statement = statement.where(
+            tuple_(_SORT_AT, CalendarEvent.calendar_event_key) > tuple_(*after)
+        )
+    return statement.order_by(_SORT_AT, CalendarEvent.calendar_event_key).limit(limit)
+
+
+async def window_page(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lo: dt.datetime,
+    hi: dt.datetime,
+    first: dt.date,
+    last: dt.date,
+    after: tuple[dt.datetime, int] | None,
+    limit: int,
+) -> list[EntryRow]:
+    rows = await session.execute(window_statement(project, lo, hi, first, last, after, limit))
+    return [_entry(r) for r in rows]
+
+
+async def window_total(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lo: dt.datetime,
+    hi: dt.datetime,
+    first: dt.date,
+    last: dt.date,
+) -> int:
+    """How many stored entries start in the window, counted to ``TOTAL_CAP + 1``."""
+    inner = (
+        select(literal(1))
+        .select_from(CalendarEvent)
+        .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
+        .where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.recurrence.is_(None),
+            *_SHOWN,
+            _starts_in(lo, hi, first, last),
+        )
+        .limit(TOTAL_CAP + 1)
+        .subquery()
+    )
+    return int((await session.execute(select(func.count()).select_from(inner))).scalar_one())
+
+
+async def recurring_masters(
+    session: AsyncSession, project: uuid.UUID, hi: dt.datetime, last: dt.date
+) -> list[MasterRow]:
+    """The recurring entries that began before the window ends, by ``ix_calendar_events_recurring``."""
+    rows = await session.execute(
+        select(
+            *_ENTRY, CalendarEvent.source_key, CalendarEvent.external_id, CalendarEvent.recurrence
+        )
+        .join(CalendarSource, CalendarSource.source_key == CalendarEvent.source_key)
+        .where(
+            CalendarEvent.project_id == project,
+            CalendarEvent.recurrence.is_not(None),
+            *_SHOWN,
+            or_(CalendarEvent.start_at < hi, CalendarEvent.start_date <= last),
+        )
+        .order_by(CalendarEvent.calendar_event_key)
+    )
+    return [MasterRow(_entry(r[:12]), r[12], r[13], list(r[14])) for r in rows]
+
+
+async def instances_of(
+    session: AsyncSession, source_keys: Sequence[int], master_ids: Sequence[str]
+) -> list[InstanceRow]:
+    """The changed or cancelled occurrences of these recurring entries, by ``ix_calendar_events_instances``."""
+    if not master_ids:
+        return []
+    rows = await session.execute(
+        select(
+            CalendarEvent.source_key,
+            CalendarEvent.recurring_event_id,
+            CalendarEvent.original_start,
+        ).where(
+            CalendarEvent.source_key == any_(literal(list(source_keys), type_=ARRAY(BigInteger()))),
+            CalendarEvent.recurring_event_id
+            == any_(literal(list(master_ids), type_=ARRAY(Text()))),
+            CalendarEvent.original_start.is_not(None),
+        )
+    )
+    return [InstanceRow(r[0], str(r[1]), r[2]) for r in rows if r[2] is not None]

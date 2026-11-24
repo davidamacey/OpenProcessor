@@ -211,6 +211,7 @@ ErrorCode = Literal[
     'oauth_cancelled',
     'oauth_exchange_failed',
     'oauth_account_mismatch',
+    'calendar_needs_reauth',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
