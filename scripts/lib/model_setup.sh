@@ -439,6 +439,10 @@ _ms_run_group_steps() {
             "$runner" ocr_rec _ms_export python /app/export/export_paddleocr_rec.py || return 1
             "$runner" ocr_stamp _ms_record_group_stamps ocr || return 1
             ;;
+        identity_text)
+            "$runner" identity_text_reader _ms_export python /app/export/export_identity_text_reader.py || return 1
+            "$runner" identity_text_stamp _ms_record_group_stamps identity_text || return 1
+            ;;
         pe)
             # Refuse a bad PE_CROP_SIZE now, not after the frame engine's build.
             _ms_pe_size pe_crop_encoder > /dev/null || return 1
