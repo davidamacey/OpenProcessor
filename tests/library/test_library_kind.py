@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -143,3 +144,12 @@ def test_the_summary_serves_the_kind_of_its_record(library_record, workspace_rec
     counts = ProjectCounts(images=0, items=0, validated=0)
     assert summarize(library_record, counts, None).kind == 'library'
     assert summarize(workspace_record, counts, None).kind == 'workspace'
+
+
+def test_the_summary_of_the_reserved_library_offers_no_lifecycle_action(library_record) -> None:
+    counts = ProjectCounts(images=0, items=0, validated=0)
+    core = summarize(replace(library_record, slug='core', reserved=True), counts, None)
+    assert (core.deletable, core.archivable, core.unarchivable) == (False, False, False)
+    assert (core.writable, core.selectable) == (True, True)
+    other = summarize(library_record, counts, None)
+    assert (other.deletable, other.archivable) == (True, True)
