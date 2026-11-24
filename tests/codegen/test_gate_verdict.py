@@ -187,3 +187,24 @@ def test_collect_ids_records_the_tier_and_refuses_an_empty_selection(tmp_path):
     )
     assert empty.returncode == 4
     assert 'NOT MEASURED' in empty.stderr
+
+
+def test_collect_ids_records_node_ids_when_the_ini_addopts_say_verbose(tmp_path):
+    """The repo's pytest addopts carry ``-v``; with the collector's ``-q`` that is verbosity 0, a tree of
+    ``<Function ...>`` lines with no node ids (wave c4s4 recorded zero ids for three tiers)."""
+    tree = tmp_path / 'tree'
+    tree.mkdir()
+    (tree / 'pytest.ini').write_text('[pytest]\naddopts = -v --strict-markers\n')
+    (tree / 'test_one.py').write_text('def test_a():\n    pass\n')
+    out = tmp_path / 'out'
+    done = subprocess.run(
+        [str(DEV / 'gate_collect_ids.sh'), 'offline', str(out), str(tree)],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+        cwd=tree,
+        env={'GATE_PYTHON': sys.executable, 'PATH': '/usr/bin:/bin'},
+    )
+    assert done.returncode == 0, done.stderr
+    assert (out / 'ids_offline.txt').read_text().split() == ['test_one.py::test_a']
