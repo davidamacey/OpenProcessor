@@ -230,6 +230,12 @@ UINT8_BUILDERS = {
     'paddleocr_rec_trt_uint8': ['export/export_paddleocr_rec.py'],
 }
 
+# config directory -> the sources that build its engine from a graph whose own input is already
+# uint8 (the cast and scale are inside it), so the build declares the uint8 input, not the prefix
+NATIVE_UINT8_BUILDERS = {
+    'identity_text_reader': ['export/export_identity_text_reader.py'],
+}
+
 
 def _shipped_model_configs() -> list[Path]:
     """The tracked ``models/*/config.pbtxt``. An ignored local model directory in a dev
@@ -257,7 +263,8 @@ def _uint8_tensorrt_configs() -> set[str]:
 
 
 def test_every_uint8_tensorrt_config_has_a_known_builder() -> None:
-    assert _uint8_tensorrt_configs() == set(UINT8_BUILDERS)
+    assert _uint8_tensorrt_configs() == set(UINT8_BUILDERS) | set(NATIVE_UINT8_BUILDERS)
+    assert not set(UINT8_BUILDERS) & set(NATIVE_UINT8_BUILDERS)
 
 
 @pytest.mark.parametrize('model', sorted(UINT8_BUILDERS))
@@ -266,6 +273,15 @@ def test_each_uint8_engine_builder_applies_the_prefix(model: str) -> None:
         text = (REPO_ROOT / rel).read_text()
         assert re.search(r'uint8_input(\.py)?\b|add_uint8_input', text), (
             f'{rel} never adds the uint8 input'
+        )
+
+
+@pytest.mark.parametrize('model', sorted(NATIVE_UINT8_BUILDERS))
+def test_each_native_uint8_engine_builder_declares_a_uint8_input(model: str) -> None:
+    for rel in NATIVE_UINT8_BUILDERS[model]:
+        text = (REPO_ROOT / rel).read_text()
+        assert re.search(r'make_tensor_value_info\([^)]*TensorProto\.UINT8', text), (
+            f'{rel} never declares a uint8 engine input'
         )
 
 
