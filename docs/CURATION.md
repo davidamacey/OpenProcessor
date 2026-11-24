@@ -513,7 +513,7 @@ and the `revision`. A `PATCH` names the keys to change and the `expected_revisio
 answers `409 revision_conflict`. `home_place` is set by the person only, as a `place` filter value
 (`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`), and is served with the place's name. The keys live in the
 project's settings row, so its revision is the settings' revision; this route is separate from
-`GET,PUT /curation/settings` (the strategy defaults).
+`GET,PUT /curation/projects/{project}/settings` (the strategy defaults).
 
 ## Events and trips
 
