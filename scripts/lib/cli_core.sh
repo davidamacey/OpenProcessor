@@ -195,6 +195,30 @@ cmd_ocr() {
     dc run --rm --no-deps -T -w /app api-py python -m scripts.purge_text_data "${flags[@]}"
 }
 
+# places install [--force]: fetch the GeoNames place names and load them (the library's place job
+# does nothing until they are loaded). The installer runs the same step.
+cmd_places() {
+    local sub="${1:-}" flag
+    if [[ "$sub" != install ]]; then
+        log_error "usage: openprocessor places install [--force]"
+        return 2
+    fi
+    shift
+    local -a flags=()
+    for flag in "$@"; do
+        case "$flag" in
+            --force) flags+=("$flag") ;;
+            *)
+                log_error "unknown option '${flag}'; usage: openprocessor places install [--force]"
+                return 2
+                ;;
+        esac
+    done
+    # shellcheck source=scripts/lib/model_setup.sh
+    source "${SCRIPT_DIR}/lib/model_setup.sh"
+    model_setup_places "${flags[@]}"
+}
+
 cmd_export() {
     local model="${1:-all}"
 
@@ -384,6 +408,11 @@ Recognized text:
   ocr purge [--dry-run] [--yes]
                       Report (default, or --dry-run) or delete (--yes) every recognised text
                       line of every project (the library workers must be running)
+
+Place names (the library's places and map):
+  places install [--force]
+                      Fetch the GeoNames place names (CC BY 4.0) and load them; a loaded data
+                      set is left alone unless --force. The installer runs this once.
 
 Database (Postgres):
   db backup [--out DIR]

@@ -358,6 +358,7 @@ export interface LibrarySummary {
   favourites: number;
   albums: number;
   places_total: number;
+  places_data_set: string | null;
 }
 
 export interface LocationRequest {

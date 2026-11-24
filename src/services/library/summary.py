@@ -2,7 +2,8 @@
 
 ``photos_total`` and ``photos_undated`` are the timeline's own totals (``sum_timeline_now``, shown
 photos); ``favourites`` is :func:`count_favourites`, which the Favourites album's ``member_count``
-calls too, so the two cannot differ. ``coverage`` counts only the open ledger rows: a ``skipped`` row
+calls too, so the two cannot differ. ``places_data_set`` is the loaded GeoNames version (``None`` until ``places install`` has run).
+``coverage`` counts only the open ledger rows: a ``skipped`` row
 counts as done, as nothing is left to compute for it.
 """
 
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final
 
-from src.db.repos import library_photo_reads as reads
+from src.db.repos import library_photo_reads as reads, library_places as places_repo
 from src.schemas.curation.library_organise import CoverageCount, LibrarySummary
 
 
@@ -67,4 +68,5 @@ async def library_summary(session: AsyncSession, scope: FilterScope) -> LibraryS
         favourites=await count_favourites(session, scope),
         albums=await reads.album_count(session, project),
         places_total=await count_places(session, scope),
+        places_data_set=await places_repo.dataset_version(session),
     )

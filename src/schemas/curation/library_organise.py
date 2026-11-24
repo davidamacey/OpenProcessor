@@ -462,6 +462,7 @@ class LibrarySummary(LibraryResponse):
         favourites=120,
         albums=9,
         places_total=87,
+        places_data_set='geonames-2026-11-24',
     )
 
     photos_total: int
@@ -474,6 +475,13 @@ class LibrarySummary(LibraryResponse):
     favourites: int
     albums: int
     places_total: int
+    places_data_set: str | None = Field(
+        description=(
+            'The version of the GeoNames place data loaded on this deployment (`geonames-<date>`); '
+            'null while none is loaded, so no photo has a place name until '
+            '`openprocessor places install` has run.'
+        )
+    )
 
 
 class TimelineBucketsQuery(LibraryFilter):
