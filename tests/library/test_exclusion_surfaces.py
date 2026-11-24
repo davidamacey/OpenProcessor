@@ -502,6 +502,33 @@ async def test_the_delete_undo_brings_the_rule_and_its_decisions_back(
 
 @pytest.mark.db
 @pytest.mark.asyncio
+async def test_two_undos_of_one_delete_never_raise_a_server_error(world: dict[str, Any]) -> None:
+    """Audit L9: of two undos at once one brings the rule back; the other answers 409
+    ``already_undone`` (it read the status before the first finished) or ``n_media`` 0 (after)."""
+    rule = await create_person_rule(world, 'hide')
+    async with async_session_factory()() as session:
+        deleted = await exclusions.delete_rule(session, world['project'], rule.rule_id)
+    assert deleted.op_id is not None
+    results = await asyncio.gather(
+        operations.undo_operation(world['project'], deleted.op_id),
+        operations.undo_operation(world['project'], deleted.op_id),
+        return_exceptions=True,
+    )
+    for result in results:
+        if isinstance(result, BaseException):
+            assert isinstance(result, RequestRejectedError)
+            assert (result.status_code, result.detail['error']) == (409, 'already_undone')
+    ((n,),) = _sql(
+        world['pg'],
+        'SELECT count(*) FROM exclusion_rules WHERE project_id = %s AND rule_id = %s',
+        world['project'],
+        rule.rule_id,
+    )
+    assert n == 1
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
 async def test_a_rule_follows_a_merge_and_outlives_a_gone_person(world: dict[str, Any]) -> None:
     pg, project = world['pg'], world['project']
     rule = await create_person_rule(world, 'hide', person='bo')

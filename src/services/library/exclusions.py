@@ -56,7 +56,7 @@ from src.db.repos import library_people_reads, settings as settings_repo
 from src.db.repos.exclusion_rules import lock_rules
 from src.db.repos.photo_locks import lock_photos
 from src.db.repos.photo_state import store_photo_states
-from src.db.repos.records import save_label_operation
+from src.db.repos.records import lock_label_operation_status, save_label_operation
 from src.db.session import project_tx
 from src.domain.library_operations import EXCLUSION_RULE_DELETE
 from src.domain.library_visibility import PERSON_RULE, PLACE_RULE, ActiveRule, left_out_by_surface
@@ -528,9 +528,13 @@ async def undo_rule_delete(
     undone. The photos refolded (a photo erased since is skipped).
 
     Raises:
-        RequestRejectedError: 422 when the library holds :data:`RULES_MAX` rules already."""
+        RequestRejectedError: 409 ``already_undone`` when a request undid it first (the status is read
+            again under a row lock: the caller's read is outside this transaction), 422 when the
+            library holds :data:`RULES_MAX` rules already."""
     rule = params['rule']
     async with project_tx(session, project):
+        if await lock_label_operation_status(session, project, op_id) != 'written':
+            raise rejection(409, 'already_undone', f'{op_id} was already undone')
         photos = await lock_photos(session, [int(k) for k in params['photo_keys']])
         await _check_room(session, project)
         await session.execute(
