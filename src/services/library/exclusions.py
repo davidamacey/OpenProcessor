@@ -49,8 +49,6 @@ from src.db.queries.library_filter.exclusions import (
     ExclusionSql,
     active_rule,
     counts_sql,
-    rules_of,
-    subset_sql,
     tests_sql,
 )
 from src.db.repos import library_people_reads
@@ -59,14 +57,7 @@ from src.db.repos.photo_state import store_photo_states
 from src.db.repos.records import save_label_operation
 from src.db.session import project_tx
 from src.domain.library_operations import EXCLUSION_RULE_DELETE
-from src.domain.library_visibility import (
-    PERSON_RULE,
-    ActiveRule,
-    created_clauses,
-    has_view,
-    left_out_by_surface,
-    view_clauses,
-)
+from src.domain.library_visibility import PERSON_RULE, ActiveRule, left_out_by_surface
 from src.schemas.curation.library_curate import (
     SUBJECT_MODELS,
     AuditRow,
@@ -676,16 +667,6 @@ async def reasons_for_photo(
     return out
 
 
-async def hidden_person_keys(session: AsyncSession, project: uuid.UUID) -> frozenset[int]:
-    """The live persons an enabled hide-level rule names: the people list leaves them out."""
-    scope = await query.library_scope(session, project, positions=False)
-    return frozenset(
-        r.person_key
-        for r in rules_of(scope)
-        if r.subject_kind == PERSON_RULE and r.level == 'hide' and r.person_key is not None
-    )
-
-
 async def delete_rules_of_person(
     session: AsyncSession, project: uuid.UUID, person_entity_keys: Sequence[int]
 ) -> int:
@@ -707,57 +688,18 @@ async def delete_rules_of_person(
     return len(doomed)
 
 
-async def _kept(
-    session: AsyncSession, photo_keys: Sequence[int], clauses: list[str], b: Binder
-) -> list[int]:
-    if not clauses or not photo_keys:
-        return list(photo_keys)
-    found = await session.execute(
-        text(subset_sql(clauses)), {**b.params, 'keys': sorted(set(photo_keys))}
-    )
-    kept = {int(k) for k in found.scalars()}
-    return [k for k in photo_keys if k in kept]
-
-
-async def visible_photo_keys(
-    session: AsyncSession, project: uuid.UUID, photo_keys: Sequence[int]
-) -> list[int]:
-    """The keys of ``photo_keys`` the view clauses keep, in the given order, in one set read (none
-    while no hide-level rule is enabled)."""
-    scope = await query.library_scope(session, project, positions=False)
-    rules = rules_of(scope)
-    if not has_view(rules):
-        return list(photo_keys)
-    b = Binder(prefix='xv')
-    return await _kept(session, photo_keys, view_clauses(rules, ExclusionSql(scope, b)), b)
-
-
-async def created_photo_keys(
-    session: AsyncSession, scope: FilterScope, photo_keys: Sequence[int]
-) -> list[int]:
-    """The keys of ``photo_keys`` the created clauses keep (eligible for a created output and for
-    send to project), in the given order, in one set read."""
-    b = Binder(prefix='xc')
-    return await _kept(
-        session, photo_keys, created_clauses(rules_of(scope), ExclusionSql(scope, b)), b
-    )
-
-
 __all__ = [
     'RULES_MAX',
     'RuleNotFoundError',
     'coverage',
     'create_rule',
-    'created_photo_keys',
     'delete_rule',
     'delete_rules_of_person',
     'get_rule',
-    'hidden_person_keys',
     'list_rules',
     'patch_rule',
     'preview_rule',
     'reasons_for_photo',
     'reset_rules',
     'undo_rule_delete',
-    'visible_photo_keys',
 ]

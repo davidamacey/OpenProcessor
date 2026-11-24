@@ -34,6 +34,7 @@ from src.domain.claim_builders_entity import (
 )
 from src.domain.fold_entity import entity_name_key
 from src.schemas.curation.library_metadata import Keyword
+from src.services.library.exclusion_filters import view_filter
 from src.services.library.metadata.edits import paged_builder_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -92,10 +93,16 @@ def _wire(row: repo.KeywordRow, counts: dict[int, int]) -> Keyword:
     )
 
 
+async def _counts(session: AsyncSession, project: uuid.UUID, keys: Sequence[int]) -> dict[int, int]:
+    """Each keyword's photo count over the photos the exclusion rules keep in view."""
+    view = await view_filter(session, project)
+    return await repo.subtree_counts(session, keys, view.where, view.params)
+
+
 async def read_keyword(project: uuid.UUID, key: int) -> Keyword:
     async with async_session_factory()() as session, project_tx(session, project):
         row = (await repo.keyword_rows(session, [key]))[key]
-        return _wire(row, await repo.subtree_counts(session, [key]))
+        return _wire(row, await _counts(session, project, [key]))
 
 
 async def keyword_page(
@@ -111,7 +118,7 @@ async def keyword_page(
     async with project_tx(session, project):
         rows = await repo.keyword_page(session, project, after, limit + 1)
         page = rows[:limit]
-        counts = await repo.subtree_counts(session, [r.entity_key for r in page])
+        counts = await _counts(session, project, [r.entity_key for r in page])
         total = await repo.keyword_total(session, project, TREE_CAP)
     last = page[-1] if len(rows) > limit else None
     next_cursor = (
@@ -267,7 +274,7 @@ async def delete_keyword(project: uuid.UUID, keyword_id: str) -> Keyword:
     async with async_session_factory()() as session, project_tx(session, project):
         source = await _row(session, project, keyword_id)
         children = await repo.has_active_children(session, project, source.entity_key)
-        was = _wire(source, await repo.subtree_counts(session, [source.entity_key]))
+        was = _wire(source, await _counts(session, project, [source.entity_key]))
     if children:
         raise rejection(409, 'keyword_has_children', f'keyword {source.path} has children')
     async with async_session_factory()() as session, project_tx(session, project):

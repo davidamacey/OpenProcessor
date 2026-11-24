@@ -2,22 +2,26 @@
 
 A person is an entity of kind ``person``. Its photo count is ``entity_state.member_count`` (ruling K4),
 so the list pages on ``ix_entity_state_list`` and a person with no photo is left out of it (it stays
-readable by id). A route resolves a ``person_id`` through :func:`require_person`: a person merged into
+readable by id). While an exclusion rule hides photos, a person it names is left out of the list, and
+a photo count is the grouped count over the photos the rules keep (:func:`viewed_rows`). A route resolves a ``person_id`` through :func:`require_person`: a person merged into
 another answers as the live end of its chain, a deleted (forgotten) or unknown one is 404.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from typing import TYPE_CHECKING
 
 from src.config.project_context import project_api_base
 from src.db.repos import library_people_reads as reads
+from src.db.repos.core_people_reads import faces_by_ids
 from src.db.session import project_tx
 from src.domain.list_totals import Total
 from src.domain.wire_ids import to_wire
 from src.schemas.curation.library_people import People, PeopleQuery, Person, PersonCard
 from src.services.curation.list_cursor import cursor_carry, decode_cursor_state, split_rows
+from src.services.library.exclusion_filters import ViewFilter, keys_kept_by, view_filter
 from src.services.rejections import rejection
 
 
@@ -61,8 +65,9 @@ async def read_person(session: AsyncSession, project: uuid.UUID, row: reads.Pers
     revision a write is checked against."""
     counts = await reads.face_counts(session, project, row.entity_key)
     owned = sum(counts.get(state, 0) for state in reads.OWNING)
+    (viewed,) = await viewed_rows(session, project, await view_filter(session, project), [row])
     return Person(
-        **card_of(row).model_dump(),
+        **card_of(viewed).model_dump(),
         face_count=owned,
         suggested_count=counts.get('suggested', 0),
         state=_state(row),
@@ -122,10 +127,16 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
     sort = reads.PEOPLE_SORTS[q.sort]
     after = None if q.cursor is None else decode_cursor_state(q.cursor, sort).after
     async with project_tx(session, project):
+        view = await view_filter(session, project)
+        left_out = sorted(view.hidden_persons)
         total = _carried(q.cursor, sort.sort_id)
         if total is None:
             total = await reads.people_total(
-                session, project, include_hidden=q.include_hidden, named=q.named
+                session,
+                project,
+                include_hidden=q.include_hidden,
+                named=q.named,
+                exclude_keys=left_out,
             )
         rows = await reads.people_page(
             session,
@@ -135,10 +146,34 @@ async def list_people(session: AsyncSession, project: uuid.UUID, q: PeopleQuery)
             named=q.named,
             after=after,
             limit=q.limit + 1,
+            exclude_keys=left_out,
         )
-    page, next_cursor = split_rows(rows, sort, q.limit, total.as_wire())
-    return People(
-        people=[card_of(reads.person_row(r)) for r in page],
-        next_cursor=next_cursor,
-        **total.as_wire(),
+        page, next_cursor = split_rows(rows, sort, q.limit, total.as_wire())
+        cards = await viewed_rows(session, project, view, [reads.person_row(r) for r in page])
+    return People(people=[card_of(r) for r in cards], next_cursor=next_cursor, **total.as_wire())
+
+
+async def viewed_rows(
+    session: AsyncSession, project: uuid.UUID, view: ViewFilter, rows: list[reads.PersonRow]
+) -> list[reads.PersonRow]:
+    """The rows as a hide rule lets the person see them: each photo count is the grouped count over
+    the photos the rules keep (never ``member_count``), and a cover face on a photo a rule hides is
+    not served. The rows unchanged while no hide rule is enabled. Three set reads for the page."""
+    if not view.applies or not rows:
+        return rows
+    counts = await reads.visible_photo_counts(
+        session, [r.entity_key for r in rows], view.where, view.params
     )
+    boxes = await faces_by_ids(
+        session, project, [r.cover_face_id for r in rows if r.cover_face_id is not None]
+    )
+    kept = set(await keys_kept_by(session, view, [b.photo_key for b in boxes.values()]))
+    shown = {face for face, b in boxes.items() if b.photo_key in kept}
+    return [
+        dataclasses.replace(
+            r,
+            photo_count=counts.get(r.entity_key, 0),
+            cover_face_id=r.cover_face_id if r.cover_face_id in shown else None,
+        )
+        for r in rows
+    ]

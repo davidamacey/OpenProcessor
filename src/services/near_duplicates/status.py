@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import dataclasses
 import uuid
 from typing import TYPE_CHECKING
 
@@ -28,6 +29,7 @@ from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation import near_duplicates as wire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import rejection, start_job
+from src.services.library.exclusion_filters import keys_kept_by, view_filter
 from src.services.near_duplicates import member_views, pending
 from src.services.near_duplicates.profiles import NoActiveProfileError, active_profile
 
@@ -164,6 +166,54 @@ def _encode_cursor(row: repo.GroupSummaryRow) -> str:
     return _make_cursor(row.member_count, row.lineage_id)
 
 
+MIN_GROUP_SIZE = 2
+"""A group shows while at least this many of its members are in view."""
+
+
+async def _visible_members(
+    session: AsyncSession, project: uuid.UUID, level: wire.Level, members: list[int]
+) -> set[int]:
+    """The members whose photo the library's exclusion rules keep in view (all of them while no
+    hide-level rule is enabled): two set reads."""
+    view = await view_filter(session, project)
+    if not view.applies:
+        return set(members)
+    photos = await repo.member_photo_keys(session, project, level, members)
+    kept = set(await keys_kept_by(session, view, sorted(set(photos.values()))))
+    return {m for m, p in photos.items() if p in kept}
+
+
+def _regrouped(row: repo.GroupSummaryRow, kept: list[int]) -> repo.GroupSummaryRow:
+    """A group as its members in view make it: their number, and the closest of them to the stored
+    representative when that one is out of view (``kept`` closest first)."""
+    rep = row.representative_id if row.representative_id in kept else kept[0]
+    return dataclasses.replace(row, member_count=len(kept), representative_id=rep)
+
+
+async def _viewed_groups(
+    session: AsyncSession,
+    project: uuid.UUID,
+    level: wire.Level,
+    run_id: uuid.UUID,
+    purpose: wire.Purpose,
+    rows: list[repo.GroupSummaryRow],
+) -> list[repo.GroupSummaryRow]:
+    """A page of groups with the members a hide rule keeps out of view taken out: a group with fewer
+    than :data:`MIN_GROUP_SIZE` left is not shown. Unchanged while no hide rule is enabled; else
+    three set reads for the page."""
+    if not rows or not (await view_filter(session, project)).applies:
+        return rows
+    members = await repo.lineage_members(session, run_id, [r.lineage_id for r in rows], purpose)
+    every = [m for ms in members.values() for m in ms]
+    kept = await _visible_members(session, project, level, every)
+    out = []
+    for r in rows:
+        shown = [m for m in members.get(r.lineage_id, []) if m in kept]
+        if len(shown) >= MIN_GROUP_SIZE:
+            out.append(_regrouped(r, shown))
+    return out
+
+
 async def groups(
     session: AsyncSession,
     project: uuid.UUID,
@@ -188,14 +238,14 @@ async def groups(
             session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
             after=after, limit=limit + 1,
         )  # fmt: skip
-        page = rows[:limit]
+        page = await _viewed_groups(session, project, level, current.id, purpose, rows[:limit])
         wire_ids = await repo.member_wire_ids(
             session, project, level, [r.representative_id for r in page]
         )
     more = len(rows) > limit
     return wire.NearDupGroupPage(
         items=[_summary_view(level, r, wire_ids) for r in page],
-        next_cursor=_encode_cursor(page[-1]) if more else None,
+        next_cursor=_encode_cursor(rows[limit - 1]) if more else None,
         empty_reason=None
         if rows or cursor
         else empty_reason_text(
@@ -248,7 +298,14 @@ async def group(
                 found = await repo.group_with_members(session, current.id, group_id, purpose)
         if found is None:
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
-        summary, keyed = found
+        summary, every = found
+        kept = await _visible_members(session, project, level, [m for m, _r, _c in every])
+        keyed = [k for k in every if k[0] in kept]
+        if len(keyed) < len(every):
+            if len(keyed) < MIN_GROUP_SIZE:
+                raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
+            summary = _regrouped(summary, [m for m, _r, _c in keyed])
+            keyed = [(m, m == summary.representative_id, c) for m, _r, c in keyed]
         wire_ids = await repo.member_wire_ids(session, project, level, [m for m, _r, _c in keyed])
         members = [(wire_ids[m], rep, c) for m, rep, c in keyed if m in wire_ids]
         representative = wire_ids[summary.representative_id]

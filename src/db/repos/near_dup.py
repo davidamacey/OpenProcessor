@@ -90,6 +90,55 @@ _PHOTO_FACTS_SQL = text(
 )
 
 
+async def member_photo_keys(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
+) -> dict[int, int]:
+    """``member key -> photo key`` of a project level: a photo is its own (``photos_pkey``), an item
+    is on its photo (``items_pkey``); one read, a gone key absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    if level == 'image':
+        rows = await session.execute(
+            select(Photo.photo_key.label('key'), Photo.photo_key.label('photo')).where(
+                Photo.project_id == project_id, any_of(Photo.photo_key, wanted)
+            )
+        )
+    else:
+        rows = await session.execute(
+            select(Item.item_key.label('key'), Item.photo_key.label('photo')).where(
+                Item.project_id == project_id, any_of(Item.item_key, wanted)
+            )
+        )
+    return {int(r.key): int(r.photo) for r in rows}
+
+
+async def lineage_members(
+    session: AsyncSession, run_id: uuid.UUID, lineages: Iterable[uuid.UUID], purpose: str
+) -> dict[uuid.UUID, list[int]]:
+    """The members of each group of a run (by lineage), closest to the representative first: one
+    read for a page of groups (``near_dup_groups`` by run and lineage, the members by group)."""
+    wanted = sorted(set(lineages))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(NearDupGroup.lineage_id, NearDupMember.member_id)
+        .join(NearDupMember, NearDupMember.group_id == NearDupGroup.id)
+        .where(
+            NearDupGroup.run_id == run_id,
+            NearDupGroup.purpose == purpose,
+            any_of(NearDupGroup.lineage_id, wanted),
+        )
+        .order_by(
+            NearDupGroup.lineage_id, NearDupMember.cosine_to_rep.desc(), NearDupMember.member_id
+        )
+    )
+    out: dict[uuid.UUID, list[int]] = {}
+    for r in rows:
+        out.setdefault(r.lineage_id, []).append(int(r.member_id))
+    return out
+
+
 async def member_facts(
     session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
 ) -> dict[int, MemberFacts]:

@@ -44,6 +44,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library import query, timeline
+from src.services.library.exclusion_filters import hidden_person_keys
 from src.services.library.people.listing import person_wire
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
@@ -304,7 +305,8 @@ async def suggest(session: AsyncSession, project_id: uuid.UUID, q: SuggestQuery)
         held = await reads.countries_held(session, project_id, [c for c, _n in countries])
         regions = await reads.suggest_regions(session, project_id, prefix)
         towns = await reads.suggest_towns(session, project_id, prefix)
-        people = await reads.suggest_people(session, project_id, prefix)
+        hidden = sorted(await hidden_person_keys(session, project_id))
+        people = await reads.suggest_people(session, project_id, prefix, hidden)
         keywords = await reads.suggest_keywords(session, project_id, prefix)
         albums = await reads.suggest_albums(session, project_id, prefix)
         classes = await reads.suggest_classes(session, project_id, prefix)

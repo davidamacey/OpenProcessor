@@ -61,6 +61,7 @@ from src.services.curation.list_cursor import (
     encode_cursor,
     split_rows,
 )
+from src.services.library.exclusion_filters import view_filter
 
 
 if TYPE_CHECKING:
@@ -315,12 +316,15 @@ async def track_detail(
         points = await points_page(
             session, row['track_key'], after_seq=after_seq, limit=query.limit + 1
         )
+        view = await view_filter(session, project_id)
         along = await photos_along(
             session,
             project_id,
             box=(row['min_lon'], row['min_lat'], row['max_lon'], row['max_lat']),
             start_utc=row['start_utc'],
             end_utc=row['end_utc'],
+            view=view.where,
+            view_params=view.params,
         )
     page = points[: query.limit]
     more = len(points) > query.limit

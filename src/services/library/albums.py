@@ -17,6 +17,7 @@ the albums with the most photos, oldest first among equals.
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from typing import TYPE_CHECKING
 
@@ -47,6 +48,7 @@ from src.schemas.curation.library_organise import (
 from src.services.curation.image_facts import thumbnail_url
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import album_order, query, summary
+from src.services.library.exclusion_filters import ViewFilter, view_filter
 from src.services.library.tiles import tiles_for
 from src.services.record import human
 from src.services.rejections import rejection
@@ -128,10 +130,26 @@ async def album_row(session: AsyncSession, project: uuid.UUID, album_id: str) ->
         keys = await entity_keys_by_id(session, project, [album_id])
     except ValueError as exc:
         raise not_found(album_id) from exc
-    row = (await repo.album_rows(session, list(keys.values()))).get(keys.get(album_id, -1))
+    view = await view_filter(session, project)
+    rows = await repo.album_rows(session, list(keys.values()), view.where, view.params)
+    row = rows.get(keys.get(album_id, -1))
     if row is None or not row.visible:
         raise not_found(album_id)
-    return row
+    (viewed,) = await _viewed(session, view, [row])
+    return viewed
+
+
+async def _viewed(
+    session: AsyncSession, view: ViewFilter, rows: list[repo.AlbumRow]
+) -> list[repo.AlbumRow]:
+    """The rows with each member count over the members the exclusion rules keep in view (one
+    grouped read), while a hide rule is enabled; else unchanged."""
+    if not view.applies or not rows:
+        return rows
+    counts = await repo.visible_member_counts(
+        session, [r.entity_key for r in rows], view.where, view.params
+    )
+    return [dataclasses.replace(r, member_count=counts.get(r.entity_key, 0)) for r in rows]
 
 
 async def _favourites(session: AsyncSession, project: uuid.UUID) -> Album:
@@ -181,11 +199,12 @@ async def list_albums(
     """
     after = _after(cursor)
     async with project_tx(session, project):
-        rows = await repo.album_page(session, project, after, limit + 1)
+        view = await view_filter(session, project)
+        rows = await repo.album_page(session, project, after, limit + 1, view.where, view.params)
         total = await reads.album_count(session, project)
         favourites = [await _favourites(session, project)] if cursor is None else []
-    page = rows[:limit]
-    last = page[-1] if len(rows) > limit else None
+        page = await _viewed(session, view, rows[:limit])
+    last = rows[limit - 1] if len(rows) > limit else None
     return Albums(
         albums=[*favourites, *(wire_of(r) for r in page)],
         next_cursor=None

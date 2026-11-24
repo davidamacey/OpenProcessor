@@ -194,6 +194,22 @@ async def place_count(session: AsyncSession, project_id: uuid.UUID) -> int:
     return int((await session.execute(PLACES_SQL, {'project': project_id})).scalar_one())
 
 
+async def place_count_where(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    where: Sequence[str],
+    params: Mapping[str, Any],
+) -> int:
+    """The distinct places of the project's photos that ``where`` keeps (the exclusion rules'
+    conjuncts over ``photo_state s``, by its primary key; ``ix_photo_places_filter``)."""
+    tests = ' AND '.join(where)
+    statement = text(
+        f'{PLACES_SQL.text} AND EXISTS (SELECT 1 FROM photo_state s '  # nosec B608  constant fragments; values are bound
+        f'WHERE s.photo_key = photo_places.photo_key AND {tests})'
+    )
+    return int((await session.execute(statement, {**params, 'project': project_id})).scalar_one())
+
+
 async def open_ledger_counts(
     session: AsyncSession, project_id: uuid.UUID, kinds: Sequence[str]
 ) -> Mapping[tuple[str, str], int]:

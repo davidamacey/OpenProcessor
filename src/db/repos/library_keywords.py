@@ -19,7 +19,7 @@ from src.db.repos.photo_locks import lock_photos
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,19 +35,18 @@ _BY_KEYS = text(
     f"SELECT {_COLUMNS} {_FROM} WHERE es.entity_key = ANY(:keys) AND es.kind = 'keyword'"
 ).bindparams(bindparam('keys', type_=_KEYS))
 # the subtree counts: the photos of the keyword and of every keyword under it, once each
-# (UNION stops at a parent cycle; the membership primary key serves the join)
-_COUNTS = text(
-    """WITH RECURSIVE sub(root, entity_key) AS (
+# (UNION stops at a parent cycle; the membership primary key serves the join); {kept} is empty or the
+# exclusion rules' test of the photo (the primary key of photo_state)
+_COUNTS_SQL = """WITH RECURSIVE sub(root, entity_key) AS (
   SELECT k, k FROM unnest(CAST(:keys AS bigint[])) AS k
   UNION
-  SELECT sub.root, s.entity_key FROM sub JOIN entity_state s ON s.parent_key = sub.entity_key
-  WHERE s.kind = 'keyword'
+  SELECT sub.root, es.entity_key FROM sub JOIN entity_state es ON es.parent_key = sub.entity_key
+  WHERE es.kind = 'keyword'
 )
 SELECT sub.root, count(DISTINCT ms.subject_key) AS n
 FROM sub JOIN membership_state ms
   ON ms.entity_key = sub.entity_key AND ms.subject_kind = 'photo'
-GROUP BY sub.root"""
-).bindparams(bindparam('keys', type_=_KEYS))
+{kept}GROUP BY sub.root"""
 # uq_entity_state_keyword: an index-only existence probe of the active children
 _CHILDREN = text(
     """SELECT 1 FROM entity_state
@@ -144,12 +143,27 @@ WHERE project_id = :p AND kind = 'keyword' AND state = 'active' AND NOT hidden L
     return int(row.scalar_one())
 
 
-async def subtree_counts(session: AsyncSession, keys: Sequence[int]) -> dict[int, int]:
-    """Photos under each keyword, its subtree included and each photo once; absent means zero."""
+async def subtree_counts(
+    session: AsyncSession,
+    keys: Sequence[int],
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
+) -> dict[int, int]:
+    """Photos under each keyword, its subtree included and each photo once, among the photos
+    ``view`` keeps (the exclusion rules' conjuncts over ``photo_state s``, by its primary key);
+    absent means zero."""
     wanted = sorted(set(keys))
     if not wanted:
         return {}
-    return {r.root: int(r.n) for r in await session.execute(_COUNTS, {'keys': wanted})}
+    kept = ''
+    if view:
+        kept = (
+            'WHERE EXISTS (SELECT 1 FROM photo_state s WHERE s.photo_key = ms.subject_key '  # nosec B608  constant fragments; values are bound
+            f'AND {" AND ".join(view)}) '
+        )
+    statement = text(_COUNTS_SQL.format(kept=kept)).bindparams(bindparam('keys', type_=_KEYS))
+    rows = await session.execute(statement, {**(view_params or {}), 'keys': wanted})
+    return {r.root: int(r.n) for r in rows}
 
 
 async def has_active_children(session: AsyncSession, project: uuid.UUID, key: int) -> bool:

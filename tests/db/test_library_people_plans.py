@@ -139,7 +139,7 @@ STATUS_CASES: tuple[tuple[str, str, tuple[str, ...], str, dict[str, Any]], ...] 
         'ix_entity_state_list',
         ('entity_state',),
         _psycopg(library_search_reads._PEOPLE),
-        {'project': None, 'pattern': 'a%', 'n': 8},
+        {'project': None, 'pattern': 'a%', 'n': 8, 'exclude': []},
     ),
     ('faces of the library', 'uq_faces_face_id', ('faces',), _psycopg(reads._FACES_TOTAL), {}),
     (

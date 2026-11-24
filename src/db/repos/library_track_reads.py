@@ -23,7 +23,7 @@ from src.domain.list_totals import COUNT_BUDGET_MS, TOTAL_CAP, Total
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -158,21 +158,26 @@ async def photos_along(
     box: tuple[float, float, float, float],
     start_utc: dt.datetime,
     end_utc: dt.datetime,
+    view: Sequence[str] = (),
+    view_params: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """The visible photos inside a track's box (``ix_photo_state_location``, the GiST index) and time
-    span, oldest first, at most :data:`PHOTOS_ALONG_MAX`."""
+    span that ``view`` keeps (the conjuncts of the exclusion rules over ``photo_state s``), oldest
+    first, at most :data:`PHOTOS_ALONG_MAX`."""
     west, south, east, north = box
+    kept = ''.join(f' AND {w}' for w in view)
     rows = await session.execute(
         text(
-            'SELECT p.image_id, s.taken_utc, s.lat, s.lon FROM photo_state s '
+            'SELECT p.image_id, s.taken_utc, s.lat, s.lon FROM photo_state s '  # nosec B608  constant fragments; values are bound
             'JOIN photos p ON p.photo_key = s.photo_key '
             'WHERE s.project_id = :project AND s.lat IS NOT NULL '
             'AND point(s.lon, s.lat) <@ box(point(:west, :south), point(:east, :north)) '
             'AND s.taken_utc BETWEEN :start AND :end '
-            'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived '
+            f'AND s.trashed_at IS NULL AND NOT s.hidden AND NOT s.archived{kept} '
             'ORDER BY s.taken_utc, s.photo_key LIMIT :limit'
         ),
         {
+            **(view_params or {}),
             'project': project_id,
             'west': west,
             'south': south,

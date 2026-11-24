@@ -71,6 +71,7 @@ _PEOPLE = text(
     'SELECT e.entity_id, es.name FROM entity_state es JOIN entities e ON e.entity_key = es.entity_key '
     "WHERE es.project_id = :project AND es.kind = 'person' AND es.merged_into IS NULL "
     'AND NOT es.hidden AND es.member_count > 0 AND es.name ILIKE :pattern '
+    'AND es.entity_key <> ALL(CAST(:exclude AS bigint[])) '
     'ORDER BY es.member_count DESC, es.entity_key LIMIT :n'
 )
 _CLASSES = text(
@@ -125,12 +126,18 @@ async def suggest_albums(
 
 
 async def suggest_people(
-    session: AsyncSession, project: uuid.UUID, prefix: str
+    session: AsyncSession, project: uuid.UUID, prefix: str, exclude_keys: Sequence[int] = ()
 ) -> list[tuple[uuid.UUID, str]]:
     """``(person uuid, name)`` of the named, visible people with a photo whose name starts with
-    ``prefix``, most photos first."""
+    ``prefix``, most photos first; the persons of ``exclude_keys`` (a hide rule names them) never."""
     rows = await session.execute(
-        _PEOPLE, {'project': project, 'pattern': _like(prefix), 'n': SUGGEST_LIMIT}
+        _PEOPLE,
+        {
+            'project': project,
+            'pattern': _like(prefix),
+            'n': SUGGEST_LIMIT,
+            'exclude': sorted(exclude_keys),
+        },
     )
     return [(r[0], str(r[1])) for r in rows]
 

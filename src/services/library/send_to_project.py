@@ -2,8 +2,9 @@
 and the dry-run counts of what the copy will do.
 
 :func:`resolve_photos_to_send` turns a ``LibrarySelection`` into sorted photo keys (the library
-builder of :mod:`src.services.library.query`, never a second walk); chapter 5 adds one call there
-that leaves excluded photos out. :func:`count_send` reads, set by set, what the combine copy path
+builder of :mod:`src.services.library.query`, never a second walk), then leaves out the photos a
+block- or hide-level exclusion rule covers (the created clauses, failing closed on photos not yet
+checked for faces while a person rule exists) and counts them. :func:`count_send` reads, set by set, what the combine copy path
 (:mod:`src.services.projects.combine`) will do with those photos: the photos whose bytes the target
 does not hold yet, the objects on them and their classes by NAME. The job copies through the
 combine's page step with provenance ``combine``, so one copy path serves both; nothing here writes.
@@ -11,6 +12,7 @@ combine's page step with provenance ``combine``, so one copy path serves both; n
 
 from __future__ import annotations
 
+import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass
@@ -30,6 +32,7 @@ from src.services.curation.dataset_import.mapping import ClassMappingEntry
 from src.services.jobs.service import start_job
 from src.services.library import query
 from src.services.library.annotations import selection_scope
+from src.services.library.exclusion_filters import created_photo_keys
 from src.services.projects import lifecycle
 from src.services.projects.combine import runs
 from src.services.projects.combine.execute import mapping_document
@@ -58,8 +61,8 @@ LOOKUP_CHUNK = 2_000
 
 @dataclass(frozen=True)
 class PhotosToSend:
-    """A resolved selection: sorted library photo keys, and how many photos the rules of chapter 5
-    left out (``0`` until they exist)."""
+    """A resolved selection: sorted library photo keys, and how many photos of the selection the
+    exclusion rules left out of the send."""
 
     keys: tuple[int, ...]
     n_left_out_by_rules: int = 0
@@ -91,19 +94,25 @@ async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection
     """
     async with async_session_factory()() as session, project_tx(session, project):
         scope = await selection_scope(session, project, selection)
-        total = await query.count_selection(session, scope, selection, cap=MAX_SEND_PHOTOS)
+        # the selection as named, then the created clauses: a hide rule's photos are counted as
+        # left out too, not dropped unseen by the view clauses of the list builder
+        named_scope = dataclasses.replace(scope, exclusion_rules=())
+        total = await query.count_selection(session, named_scope, selection, cap=MAX_SEND_PHOTOS)
         if total.capped:
             raise _refuse(
                 'send_too_large',
                 f'a send takes at most {MAX_SEND_PHOTOS} photos; send the selection in parts',
                 limit=MAX_SEND_PHOTOS,
             )
-        keys = [
-            k
-            async for chunk in query.resolve_selection(session, scope, selection)
-            for k in chunk.photo_keys
-        ]
-    return PhotosToSend(tuple(sorted(set(keys))))
+        named = sorted(
+            {
+                k
+                async for chunk in query.resolve_selection(session, named_scope, selection)
+                for k in chunk.photo_keys
+            }
+        )
+        eligible = await created_photo_keys(session, scope, named)
+    return PhotosToSend(tuple(eligible), n_left_out_by_rules=len(named) - len(eligible))
 
 
 async def count_send(

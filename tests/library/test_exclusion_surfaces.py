@@ -15,6 +15,7 @@ import psycopg
 import pytest
 
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import library_keywords, library_track_reads
 from src.db.repos.photo_state import store_photo_states
 from src.db.repos.sum_compact import rebuild_tallies
 from src.db.session import async_session_factory, project_tx
@@ -27,12 +28,31 @@ from src.schemas.curation.library_curate import (
     ExclusionRulePatch,
 )
 from src.schemas.curation.library_organise import (
+    AlbumCreate,
+    LibrarySelection,
     NeighboursQuery,
+    SuggestQuery,
     TimelineBucketsQuery,
     TimelineLocateQuery,
     TimelinePhotosQuery,
+    TrashRequest,
 )
-from src.services.library import exclusions, operations, timeline
+from src.schemas.curation.library_people import FacesQuery, PeopleQuery
+from src.services.library import (
+    album_members,
+    albums,
+    exclusion_filters,
+    exclusions,
+    map as library_map,
+    operations,
+    photo_detail,
+    query,
+    search,
+    summary,
+    timeline,
+)
+from src.services.library.people import faces, listing
+from src.services.near_duplicates import status as dup_status
 from src.services.record import human
 
 
@@ -133,8 +153,10 @@ def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
         _sql(
             pg,
             'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, taken_local, '
-            "has_location, lat, lon) VALUES (%s, %s, %s, 'ok', %s, true, 38.7, -9.1)",
+            'taken_utc, offset_minutes, has_location, lat, lon) '
+            "VALUES (%s, %s, %s, 'ok', %s, %s, 0, true, 38.7, -9.1)",
             k, project, parser, dt.datetime.combine(dt.date(2019, 6, 1 + i), dt.time(12)),
+            dt.datetime.combine(dt.date(2019, 6, 1 + i), dt.time(12)),
         )  # fmt: skip
     asyncio.run(_refold(project, keys))
     ana, ana_id = _person(pg, project, grouping, 'Ana')
@@ -160,7 +182,7 @@ def world(pg: Any, bound_async_engine: Any) -> dict[str, Any]:
     return {'project': project, 'keys': keys, 'ids': ids, 'ana': ana_id, 'bo': bo_id, 'pg': pg}
 
 
-async def _create(world: dict[str, Any], level: str, person: str = 'ana') -> Any:
+async def create_person_rule(world: dict[str, Any], level: str, person: str = 'ana') -> Any:
     request = ExclusionRuleCreate.model_validate(
         {'subject_kind': 'person', 'subject': {'person_id': world[person]}, 'level': level}
     )
@@ -186,7 +208,7 @@ async def test_a_hide_rule_leaves_every_list_and_count(world: dict[str, Any]) ->
     keys, ids = world['keys'], world['ids']
     shown, total, months = await _timeline(world)
     assert (len(shown), total, months) == (PHOTOS, PHOTOS, PHOTOS)
-    rule = await _create(world, 'hide')
+    rule = await create_person_rule(world, 'hide')
     assert (rule.subject_label, rule.n_excluded, rule.n_waiting) == ('Ana', 2, 0)
     shown, total, months = await _timeline(world)
     assert ids[keys[0]] not in shown
@@ -215,7 +237,7 @@ async def test_a_hide_rule_leaves_every_list_and_count(world: dict[str, Any]) ->
 @pytest.mark.asyncio
 async def test_a_hidden_photo_has_no_place_in_a_list(world: dict[str, Any]) -> None:
     hidden = world['ids'][world['keys'][0]]
-    await _create(world, 'hide')
+    await create_person_rule(world, 'hide')
     async with async_session_factory()() as session:
         around = await timeline.neighbours(session, world['project'], hidden, NeighboursQuery())
     assert (around.position, around.previous_image_id, around.next_image_id) == (None, None, None)
@@ -234,7 +256,7 @@ async def test_a_person_rule_fails_closed_on_a_photo_not_yet_checked(world: dict
         "UPDATE analysis_ledger SET state = 'pending' WHERE photo_key = %s AND kind = 'face_detector'",
         waiting,
     )
-    rule = await _create(world, 'hide')
+    rule = await create_person_rule(world, 'hide')
     assert rule.n_waiting == 1
     shown, total, _ = await _timeline(world)
     assert world['ids'][waiting] not in shown
@@ -264,7 +286,7 @@ async def test_the_preview_counts_each_surface(world: dict[str, Any]) -> None:
 async def test_another_librarys_rule_is_not_found_and_not_listed(
     world: dict[str, Any], pg: Any
 ) -> None:
-    rule = await _create(world, 'hide')
+    rule = await create_person_rule(world, 'hide')
     other = library_project(pg, 'excl-other')
     async with async_session_factory()() as session:
         assert (await exclusions.list_rules(session, other)).rules == []
@@ -287,7 +309,7 @@ async def _decide(world: dict[str, Any], photo: int, kind: Any, rule_id: str) ->
 @pytest.mark.asyncio
 async def test_a_decision_overrides_the_rule_both_ways(world: dict[str, Any]) -> None:
     keys, ids = world['keys'], world['ids']
-    rule = await _create(world, 'hide')
+    rule = await create_person_rule(world, 'hide')
     await _decide(world, keys[0], ClaimKind.EXCLUSION_RELEASED, rule.rule_id)
     await _decide(world, keys[4], ClaimKind.EXCLUSION_FORCED, rule.rule_id)
     shown, total, _ = await _timeline(world)
@@ -299,7 +321,7 @@ async def test_a_decision_overrides_the_rule_both_ways(world: dict[str, Any]) ->
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_a_stale_patch_is_refused(world: dict[str, Any]) -> None:
-    rule = await _create(world, 'hide')
+    rule = await create_person_rule(world, 'hide')
     async with async_session_factory()() as session:
         with pytest.raises(RequestRejectedError) as refused:
             await exclusions.patch_rule(
@@ -317,7 +339,7 @@ async def test_the_delete_undo_brings_the_rule_and_its_decisions_back(
     world: dict[str, Any],
 ) -> None:
     keys, ids = world['keys'], world['ids']
-    rule = await _create(world, 'hide')
+    rule = await create_person_rule(world, 'hide')
     await _decide(world, keys[4], ClaimKind.EXCLUSION_FORCED, rule.rule_id)
     async with async_session_factory()() as session:
         deleted = await exclusions.delete_rule(session, world['project'], rule.rule_id)
@@ -337,7 +359,7 @@ async def test_the_delete_undo_brings_the_rule_and_its_decisions_back(
 @pytest.mark.asyncio
 async def test_a_rule_follows_a_merge_and_outlives_a_gone_person(world: dict[str, Any]) -> None:
     pg, project = world['pg'], world['project']
-    rule = await _create(world, 'hide', person='bo')
+    rule = await create_person_rule(world, 'hide', person='bo')
     (bo_key,) = _sql(pg, 'SELECT entity_key FROM entities WHERE entity_id = %s', world['bo'])[0]
     (ana_key,) = _sql(pg, 'SELECT entity_key FROM entities WHERE entity_id = %s', world['ana'])[0]
     _sql(pg, 'UPDATE entity_state SET merged_into = %s WHERE entity_key = %s', ana_key, bo_key)
@@ -368,5 +390,175 @@ async def test_a_library_holds_at_most_200_rules(world: dict[str, Any]) -> None:
         world['project'], exclusions.RULES_MAX,
     )  # fmt: skip
     with pytest.raises(RequestRejectedError) as refused:
-        await _create(world, 'hide')
+        await create_person_rule(world, 'hide')
     assert refused.value.status_code == 422
+
+
+# --- the surfaces that read photos with their own statement ---------------------------------------
+
+
+def _listed(world: dict[str, Any]) -> None:
+    """Each person's stored photo count (the fixture writes the faces past the folds): the list
+    shows a person with a photo only."""
+    _sql(
+        world['pg'],
+        "UPDATE entity_state SET member_count = 1 WHERE project_id = %s AND kind = 'person'",
+        world['project'],
+    )
+
+
+async def _june_first(world: dict[str, Any]) -> Any:
+    """A hide rule over the first of June 2019: the first photo, Ana's assigned face."""
+    request = ExclusionRuleCreate.model_validate(
+        {
+            'subject_kind': 'date_range',
+            'subject': {'from': '2019-06-01', 'to': '2019-06-01'},
+            'level': 'hide',
+        }
+    )
+    async with async_session_factory()() as session:
+        return (await exclusions.create_rule(session, world['project'], request)).rule
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_hidden_person_leaves_the_people_list_and_the_suggestions(
+    world: dict[str, Any],
+) -> None:
+    project = world['project']
+    _listed(world)
+    async with async_session_factory()() as session:
+        before = await listing.list_people(session, project, PeopleQuery())
+    assert {p.name for p in before.people} == {'Ana', 'Bo'}
+    await create_person_rule(world, 'hide')
+    async with async_session_factory()() as session:
+        after = await listing.list_people(session, project, PeopleQuery())
+    assert ([p.name for p in after.people], after.total) == (['Bo'], 1)
+    async with async_session_factory()() as session:
+        said = await search.suggest(session, project, SuggestQuery(q='An'))
+    assert all(i.kind != 'person' for i in said.items)
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_persons_count_cover_and_faces_follow_the_photos_in_view(
+    world: dict[str, Any],
+) -> None:
+    project = world['project']
+    _listed(world)
+    await _june_first(world)
+    async with async_session_factory()() as session:
+        page = await listing.list_people(session, project, PeopleQuery())
+    ana = next(p for p in page.people if p.name == 'Ana')
+    assert (ana.photo_count, ana.cover_url) == (0, None)
+    async with async_session_factory()() as session:
+        detail = await listing.person_detail(session, project, world['ana'])
+    assert detail.photo_count == 0
+    async with async_session_factory()() as session:
+        owned = await faces.list_person_faces(session, project, world['ana'], FacesQuery())
+    assert (owned.faces, owned.total) == ([], 0)
+    async with async_session_factory()() as session:
+        asked = await faces.list_suggestions(session, project, world['ana'], FacesQuery())
+    assert [f.image_id for f in asked.faces] == [world['ids'][world['keys'][1]]]
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_the_detail_names_the_rule_and_the_summary_and_map_count_without_it(
+    world: dict[str, Any],
+) -> None:
+    project, keys = world['project'], world['keys']
+    rule = await create_person_rule(world, 'hide')
+    async with async_session_factory()() as session, project_tx(session, project):
+        detail = await photo_detail.read_photo_detail(session, project, 'store', keys[0])
+        scope = await query.library_scope(session, project, positions=False)
+        totals = await summary.library_summary(session, scope)
+    assert detail is not None
+    assert [(r.rule_id, r.level, r.reason_label) for r in detail.excluded_by] == [
+        (rule.rule_id, 'hide', 'Ana')
+    ]
+    assert totals.photos_total == PHOTOS - 2
+    async with async_session_factory()() as session:
+        meta = await library_map.library_map_meta(
+            session, project, tile_url='', tile_attribution=''
+        )
+    assert meta.n_located == PHOTOS - 2
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_an_albums_cover_and_count_and_a_keywords_count_leave_out_hidden_photos(
+    world: dict[str, Any],
+) -> None:
+    project, keys, ids = world['project'], world['keys'], world['ids']
+    made = await albums.create_album(project, AlbumCreate(title='June'))
+    await album_members.change_members(
+        project,
+        made.album_id,
+        'add',
+        TrashRequest(selection=LibrarySelection(image_ids=[ids[keys[0]], ids[keys[3]]])),
+    )
+    async with async_session_factory()() as session:
+        shown = await albums.get_album(session, project, made.album_id)
+    assert shown.member_count == 2
+    assert shown.cover_url is not None
+    assert ids[keys[0]] in shown.cover_url
+    await create_person_rule(world, 'hide')
+    async with async_session_factory()() as session:
+        shown = await albums.get_album(session, project, made.album_id)
+    assert shown.member_count == 1
+    assert shown.cover_url is not None
+    assert ids[keys[3]] in shown.cover_url
+    async with async_session_factory()() as session:
+        page = await albums.list_albums(session, project, None, 10)
+    assert [a.member_count for a in page.albums if a.album_id == made.album_id] == [1]
+    (album_key,) = _sql(
+        world['pg'], 'SELECT entity_key FROM entities WHERE entity_id = %s', made.album_id
+    )[0]
+    async with async_session_factory()() as session, project_tx(session, project):
+        view = await exclusion_filters.view_filter(session, project)
+        counted = await library_keywords.subtree_counts(
+            session, [album_key], view.where, view.params
+        )
+    assert counted == {album_key: 1}
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_a_tracks_photos_and_a_duplicate_group_leave_out_hidden_photos(
+    world: dict[str, Any],
+) -> None:
+    project, keys, ids = world['project'], world['keys'], world['ids']
+    await create_person_rule(world, 'hide')
+    async with async_session_factory()() as session, project_tx(session, project):
+        view = await exclusion_filters.view_filter(session, project)
+        along = await library_track_reads.photos_along(
+            session,
+            project,
+            box=(-9.2, 38.6, -9.0, 38.8),
+            start_utc=dt.datetime(2019, 5, 31, tzinfo=dt.UTC),
+            end_utc=dt.datetime(2019, 6, 30, tzinfo=dt.UTC),
+            view=view.where,
+            view_params=view.params,
+        )
+        members = await dup_status._visible_members(session, project, 'image', keys)
+    shown = {r['image_id'].hex for r in along}
+    assert ids[keys[0]] not in shown
+    assert len(shown) == PHOTOS - 2
+    assert members == set(keys[2:])
+
+
+@pytest.mark.db
+@pytest.mark.asyncio
+async def test_forgetting_a_person_deletes_its_rules(world: dict[str, Any]) -> None:
+    project = world['project']
+    rule = await create_person_rule(world, 'hide')
+    (ana_key,) = _sql(
+        world['pg'], 'SELECT entity_key FROM entities WHERE entity_id = %s', world['ana']
+    )[0]
+    async with async_session_factory()() as session, project_tx(session, project):
+        deleted = await exclusions.delete_rules_of_person(session, project, [ana_key])
+    assert deleted == 1
+    async with async_session_factory()() as session:
+        with pytest.raises(exclusions.RuleNotFoundError):
+            await exclusions.get_rule(session, project, rule.rule_id)
