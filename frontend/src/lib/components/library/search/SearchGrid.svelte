@@ -1,16 +1,16 @@
-<script lang="ts">
+<script lang="ts" generics="T extends PhotoTile">
   /**
    * Search results as one justified grid (the rows of the timeline's months, from
    * `timelineLayout.ts`), best match first. Every tile is drawn by the caller in its box, so the
    * tile, its selection and its badges are the timeline's own.
    */
   import type { Snippet } from 'svelte';
-  import type { SearchTile } from '$contracts/ts/libraryWire';
+  import type { PhotoTile } from '$contracts/ts/libraryWire';
   import { layoutPhotos, rowHeightFor, type Box } from '$lib/library/timelineLayout';
 
   interface Props {
-    photos: readonly SearchTile[];
-    tile: Snippet<[SearchTile, Box]>;
+    photos: readonly T[];
+    tile: Snippet<[T, Box]>;
   }
   let { photos, tile }: Props = $props();
 
