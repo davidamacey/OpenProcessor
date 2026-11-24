@@ -166,6 +166,20 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     group: 'create',
   },
   {
+    id: 'memories',
+    label: 'Memories',
+    path: '/library/memories',
+    icon: 'memories',
+    group: 'create',
+  },
+  {
+    id: 'music',
+    label: 'Music',
+    path: '/library/music',
+    icon: 'music',
+    group: 'create',
+  },
+  {
     id: 'library-settings',
     label: 'Library settings',
     path: '/library/settings',

@@ -28,6 +28,7 @@ import confirm_views
 import exclusions_views
 import export_views
 import identity_text_views
+import memories_views
 import project_views
 import things_views
 import trash_views
@@ -1417,6 +1418,7 @@ def all_views() -> list[View]:
         + exclusions_views.build()
         + things_views.build()
         + calendar_views.build()
+        + memories_views.build()
     )
 
 

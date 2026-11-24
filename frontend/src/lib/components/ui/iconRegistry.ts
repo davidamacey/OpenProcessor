@@ -96,6 +96,9 @@ import Link from '@lucide/svelte/icons/link';
 import Unlink from '@lucide/svelte/icons/unlink';
 import CalendarDays from '@lucide/svelte/icons/calendar-days';
 import Plane from '@lucide/svelte/icons/plane';
+import Music from '@lucide/svelte/icons/music';
+import Pause from '@lucide/svelte/icons/pause';
+import Sparkles from '@lucide/svelte/icons/sparkles';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -200,6 +203,10 @@ export const ICONS = {
   // Events (a day or an occasion) and trips (a journey away from home).
   events: CalendarDays,
   trip: Plane,
+  // Memories: the memories themselves, a music track, and pausing the slideshow.
+  memories: Sparkles,
+  music: Music,
+  pause: Pause,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

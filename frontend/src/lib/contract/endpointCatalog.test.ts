@@ -89,6 +89,7 @@ const SCANNED_FILES = [
   'lib/api_libraryExclusions.ts',
   'lib/api_libraryThings.ts',
   'lib/api_libraryCalendar.ts',
+  'lib/api_libraryMemories.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -638,6 +639,18 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/events',
   'GET /library/events/*',
   'POST /library/events/rebuild',
+  'GET /library/memories',
+  'GET /library/memories/*',
+  'PATCH /library/memories/*',
+  'GET /library/memories/*/timeline',
+  'PUT /library/memories/*/timeline',
+  'GET /library/featured',
+  'GET /library/music',
+  'POST /library/music',
+  'DELETE /library/music/*',
+  'GET /library/memories/*/music/suggested',
+  'POST /library/memories/*/renders',
+  'GET /library/renders/*',
 ]);
 
 function describeCalls(
