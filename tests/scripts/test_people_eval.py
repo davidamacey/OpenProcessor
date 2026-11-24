@@ -10,6 +10,7 @@ import pytest
 from scipy.stats import binom
 
 from scripts.bench import library_eval_people as ev
+from scripts.bench._eval_stats import clopper_pearson, rate
 from scripts.datasets import commons_faces as cf, fetch_commons_faces as fetch
 
 
@@ -42,20 +43,20 @@ def _answer(
 
 
 def test_clopper_pearson_exact_edges() -> None:
-    lower, upper = ev.clopper_pearson(100, 100)
+    lower, upper = clopper_pearson(100, 100)
     assert lower == pytest.approx(0.05 ** (1 / 100))
     assert upper == 1.0
-    lower, upper = ev.clopper_pearson(0, 100)
+    lower, upper = clopper_pearson(0, 100)
     assert lower == 0.0
     assert upper == pytest.approx(1 - 0.05 ** (1 / 100))
-    assert ev.clopper_pearson(0, 0) == (0.0, 1.0)
+    assert clopper_pearson(0, 0) == (0.0, 1.0)
 
 
 def test_clopper_pearson_known_value() -> None:
     # 2000 of 2000 correct: lower bound 0.05 ** (1/2000), the registered precision bar is reachable
-    assert ev.clopper_pearson(2000, 2000)[0] > ev.PRECISION_LOWER_BAR
+    assert clopper_pearson(2000, 2000)[0] > ev.PRECISION_LOWER_BAR
     # defining property, checked with the binomial tail instead of the beta quantile
-    lower, upper = ev.clopper_pearson(19, 20)
+    lower, upper = clopper_pearson(19, 20)
     assert binom.sf(18, 20, lower) == pytest.approx(0.05, abs=1e-6)  # P(X >= 19 | p = lower)
     assert binom.cdf(19, 20, upper) == pytest.approx(0.05, abs=1e-6)  # P(X <= 19 | p = upper)
 
@@ -65,11 +66,9 @@ def test_bars_are_registered_constants() -> None:
 
 
 def test_precision_needs_rate_and_lower_bound() -> None:
-    assert not ev.meets_precision(ev.rate(0, 0))
-    assert not ev.meets_precision(
-        ev.rate(99, 100)
-    )  # point estimate .99, lower bound far below .985
-    assert ev.meets_precision(ev.rate(3000, 3000))
+    assert not ev.meets_precision(rate(0, 0))
+    assert not ev.meets_precision(rate(99, 100))  # point estimate .99, lower bound far below .985
+    assert ev.meets_precision(rate(3000, 3000))
 
 
 @pytest.fixture

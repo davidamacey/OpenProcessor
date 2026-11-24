@@ -38,14 +38,9 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 import scripts.research.face_grouping.heldout as ho
-from scripts.bench._eval_stats import clopper_pearson, rate
+from scripts.bench._eval_stats import rate
 from scripts.research.face_grouping import face_table as ft
 
-
-__all__ = [
-    'clopper_pearson',
-    'rate',
-]  # the statistics live in _eval_stats; test_people_eval reads them here
 
 PRECISION_BAR = 0.99  # accepted assignments, point estimate
 PRECISION_LOWER_BAR = 0.985  # one-sided 95 % Clopper-Pearson lower bound
