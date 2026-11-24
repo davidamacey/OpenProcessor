@@ -15,7 +15,9 @@ There is no fallback to API-side decoding: a photo the engine cannot answer ends
 :class:`EngineFailure`, and the ingest maps it to an error kind (:func:`engine_failure_kind`):
 ``engine_unavailable`` for an engine that is down, not ready or still overloaded after its
 deadline, ``decode_failed`` for a file the engine cannot read, ``detector_infer`` for a branch
-that errored. A service with no engine client, or a main detector whose letterbox fill is not one grey, is
+that errored or a photo the engine refused with its own ``INTERNAL`` / ``INVALID_ARGUMENT`` (a
+repeat gives the same answer, so the photo fails at once; gRPC status codes,
+https://grpc.io/docs/guides/status-codes/). A service with no engine client, or a main detector whose letterbox fill is not one grey, is
 refused (:func:`require_engine_stage`); each photo's route
 (:mod:`src.domain.decode_route`) is stored on its images document as ``decode_route``.
 
@@ -331,7 +333,8 @@ async def call_engine(
     try:
         answer = await frame_engine.process(pool, photo, plan, boxes, derived)
     except frame_engine.EngineCallError as exc:
-        _READY.clear()  # the next batch asks the engine again
+        if not exc.refused:  # a refused photo says nothing of the engine's health
+            _READY.clear()  # the next batch asks the engine again
         logger.warning(
             'frame_engine_call_failed',
             caller=caller,
@@ -340,6 +343,8 @@ async def call_engine(
             attempts=exc.attempts,
             error=str(exc),
         )
+        if exc.refused:
+            return EngineFailure(BRANCH_FAILED, str(exc))
         return EngineFailure(OVERLOADED if exc.overloaded else CALL_FAILED, str(exc))
     if answer.status != wire.STATUS_OK:
         why = _SIZE_REFUSALS.get(answer.status)
