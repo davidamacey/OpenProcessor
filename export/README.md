@@ -26,6 +26,7 @@ In the `model-export` image (the `export` target of the root `Dockerfile`), neve
 | `export_pe_text_encoder.py` | PE-Core-L14-336 text encoder (semantic-search queries), parity-gated | ONNX, then the TensorRT FP16 plan (default) or the ORT fallback model dir |
 | `export_paddleocr_det.py` | PP-OCRv6 text detection; builds `paddleocr_det_trt_uint8` for the frame engine | TensorRT engine |
 | `export_paddleocr_rec.py` | PP-OCRv6 text recognition; builds `paddleocr_rec_trt_uint8` (uint8 input, the arg-max over the character probabilities in the graph, `ocr_graph.py`) for the frame engine | TensorRT engine |
+| `export_identity_text_reader.py` | Opt-in line reader for text on a marked object (install group `identity_text`): downloads the pinned model and its config, refuses a config that differs from the engine plan, wraps the graph (planar uint8 `x`, `indices` and `scores` per character slot) and builds `identity_text_reader` for the frame engine | TensorRT engine, `config.pbtxt` |
 | `download_face_models.py` | Download pre-trained face models | PyTorch weights |
 | `download_paddleocr.py` | Download PP-OCRv6 models | ONNX models |
 | `download_pytorch_models.py` | Download YOLO11 PyTorch models | PyTorch weights |
@@ -80,7 +81,8 @@ models/
 │   ├── 1/model.onnx                    #   --platform onnxruntime_onnx (fallback) - never both
 │   └── config.pbtxt                    #   tensorrt_plan, KIND_GPU (fallback: onnxruntime_onnx, KIND_CPU)
 ├── paddleocr_det_trt_uint8/            # frame engine's detector (uint8 `x`)
-└── paddleocr_rec_trt_uint8/            # frame engine's recogniser (uint8 `x`, arg-max in the graph)
+├── paddleocr_rec_trt_uint8/            # frame engine's recogniser (uint8 `x`, arg-max in the graph)
+└── identity_text_reader/               # opt-in line reader (uint8 `x`, `indices` and `scores` per character slot)
 ```
 
 ## Usage
