@@ -143,13 +143,13 @@ def test_a_card_opens_the_photos_of_that_thing_paged_by_the_served_cursor(stub, 
 
 def test_a_capped_thing_reads_ten_thousand_plus(stub, page, app_url):
     serve_things(stub)
-    _open(page, app_url, path=f'{THINGS}/m-dogs?label=Dogs', ready='photo-tile')
+    _open(page, app_url, path=f'{THINGS}/m-dogs', ready='photo-tile')
     expect(page.get_by_text('10,000+ photos')).to_be_visible()
 
 
 def test_a_thing_with_no_photos_has_an_empty_state(stub, page, app_url):
     serve_things(stub, Things(items=[item('m-none', 'Boats', 'theme', 0)]))
-    _open(page, app_url, path=f'{THINGS}/m-none?label=Boats', ready='empty-state')
+    _open(page, app_url, path=f'{THINGS}/m-none', ready='empty-state')
     expect(page.get_by_test_id('empty-state')).to_contain_text('No photos in this thing')
 
 
@@ -173,7 +173,7 @@ def test_the_info_panel_lists_what_the_photo_was_recognised_as(stub, page, app_u
         [re.compile(r'^Beach\s*Not this$'), re.compile(r'^Dogs\s*Not this$')]
     )
     expect(section.get_by_role('link', name='Beach')).to_have_attribute(
-        'href', re.compile(r'/things/m-beach\?label=Beach$')
+        'href', re.compile(r'/things/m-beach$')
     )
     assert not re.search(r'\d%|0\.31', section.inner_text())
     _no_internal_word(page)

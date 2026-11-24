@@ -52,6 +52,9 @@ describe('ThingsInPhoto', () => {
     const el = await mounted();
     expect(el.querySelector('h2')?.textContent?.trim()).toBe('Things in this photo');
     expect(labels(el)).toEqual(['Beach', 'Dogs']);
+    const href =
+      el.querySelector('[data-testid=thing-match] a')?.getAttribute('href') ?? '';
+    expect(href).toMatch(/\/things\/m-beach$/);
     expect(el.textContent).not.toMatch(/0\.31|31|%/);
     expect(api.getPhotoThings).toHaveBeenCalledWith('p1', expect.anything());
   });

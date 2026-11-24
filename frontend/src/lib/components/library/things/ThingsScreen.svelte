@@ -61,11 +61,8 @@
     void load();
   });
 
-  /** The thing's own address carries its served label, which its photo list shows as its title. */
   function hrefOf(t: MeaningItem): string {
-    return libraryHref(
-      `/library/things/${encodeURIComponent(t.meaning_id)}?label=${encodeURIComponent(t.label)}`,
-    );
+    return libraryHref(`/library/things/${encodeURIComponent(t.meaning_id)}`);
   }
 </script>
 

@@ -1,8 +1,8 @@
 <script lang="ts">
   /**
-   * The photos of one thing, best match first, paged by the served cursor in the library's
-   * justified grid and tile. The title is the thing's served label (its address carries it from
-   * the card that was pressed). Selecting photos brings up the same bulk bar as every list.
+   * The photos of one thing, newest first, paged by the served cursor in the library's justified
+   * grid and tile. The title is the thing's served label, read from the server with the photos.
+   * Selecting photos brings up the same bulk bar as every list.
    */
   import { resolve } from '$app/paths';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
@@ -14,7 +14,7 @@
   import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type { PhotoTile } from '$contracts/ts/libraryWire';
-  import { getThingPhotos } from '$lib/api_libraryThings';
+  import { getThing, getThingPhotos } from '$lib/api_libraryThings';
   import { pluralTotal } from '$lib/format/count';
   import { clearPadding } from '$lib/library/barClearance.svelte';
   import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
@@ -25,10 +25,11 @@
 
   interface Props {
     thingId: string;
-    /** The thing's served label, from the address; null when the address carries none. */
-    label: string | null;
   }
-  let { thingId, label }: Props = $props();
+  let { thingId }: Props = $props();
+
+  /** The thing's served label; null until it is read, or when it could not be. */
+  let label = $state<string | null>(null);
 
   const photos = createPager<PhotoTile>({
     fetchPage: async (cursor) => {
@@ -56,6 +57,13 @@
       list.selection.clear();
       void photos.loadFirst();
     });
+    const reading = new AbortController();
+    label = null;
+    void getThing(thingId, reading.signal).then(
+      (thing) => (label = thing.label),
+      () => (label = null),
+    );
+    return () => reading.abort();
   });
   $effect(() => list.listen());
 </script>

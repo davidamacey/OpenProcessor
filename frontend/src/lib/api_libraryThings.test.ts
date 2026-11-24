@@ -4,6 +4,7 @@ import {
   THINGS_PAGE_LIMIT,
   THING_PHOTOS_LIMIT,
   getPhotoThings,
+  getThing,
   getThingPhotos,
   getThings,
   getThingsStatus,
@@ -40,6 +41,11 @@ describe('things routes', () => {
     expect(call(1).url.pathname).toBe(
       '/curation/projects/holiday/library/meanings/status',
     );
+  });
+
+  it('reads one thing by its id', async () => {
+    await getThing('m 1');
+    expect(call().url.pathname).toBe('/curation/projects/holiday/library/meanings/m%201');
   });
 
   it('reads the photos of one thing by its id, paged by the served cursor', async () => {

@@ -167,6 +167,11 @@ def serve_things(stub: Any, t: Things | None = None, total: int = 1204) -> Thing
 
     stub.on('GET', r'/library/meanings$', listing)
     stub.on('GET', r'/library/meanings/status$', status)
+
+    def one(_request: Any, match: Any) -> Any:
+        return t.row(match.group(1))
+
     stub.on('GET', r'/library/meanings/([^/]+)/photos$', photos)
+    stub.on('GET', r'/library/meanings/(?!status$)([^/]+)$', one)
     serve_photo_things(stub, t)
     return t
