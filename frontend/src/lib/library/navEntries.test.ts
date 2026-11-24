@@ -23,6 +23,7 @@ describe('the library sidebar entries', () => {
       'metadata',
       'calendars',
       'events',
+      'library-settings',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
     const groups: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);

@@ -1,0 +1,178 @@
+"""Library settings: every setting with its words, a switch or a pick that applies at once with a
+message and Undo, the revision every write carries and the refusal of a stale one, the home place
+and the holiday country, and the line that says whether things in photos are on."""
+
+from __future__ import annotations
+
+from calendar_stub import SENTENCE_STALE_SETTINGS, serve_calendar
+from harness.constants import ACTION_TIMEOUT_MS
+from playwright.sync_api import expect
+from stub_data import LIBRARY_URL
+from stub_places_search import hold
+
+
+DESKTOP = {'width': 1440, 'height': 900}
+NARROW = {'width': 430, 'height': 900}
+SETTINGS = f'{LIBRARY_URL}/settings'
+
+
+def _open(page, app_url, viewport=DESKTOP):
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{SETTINGS}')
+    expect(page.get_by_test_id('setting-memories-enabled')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _patches(stub):
+    return [body for (m, _path, body) in stub.calls if m == 'PATCH']
+
+
+def test_the_sidebar_lists_library_settings_in_the_create_group(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    nav = page.get_by_test_id('sidebar-nav')
+    expect(nav.get_by_role('link', name='Library settings')).to_have_attribute(
+        'aria-current', 'page'
+    )
+
+
+def test_every_setting_shows_its_served_value_in_words(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    expect(page.get_by_role('heading', level=1)).to_have_text('Library settings')
+    expect(page.get_by_test_id('setting-language')).to_have_value('en')
+    expect(page.get_by_test_id('setting-language').locator('option')).to_have_text(['English'])
+    vlm = page.get_by_test_id('setting-vlm-titles')
+    expect(vlm).to_have_value('off')
+    expect(vlm.locator('option')).to_have_text(
+        ['Templates only', 'A hosted writing service, sent text only']
+    )
+    expect(page.get_by_test_id('setting-memories-enabled')).to_be_checked()
+    expect(page.get_by_test_id('setting-calendar-descriptions')).not_to_be_checked()
+    expect(page.get_by_test_id('setting-hide-low-quality')).not_to_be_checked()
+    expect(page.get_by_test_id('setting-body-link')).not_to_be_checked()
+    expect(page.get_by_test_id('setting-holiday-country')).to_have_value('PT')
+    expect(page.get_by_test_id('home-place-name')).to_have_text('Not set')
+
+
+def test_a_switch_applies_at_once_against_the_revision_and_can_be_undone(stub, page, app_url):
+    data = serve_calendar(stub)
+    _open(page, app_url)
+    page.get_by_test_id('setting-memories-enabled').uncheck()
+    expect(page.get_by_text('Making memories is off')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert _patches(stub)[-1] == {'memories_enabled': False, 'expected_revision': 3}
+    assert data.settings['memories_enabled'] is False
+    page.get_by_role('button', name='Undo').click()
+    expect(page.get_by_test_id('setting-memories-enabled')).to_be_checked(timeout=ACTION_TIMEOUT_MS)
+    assert _patches(stub)[-1] == {'memories_enabled': True, 'expected_revision': 4}
+
+
+def test_who_writes_the_titles_is_picked_from_the_served_choices(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    page.get_by_test_id('setting-vlm-titles').select_option('hosted_text_only')
+    expect(page.get_by_text('Titles: a hosted writing service')).to_be_visible(
+        timeout=ACTION_TIMEOUT_MS
+    )
+    assert _patches(stub)[-1] == {'vlm_titles': 'hosted_text_only', 'expected_revision': 3}
+
+
+def test_a_stale_page_is_refused_in_the_servers_words_and_shows_what_is_saved(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    stub.on('PATCH', r'/library/settings$', (409, {'detail': SENTENCE_STALE_SETTINGS}))
+    page.get_by_test_id('setting-hide-low-quality').check()
+    error = page.get_by_test_id('settings-error')
+    expect(error).to_contain_text(SENTENCE_STALE_SETTINGS, timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('setting-hide-low-quality')).not_to_be_checked()
+    error.get_by_role('button', name='Reload settings').click()
+    expect(page.get_by_test_id('settings-error')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+
+
+def test_the_suggested_home_is_set_by_a_press_and_cleared_again(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    page.get_by_test_id('use-suggested-home').click()
+    expect(page.get_by_test_id('home-place-name')).to_have_text(
+        'Portugal', timeout=ACTION_TIMEOUT_MS
+    )
+    assert _patches(stub)[-1] == {'home_place': 'country:PT', 'expected_revision': 3}
+    expect(page.get_by_test_id('use-suggested-home')).to_have_count(0)
+    page.get_by_test_id('clear-home').click()
+    expect(page.get_by_test_id('home-place-name')).to_have_text('Not set')
+    assert _patches(stub)[-1] == {'home_place': None, 'expected_revision': 4}
+
+
+def test_another_place_is_found_by_typing_and_picked_from_the_list(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    page.get_by_test_id('home-place-input').fill('por')
+    option = page.get_by_test_id('home-place-option')
+    expect(option).to_have_count(1, timeout=ACTION_TIMEOUT_MS)
+    option.click()
+    expect(page.get_by_test_id('home-place-name')).to_have_text('Portugal')
+    assert _patches(stub)[-1]['home_place'] == 'country:PT'
+
+
+def test_the_holiday_country_is_saved_together_with_its_region(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    save = page.get_by_test_id('save-holidays')
+    expect(save).to_be_disabled()
+    country = page.get_by_test_id('setting-holiday-country')
+    country.fill('es')
+    expect(country).to_have_value('ES')
+    expect(page.get_by_text('Spain', exact=True)).to_be_visible()
+    save.click()
+    expect(page.get_by_text('Holiday settings saved')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert _patches(stub)[-1] == {
+        'holiday_country': 'ES',
+        'holiday_subdivision': None,
+        'expected_revision': 3,
+    }
+    expect(save).to_be_disabled()
+
+
+def test_the_line_says_whether_things_in_photos_are_on_with_the_served_reason(stub, page, app_url):
+    data = serve_calendar(stub)
+    _open(page, app_url)
+    line = page.get_by_test_id('things-status')
+    expect(line).to_contain_text('On', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('things-reason')).to_have_text(data.things['reason'])
+    expect(line).to_contain_text('96 things, 4 not measured yet')
+
+    serve_calendar(stub, things_on=False)
+    page.goto(f'{app_url}{SETTINGS}')
+    off = page.get_by_test_id('things-status')
+    expect(off).to_contain_text('Off', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('things-reason')).to_contain_text('Things in photos are off')
+
+
+def test_no_word_of_the_screen_names_meanings(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url)
+    expect(page.get_by_test_id('settings-page')).not_to_contain_text('meaning', ignore_case=True)
+
+
+def test_a_loading_page_draws_the_sections_and_a_failed_one_can_be_retried(stub, page, app_url):
+    serve_calendar(stub)
+    hold(stub, r'/library/settings$', fail=False)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{SETTINGS}')
+    expect(page.get_by_test_id('settings-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_role('heading', level=1)).to_have_text('Library settings')
+
+    serve_calendar(stub)
+    hold(stub, r'/library/settings$', fail=True)
+    page.goto(f'{app_url}{SETTINGS}')
+    error = page.get_by_test_id('error-state')
+    expect(error).to_contain_text('Your settings did not load', timeout=ACTION_TIMEOUT_MS)
+    expect(error.get_by_role('button', name='Retry')).to_be_visible()
+
+
+def test_at_430_px_nothing_scrolls_sideways_and_the_controls_are_44_px_high(stub, page, app_url):
+    serve_calendar(stub)
+    _open(page, app_url, NARROW)
+    assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
+    for test_id in ('setting-language', 'setting-vlm-titles', 'use-suggested-home'):
+        box = page.get_by_test_id(test_id).bounding_box()
+        assert box and box['height'] >= 44, (test_id, box)

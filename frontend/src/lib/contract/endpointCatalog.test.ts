@@ -611,6 +611,9 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/events',
   'GET /library/events/*',
   'POST /library/events/rebuild',
+  'GET /library/settings',
+  'PATCH /library/settings',
+  'GET /library/meanings/status',
 ]);
 
 function describeCalls(

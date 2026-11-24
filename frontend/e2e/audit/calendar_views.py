@@ -1,6 +1,6 @@
 """Views of the create screens of lane L-CF1, on `library/calendar_stub.py`: Calendars (connected
 accounts, the connect and disconnect dialogs, the reconnect banner, the matches), Events and
-trips, and one event. Each screen has its loading, empty, failed and full states; dialogs and open
+trips, one event, and the library settings. Each screen has its loading, empty, failed and full states; dialogs and open
 panels are states of their screen, shown by a reveal. `build()` is called by
 `states.all_views()`; it imports `states` at call time because `states` imports this module.
 """
@@ -168,4 +168,37 @@ def build() -> list[Any]:
         ),
     )
 
-    return [calendars, events, event]
+    def stale(stub: Any) -> None:
+        cal.serve_calendar(stub)
+        stub.on(
+            'PATCH',
+            r'/library/settings$',
+            (409, {'detail': cal.SENTENCE_STALE_SETTINGS}),
+        )
+
+    def switch(page: Any) -> None:
+        page.get_by_test_id('setting-memories-enabled').click()
+        page.get_by_test_id('settings-error').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    form = '[data-testid=things-reason]'
+    settings = View(
+        'library-settings',
+        f'{url}/settings',
+        (
+            State('full', served(), form),
+            State('things-off', served(things_on=False), form),
+            State(
+                'loading',
+                held(r'/library/settings$', fail=False),
+                '[data-testid=settings-loading]',
+            ),
+            State(
+                'failed',
+                held(r'/library/settings$', fail=True),
+                '[data-testid=error-state]',
+                expects_failures=True,
+            ),
+            State('change-refused', stale, form, switch, expects_failures=True),
+        ),
+    )
+    return [calendars, events, event, settings]

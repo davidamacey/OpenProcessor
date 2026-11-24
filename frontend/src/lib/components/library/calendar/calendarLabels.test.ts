@@ -8,6 +8,7 @@ import {
   MATCH_STATE_LABELS,
   PROVIDER_LABELS,
   STATUS_LABELS,
+  THINGS_STATE_LABELS,
   VLM_TITLES_LABELS,
   formatMoment,
   formatSpan,
@@ -36,6 +37,7 @@ describe('the words of the codes the server names', () => {
     ['match states', MATCH_STATE_LABELS, 'CalendarMatchesQuery', 'state'],
     ['event kinds', EVENT_KIND_LABELS, 'EventCard', 'kind'],
     ['event kind filters', EVENT_KIND_FILTERS, 'EventCard', 'kind'],
+    ['things states', THINGS_STATE_LABELS, 'MeaningStatus', 'state'],
     ['title writers', VLM_TITLES_LABELS, 'LibrarySettings', 'vlm_titles'],
   ])(
     '%s: one word for every code of the contract, and no other',

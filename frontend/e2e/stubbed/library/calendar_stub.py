@@ -203,7 +203,11 @@ def serve_calendar(
 
 def things_status(on: bool = True) -> dict[str, Any]:
     if on:
-        return model('MeaningStatus')
+        # The wire example's sentence names "meanings"; the screens say "things", so the stub's does.
+        return model(
+            'MeaningStatus',
+            reason='Things in photos are measured for this library`s picture model.',
+        )
     return model(
         'MeaningStatus',
         state='off',

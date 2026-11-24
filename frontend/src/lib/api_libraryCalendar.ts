@@ -1,7 +1,7 @@
 /**
  * The library's create-phase routes (`{prefix}/library/...`): calendar accounts and their
  * sign-in, the calendars of an account, the matches between calendar entries and events, and
- * events and trips.
+ * events and trips, and the library settings.
  * Wire models are the generated `contracts/ts/libraryWire.ts`. No answer carries a secret or a
  * token, and nothing here keeps one.
  */
@@ -24,6 +24,9 @@ import type {
   GoogleStartRequest,
   IcsUrlRequest,
   JobRefWire,
+  LibrarySettings,
+  LibrarySettingsPatch,
+  MeaningStatus,
   OAuthStart,
 } from '$contracts/ts/libraryWire';
 
@@ -194,4 +197,27 @@ export function rebuildEvents(scope: EventsRebuildRequest['scope']): Promise<Job
     method: 'POST',
     ...json(body),
   });
+}
+
+/** What a settings write changes: the fields it names, nothing else. */
+export type SettingsChange = Partial<Omit<LibrarySettingsPatch, 'expected_revision'>>;
+
+/** `GET {L}/settings`: the library's settings with the revision to write against. */
+export function getLibrarySettings(signal?: AbortSignal): Promise<LibrarySettings> {
+  return apiFetch<LibrarySettings>(`${scoped()}/library/settings`, {}, signal);
+}
+
+/** `PATCH {L}/settings`: changes the named settings; a stale revision answers 409. */
+export function patchLibrarySettings(
+  body: SettingsChange & Pick<LibrarySettingsPatch, 'expected_revision'>,
+): Promise<LibrarySettings> {
+  return apiFetch<LibrarySettings>(`${scoped()}/library/settings`, {
+    method: 'PATCH',
+    ...json(body),
+  });
+}
+
+/** `GET {L}/meanings/status`: whether things in photos are on, and why it is off when it is. */
+export function getThingsStatus(signal?: AbortSignal): Promise<MeaningStatus> {
+  return apiFetch<MeaningStatus>(`${scoped()}/library/meanings/status`, {}, signal);
 }

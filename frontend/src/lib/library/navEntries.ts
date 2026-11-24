@@ -150,6 +150,13 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     icon: 'events',
     group: 'create',
   },
+  {
+    id: 'library-settings',
+    label: 'Library settings',
+    path: '/library/settings',
+    icon: 'settings',
+    group: 'create',
+  },
 ];
 
 /** The entry a library path belongs to: the one whose path is the longest prefix of it, so

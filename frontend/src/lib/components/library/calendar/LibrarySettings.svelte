@@ -1,0 +1,413 @@
+<script lang="ts">
+  /**
+   * The library's own settings: the language of titles, who writes memory titles, whether memories
+   * are made, the home place and holiday country, whether calendar descriptions are kept, and two
+   * switches for photos. A switch or a pick applies at once with a message and Undo; the home and
+   * holiday fields save together. Every write carries the revision on screen, so a stale page is
+   * refused with the server's own sentence. A line says whether things in photos are on or off.
+   */
+  import Badge from '$components/ui/Badge.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import Section from '$components/ui/Section.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { LibrarySettings, MeaningStatus } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
+  import {
+    getLibrarySettings,
+    getThingsStatus,
+    patchLibrarySettings,
+    type SettingsChange,
+  } from '$lib/api_libraryCalendar';
+  import { plural } from '$lib/format/plural';
+  import { toastStore } from '$stores/toast.svelte';
+  import {
+    THINGS_STATE_LABELS,
+    VLM_TITLES_LABELS,
+    formatMoment,
+    languageName,
+    regionName,
+    wordsOf,
+  } from './calendarLabels';
+  import HomePlacePicker from './HomePlacePicker.svelte';
+  import SettingSwitch from './SettingSwitch.svelte';
+
+  let status = $state<'loading' | 'ready' | 'failed'>('loading');
+  let loadError = $state<unknown>(null);
+  let settings = $state.raw<LibrarySettings | null>(null);
+  let things = $state.raw<MeaningStatus | null>(null);
+  let thingsFailed = $state(false);
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let country = $state('');
+  let subdivision = $state('');
+  let attempt = $state(0);
+
+  const dirty = $derived(
+    settings !== null &&
+      (country !== (settings.holiday_country ?? '') ||
+        subdivision !== (settings.holiday_subdivision ?? '')),
+  );
+  const suggestion = $derived(
+    settings?.home_place_suggestion &&
+      settings.home_place_suggestion.key !== settings.home_place?.key
+      ? settings.home_place_suggestion
+      : null,
+  );
+
+  function adopt(next: LibrarySettings): void {
+    settings = next;
+    country = next.holiday_country ?? '';
+    subdivision = next.holiday_subdivision ?? '';
+  }
+
+  $effect(() => {
+    void attempt;
+    const ctrl = new AbortController();
+    status = 'loading';
+    error = null;
+    getLibrarySettings(ctrl.signal).then(
+      (got) => {
+        adopt(got);
+        status = 'ready';
+      },
+      (e) => {
+        if (ctrl.signal.aborted) return;
+        loadError = e;
+        status = 'failed';
+      },
+    );
+    getThingsStatus(ctrl.signal).then(
+      (got) => {
+        things = got;
+        thingsFailed = false;
+      },
+      () => {
+        if (!ctrl.signal.aborted) thingsFailed = true;
+      },
+    );
+    return () => ctrl.abort();
+  });
+
+  /** Writes `change` against the revision on screen; `undo` is what puts it back. */
+  async function apply(
+    change: SettingsChange,
+    said: string,
+    undo: SettingsChange | null,
+  ): Promise<boolean> {
+    if (!settings || busy) return false;
+    busy = true;
+    error = null;
+    try {
+      adopt(
+        await patchLibrarySettings({ ...change, expected_revision: settings.revision }),
+      );
+      toastStore.push({
+        kind: 'success',
+        text: said,
+        ttl_ms: 8000,
+        ...(undo
+          ? {
+              action: {
+                label: 'Undo',
+                run: () => void apply(undo, 'Setting restored', null),
+              },
+            }
+          : {}),
+      });
+      return true;
+    } catch (e) {
+      error = apiErrorText(e);
+      return false;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function toggle(
+    key:
+      | 'memories_enabled'
+      | 'calendar_store_descriptions'
+      | 'hide_low_quality'
+      | 'body_link',
+    said: string,
+  ): (on: boolean) => Promise<boolean> {
+    return (on) =>
+      apply({ [key]: on }, `${said} ${on ? 'is on' : 'is off'}`, { [key]: !on });
+  }
+
+  function saveHoliday(e: SubmitEvent): void {
+    e.preventDefault();
+    if (!settings) return;
+    void apply(
+      { holiday_country: country || null, holiday_subdivision: subdivision || null },
+      'Holiday settings saved',
+      {
+        holiday_country: settings.holiday_country,
+        holiday_subdivision: settings.holiday_subdivision,
+      },
+    );
+  }
+
+  function setHome(key: string | null, name: string): void {
+    if (!settings) return;
+    void apply(
+      { home_place: key },
+      key ? `Home place is ${name}` : 'Home place cleared',
+      { home_place: settings.home_place?.key ?? null },
+    );
+  }
+</script>
+
+<PageShell data-testid="settings-page">
+  <PageHeader
+    title="Library settings"
+    description="How your library finds events, writes titles and makes memories."
+  />
+
+  {#if status === 'loading'}
+    <div data-testid="settings-loading" class="flex flex-col gap-6">
+      <Skeleton lines={3} />
+      <Skeleton lines={3} />
+      <Skeleton lines={3} />
+    </div>
+  {:else if status === 'failed' || !settings}
+    <ErrorState
+      title="Your settings did not load"
+      error={loadError}
+      onretry={() => attempt++}
+    />
+  {:else}
+    {#if error}
+      <p
+        class="mb-4 flex flex-wrap items-center gap-3 rounded-card border border-danger-line bg-danger-soft px-3 py-2 text-body text-danger-text"
+        role="alert"
+        data-testid="settings-error"
+      >
+        {error}
+        <Button size="sm" onclick={() => attempt++}>Reload settings</Button>
+      </p>
+    {/if}
+
+    <Section title="Titles" description="How memories and events are named.">
+      <div class="flex flex-col gap-4">
+        <label class="block text-body">
+          <span class="mb-1 block text-meta text-fg-2">Language of titles</span>
+          <select
+            class="select w-full max-w-sm max-md:min-h-11"
+            value={settings.language}
+            disabled={busy}
+            data-testid="setting-language"
+            onchange={async (e) => {
+              const pick = e.currentTarget;
+              const done = await apply(
+                { language: pick.value },
+                `Titles are written in ${languageName(pick.value)}`,
+                { language: settings!.language },
+              );
+              if (!done) pick.value = settings!.language;
+            }}
+          >
+            {#each settings.language_options as code (code)}
+              <option value={code}>{languageName(code)}</option>
+            {/each}
+          </select>
+          <span class="mt-1 block text-caption text-fg-3"
+            >Only the languages this version ships titles for are listed.</span
+          >
+        </label>
+        <label class="block text-body">
+          <span class="mb-1 block text-meta text-fg-2">Who writes memory titles</span>
+          <select
+            class="select w-full max-w-sm max-md:min-h-11"
+            value={settings.vlm_titles}
+            disabled={busy}
+            data-testid="setting-vlm-titles"
+            onchange={async (e) => {
+              const pick = e.currentTarget;
+              const done = await apply(
+                { vlm_titles: pick.value },
+                `Titles: ${wordsOf(VLM_TITLES_LABELS, pick.value).toLowerCase()}`,
+                { vlm_titles: settings!.vlm_titles },
+              );
+              if (!done) pick.value = settings!.vlm_titles;
+            }}
+          >
+            {#each Object.entries(VLM_TITLES_LABELS) as [code, label] (code)}
+              <option value={code}>{label}</option>
+            {/each}
+          </select>
+          <span class="mt-1 block text-caption text-fg-3"
+            >Templates are filled on this computer. A hosted service gets facts such as
+            dates and places as text, never pictures.</span
+          >
+        </label>
+      </div>
+    </Section>
+
+    <Section
+      title="Memories"
+      description="Stories the library puts together from your photos."
+    >
+      <SettingSwitch
+        label="Make memories"
+        help="New memories are put together from your photos each night."
+        checked={settings.memories_enabled}
+        disabled={busy}
+        testid="setting-memories-enabled"
+        onchange={toggle('memories_enabled', 'Making memories')}
+      />
+    </Section>
+
+    <Section
+      title="Home and holidays"
+      description="Home decides which journeys count as trips. The country decides which holidays can name an event."
+    >
+      <div class="flex flex-col gap-4">
+        <div data-testid="home-place">
+          <p class="text-meta text-fg-2">Home place</p>
+          <p class="text-body text-fg-1" data-testid="home-place-name">
+            {settings.home_place?.name ?? 'Not set'}
+          </p>
+          {#if suggestion}
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                class="max-md:min-h-11"
+                icon="location"
+                disabled={busy}
+                data-testid="use-suggested-home"
+                onclick={() => setHome(suggestion.key, suggestion.name)}
+                >Use {suggestion.name} as home</Button
+              >
+              <span class="text-meta text-fg-3"
+                >Where most of your photos are taken at night.</span
+              >
+            </div>
+          {/if}
+          {#if settings.home_place}
+            <Button
+              size="sm"
+              variant="ghost"
+              class="mt-2 max-md:min-h-11"
+              disabled={busy}
+              data-testid="clear-home"
+              onclick={() => setHome(null, '')}>Clear home place</Button
+            >
+          {/if}
+        </div>
+        <HomePlacePicker disabled={busy} onpick={(key, name) => setHome(key, name)} />
+        <form class="flex flex-col gap-3" onsubmit={saveHoliday}>
+          <label class="block text-body">
+            <span class="mb-1 block text-meta text-fg-2">Holiday country</span>
+            <input
+              class="input w-32 max-md:min-h-11"
+              type="text"
+              maxlength="2"
+              autocomplete="off"
+              bind:value={country}
+              oninput={() => (country = country.toUpperCase())}
+              data-testid="setting-holiday-country"
+            />
+            <span class="mt-1 block text-caption text-fg-3">
+              {country.length === 2
+                ? regionName(country)
+                : 'Two letters, for example PT. Leave empty for no holidays.'}
+            </span>
+          </label>
+          <label class="block text-body">
+            <span class="mb-1 block text-meta text-fg-2">Holiday region</span>
+            <input
+              class="input w-48 max-md:min-h-11"
+              type="text"
+              maxlength="16"
+              autocomplete="off"
+              bind:value={subdivision}
+              data-testid="setting-holiday-subdivision"
+            />
+            <span class="mt-1 block text-caption text-fg-3"
+              >Optional. For holidays that only apply in one region.</span
+            >
+          </label>
+          <div>
+            <Button
+              type="submit"
+              variant="primary"
+              class="max-md:min-h-11"
+              loading={busy}
+              disabled={!dirty}
+              title={dirty ? undefined : 'Change the country or region first'}
+              data-testid="save-holidays">Save holiday settings</Button
+            >
+          </div>
+        </form>
+      </div>
+    </Section>
+
+    <Section title="Calendars" description="What is kept from the calendars you connect.">
+      <SettingSwitch
+        label="Keep calendar entry descriptions"
+        help="Off keeps only titles and times. Attendees and links are never kept."
+        checked={settings.calendar_store_descriptions}
+        disabled={busy}
+        testid="setting-calendar-descriptions"
+        onchange={toggle('calendar_store_descriptions', 'Keeping descriptions')}
+      />
+    </Section>
+
+    <Section
+      title="Photos"
+      description="How the grid and the exclusion review treat photos."
+    >
+      <SettingSwitch
+        label="Hide low-quality photos"
+        help="Photos rated low quality are left out of the grid. Nothing is deleted."
+        checked={settings.hide_low_quality}
+        disabled={busy}
+        testid="setting-hide-low-quality"
+        onchange={toggle('hide_low_quality', 'Hiding low-quality photos')}
+      />
+      <SettingSwitch
+        label="Suggest excluded people seen from behind"
+        help="In the same event, a person in the same clothes as an excluded person is suggested for your review. Nothing is excluded without your decision."
+        checked={settings.body_link}
+        disabled={busy}
+        testid="setting-body-link"
+        onchange={toggle('body_link', 'Suggesting people seen from behind')}
+      />
+    </Section>
+
+    <Section
+      title="Things in photos"
+      description="Scenes and objects such as beach or dog, found by comparing photos with short phrases."
+    >
+      <div data-testid="things-status">
+        {#if things}
+          <p class="flex flex-wrap items-center gap-2 text-body text-fg-1">
+            <Badge tone={things.state === 'on' ? 'success' : 'neutral'}
+              >{wordsOf(THINGS_STATE_LABELS, things.state)}</Badge
+            >
+            <span data-testid="things-reason">{things.reason}</span>
+          </p>
+          {#if things.state === 'on'}
+            <p class="mt-1 text-meta text-fg-2 tabular-nums">
+              {plural(things.n_meanings, 'thing')}{things.n_not_measured > 0
+                ? `, ${things.n_not_measured.toLocaleString()} not measured yet`
+                : ''}{things.last_run_at
+                ? `. Last updated ${formatMoment(things.last_run_at)}`
+                : ''}
+            </p>
+          {/if}
+        {:else if thingsFailed}
+          <p class="text-body text-fg-2" role="status">
+            Whether things in photos are on could not be read. The other settings still
+            work.
+          </p>
+        {:else}
+          <Skeleton lines={1} />
+        {/if}
+      </div>
+    </Section>
+  {/if}
+</PageShell>

@@ -50,6 +50,11 @@ export const EVENT_KIND_FILTERS: Record<string, string> = {
   trip: 'Trips',
 };
 
+export const THINGS_STATE_LABELS: Record<string, string> = {
+  on: 'On',
+  off: 'Off',
+};
+
 export const VLM_TITLES_LABELS: Record<string, string> = {
   off: 'Templates only',
   hosted_text_only: 'A hosted writing service, sent text only',
