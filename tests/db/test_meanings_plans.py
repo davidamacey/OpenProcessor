@@ -1,0 +1,179 @@
+"""Plans of lane L-C7a's meaning reads, statements R1 to R8 (pending the wave run: needs PostgreSQL 18 and
+a library of 100,000 photos with 40 meanings, ten of them of kind ``utility``).
+
+Every statement is captured from the code that runs it, then explained as the owner role with the planner
+at its defaults: the plan must name the index of the statement (``a|b``: either) and hold no sequential
+scan of a large table (``photo_state``, ``membership_state``, ``entity_edges``, ``photos``, the ledger).
+Row-level security is checked on the same reads: another project's rows never come back.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+import _library_query_seed as seed
+import psycopg
+import pytest
+from _plan_seed import analyse
+from _storage_seed import analyser
+from sqlalchemy import event, text
+from sqlalchemy.engine import Engine
+
+from src.db.queries.library_filter.meanings import utility_clause
+from src.db.repos import meaning_reads as reads
+from src.db.session import async_session_factory, project_tx
+
+
+pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
+
+LARGE = {'photos', 'photo_state', 'membership_state', 'entity_edges', 'analysis_ledger'}
+MEANINGS = 40
+UTILITY = 10
+HEAVY = 5_000
+"""Members of each meaning: one meaning in the library holds a twentieth of its photos."""
+
+
+@pytest.fixture(scope='module')
+def library(pg):
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        project = seed.seed_library_query(conn)
+        det = analyser(conn, 'meanings', 'meaning_set', '1')
+        with seed.seed.unchecked_loading(conn):
+            conn.execute(
+                'INSERT INTO entities (project_id, kind, analyser_id) '
+                "SELECT %s, 'meaning', %s FROM generate_series(1, %s)",
+                (project, det, MEANINGS),
+            )
+            conn.execute(
+                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+                "'m' || entity_key, 'm' || entity_key, 'active', %s, 1, now() FROM entities "
+                "WHERE project_id = %s AND kind = 'meaning'",
+                (HEAVY, project),
+            )
+            conn.execute(
+                'INSERT INTO meaning_details (entity_key, project_id, meaning_kind, mode, active, '
+                'document_revision) SELECT entity_key, project_id, CASE WHEN row_number() OVER '
+                "(ORDER BY entity_key) <= %s THEN 'utility' ELSE 'theme' END, 'photo', true, 1 "
+                "FROM entities WHERE project_id = %s AND kind = 'meaning'",
+                (UTILITY, project),
+            )
+            conn.execute(
+                'INSERT INTO membership_state (entity_key, project_id, subject_kind, subject_key, '
+                "source, weight) SELECT m.entity_key, p.project_id, 'photo', p.photo_key, 'machine', "
+                '((p.photo_key * 7919) %% 1000) / 1000.0 '
+                'FROM (SELECT entity_key, row_number() OVER (ORDER BY entity_key) AS i FROM entities '
+                "WHERE project_id = %s AND kind = 'meaning') m "
+                'JOIN photos p ON p.project_id = %s AND (p.photo_key + m.i) %% 20 = 0',
+                (project, project),
+            )
+            conn.execute(
+                'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+                "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
+                (det, project),
+            )
+        analyse(conn, 'entity_state', 'meaning_details', 'membership_state', 'analysis_ledger')
+        yield conn, project
+
+
+def _nodes(plan: dict[str, Any]):
+    yield plan
+    for child in plan.get('Plans', []):
+        yield from _nodes(child)
+
+
+def _check(conn: Any, name: str, index: str, statement: str, params: Any) -> list[str]:
+    plan = conn.execute('EXPLAIN (FORMAT JSON) ' + statement, params).fetchone()[0]
+    plan = plan if isinstance(plan, list) else json.loads(plan)
+    nodes = list(_nodes(plan[0]['Plan']))
+    used = {n.get('Index Name') for n in nodes}
+    problems = []
+    if not used & set(index.split('|')):
+        problems.append(f'{name}: the plan does not use {index} (it used {sorted(map(str, used))})')
+    problems += [
+        f'{name}: sequential scan of {n["Relation Name"]}'
+        for n in nodes
+        if n['Node Type'] == 'Seq Scan' and n.get('Relation Name') in LARGE
+    ]
+    return problems
+
+
+async def test_every_meaning_read_names_its_index_and_scans_no_large_table(library) -> None:
+    conn, project = library
+    captured: list[tuple[str, str, Any]] = []
+    label = {'name': ''}
+
+    def capture(
+        _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
+    ) -> None:
+        if statement.lstrip().upper().startswith('SELECT') and 'set_config' not in statement:
+            captured.append((label['name'], statement, parameters))
+
+    event.listen(Engine, 'before_cursor_execute', capture)
+    expected: dict[str, str] = {}
+
+    async def step(name: str, index: str, call: Any) -> Any:
+        label['name'] = name
+        expected[name] = index
+        return await call
+
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            window = list(range(1_000, 1_200))
+            first = await step(
+                'utility photos among asked',
+                'ix_membership_state_subject',
+                reads.utility_photo_keys(session, project, window),
+            )
+            assert isinstance(first, set)
+            page = await step(
+                'utility page',
+                'pk_membership_state',
+                reads.utility_photo_page(session, project, None, 200),
+            )
+            await step(
+                'utility page after a cursor',
+                'pk_membership_state',
+                reads.utility_photo_page(session, project, page.next_cursor, 200),
+            )
+            # R5: a created output reads a bounded set of photos (a period), never the library
+            label['name'] = 'utility clause'
+            expected['utility clause'] = 'ix_membership_state_subject'
+            await session.execute(
+                text(
+                    'SELECT s.photo_key FROM photo_state s WHERE s.project_id = :project '
+                    'AND s.photo_key BETWEEN :lo AND :hi AND ' + ' AND '.join(utility_clause(True))
+                ),
+                {'project': project, 'lo': 1_000, 'hi': 1_500},
+            )
+    finally:
+        event.remove(Engine, 'before_cursor_execute', capture)
+
+    problems = [
+        f'{name}: no statement was captured'
+        for name in expected
+        if name not in {c[0] for c in captured}
+    ]
+    for name, statement, parameters in captured:
+        if name in expected:
+            problems += _check(conn, name, expected[name], statement, parameters)
+    assert problems == []
+
+
+async def test_a_meaning_read_never_returns_another_projects_rows(library) -> None:
+    _conn, project = library
+    other = uuid.uuid4()
+    async with async_session_factory()() as session, project_tx(session, project):
+        every = await reads.utility_photo_page(session, project, None, 100_000)
+        found = await session.execute(
+            text('SELECT count(*) FROM membership_state WHERE project_id <> :project'),
+            {'project': project},
+        )
+        assert found.scalar_one() == 0, 'row-level security hides the neighbour'
+        assert every.photo_keys
+        none = await reads.utility_photo_page(session, other, None, 100)
+        assert none.photo_keys == []

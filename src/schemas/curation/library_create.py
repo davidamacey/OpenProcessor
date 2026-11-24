@@ -930,7 +930,7 @@ class MeaningPage(LibraryResponse):
 class MeaningStatus(LibraryResponse):
     model_config = example(
         state='on',
-        reason='Meanings are measured for this library`s encoder.',
+        reason="Things are measured for this library's image model.",
         model='pe_core_l14_336@1',
         n_meanings=96,
         n_not_measured=4,
