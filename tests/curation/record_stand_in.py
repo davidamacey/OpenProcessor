@@ -113,6 +113,11 @@ class RecordStandIn:
         self.analyser_params: dict[int, dict[str, Any]] = {}
         self.analyser_refs: dict[int, dict[str, Any]] = {}
         self.item_lines: dict[str, tuple[tuple[str, str, str], list[Any]]] = {}
+        # the mode hook and the region pass the writer records; a test sets the profile and the mode
+        self.profile: Any = None
+        self.text_mode = 'raw'
+        self.passes: list[dict[str, int]] = []
+        self.pass_id = uuid.uuid4()
         self._box_keys: dict[tuple[int, str], int] = {}
         self._jobs: list[_AssistJob] = []
 
@@ -269,6 +274,13 @@ class RecordStandIn:
         async def nothing(*_a: Any, **_k: Any) -> int:
             return 0
 
+        async def mode(*_a: Any) -> str:
+            return self.text_mode
+
+        async def record_pass(_project: Any, _profile: Any, counts: Any) -> uuid.UUID:
+            self.passes.append(dict(counts))
+            return self.pass_id
+
         @asynccontextmanager
         async def tx(session: Any, _project: Any):
             yield session
@@ -301,6 +313,9 @@ class RecordStandIn:
                 'require_encoder_for': nothing,
                 'current_project_id': lambda: PROJECT,
                 'async_session_factory': lambda: lambda: session(),
+                'project_mode': mode,
+                '_record_pass': record_pass,
+                'get_active_region_profile': lambda: self.profile,
             },
         }.items():
             for name, fn in replaced.items():
