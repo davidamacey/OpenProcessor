@@ -102,7 +102,8 @@ class MeaningWorld:
             await session.execute(
                 text(
                     'INSERT INTO entity_edges (entity_key, project_id, subject_kind, subject_key, '
-                    "analyser_id, weight) SELECT :e, :project, 'photo', k, :a, :w FROM unnest(CAST(:ks AS bigint[])) k"
+                    "analyser_id, weight) SELECT :e, :project, 'photo', k, :a, :w FROM unnest(CAST(:ks AS bigint[])) k "
+                    'ON CONFLICT ON CONSTRAINT pk_entity_edges DO UPDATE SET weight = EXCLUDED.weight'
                 ),
                 {'e': entity, 'project': self.project, 'a': analyser, 'w': weight, 'ks': keys},
             )

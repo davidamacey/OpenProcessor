@@ -14,7 +14,7 @@ from _meanings_world import MeaningWorld, meaning_world
 from sqlalchemy import text
 
 from src.db.repos import meaning_reads as reads
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.library_filter import LibraryFilterSpec
 from src.schemas.curation.meaning_set import MeaningSetBody
 from src.services.curation.list_cursor import CursorError
@@ -259,7 +259,7 @@ def test_a_count_under_a_rule_equals_the_photos_the_filtered_list_keeps(
     assert beach.count == 3, 'the trashed photo is not counted; the stored count says 4'
 
     async def listed() -> int:
-        async with async_session_factory()() as session:
+        async with async_session_factory()() as session, project_tx(session, w.project):
             scope = await query.library_scope(session, w.project, positions=False)
             built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
             found = await reads.counts_under_rules(
@@ -367,7 +367,7 @@ def test_the_events_of_a_batch_carry_their_things_best_first(
         )
 
     async def read(keys: list[int]) -> Any:
-        async with async_session_factory()() as session:
+        async with async_session_factory()() as session, project_tx(session, w.project):
             return await reads.meanings_of_events(session, keys)
 
     found = asyncio.run(read([event_a, event_b, 999_999_999]))
@@ -433,3 +433,129 @@ def test_the_photos_of_a_thing_are_listed_inside_the_views_with_their_total(
     assert second.next_cursor is None
     with pytest.raises(Exception, match=r'no thing'):
         asyncio.run(listed('3f2b8c1e-0000-4000-8000-000000000001'))
+
+
+@db
+def test_the_stored_matches_of_a_thing_come_best_first_inside_the_filter(
+    w: MeaningWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    _four_things(w, monkeypatch)
+    for n, weight in ((0, 0.2), (1, 0.9), (2, 0.5), (3, 0.7)):
+        w.match('beach', [n], weight)
+    hidden = w.photo(1)
+    with psycopg.connect(w.base.conninfo, autocommit=True) as conn:
+        conn.execute('UPDATE photo_state SET hidden = true WHERE photo_key = %s', (hidden,))
+
+    async def best(limit: int) -> list[int]:
+        async with async_session_factory()() as session, project_tx(session, w.project):
+            scope = await query.library_scope(session, w.project, positions=False)
+            built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+            return await reads.top_photos_of_meaning(
+                session, w.project, w.keys['beach'], limit, where=built.where, params=built.params
+            )
+
+    assert asyncio.run(best(10)) == [w.photo(3), w.photo(2), w.photo(0)], (
+        'best first, the hidden photo is left out'
+    )
+    assert asyncio.run(best(2)) == [w.photo(3), w.photo(2)]
+
+    async def unbounded() -> int:
+        async with async_session_factory()() as session:
+            return len(await reads.top_photos_of_meaning(session, w.project, w.keys['beach'], 5000))
+
+    assert asyncio.run(unbounded()) <= reads.TOP_LIMIT
+
+
+# --- the stored matches of a thing named in a typed query (search) -----------------------------
+
+
+def _search_patches(monkeypatch: pytest.MonkeyPatch, words: list[int], stored: list[int]) -> dict:
+    from src.services.library import search
+
+    seen: dict[str, Any] = {}
+
+    async def ranked_words(*_a: Any, **_k: Any) -> list[int]:
+        return words
+
+    async def key_named(_session: Any, _project: Any, name: str) -> int | None:
+        seen['named'] = name
+        return 7
+
+    async def top(_session: Any, _project: Any, key: int, limit: int, **kw: Any) -> list[int]:
+        seen['top'] = (key, limit, tuple(kw['where']), dict(kw['params']))
+        return stored
+
+    monkeypatch.setattr(search.reads, 'ranked_words', ranked_words)
+    monkeypatch.setattr(search.meaning_reads, 'meaning_key_named', key_named)
+    monkeypatch.setattr(search.meaning_reads, 'top_photos_of_meaning', top)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_a_query_that_names_a_thing_fuses_its_stored_matches_inside_the_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.db.queries.library_filter import LibraryScope
+    from src.services.library import search
+
+    seen = _search_patches(monkeypatch, words=[10, 4], stored=[3, 10])
+    scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
+    ranked = await search.rank(
+        None,  # type: ignore[arg-type]
+        scope,
+        scope.project_id,  # type: ignore[arg-type]
+        LibraryFilterSpec(),
+        words='beach',
+        space=None,  # type: ignore[arg-type]
+        vector=None,
+        stored_name='beach',
+    )
+    assert ranked.keys[0] == 10, 'a photo both lists hold ranks first'
+    assert set(ranked.keys) == {3, 4, 10}
+    key, limit, where, _params = seen['top']
+    assert (key, limit) == (7, reads.TOP_LIMIT)
+    assert reads.TOP_LIMIT == 200
+    assert any('s.project_id' in c for c in where), 'the filter and the views bound the list'
+    assert seen['named'] == 'beach'
+
+
+@pytest.mark.asyncio
+async def test_without_a_named_thing_the_stored_matches_are_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.db.queries.library_filter import LibraryScope
+    from src.services.library import search
+
+    seen = _search_patches(monkeypatch, words=[10], stored=[3])
+    scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
+    ranked = await search.rank(
+        None,  # type: ignore[arg-type]
+        scope,
+        scope.project_id,  # type: ignore[arg-type]
+        LibraryFilterSpec(),
+        words='zebra',
+        space=None,  # type: ignore[arg-type]
+        vector=None,
+    )
+    assert ranked.keys == [10]
+    assert 'top' not in seen
+
+
+@pytest.mark.asyncio
+async def test_a_typed_query_names_a_thing_in_the_libraries_language(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.services.library import search
+
+    async def language(_session: Any, _project: Any) -> str | None:
+        return 'de'
+
+    monkeypatch.setattr(search.meaning_reads, 'library_language', language)
+    loaded = document.LoadedSet(_body(_entry('beach')), 1)
+    project = uuid.uuid4()
+    assert await search.named_thing(None, project, loaded, 'Beach-de') == 'beach'  # type: ignore[arg-type]
+    assert await search.named_thing(None, project, loaded, 'dogs') is None  # type: ignore[arg-type]
+    assert await search.named_thing(None, project, None, 'beach') is None  # type: ignore[arg-type]
+    assert await search.named_thing(None, project, loaded, None) is None  # type: ignore[arg-type]

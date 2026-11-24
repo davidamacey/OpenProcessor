@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+TOP_LIMIT: Final = 200
+"""The most photos :func:`top_photos_of_meaning` returns."""
 COUNT_CAP: Final = 10_000
 """A count under a rule stops here: the answer says "more than" (``count_capped``)."""
 
@@ -82,6 +84,13 @@ _KEY_OF = text(
     "WHERE e.project_id = :project AND e.entity_id = :id AND es.kind = 'meaning' "
     "AND es.state = 'active' AND NOT es.hidden AND es.merged_into IS NULL AND d.active"
 )
+# an active meaning by its name (at most 300 per project, read from ix_entity_state_list)
+_BY_NAME = text(
+    'SELECT es.entity_key FROM entity_state es JOIN meaning_details d ON d.entity_key = es.entity_key '
+    "WHERE es.project_id = :project AND es.kind = 'meaning' AND es.name = :name "
+    "AND es.state = 'active' AND d.active"
+)
+
 # R4 for a batch of photos: the memberships by the subject index first, then the meaning rows by key
 _OF_PHOTOS = text(
     """WITH held AS MATERIALIZED (
@@ -226,6 +235,12 @@ async def meaning_row(
     return None if found is None else _meaning(found)
 
 
+async def meaning_key_named(session: AsyncSession, project: uuid.UUID, name: str) -> int | None:
+    """The key of the active meaning called ``name``."""
+    found = (await session.execute(_BY_NAME, {'project': project, 'name': name})).first()
+    return None if found is None else int(found.entity_key)
+
+
 async def counts_under_rules(
     session: AsyncSession,
     project: uuid.UUID,
@@ -303,6 +318,37 @@ async def meanings_of_events(
     return result
 
 
+async def top_photos_of_meaning(
+    session: AsyncSession,
+    project: uuid.UUID,
+    meaning_key: int,
+    limit: int,
+    *,
+    where: Sequence[str] = (),
+    params: Mapping[str, Any] | None = None,
+) -> list[int]:
+    """R7: the best-scoring stored matches of one meaning, best first (``ix_membership_state_weight``),
+    at most ``min(limit, TOP_LIMIT)``, kept inside the list conjuncts ``where`` (the filter and the view
+    clauses over ``photo_state s``, with their bound ``params``), so a hidden photo never comes back."""
+    conjuncts = ''.join(f' AND {c}' for c in where)
+    statement = text(
+        'SELECT m.subject_key FROM membership_state m JOIN photo_state s '  # nosec B608  constant fragments; values are bound
+        'ON s.photo_key = m.subject_key '
+        "WHERE m.entity_key = :meaning AND m.subject_kind = 'photo' "
+        f'AND s.project_id = :project{conjuncts} ORDER BY m.weight DESC, m.subject_key LIMIT :lim'
+    )
+    found = await session.execute(
+        statement,
+        {
+            **(params or {}),
+            'meaning': meaning_key,
+            'project': project,
+            'lim': min(limit, TOP_LIMIT),
+        },
+    )
+    return [int(r.subject_key) for r in found]
+
+
 async def members_among(
     session: AsyncSession, meaning_key: int, photo_keys: Sequence[int]
 ) -> set[int]:
@@ -326,6 +372,7 @@ async def last_meaning_write(session: AsyncSession, project: uuid.UUID) -> dt.da
 
 __all__ = [
     'COUNT_CAP',
+    'TOP_LIMIT',
     'EventMeaningRow',
     'KeyPage',
     'MeaningRow',
@@ -335,10 +382,12 @@ __all__ = [
     'library_language',
     'list_meanings_page',
     'meaning_key',
+    'meaning_key_named',
     'meaning_row',
     'meanings_of_events',
     'meanings_of_photos',
     'members_among',
+    'top_photos_of_meaning',
     'utility_photo_keys',
     'utility_photo_page',
 ]

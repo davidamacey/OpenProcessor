@@ -4,7 +4,9 @@ One search box. The typed words go to two lists over the photos the library filt
 list (``photo_search`` through ``websearch_to_tsquery('simple', ...)``, so a quoted phrase matches in
 sequence and an unknown word matches nothing) and the meaning list (the frame vector space, the
 filter running inside the vector search: :mod:`src.services.vector_index.search`). The lists are
-fused by reciprocal rank (:func:`fuse_ranked`). The meaning list drops every hit whose cosine is
+fused by reciprocal rank (:func:`fuse_ranked`); a typed query that equals the name, a label or a phrase of a
+thing of the library (:mod:`src.services.library.meanings`) adds a third list, the stored matches of that
+thing, best first (:func:`stored_match_keys`). The meaning list drops every hit whose cosine is
 below the search floor of the library's frame model (:mod:`src.domain.search_floor`), so a word with
 nothing to show ("dog" in a library with no dog) answers a shorter list, not the nearest photos; a
 model with no floor drops nothing and the words list is never cut. A photo as the example is a
@@ -24,7 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.item_filter.registry import FilterSql
-from src.db.repos import library_search_reads as reads, vector_search
+from src.db.repos import library_search_reads as reads, meaning_reads, vector_search
 from src.db.repos.photos import photo_keys_by_image_id
 from src.db.session import project_tx
 from src.domain.country_names import COUNTRY_NAMES
@@ -44,6 +46,7 @@ from src.services.curation.list_cursor import CursorError, decode_cursor, encode
 from src.services.curation.semantic_search import text_vectors
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.library import query, timeline
+from src.services.library.meanings import document
 from src.services.library.people.listing import person_wire
 from src.services.library.tiles import keyed_tiles_for
 from src.services.rejections import rejection
@@ -161,6 +164,39 @@ async def _example_vector(
     return stored, photo_key
 
 
+async def stored_match_keys(
+    session: AsyncSession, project_id: uuid.UUID, name: str, built: query.BuiltList
+) -> list[int]:
+    """The best photos of the thing called ``name`` (at most :data:`meaning_reads.TOP_LIMIT`, best score
+    first) inside the filter and the view clauses of ``built``; none when the library has no such thing.
+    These are the stored matches of the meanings build, not the cosines of this query."""
+    key = await meaning_reads.meaning_key_named(session, project_id, name)
+    if key is None:
+        return []
+    return await meaning_reads.top_photos_of_meaning(
+        session,
+        project_id,
+        key,
+        meaning_reads.TOP_LIMIT,
+        where=built.where,
+        params=built.params,
+    )
+
+
+async def named_thing(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    loaded: document.LoadedSet | None,
+    words: str | None,
+) -> str | None:
+    """The name of the thing the typed ``words`` equal (name, label in the library's language or
+    English, or a phrase), ``None`` when none does."""
+    if loaded is None or words is None:
+        return None
+    language = await meaning_reads.library_language(session, project_id)
+    return document.named_by(loaded.body, words, language or document.FALLBACK_LANGUAGE)
+
+
 async def rank(
     session: AsyncSession,
     scope: FilterScope,
@@ -171,9 +207,10 @@ async def rank(
     space: ResolvedSpace,
     vector: str | None,
     excluded: int | None = None,
+    stored_name: str | None = None,
 ) -> Ranked:
-    """The words list and the meaning list inside the filter ``f``, fused (session inside
-    ``project_tx``; the vector made before it)."""
+    """The words list, the meaning list and, when ``stored_name`` names a thing, its stored matches
+    inside the filter ``f``, fused (session inside ``project_tx``; the vector made before it)."""
     built = query.build(scope, query.ListSpec(f))
     lists: list[list[int]] = []
     cosines: dict[int, float] = {}
@@ -189,6 +226,10 @@ async def rank(
         lists.append([h.item_key for h in hits])
         cosines = {h.item_key: h.score for h in hits}
         bounded = bounded or len(hits) >= SEARCH_DEPTH
+    if stored_name is not None:
+        stored = await stored_match_keys(session, project_id, stored_name, built)
+        lists.append(stored)
+        bounded = bounded or len(stored) >= meaning_reads.TOP_LIMIT
     return Ranked(fuse_ranked(lists), cosines, bounded)
 
 
@@ -226,6 +267,7 @@ async def search_library(
         raise ValueError(msg)
     f = timeline.filter_of(q)
     start = _start(q.cursor)
+    loaded = None if words is None else await document.load_set()
     space = None if words is None and q.example_image_id is None else await frame_space()
     vector = None
     if words is not None and space is not None:
@@ -259,6 +301,7 @@ async def search_library(
                 words=words,
                 space=space,
                 vector=None if vector is None else vector.literal,
+                stored_name=await named_thing(session, project_id, loaded, words),
             )
             echo = words or ''
         tiles = await keyed_tiles_for(session, scope, ranked.keys[start : start + q.limit])
@@ -331,7 +374,9 @@ __all__ = [
     'encode_query_text',
     'frame_space',
     'fuse_ranked',
+    'named_thing',
     'rank',
     'search_library',
+    'stored_match_keys',
     'suggest',
 ]

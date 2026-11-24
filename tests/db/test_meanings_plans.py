@@ -24,15 +24,28 @@ from sqlalchemy.engine import Engine
 from src.db.queries.library_filter.meanings import utility_clause
 from src.db.repos import meaning_reads as reads
 from src.db.session import async_session_factory, project_tx
+from src.domain.library_filter import LibraryFilterSpec
+from src.services.library import query
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
-LARGE = {'photos', 'photo_state', 'membership_state', 'entity_edges', 'analysis_ledger'}
+LARGE = {
+    'photos',
+    'photo_state',
+    'membership_state',
+    'entity_edges',
+    'entity_state',
+    'analysis_ledger',
+}
 MEANINGS = 40
 UTILITY = 10
 HEAVY = 5_000
 """Members of each meaning: one meaning in the library holds a twentieth of its photos."""
+PERSONS = 100_000
+"""Other entities of the library: a meaning list is a small part of ``entity_state``."""
+EVENTS = 300
+"""Entities standing in for events: each one matches every meaning."""
 
 
 @pytest.fixture(scope='module')
@@ -76,7 +89,33 @@ def library(pg):
                 "SELECT photo_key, project_id, 'meanings', %s, 'done' FROM photos WHERE project_id = %s",
                 (det, project),
             )
-        analyse(conn, 'entity_state', 'meaning_details', 'membership_state', 'analysis_ledger')
+            conn.execute(
+                "INSERT INTO entities (project_id, kind) SELECT %s, 'person' FROM generate_series(1, %s)",
+                (project, PERSONS),
+            )
+            conn.execute(
+                'INSERT INTO entity_state (entity_key, project_id, kind, name, name_key, state, '
+                'member_count, revision, updated_at) SELECT entity_key, project_id, kind, '
+                "'p' || entity_key, 'p' || entity_key, 'active', (entity_key %% 1000)::int, 1, now() "
+                "FROM entities WHERE project_id = %s AND kind = 'person'",
+                (project,),
+            )
+            conn.execute(
+                'INSERT INTO event_meanings (entity_key, meaning_entity_key, project_id, score, share, '
+                'analyser_id) SELECT e.entity_key, m.entity_key, %s, 0.3, NULL, %s '
+                "FROM (SELECT entity_key FROM entities WHERE project_id = %s AND kind <> 'meaning' "
+                'ORDER BY entity_key LIMIT %s) e '
+                "CROSS JOIN (SELECT entity_key FROM entities WHERE project_id = %s AND kind = 'meaning') m",
+                (project, det, project, EVENTS, project),
+            )
+        analyse(
+            conn,
+            'entity_state',
+            'meaning_details',
+            'membership_state',
+            'analysis_ledger',
+            'event_meanings',
+        )
         yield conn, project
 
 
@@ -110,7 +149,10 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
     def capture(
         _conn: Any, _cursor: Any, statement: str, parameters: Any, _context: Any, _many: Any
     ) -> None:
-        if statement.lstrip().upper().startswith('SELECT') and 'set_config' not in statement:
+        if (
+            statement.lstrip().upper().startswith(('SELECT', 'WITH'))
+            and 'set_config' not in statement
+        ):
             captured.append((label['name'], statement, parameters))
 
     event.listen(Engine, 'before_cursor_execute', capture)
@@ -140,6 +182,95 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
                 'pk_membership_state',
                 reads.utility_photo_page(session, project, page.next_cursor, 200),
             )
+            scope = await query.library_scope(session, project, positions=False)
+            built = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+            kinds = ['theme', 'setting']
+            some = await session.execute(
+                text(
+                    "SELECT entity_key FROM entity_state WHERE project_id = :p AND kind = 'meaning' "
+                    'ORDER BY entity_key LIMIT 10'
+                ),
+                {'p': project},
+            )
+            meanings = [int(r.entity_key) for r in some]
+            found = await session.execute(
+                text(
+                    "SELECT entity_key FROM entity_state WHERE project_id = :p AND kind <> 'meaning' "
+                    'ORDER BY entity_key LIMIT 30'
+                ),
+                {'p': project},
+            )
+            events = [int(r.entity_key) for r in found]
+            head = await step(
+                'R1 page',
+                'ix_entity_state_list',
+                reads.list_meanings_page(session, project, kinds, None, 51),
+            )
+            await step(
+                'R1 page after a cursor',
+                'ix_entity_state_list',
+                reads.list_meanings_page(session, project, kinds, (HEAVY, head[-1].entity_key), 51),
+            )
+            await step(
+                'R2 counts under a rule',
+                'pk_membership_state',
+                reads.counts_under_rules(session, project, meanings, built.where, built.params),
+            )
+            spec = query.ListSpec(LibraryFilterSpec(), meaning_key=meanings[-1])
+            first = await step(
+                'R3 photos of a meaning',
+                'pk_membership_state|ix_photo_state_taken',
+                query.page_keys(session, scope, spec, cursor=None, limit=200),
+            )
+            await step(
+                'R3 photos after a cursor',
+                'pk_membership_state|ix_photo_state_taken',
+                query.page_keys(session, scope, spec, cursor=first.next_cursor, limit=200),
+            )
+            await step(
+                'R3 count',
+                'pk_membership_state|ix_photo_state_taken',
+                query.count(session, scope, spec),
+            )
+            await step(
+                'R4 meanings of photos',
+                'ix_membership_state_subject',
+                reads.meanings_of_photos(
+                    session, project, window, [*kinds, 'event_kind', 'utility']
+                ),
+            )
+            await step(
+                'R6 meanings of events',
+                'pk_event_meanings',
+                reads.meanings_of_events(session, events),
+            )
+            await step(
+                'R7 best photos of a meaning',
+                'ix_membership_state_weight',
+                reads.top_photos_of_meaning(
+                    session, project, meanings[-1], 200, where=built.where, params=built.params
+                ),
+            )
+            await step(
+                'members among photos',
+                'pk_membership_state',
+                reads.members_among(session, meanings[0], window),
+            )
+            await step(
+                'a meaning by its id',
+                'uq_entities_entity_id',
+                reads.meaning_row(session, project, str(uuid.uuid4())),
+            )
+            await step(
+                'a meaning key by its id',
+                'uq_entities_entity_id',
+                reads.meaning_key(session, project, str(uuid.uuid4())),
+            )
+            await step(
+                'a meaning by its name',
+                'ix_entity_state_list',
+                reads.meaning_key_named(session, project, 'm1'),
+            )
             # R5: a created output reads a bounded set of photos (a period), never the library
             label['name'] = 'utility clause'
             expected['utility clause'] = 'ix_membership_state_subject'
@@ -161,7 +292,7 @@ async def test_every_meaning_read_names_its_index_and_scans_no_large_table(libra
     for name, statement, parameters in captured:
         if name in expected:
             problems += _check(conn, name, expected[name], statement, parameters)
-    assert problems == []
+    assert not problems, '\n'.join(problems)
 
 
 async def test_a_meaning_read_never_returns_another_projects_rows(library) -> None:
