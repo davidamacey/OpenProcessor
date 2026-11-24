@@ -21,6 +21,7 @@ describe('the library sidebar entries', () => {
       'keywords',
       'recent',
       'people',
+      'stacks',
       'duplicates',
       'hidden',
       'archived',

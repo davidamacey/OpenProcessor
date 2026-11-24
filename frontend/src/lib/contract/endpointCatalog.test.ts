@@ -85,6 +85,7 @@ const SCANNED_FILES = [
   'lib/api_libraryReport.ts',
   'lib/api_libraryPlaces.ts',
   'lib/api_libraryVideo.ts',
+  'lib/api_libraryStacks.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -596,7 +597,19 @@ const FRONT_ROUTES = new Set<string>(
 /** Library routes the gallery screens are coded against, on stub data, before their routers land
  *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
  *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
-const PENDING_LIBRARY_ROUTES = new Set<string>([]);
+const PENDING_LIBRARY_ROUTES = new Set<string>([
+  'GET /library/stacks',
+  'GET /library/stacks/*',
+  'POST /library/stacks/*/top',
+  'POST /library/stacks/*/keep_top',
+  'DELETE /library/stacks/*',
+  'GET /library/culling/profile',
+  'PUT /library/culling/profile',
+  'GET /library/culling/suggestions',
+  'POST /library/culling/apply',
+  'GET /library/settings',
+  'PATCH /library/settings',
+]);
 
 function describeCalls(
   file: string,
