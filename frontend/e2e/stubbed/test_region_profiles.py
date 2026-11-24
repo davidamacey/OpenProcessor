@@ -127,9 +127,16 @@ VOCABULARY: dict[str, Any] = {
     ],
     'segmenters': [],
     'vlm': {'active': {'name': 'env', 'revision': None}, 'endpoints': []},
-    'ocr': {'available': False, 'pipeline_models': [], 'det_models': [], 'rec_models': []},
+    'ocr': {
+        'available': False,
+        'pipeline_models': [],
+        'det_models': [],
+        'rec_models': [],
+        'line_reader_models': [],
+    },
     'model_choices': [],
     'text_reader_modes': [],
+    'text_recognizers': [],
     'registry_classes': [
         {'class_id': 0, 'class_name': 'widget', 'choice': {'id': 'widget', 'label': 'widget'}}
     ],

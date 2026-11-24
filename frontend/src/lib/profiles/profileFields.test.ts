@@ -32,6 +32,8 @@ describe('choiceList', () => {
     ['registry_classes', ['widget', 'gadget', 'gizmo']],
     ['text_reader_modes', ['none', 'ocr']],
     ['ocr_rec_models', ['ocr_rec_v1']],
+    ['ocr_line_reader_models', ['identity_text_reader']],
+    ['text_recognizers', ['ocr', 'line_reader']],
   ])('%s -> the served choice ids', (from, ids) => {
     expect(choiceList(v, from)!.map((c) => c.id)).toEqual(ids);
   });

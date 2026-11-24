@@ -313,8 +313,15 @@ def vocabulary() -> dict[str, Any]:
         'detectors': [],
         'segmenters': [],
         'vlm': {'active': {'name': 'local_vlm'}, 'endpoints': []},
-        'ocr': {'available': False, 'pipeline_models': [], 'det_models': [], 'rec_models': []},
+        'ocr': {
+            'available': False,
+            'pipeline_models': [],
+            'det_models': [],
+            'rec_models': [],
+            'line_reader_models': [],
+        },
         'text_reader_modes': [],
+        'text_recognizers': [],
         'registry_classes': [],
         'model_choices': [
             {

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Region profiles: the text recogniser is a served choice (`text_recognizer`: the text detector and recogniser, or the opt-in line reader) with the line reader's model and version beside it; the lists come from `GET /config/vocabulary` (`text_recognizers`, `ocr.line_reader_models`), nothing is listed in the page.
 - Library: the generated wire types carry the models of exclusions, stacks and assisted culling (no screen uses them yet).
 - Library: the generated photo types carry `stack_size`, the `stack` badge and `excluded_by` (no screen shows them yet).
 - Library: the generated library filter type has `collapse_stacks` and `quality` (not sent by any screen yet).
