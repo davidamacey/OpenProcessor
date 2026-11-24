@@ -23,9 +23,11 @@ from src.schemas.curation.library_create import (
     PhotoMeaning,
     PhotoMeanings,
 )
+from src.schemas.curation.library_organise import TimelinePhotos
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.library import query
 from src.services.library.meanings import document, status
+from src.services.library.tiles import tiles_for
 from src.services.rejections import rejection
 
 
@@ -205,3 +207,35 @@ async def meanings_of_photo(
             for m in held.get(key, [])
         ]
     )
+
+
+async def list_meaning_photos(
+    session: AsyncSession, project: uuid.UUID, meaning_id: str, *, cursor: str | None, limit: int
+) -> TimelinePhotos:
+    """One page of the photos recognised as the thing, in the library's default order and views, tiles
+    included. The stored matches are intersected with the filter and the view clauses by
+    ``query.build``, so a hidden photo never comes back through a thing. The total follows the totals
+    rule and is carried through the cursor (``bucket`` is empty: it is one list).
+
+    Raises:
+        RequestRejectedError: no such thing (404).
+        CursorError: the cursor is garbage or belongs to another list (400).
+    """
+    async with project_tx(session, project):
+        scope = await query.library_scope(session, project)
+        try:
+            key = await reads.meaning_key(session, project, meaning_id)
+        except ValueError as exc:
+            raise not_found(meaning_id) from exc
+        if key is None:
+            raise not_found(meaning_id)
+        spec = query.ListSpec(LibraryFilterSpec(), meaning_key=key)
+        built = query.build(scope, spec)
+        total = query.carried_total(cursor, built.sort.sort_id)
+        if total is None:
+            total = await query.count(session, scope, spec)
+        page = await query.page_keys(
+            session, scope, spec, cursor=cursor, limit=limit, carry=total.as_wire()
+        )
+        photos = await tiles_for(session, scope, page.photo_keys)
+    return TimelinePhotos(bucket='', photos=photos, next_cursor=page.next_cursor, **total.as_wire())

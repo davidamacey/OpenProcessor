@@ -76,6 +76,12 @@ _ONE = text(
     "WHERE e.project_id = :project AND e.entity_id = :id AND es.kind = 'meaning' "
     "AND es.state = 'active' AND NOT es.hidden AND es.merged_into IS NULL AND d.active"
 )
+_KEY_OF = text(
+    'SELECT es.entity_key FROM entities e JOIN entity_state es ON es.entity_key = e.entity_key '
+    'JOIN meaning_details d ON d.entity_key = e.entity_key '
+    "WHERE e.project_id = :project AND e.entity_id = :id AND es.kind = 'meaning' "
+    "AND es.state = 'active' AND NOT es.hidden AND es.merged_into IS NULL AND d.active"
+)
 # R4 for a batch of photos: the memberships by the subject index first, then the meaning rows by key
 _OF_PHOTOS = text(
     """WITH held AS MATERIALIZED (
@@ -197,6 +203,14 @@ async def list_meanings_page(
     return [_meaning(r) for r in await session.execute(statement, params)]
 
 
+async def meaning_key(session: AsyncSession, project: uuid.UUID, meaning_id: str) -> int | None:
+    """The key of the active meaning with this wire id (what a list of its photos is built on);
+    ``None`` for another entity, a deactivated meaning or an unknown id. Raises ``ValueError`` for an
+    id that is not a uuid."""
+    found = await session.execute(_KEY_OF, {'project': project, 'id': uuid.UUID(meaning_id)})
+    return found.scalar_one_or_none()
+
+
 async def meaning_row(
     session: AsyncSession, project: uuid.UUID, meaning_id: str
 ) -> MeaningRow | None:
@@ -305,6 +319,7 @@ __all__ = [
     'last_meaning_write',
     'library_language',
     'list_meanings_page',
+    'meaning_key',
     'meaning_row',
     'meanings_of_events',
     'meanings_of_photos',

@@ -35,6 +35,7 @@ from src.db.queries.library_filter import (
     summary_count_sql,
 )
 from src.db.queries.library_filter.collections import SMART_ALBUM_RULES_SQL
+from src.db.queries.library_filter.meanings import meaning_clause
 from src.db.queries.library_filter.people import canonical_person_id
 from src.db.queries.library_filter.time import buckets_clause
 from src.db.queries.library_filter.visibility import summary_vis
@@ -97,6 +98,9 @@ class ListSpec:
     album_key: int | None = None
     """The key of the album an order with a join term (``album_position``) lists: that order needs
     it, any other refuses it."""
+    meaning_key: int | None = None
+    """The key of a meaning: the list keeps only its stored matches, inside the filter and the
+    views."""
 
 
 @dataclass(frozen=True)
@@ -286,6 +290,8 @@ def build(scope: FilterScope, spec: ListSpec, *, prefix: str = 'flt') -> BuiltLi
     if spec.rule is not None:
         where.append(compile_rule(spec.rule, scope, b))
     where.extend(view_clauses())
+    if spec.meaning_key is not None:
+        where.append(meaning_clause(spec.meaning_key, b))
     if spec.buckets is not None:
         where.append(buckets_clause(spec.buckets, b))
     if spec.max_key is not None:
@@ -359,10 +365,12 @@ def _summary_buckets(buckets: Sequence[BucketRange] | None, b: Binder) -> list[s
 
 def summary_vis_of(spec: ListSpec) -> tuple[int, ...] | None:
     """The ``sum_timeline`` visibility values that count ``spec`` exactly, or ``None`` when the
-    summary cannot: a filter beyond the visibility list, a key bound, a view, or ``favourites``."""
+    summary cannot: a filter beyond the visibility list, a key bound, a meaning, a view, or
+    ``favourites``."""
     if (
         spec.max_key is not None
         or spec.rule is not None
+        or spec.meaning_key is not None
         or set_fields(spec.filter) - {'visibility'}
         or view_clauses()
     ):

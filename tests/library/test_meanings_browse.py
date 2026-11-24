@@ -4,6 +4,7 @@ the status and a photo's things on a real PostgreSQL (database tier, pending the
 from __future__ import annotations
 
 import asyncio
+import uuid
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -383,3 +384,52 @@ def test_the_events_of_a_batch_carry_their_things_best_first(
         )
     )
     assert [m.name for m in asyncio.run(read([event_a]))[event_a]] == ['beach']
+
+
+def test_a_list_of_a_meaning_adds_the_probe_of_its_stored_matches_and_is_never_counted_by_the_summary() -> (
+    None
+):
+    from src.db.queries.library_filter import LibraryScope
+
+    scope = LibraryScope(project_id=uuid.uuid4(), location_policy='store')
+    plain = query.build(scope, query.ListSpec(LibraryFilterSpec()))
+    spec = query.ListSpec(LibraryFilterSpec(), meaning_key=41)
+    built = query.build(scope, spec)
+    probe = [c for c in built.where if c not in plain.where]
+    assert len(probe) == 1
+    assert 'FROM membership_state mm' in probe[0]
+    assert 41 in built.params.values()
+    assert query.summary_vis_of(query.ListSpec(LibraryFilterSpec())) is not None
+    assert query.summary_vis_of(spec) is None, 'the month summary cannot count one meaning'
+
+
+@db
+def test_the_photos_of_a_thing_are_listed_inside_the_views_with_their_total(
+    w: MeaningWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import psycopg
+
+    from src.services.library import tiles
+
+    monkeypatch.setattr(tiles, 'project_api_base', lambda: '/curation/projects/shelf')
+    _four_things(w, monkeypatch)
+    with psycopg.connect(w.base.conninfo, autocommit=True) as conn:
+        conn.execute('UPDATE photo_state SET hidden = true WHERE photo_key = %s', (w.photo(1),))
+
+    async def listed(meaning_id: str, cursor: str | None = None, limit: int = 2) -> Any:
+        async with async_session_factory()() as session:
+            return await browse.list_meaning_photos(
+                session, w.project, meaning_id, cursor=cursor, limit=limit
+            )
+
+    beach = {i.name: i for i in _page(w).items}['beach']
+    first = asyncio.run(listed(beach.meaning_id))
+    second = asyncio.run(listed(beach.meaning_id, first.next_cursor))
+    served = [p.image_id for p in [*first.photos, *second.photos]]
+    wanted = {w.base.ids[w.photo(n)] for n in (0, 2, 3)}
+    assert set(served) == wanted, 'the hidden photo (1) is not listed'
+    assert len(served) == 3
+    assert (first.bucket, first.total, first.total_capped) == ('', 3, False)
+    assert second.next_cursor is None
+    with pytest.raises(Exception, match=r'no thing'):
+        asyncio.run(listed('3f2b8c1e-0000-4000-8000-000000000001'))

@@ -1,8 +1,9 @@
 """Curation router sub-module: the library's things (``{L}`` is ``/library`` of a project).
 
 ``GET {L}/meanings/status`` says whether things are on and why not, ``GET {L}/meanings`` lists them with
-their counts, ``GET {L}/meanings/{meaning_id}`` is one of them (its label titles its page) and
-``GET {L}/photos/{photo_id}/meanings`` lists what one photo was recognised as. Thin adapters over
+their counts, ``GET {L}/meanings/{meaning_id}`` is one of them (its label titles its page),
+``GET {L}/meanings/{meaning_id}/photos`` lists its photos and ``GET {L}/photos/{photo_id}/meanings``
+lists what one photo was recognised as. Thin adapters over
 :mod:`src.services.library.meanings`; every route needs a library project (409
 ``project_not_library``).
 """
@@ -11,20 +12,23 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.routers.curation._common import router
 from src.routers.curation._cursor_params import cursor_refused
 from src.schemas.curation.library_create import (
     MeaningItem,
     MeaningPage,
+    MeaningPhotosQuery,
     MeaningsQuery,
     MeaningStatus,
     PhotoMeanings,
     PhotoMeaningsQuery,
 )
+from src.schemas.curation.library_organise import TimelinePhotos
 from src.services.curation.list_cursor import CursorError
 from src.services.library.meanings import browse, status
 from src.services.library.scope import require_library
@@ -61,6 +65,27 @@ async def list_meanings(session: DbSessionDep, q: Annotated[MeaningsQuery, Query
 async def get_meaning(session: DbSessionDep, meaning_id: str) -> MeaningItem:
     """One thing as the list serves it: its label and its count. 404 for an unknown one."""
     return await browse.read_meaning(session, current_project_id(), meaning_id)
+
+
+@router.get(
+    '/library/meanings/{meaning_id}/photos',
+    response_model=TimelinePhotos,
+    tags=[TAG],
+    dependencies=LIBRARY,
+)
+async def list_meaning_photos(
+    session: DbSessionDep, meaning_id: str, q: Annotated[MeaningPhotosQuery, Query()]
+) -> TimelinePhotos:
+    """The photos recognised as the thing, newest first, inside the library's view (a hidden photo
+    never shows). `bucket` is empty: it is one list."""
+    try:
+        return await browse.list_meaning_photos(
+            session, current_project_id(), meaning_id, cursor=q.cursor, limit=q.limit
+        )
+    except CursorError as exc:
+        raise cursor_refused(exc) from exc
+    except (ValueError, FilterNotMovedError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(

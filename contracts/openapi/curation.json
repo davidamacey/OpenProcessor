@@ -72595,6 +72595,89 @@
         ]
       }
     },
+    "/curation/projects/{project}/library/meanings/{meaning_id}/photos": {
+      "get": {
+        "description": "The photos recognised as the thing, newest first, inside the library's view (a hidden photo\nnever shows). `bucket` is empty: it is one list.",
+        "operationId": "list_meaning_photos_curation_projects__project__library_meanings__meaning_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "meaning_id",
+            "required": true,
+            "schema": {
+              "title": "Meaning Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next_cursor` of the previous page.",
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelinePhotos"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Meaning Photos",
+        "tags": [
+          "Curation",
+          "Library things"
+        ]
+      }
+    },
     "/curation/projects/{project}/library/media/capture_time": {
       "post": {
         "description": "Shift the capture time, set the UTC offset, or set the time of the selected photos. The\nfile's time stays; a correction is a claim over it. `dry_run` shows a sample before and after;\nmore than 200 photos run as a job (`job_id`).",

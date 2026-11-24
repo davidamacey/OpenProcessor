@@ -10,6 +10,12 @@ it keeps nothing out. It is a created-output rule only; browsing never calls it.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    from src.db.queries.item_filter.scope import Binder
+
 
 UTILITY_SQL = (
     'NOT EXISTS (SELECT 1 FROM membership_state um JOIN meaning_details ud '
@@ -27,4 +33,15 @@ def utility_clause(on: bool) -> list[str]:
     return [UTILITY_SQL] if on else []
 
 
-__all__ = ['UTILITY_SQL', 'utility_clause']
+def meaning_clause(meaning_key: int, b: Binder) -> str:
+    """The photo is a stored match of the meaning entity ``meaning_key`` (the primary key of
+    ``membership_state``, led by the entity). The list that adds it still applies the filter and the
+    view clauses, so a hidden photo never comes back through a meaning."""
+    return (
+        'EXISTS (SELECT 1 FROM membership_state mm '  # nosec B608  the value is a bound parameter
+        f'WHERE mm.entity_key = {b.bind(meaning_key, cast="bigint")} '
+        "AND mm.subject_kind = 'photo' AND mm.subject_key = s.photo_key)"
+    )
+
+
+__all__ = ['UTILITY_SQL', 'meaning_clause', 'utility_clause']
