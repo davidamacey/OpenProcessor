@@ -65,8 +65,8 @@ def sized(pg: PgDatabase, search_world: World) -> Sized:
         _pair_groups(conn, item_run, 'item_state', 'item_key', project)
         conn.execute(
             'INSERT INTO photo_state (photo_key, project_id, trashed_at, hidden, revision, updated_at) '
-            'SELECT photo_key, project_id, CASE WHEN photo_key % 50 = 0 THEN now() END, '
-            'photo_key % 50 = 1, 1, now() FROM photos WHERE project_id = %s '
+            'SELECT photo_key, project_id, CASE WHEN photo_key %% 50 = 0 THEN now() END, '
+            'photo_key %% 50 = 1, 1, now() FROM photos WHERE project_id = %s '
             'ON CONFLICT (photo_key) DO NOTHING',
             (project,),
         )
