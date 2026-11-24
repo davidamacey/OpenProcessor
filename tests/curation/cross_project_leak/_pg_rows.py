@@ -3,6 +3,7 @@ seeded per project, so the read routes that answer from the database get ids tha
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -21,6 +22,29 @@ def _one(cursor: Any) -> Any:
     row = cursor.fetchone()
     assert row is not None
     return row[0]
+
+
+def seed_flat_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
+    """One row of a few tables no route of the sweep fills, so row-level security has foreign rows
+    to hide there too: an erased-original tombstone, an orphan file, a state document and an
+    erasure job (the library and media lanes add such tables; without rows an empty table proves
+    nothing)."""
+    conn.execute(
+        'INSERT INTO erased_originals (project_id, content_sha256, size_bytes) VALUES (%s, %s, 10)',
+        (project, hashlib.sha256(slug.encode()).digest()),
+    )
+    conn.execute(
+        "INSERT INTO orphan_files (project_id, role, storage_key, size_bytes) VALUES (%s, 'sidecar', %s, 1)",
+        (project, f'source/{slug}/orphan.xmp'),
+    )
+    conn.execute(
+        "INSERT INTO project_state (project_id, key, value) VALUES (%s, 'cluster_refresh', '{}')",
+        (project,),
+    )
+    conn.execute(
+        "INSERT INTO erasure_jobs (project_id, subject_kind, state) VALUES (%s, 'project', 'done')",
+        (project,),
+    )
 
 
 def _profile(conn: Any, project: uuid.UUID) -> tuple[uuid.UUID, int]:
@@ -55,6 +79,7 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
         for slug, record in records.items():
             project = record.id
             photos = seed_record(conn, slug, project, root)
+            seed_flat_rows(conn, project, slug)
             profile = _profile(conn, project)
             run = _one(conn.execute(_RUN, (project, *profile)))
             lineage = uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-near-dup-group')
