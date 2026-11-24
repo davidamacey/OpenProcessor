@@ -91,7 +91,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         )
         return BatchIngestResult(status='success', summary=summary, results=results)
 
-    async def service(_r: Any) -> object:
+    async def service(_r: Any, _recipe: Any = None) -> object:
         return object()
 
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
