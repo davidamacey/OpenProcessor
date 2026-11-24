@@ -68,6 +68,12 @@ class RegionBox:
     text_conf_char_min: float | None = None
     text_reader: str | None = None
     text_reader_version: str | None = None
+    #: A vote over the frames of one object: its confidence tier, the frames voting, the frames
+    #: agreeing with the winner and the id of the vote. Null on a reading no vote made.
+    text_tier: str | None = None
+    text_frames: int | None = None
+    text_frames_agree: int | None = None
+    text_vote_id: str | None = None
     text_vlm: str | None = None
     text_ocr: str | None = None
     text_choice: str | None = None
