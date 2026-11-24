@@ -153,13 +153,23 @@ _BY_KIND = {spec.kind: spec for spec in SPECS}
 def _upsert(spec: SumKind) -> str:
     """The ``kN`` sub-statement of the compactor: one base table, rows ordered by the group keys."""
     if spec.kind == tallies.KIND_PHOTO_COUNTS:
-        # a photo erased since the delta was written has no row to count in (the foreign key)
-        return """k6 AS (
+        # A photo erased since the delta was written has no row to count in (the foreign key). A bare
+        # EXISTS reads the statement's snapshot, so an erasure that commits after it still fails the
+        # insert's foreign key check. ``FOR KEY SHARE`` (the lock that check takes; PostgreSQL 18,
+        # SELECT, the locking clause) waits for an erasure in flight and, in READ COMMITTED, skips the
+        # row it deleted; the lock then holds the photo until this transaction ends. It cannot sit in
+        # the grouped SELECT (no locking clause with GROUP BY), so it is a CTE of its own, and
+        # MATERIALIZED so the planner keeps it. Key order, as the erasure takes its photo locks.
+        return """live AS MATERIALIZED (
+  SELECT photo_key FROM photos
+  WHERE photo_key IN (SELECT photo_key FROM moved WHERE kind = 6)
+  ORDER BY photo_key FOR KEY SHARE OF photos),
+k6 AS (
   INSERT INTO photo_counts AS s (photo_key, project_id, items, labeled, validated, unlabeled, in_holdout)
   SELECT m.photo_key, m.project_id, sum(m.n)::integer, sum(m.m[1])::integer, sum(m.m[2])::integer,
          sum(m.m[3])::integer, sum(m.m[4])::integer
   FROM moved m WHERE m.kind = 6
-    AND EXISTS (SELECT 1 FROM photos p WHERE p.photo_key = m.photo_key)
+    AND m.photo_key IN (SELECT photo_key FROM live)
   GROUP BY m.photo_key, m.project_id ORDER BY m.photo_key
   ON CONFLICT (photo_key) DO UPDATE SET items = s.items + EXCLUDED.items,
     labeled = s.labeled + EXCLUDED.labeled, validated = s.validated + EXCLUDED.validated,

@@ -204,6 +204,60 @@ async def test_a_count_delta_for_an_erased_photo_is_dropped_not_applied(world) -
         )
 
 
+async def _wait_until_a_compactor_waits_on_a_lock(conn) -> None:
+    for _ in range(100):
+        waiting = conn.execute(
+            "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' "
+            "AND query LIKE '%FROM sum_deltas%'"
+        ).fetchone()[0]
+        if waiting:
+            return
+        await asyncio.sleep(0.1)
+    raise AssertionError('the compactor never waited on the erasing transaction')
+
+
+@pytest.mark.asyncio
+async def test_a_photo_erased_while_the_batch_runs_drops_its_delta_instead_of_failing(
+    world,
+) -> None:
+    """The walk's teardown erased photos while the compactor ran: the erasure was in flight (it held
+    the photo) when the batch read ``photos``, and committed before the insert's foreign key check.
+    The batch must wait for it, drop the delta and not raise ``ForeignKeyViolation``."""
+    project, photo = world['project'], world['photos'][1]
+    with _super(world) as conn:
+        conn.execute(
+            'INSERT INTO sum_deltas (project_id, kind, photo_key, n, m) VALUES (%s, 6, %s, 1, %s)',
+            (project, photo, [0, 0, 1, 0]),
+        )
+    with (
+        psycopg.connect(world['pg'].conninfo('super')) as eraser,
+        _super(world) as watcher,
+    ):
+        eraser.execute('DELETE FROM photos WHERE photo_key = %s', (photo,))  # not committed yet
+
+        async def compact() -> int:
+            async with async_session_factory()() as session, project_tx(session, project):
+                return await sum_compact.compact_batch(session, project)
+
+        task = asyncio.create_task(compact())
+        try:
+            async with asyncio.timeout(30):
+                await _wait_until_a_compactor_waits_on_a_lock(watcher)
+                eraser.commit()
+                moved = await task
+        finally:
+            if not task.done():
+                task.cancel()
+    assert moved == 1
+    with _super(world) as conn:
+        assert (
+            conn.execute(
+                'SELECT count(*) FROM photo_counts WHERE photo_key = %s', (photo,)
+            ).fetchone()[0]
+            == 0
+        )
+
+
 @pytest.mark.asyncio
 async def test_pending_deltas_are_seen_by_has_pending_and_gone_after_compaction(world) -> None:
     project = world['project']

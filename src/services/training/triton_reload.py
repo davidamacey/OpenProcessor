@@ -74,7 +74,9 @@ async def reload_promoted_models(
         if name in ready_names:
             continue
         try:
-            ok = await p._trigger_load(name)
+            # the tick (honor_unloaded) skipped every marked model, so it has no marker to clear
+            # and runs on a read-only mount; only the explicit reload (the API) clears markers
+            ok = await p._trigger_load(name, clear_marker=not honor_unloaded)
         except TritonLoadError as exc:
             logger.warning('reload_promoted_model_failed', name=name, error=str(exc))
             ok = False
