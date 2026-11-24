@@ -1094,7 +1094,7 @@
     {
       "type": "timeseries",
       "title": "Detection worker items / s",
-      "description": "ok = written, skipped = lost an OCC race to a human or newer write, failed = bulk write error.",
+      "description": "ok = written, skipped = the item changed meanwhile, failed = write error.",
       "datasource": {
         "type": "prometheus",
         "uid": "${ds}"

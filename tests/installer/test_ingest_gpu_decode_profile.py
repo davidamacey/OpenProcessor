@@ -85,8 +85,8 @@ def _generate_env(tmp_path: Path, name: str) -> str:
     (shutil_root / 'env.template').symlink_to(REPO_ROOT / 'env.template')
     done = _shell(
         f'export PROJECT_DIR={shutil_root}; source {REPO_ROOT}/scripts/lib/colors.sh; '
-        f'source {REPO_ROOT}/scripts/lib/gpu.sh; source {REPO_ROOT}/scripts/lib/opensearch_heap.sh; '
-        f'source {REPO_ROOT}/scripts/lib/config.sh; opensearch_heap_for_host() {{ echo 2g; }}; '
+        f'source {REPO_ROOT}/scripts/lib/gpu.sh; source {REPO_ROOT}/scripts/lib/config.sh; '
+        'api_workers_for_host() { echo 2; }; '
         f'generate_env_file {name} 0 true'
     )
     assert done.returncode == 0, done.stderr + done.stdout

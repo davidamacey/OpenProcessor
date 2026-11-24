@@ -136,7 +136,7 @@ dev-up: ensure-host-bind-mount-dirs ## Single canonical dev deployment: dev over
 	$(DEV_COMPOSE) up -d --build --remove-orphans
 
 .PHONY: dev-monitoring-up
-dev-monitoring-up: ensure-host-bind-mount-dirs ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM + Dashboards); opt-in as in up-monitoring
+dev-monitoring-up: ensure-host-bind-mount-dirs ## 'make dev-up' PLUS the monitoring profile (Prometheus/Grafana/Loki/Alloy/DCGM); opt-in as in up-monitoring
 	$(DEV_COMPOSE) --profile monitoring up -d --build --remove-orphans
 
 .PHONY: dev-down

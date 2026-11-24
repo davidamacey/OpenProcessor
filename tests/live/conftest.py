@@ -2,8 +2,7 @@
 
 Nothing in this package may run against anything but the disposable
 harness. The guard below is the first fixture every test depends on: it
-refuses to run when the API or OpenSearch endpoint looks like a real
-deployment or when the cluster holds an index that is not the harness's.
+refuses to run when the API endpoint looks like a real deployment.
 
 Run the suite with::
 
@@ -75,7 +74,6 @@ COMPOSE_PROJECT = os.environ.get('VERIFY_COMPOSE_PROJECT', 'op-live-verify')
 VERIFY_DATA_DIR = (COMPOSE_FILE.parent / os.environ.get('VERIFY_DATA_DIR', 'verify-data')).resolve()
 
 API_URL = os.environ.get('VERIFY_API_URL', 'http://localhost:14701')
-OPENSEARCH_URL = os.environ.get('VERIFY_OPENSEARCH_URL', 'http://localhost:14702')
 FAKE_VLM_URL = os.environ.get('VERIFY_FAKE_VLM_URL', 'http://localhost:14704')
 
 # Must match docker/test/compose.yml's OP_API_PREFIX.
@@ -349,24 +347,6 @@ def create_project(api: Any, slug: str, display_name: str, *, timeout: float = 1
     assert next(p for p in listed if p['slug'] == slug)['status'] == 'active', listed
 
 
-# Indexes OpenSearch itself creates (system, plugin bookkeeping). Anything
-# else that is not `verify_`-prefixed means this is somebody's real cluster.
-_INTERNAL_INDEX_PREFIXES = (
-    '.',
-    'top_queries',
-    'security-auditlog',
-    'ism-',
-    'opensearch_dashboards',
-    # The API bootstraps the core visual_search_* indexes at startup;
-    # their names are fixed, not configurable, so they cannot carry verify_.
-    'visual_search_',
-)
-
-
-def _is_internal_index(name: str) -> bool:
-    return name.startswith(_INTERNAL_INDEX_PREFIXES)
-
-
 S3_OVERLAY_MISSING = (
     'needs the S3 overlay: VERIFY_COMPOSE_OVERLAYS does not name compose.s3.yml, so this stack '
     'carries no S3 settings; start it with -f docker/test/compose.s3.yml --profile s3test and set '
@@ -401,40 +381,18 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 @pytest.fixture(scope='session', autouse=True)
 def harness_safety_guard() -> None:
     """Refuse to touch anything that is not the disposable harness."""
-    for label, url in (('api', API_URL), ('opensearch', OPENSEARCH_URL)):
-        parsed = urlparse(url)
-        if parsed.hostname not in ('localhost', '127.0.0.1'):
-            pytest.exit(f'live suite refuses a non-local {label} host: {url}', returncode=3)
-        if parsed.port in FORBIDDEN_PORTS:
-            pytest.exit(
-                f'live suite refuses {label} port {parsed.port} — that band belongs '
-                f'to a real deployment, not the harness ({url})',
-                returncode=3,
-            )
-        if not (14700 <= int(parsed.port or 0) <= 14799):
-            pytest.exit(
-                f'live suite expects the harness {label} on a 147xx port, got {url}',
-                returncode=3,
-            )
-
-    try:
-        resp = httpx.get(f'{OPENSEARCH_URL}/_cat/indices?format=json', timeout=10.0)
-        resp.raise_for_status()
-    except Exception as exc:
+    parsed = urlparse(API_URL)
+    if parsed.hostname not in ('localhost', '127.0.0.1'):
+        pytest.exit(f'live suite refuses a non-local api host: {API_URL}', returncode=3)
+    if parsed.port in FORBIDDEN_PORTS:
         pytest.exit(
-            f'harness OpenSearch not reachable at {OPENSEARCH_URL} ({exc}). Start it with: '
-            'docker compose -p op-live-verify -f docker/test/compose.yml up -d --wait',
+            f'live suite refuses api port {parsed.port} — that band belongs '
+            f'to a real deployment, not the harness ({API_URL})',
             returncode=3,
         )
-    stray = [
-        name
-        for name in (str(i.get('index', '')) for i in resp.json())
-        if name and not name.startswith('verify_') and not _is_internal_index(name)
-    ]
-    if stray:
+    if not (14700 <= int(parsed.port or 0) <= 14799):
         pytest.exit(
-            f'harness OpenSearch holds non-verify_ indexes {stray} — this is not a '
-            'disposable instance, refusing to run',
+            f'live suite expects the harness api on a 147xx port, got {API_URL}',
             returncode=3,
         )
 

@@ -118,7 +118,7 @@ def test_worker_and_segmenter_logs_are_kept_for_this_project_only(project: str) 
     for service in _WORKER_SERVICES:
         assert _kept(block, _container(project, service), env), service
         assert not _kept(block, _container('opfinal', service), env), service
-    for service in ('api', 'triton-server', 'opensearch'):
+    for service in ('api', 'triton-server', 'loki'):
         assert not _kept(block, _container(project, service), env), service
     # fullmatch: a look-alike service name must not slip through
     assert not _kept(block, _container(project, 'segmenter-extra'), env)
@@ -138,7 +138,7 @@ def test_every_block_is_scoped_by_the_project_label_not_the_name() -> None:
 def test_compose_passes_the_project_to_alloy() -> None:
     compose = (REPO_ROOT / 'docker-compose.yml').read_text()
     alloy = compose[compose.index('\n  alloy:\n') :]
-    alloy = alloy[: alloy.index('\n  # ====')]
+    alloy = alloy[: alloy.index('\nnetworks:')]
     assert '- OP_LOG_PROJECT=${COMPOSE_PROJECT_NAME:-openprocessor}' in alloy
 
 

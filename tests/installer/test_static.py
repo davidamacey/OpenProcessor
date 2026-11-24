@@ -176,7 +176,7 @@ def test_installer_sources_only_verified_install_files() -> None:
         'source "${OP_DIR}/scripts/lib/vlm_catalog.sh"',
         'source "${OP_DIR}/scripts/lib/model_setup.sh"',
         'source "${OP_DIR}/scripts/lib/image_keys.sh"',
-        'source "${OP_DIR}/scripts/lib/opensearch_heap.sh"',
+        'source "${OP_DIR}/scripts/lib/host_sizing.sh"',
         'source "${OP_DIR}/scripts/lib/env_generator.sh"',
         'source "${OP_DIR}/scripts/lib/secrets_control_plane.sh"',
         'source "${OP_DIR}/scripts/lib/retired_env.sh"',
@@ -201,12 +201,6 @@ def test_script_is_one_function_plus_a_single_call_line() -> None:
     assert code[-1].endswith('main "$@"; }')
 
 
-def test_compose_opensearch_heap_is_driven_by_opensearch_heap() -> None:
-    compose = (REPO_ROOT / 'docker-compose.yml').read_text()
-    assert '"OPENSEARCH_JAVA_OPTS=-Xms${OPENSEARCH_HEAP:-2g} -Xmx${OPENSEARCH_HEAP:-2g}"' in compose
-    assert re.search(r'^OPENSEARCH_HEAP=', (REPO_ROOT / 'env.template').read_text(), re.MULTILINE)
-
-
 def _compose_services() -> dict:
     import yaml
 
@@ -229,10 +223,6 @@ def test_every_compose_service_has_a_memory_reservation() -> None:
             svc.get('deploy', {}).get('resources', {}).get('reservations', {}).get('memory')
         )
         assert svc.get('mem_reservation') or deploy_mem, f'{name}: no memory reservation'
-
-
-def test_opensearch_memory_reservation_follows_the_heap() -> None:
-    assert _compose_services()['opensearch']['mem_reservation'] == '${OPENSEARCH_HEAP:-2g}'
 
 
 def test_shellcheck_clean_on_all_scripts() -> None:

@@ -188,8 +188,8 @@ def test_image_tag_mode_runs_local_images_without_pulling(shimmed: Shimmed) -> N
     result = install(shimmed, '--image-tag', 'localtest', OP_IMAGE_REPO='opinst')
     assert result.returncode == 0, result.stderr[-2000:]
     pulls = [ln for ln in shimmed.mutating_docker_calls() if ln.startswith('docker pull')]
-    # Our images come from the local build; only lock-pinned third-party images are pulled.
-    assert pulls == [f'docker pull opensearchproject/opensearch:3.9.0@{fake_digest("opensearch")}']
+    # Our images come from the local build and the core tier has no third-party image: nothing is pulled.
+    assert pulls == []
     assert 'UNPINNED' in result.stderr
 
 
@@ -355,7 +355,7 @@ def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed) -> None:
     env.write_text(
         env.read_text().replace('OP_SOURCE_ROOT_HOST=./data', 'OP_SOURCE_ROOT_HOST=../photos')
     )
-    vols = f'{PROJECT}_opensearch_data\n'
+    vols = f'{PROJECT}_openprocessor-pg\n'
     shimmed.flag('volumes.txt', vols)
     result = shimmed.run(
         ['--uninstall', '--purge-data', '--purge-volumes', '--unattended', '--dir', 'inst'],
@@ -365,7 +365,7 @@ def test_purge_data_deletes_only_inside_the_install(shimmed: Shimmed) -> None:
     assert not (inst / 'data').exists()
     assert not (inst / 'models').exists()
     assert (outside / 'keep.jpg').exists()
-    assert f'volumes to delete: {PROJECT}_opensearch_data' in result.stdout
+    assert f'volumes to delete: {PROJECT}_openprocessor-pg' in result.stdout
     assert f'keeping OP_SOURCE_ROOT_HOST ({outside.resolve()})' in result.stdout + result.stderr
     assert [
         ln
@@ -479,10 +479,6 @@ def test_local_release_dir_and_local_image_tags_install_end_to_end(shimmed: Shim
         'openprocessor-media',
     ):
         (images / f'opinst_{name}_localtest').write_text(f'opinst/{name}@sha256:{"0" * 64}\n')
-    pinned = f'opensearchproject/opensearch:3.9.0@{fake_digest("opensearch")}'
-    (images / pinned.replace('/', '_').replace(':', '_').replace('@', '_')).write_text(
-        f'opensearchproject/opensearch@{fake_digest("opensearch")}\n'
-    )
     assets = shimmed.release / 'assets' / RELEASE
     result = install(
         shimmed,
@@ -590,7 +586,7 @@ def test_install_refuses_a_project_flag_that_contradicts_the_install(shimmed: Sh
 
 def test_third_party_images_are_pinned_and_verified(shimmed: Shimmed) -> None:
     # K-3: our images are already local and correct; only the third-party
-    # OpenSearch image is pulled, and its digest is checked like ours.
+    # monitoring images are pulled, and their digests are checked like ours.
     images = shimmed.state / 'images'
     images.mkdir()
     for key, name in (
@@ -606,11 +602,12 @@ def test_third_party_images_are_pinned_and_verified(shimmed: Shimmed) -> None:
             f'davidamacey/{name}@{fake_digest(key)}\n'
         )
     shimmed.flag('pull_bad_digest')
-    result = install(shimmed)
+    result = install(shimmed, '--with-monitoring')
     assert result.returncode == 7
-    assert 'digest mismatch for opensearchproject/opensearch:3.9.0@sha256:' in result.stderr
     pulls = [ln for ln in shimmed.mutating_docker_calls() if ln.startswith('docker pull')]
-    assert pulls == [f'docker pull opensearchproject/opensearch:3.9.0@{fake_digest("opensearch")}']
+    assert pulls
+    assert all('@sha256:' in ln for ln in pulls)
+    assert f'digest mismatch for {pulls[0].removeprefix("docker pull ")}' in result.stderr
 
 
 def test_upgrade_and_rollback_replace_running_scripts_by_rename(
@@ -707,24 +704,12 @@ def test_skip_models_is_not_a_failing_exit(shimmed: Shimmed) -> None:
     assert all('--no-deps' in ln for ln in ups if 'triton-server' not in ln)
 
 
-def test_skip_models_waits_for_opensearch_before_starting_the_rest(shimmed: Shimmed) -> None:
-    # --no-deps drops depends_on, and the API creates the kNN indexes once at boot: if
-    # OpenSearch is not healthy by then it skips that for good. So OpenSearch is brought up
-    # healthy first and only then is the rest started.
+def test_skip_models_still_fails_when_the_database_is_down(shimmed: Shimmed) -> None:
     shimmed.flag('api_not_ready')
-    result = install(shimmed, '--skip-models')
-    assert result.returncode == 0, result.stderr[-2000:]
-    ups = [ln for ln in shimmed.mutating_docker_calls() if ' up ' in f'{ln} ']
-    first_os = next(i for i, ln in enumerate(ups) if ln.rstrip().endswith('opensearch'))
-    assert '--wait' in ups[first_os]
-    rest = [i for i, ln in enumerate(ups) if 'triton-server' not in ln and i != first_os]
-    assert rest
-    assert all(i > first_os for i in rest)
-
-
-def test_skip_models_still_fails_when_opensearch_is_down(shimmed: Shimmed) -> None:
-    shimmed.flag('api_not_ready')
-    (shimmed.state / 'os_down').touch()
+    shimmed.flag(
+        'ready_503_body',
+        '{"status":"not_ready","services":{"triton":{"ok":false},"database":{"ok":false}}}',
+    )
     result = install(shimmed, '--skip-models')
     assert result.returncode == 8
     assert 'API /health' in result.stderr

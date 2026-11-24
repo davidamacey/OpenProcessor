@@ -48,13 +48,13 @@ def _profile(proj: Path, *args: str) -> subprocess.CompletedProcess:
 
 
 def test_profile_updates_the_profile_keys_of_an_existing_env(tmp_path: Path) -> None:
-    proj = _project(tmp_path, 'GPU_PROFILE=minimal\nOPENSEARCH_HEAP=5g\n')
+    proj = _project(tmp_path, 'GPU_PROFILE=minimal\nAPI_WORKERS=5\n')
     done = _profile(proj, 'full', '0')
     assert done.returncode == 0, done.stderr
     env = (proj / '.env').read_text()
     assert re.search(r'^GPU_PROFILE=full$', env, re.MULTILINE), env
     assert 'OP_INGEST_GPU_DECODE' not in env
-    assert re.search(r'^OPENSEARCH_HEAP=5g$', env, re.MULTILINE), env
+    assert re.search(r'^API_WORKERS=5$', env, re.MULTILINE), env
     assert 'GPU_PROFILE=minimal' not in env
 
 

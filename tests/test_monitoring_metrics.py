@@ -138,7 +138,6 @@ _API_METRICS = frozenset(
         'op_source_image_prefetch_hits_total',
         'op_source_image_prefetch_misses_total',
         'op_open_vocab_items_written_total',
-        'op_ingest_occ_final_conflict_total',
         'op_vlm_call_combined_count_total',
         'op_vlm_call_separate_count_total',
         'op_vlm_combined_parse_failure_total',
@@ -342,8 +341,8 @@ GRAFANA_ALERTING_PATH = REPO_ROOT / 'monitoring' / 'grafana-alerting.yml'
 
 def test_grafana_alert_rules_query_only_real_metrics() -> None:
     """The Grafana rules were never checked: Triton Model Not Ready, High GPU
-    Temperature, the error-rate rule (``http_requests_total``) and the OpenSearch rule
-    (``opensearch_cluster_status``) all read series nothing exports, so none could fire."""
+    Temperature and the error-rate rule (``http_requests_total``) read series nothing
+    exports, so none could fire."""
     rules = _grafana_alert_exprs(GRAFANA_ALERTING_PATH)
     assert rules
     unknown = {

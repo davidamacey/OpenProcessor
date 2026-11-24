@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 inst = test_cli_project.inst
 OVERLAY = 'docker-compose.data-dir.yml'
 LIB = REPO_ROOT / 'scripts' / 'lib' / 'data_dir.sh'
-VOLUMES = ('openprocessor-pg', 'opensearch_data', 'openprocessor-queue')
+VOLUMES = ('openprocessor-pg', 'openprocessor-queue')
 
 
 def _set_data_dir(inst: Path, value: str) -> None:
@@ -60,7 +60,7 @@ def test_start_creates_the_three_directories_and_uses_the_overlay(
     _set_data_dir(inst, str(fast))
     done = cli(shimmed, inst, 'start')
     assert done.returncode == 0, done.stderr
-    for sub in ('postgres', 'opensearch', 'valkey', 'store'):
+    for sub in ('postgres', 'valkey', 'store'):
         assert (fast / sub).is_dir()
     assert (fast / 'store' / 'landing').is_dir()
     assert OVERLAY in _up_lines(shimmed)[0]
@@ -86,7 +86,7 @@ def test_start_proceeds_once_the_directory_holds_the_copied_data(
     shimmed.flag('allow_mutations')
     _volume_with_data(shimmed)
     fast = tmp_path / 'fast'
-    for sub in ('postgres', 'opensearch', 'valkey'):
+    for sub in ('postgres', 'valkey'):
         (fast / sub).mkdir(parents=True)
         (fast / sub / 'PG_VERSION').write_text('x')
     _set_data_dir(inst, str(fast))
@@ -303,7 +303,6 @@ def test_overlay_file_resolves_the_three_mounts_and_leaves_the_base_alone(tmp_pa
     for service, target, sub in (
         ('postgres', '/var/lib/postgresql', 'postgres'),
         ('valkey', '/data', 'valkey'),
-        ('opensearch', '/usr/share/opensearch/data', 'opensearch'),
     ):
         assert mounts(over[service])[target] == ('bind', f'/srv/fast/{sub}')
         assert mounts(base[service])[target][0] == 'volume'

@@ -2,7 +2,7 @@
 
 An isolated, disposable Compose stack whose only job is to let the
 `tests/live/` suite exercise the curation **write** endpoints against a real
-OpenSearch, a real file protocol, and a real OpenAI-compatible chat endpoint —
+PostgreSQL, a real file protocol, and a real OpenAI-compatible chat endpoint —
 without a GPU, without a real Triton, and without being able to touch a production
 deployment.
 
@@ -42,12 +42,11 @@ ordinary `pytest tests/` never touches any of this.
 
 | Service | Host port | Role |
 |---|---|---|
-| `opensearch` | 14702 | OpenSearch 3.9, single node, 512 MB heap |
 | `api` | — | this repo's API image, `--workers=1`; no host port (the front is the way in) |
 | `front` | 14701 | the Rust front (`op-server api`) in front of `api`: every request of a run crosses the forwarder. It writes the store (`verify-data/store`, the landing folder inside) and reads the sources parent `/data/keys`. Its internal listener (8001, the photo-path calls of Python, `OP_PHOTO_PATH_URL=http://front:8001`) is not published |
 | `fake-vlm` | 14704 | ~200-line stdlib OpenAI-compatible chat endpoint |
 | `fake-triton` | — | answers Triton's liveness and readiness (the API refuses to start without a live Triton), lists its models in the repository index, and serves deterministic models over gRPC (KServe v2 protocol, tensor names and shapes from `models/<name>/config.pbtxt`): the fused detector `yolov11_small_trt_end2end` (one box per picture), `pe_image_encoder` and `pe_crop_encoder` (a vector from the picture's coarse colour layout), `pe_text_encoder` (a vector from the token ids), `scrfd_10g_bnkps` (one face with five landmarks), `arcface_w600k_r50` (a 512-d vector from the aligned crop), `mobileclip2_s2_image_encoder` and `mobileclip2_s2_text_encoder` (512-d), and lists the engine's two OCR models (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) with the configuration of their tracked `config.pbtxt` (uint8 input `x`) without serving inference on them. A model a promote wrote under `verify-data/triton_models` is listed once loaded and answers like the detector, over gRPC and the HTTP infer call of the promote warm-up. Every other model call is unimplemented (`docker/test/fake_triton.py`) |
-| `frame-engine` | — | the native frame engine on its stub pipeline (`op-frame-engine --pipeline stub --stub-decode --stub-mode-file /verify-data/fake_engine_mode`, built from `docker/frame-engine/Dockerfile`), with the API's `OP_FRAME_ENGINE_URL` pointing at it. Its answers follow `native/frame_engine/src/stub.rs`. A test makes it refuse (`not_ready`, `unavailable`, `overloaded`) and recover with `tests/live/_engine.py` (`engine_refuses`). It proves the protocol, the 503 `engine_unavailable` mapping, the retries and waits of a bulk run, the whole-photo writes, a restart and the write path into PostgreSQL and OpenSearch; it does not prove nvJPEG decode, pixels on a GPU, real vectors or the engine's memory budget: those are the GPU tier |
+| `frame-engine` | — | the native frame engine on its stub pipeline (`op-frame-engine --pipeline stub --stub-decode --stub-mode-file /verify-data/fake_engine_mode`, built from `docker/frame-engine/Dockerfile`), with the API's `OP_FRAME_ENGINE_URL` pointing at it. Its answers follow `native/frame_engine/src/stub.rs`. A test makes it refuse (`not_ready`, `unavailable`, `overloaded`) and recover with `tests/live/_engine.py` (`engine_refuses`). It proves the protocol, the 503 `engine_unavailable` mapping, the retries and waits of a bulk run, the whole-photo writes, a restart and the write path into PostgreSQL; it does not prove nvJPEG decode, pixels on a GPU, real vectors or the engine's memory budget: those are the GPU tier |
 | `jobs-worker`, `periodic-worker`, `jobs-beat` | — | the Celery consumers and the one beat (same image, mounts and environment as the API); scale with `--scale jobs-worker=2` |
 | `assist-loop-worker` | — | the `assist_loop` queue consumer |
 | `trainer` | — | the fake `gpu_train` consumer (`fake_trainer.py`) |
@@ -58,10 +57,8 @@ Design choices that are not arbitrary:
 * **Host ports are in the 147xx band.** Outside 4600–4610 (a real deployment),
   outside the 5xxx band, and outside the ports an older ad-hoc harness used, so
   both can coexist on one machine.
-* **The harness OpenSearch holds only the deployment-wide indexes.** `tests/live/conftest.py`'s first
-  fixture refuses to run if the API or OpenSearch endpoint is not on a 147xx port, or
-  if the cluster holds any index that is neither `verify_`-prefixed nor a known
-  OpenSearch-internal one. A mis-wired host cannot write into real data.
+* **The suite refuses a real deployment.** `tests/live/conftest.py`'s first
+  fixture refuses to run if the API endpoint is not local or not on a 147xx port.
 * **`/var/run/docker.sock` is never mounted.** The GPU arbiter is a no-op in
   this repo and must stay one; `tests/live/test_live_train.py` snapshots
   `docker ps` either side of `POST /train/start` to prove it.
@@ -142,8 +139,8 @@ activated and tested without a GPU), the documented `/data/source` and
 `FAKE_VLM_REGION_VISIBLE`, `FAKE_VLM_BOX_VERDICTS`). The capture script seeds it
 and captures the docs screenshots; the whole flow is in
 [Seeded capture on an isolated stack](../../docs-site/docs/developer-guide/screenshots.mdx#seeded-capture-on-an-isolated-stack).
-The host ports are `VERIFY_API_PORT`, `VERIFY_OPENSEARCH_PORT`,
-`VERIFY_FAKE_VLM_PORT` and `VERIFY_CROPWRIGHT_PORT` (defaults 14701, 14702, 14704
+The host ports are `VERIFY_API_PORT`,
+`VERIFY_FAKE_VLM_PORT` and `VERIFY_CROPWRIGHT_PORT` (defaults 14701, 14704
 and 14705). Bind-mounted state lives in the git-ignored `verify-data/`; remove it
 before starting a stack that must begin empty.
 
@@ -180,8 +177,8 @@ the images `op-verify-api:latest` and `op-verify-fake-vlm:latest`. A `docker com
 them, so a second checkout or a parallel run sets both variables as above. `-p` must
 equal `VERIFY_COMPOSE_PROJECT`: `tests/live/conftest.py` uses it to find the stack's
 containers. If the host ports are remapped too (`VERIFY_API_PORT`,
-`VERIFY_OPENSEARCH_PORT`, `VERIFY_FAKE_VLM_PORT`), set the matching `VERIFY_API_URL`,
-`VERIFY_OPENSEARCH_URL` and `VERIFY_FAKE_VLM_URL` for the test process.
+`VERIFY_FAKE_VLM_PORT`), set the matching `VERIFY_API_URL`
+and `VERIFY_FAKE_VLM_URL` for the test process.
 
 ## Running the live tier as parallel shards
 

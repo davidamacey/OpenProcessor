@@ -49,27 +49,6 @@ PYTHON_SERVICES = (
     'curation-auto-label-worker',
     'curation-assist-loop-worker',
 )
-# Services whose queue runs a task that opens the search service (autolabel, assist_loop, cluster,
-# open_vocab, jobs, periodic) or that serves the core routes keep waiting for it. The rest run no such
-# task (interactive: label_op and label_undo; the beat and flower start none; the detection and VLM
-# workers poll the record), so they neither wait for it nor get its URL.
-SEARCH_SERVICE_USERS = (
-    'api-py',
-    'jobs-worker',
-    'periodic-worker',
-    'open-vocab-worker',
-    'cluster-worker',
-    'curation-auto-label-worker',
-    'curation-assist-loop-worker',
-)
-NO_SEARCH_SERVICE = (
-    'interactive-worker',
-    'library-worker',
-    'jobs-beat',
-    'flower',
-    'curation-detection-worker',
-    'curation-vlm-worker',
-)
 # Celery's worker_soft_shutdown_timeout (02b section 7.1); the grace period must outlast it.
 SOFT_SHUTDOWN_S = 30
 MIN_GRACE_S = SOFT_SHUTDOWN_S + 30
@@ -183,23 +162,10 @@ def test_python_services_wait_for_migration_and_the_stores(name: str) -> None:
     assert dep.get('triton-server') == 'service_healthy'
 
 
-@pytest.mark.parametrize('name', SEARCH_SERVICE_USERS)
-def test_search_service_users_wait_for_a_healthy_search_service(name: str) -> None:
-    assert _depends(name).get('opensearch') == 'service_healthy'
-    if name != 'api-py':  # the API reads the settings default
-        assert _env(name).get('OPENSEARCH_URL') == 'http://opensearch:9200'
-
-
-@pytest.mark.parametrize('name', NO_SEARCH_SERVICE)
-def test_services_that_run_no_search_task_do_not_wait_for_it(name: str) -> None:
-    assert 'opensearch' not in _depends(name)
-    assert 'OPENSEARCH_URL' not in _env(name)
-
-
-def test_db_migrate_waits_on_postgres_and_opensearch_and_runs_once() -> None:
+def test_db_migrate_waits_on_postgres_and_runs_once() -> None:
     svc = _svc('db-migrate')
     dep = _depends('db-migrate')
-    assert dep == {'postgres': 'service_healthy', 'opensearch': 'service_healthy'}
+    assert dep == {'postgres': 'service_healthy'}
     assert svc['restart'] == 'no'
     assert _command('db-migrate') == 'python -m scripts.db.migrate upgrade'
 
@@ -335,13 +301,11 @@ def test_library_worker_consumes_only_library_and_recycles_every_task() -> None:
     assert 'profiles' not in _svc('library-worker')  # core: always up, so a library job never waits
 
 
-def test_library_worker_is_cpu_only_and_has_no_search_service() -> None:
+def test_library_worker_is_cpu_only() -> None:
     svc = _svc('library-worker')
     assert 'devices' not in str(svc.get('deploy', {}))
     assert not any('GPU' in e or 'CUDA' in e for e in _env('library-worker'))
     assert 'runtime' not in svc
-    assert 'OPENSEARCH_URL' not in _env('library-worker')
-    assert 'opensearch' not in _depends('library-worker')
 
 
 def test_cluster_worker_is_cpu_only() -> None:

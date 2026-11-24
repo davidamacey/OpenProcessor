@@ -19,7 +19,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 HEALTH_OK = {
     'status': 'ok',
     'triton': {'reachable': True, 'detail': ''},
-    'opensearch': {'reachable': True},
     'vlm': {'reachable': True, 'model': 'local-vlm'},
     'mlflow_public_url': 'http://localhost:4609',
     'version': '0.4.1',

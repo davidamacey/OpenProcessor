@@ -25,26 +25,11 @@ FACE_MODELS = {
 # --- .env content ------------------------------------------------------------------
 
 
-def _meminfo(shimmed: Shimmed, ram_gib: int) -> str:
-    f = shimmed.root / f'meminfo_{ram_gib}'
-    f.write_text(f'MemTotal:       {ram_gib * 1024 * 1024} kB\nMemFree:  1 kB\n')
-    return str(f)
-
-
-@pytest.mark.parametrize(
-    ('ram_gib', 'heap'),
-    [(2, '2g'), (16, '8g'), (32, '16g'), (64, '30g'), (256, '30g')],
-)
-def test_opensearch_heap_is_half_of_ram_clamped(shimmed: Shimmed, ram_gib: int, heap: str) -> None:
-    result = configure(shimmed, OP_MEMINFO_PATH=_meminfo(shimmed, ram_gib))
+def test_summary_names_no_search_service_heap(shimmed: Shimmed) -> None:
+    result = configure(shimmed)
     assert result.returncode == 0, result.stderr
-    assert env_file(shimmed)['OPENSEARCH_HEAP'] == heap
-
-
-def test_summary_prints_the_heap_and_no_shard_budget(shimmed: Shimmed) -> None:
-    result = configure(shimmed, OP_MEMINFO_PATH=_meminfo(shimmed, 16))
-    assert result.returncode == 0, result.stderr
-    assert 'OpenSearch  : heap 8g' in result.stdout
+    assert 'OpenSearch' not in result.stdout
+    assert 'heap' not in result.stdout
     assert 'shard budget' not in result.stdout
 
 
@@ -55,13 +40,6 @@ def test_rerun_is_idempotent_and_keeps_user_values(shimmed: Shimmed) -> None:
     assert configure(shimmed).returncode == 0
     assert env_path.read_text() == first, 'a re-run changed .env'
     assert list((shimmed.root / 'inst' / 'backups').iterdir()), 'a re-run must back up first'
-
-    edited = first.replace('OPENSEARCH_HEAP=', 'OPENSEARCH_HEAP=3g\n#was ', 1)
-    env_path.write_text(edited)
-    result = configure(shimmed)
-    assert result.returncode == 0, result.stderr
-    assert env_file(shimmed)['OPENSEARCH_HEAP'] == '3g'
-    assert 'keeping your OPENSEARCH_HEAP=3g' in result.stdout
 
 
 def test_vlm_tier_writes_the_catalog_keys(shimmed: Shimmed) -> None:
@@ -129,25 +107,6 @@ def test_no_segmenter_tier_leaves_segmenter_url_unset(shimmed: Shimmed) -> None:
     result = configure(shimmed)
     assert result.returncode == 0, result.stderr
     assert not env_file(shimmed).get('OP_SEGMENTER_URL')
-
-
-def _map_count(shimmed: Shimmed, value: int) -> str:
-    f = shimmed.root / f'map_count_{value}'
-    f.write_text(f'{value}\n')
-    return str(f)
-
-
-def test_low_vm_max_map_count_warns_with_the_fix(shimmed: Shimmed) -> None:
-    result = configure(shimmed, OP_MAX_MAP_COUNT_PATH=_map_count(shimmed, 65530))
-    assert result.returncode == 0, result.stderr
-    assert 'vm.max_map_count is 65530' in result.stderr
-    assert 'sysctl -w vm.max_map_count=262144' in result.stderr
-
-
-def test_sufficient_vm_max_map_count_is_silent(shimmed: Shimmed) -> None:
-    result = configure(shimmed, OP_MAX_MAP_COUNT_PATH=_map_count(shimmed, 262144))
-    assert result.returncode == 0, result.stderr
-    assert 'vm.max_map_count' not in result.stderr
 
 
 # --- HF token ----------------------------------------------------------------------
@@ -313,17 +272,16 @@ def test_without_no_faces_the_env_does_not_carry_the_switch(shimmed: Shimmed) ->
     ('cpus', 'workers'), [('1', '1'), ('12', '12'), ('32', '32'), ('96', '32')]
 )
 def test_api_workers_is_min_of_nproc_and_32(shimmed: Shimmed, cpus: str, workers: str) -> None:
-    result = configure(shimmed, OP_MEMINFO_PATH=_meminfo(shimmed, 16), OP_NPROC=cpus)
+    result = configure(shimmed, OP_NPROC=cpus)
     assert result.returncode == 0, result.stderr
     assert env_file(shimmed)['API_WORKERS'] == workers
 
 
 def test_api_workers_the_user_set_is_kept_on_rerun(shimmed: Shimmed) -> None:
-    mem = _meminfo(shimmed, 16)
-    assert configure(shimmed, OP_MEMINFO_PATH=mem, OP_NPROC='12').returncode == 0
+    assert configure(shimmed, OP_NPROC='12').returncode == 0
     env_path = shimmed.root / 'inst' / '.env'
     env_path.write_text(env_path.read_text().replace('API_WORKERS=12', 'API_WORKERS=3', 1))
-    assert configure(shimmed, OP_MEMINFO_PATH=mem, OP_NPROC='12').returncode == 0
+    assert configure(shimmed, OP_NPROC='12').returncode == 0
     assert env_file(shimmed)['API_WORKERS'] == '3'
 
 

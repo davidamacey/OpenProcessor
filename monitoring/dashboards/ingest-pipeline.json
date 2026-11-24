@@ -1,7 +1,7 @@
 {
   "uid": "op-ingest",
   "title": "OpenProcessor / Ingest pipeline",
-  "description": "Per-stage seconds and bytes, decode and cache behavior, and write conflicts.",
+  "description": "Per-stage seconds and bytes, decode and cache behavior, and writes.",
   "tags": [
     "openprocessor",
     "ingest"
@@ -776,7 +776,7 @@
     },
     {
       "type": "row",
-      "title": "Writes and conflicts",
+      "title": "Writes",
       "id": 20,
       "collapsed": false,
       "gridPos": {
@@ -799,7 +799,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Items written by the open-vocabulary pass and optimistic-concurrency conflicts on final writes."
+        "content": "Items written by the open-vocabulary pass."
       },
       "transparent": true
     },
@@ -858,81 +858,8 @@
       "id": 22,
       "gridPos": {
         "h": 8,
-        "w": 12,
+        "w": 24,
         "x": 0,
-        "y": 53
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Final-write OCC conflicts / s",
-      "description": "Conflicts mean two writers raced on one image; sustained values deserve a look.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_ingest_occ_final_conflict_total[$__rate_interval]))",
-          "legendFormat": "conflicts",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "line"
-            }
-          },
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "#56A64B",
-                "value": null
-              },
-              {
-                "color": "#E02F44",
-                "value": 0.1
-              }
-            ]
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 23,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
         "y": 53
       }
     },

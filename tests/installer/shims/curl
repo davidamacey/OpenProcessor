@@ -12,7 +12,7 @@
 #                                                  probe_fail: POST .../probe answers 422,
 #                                                  $SHIM_VLM_ROOT: the vLLM root at /v1/models,
 #                                                  $SHIM_STATE/health_down: refused,
-#                                                  api_not_ready: /health and /ready 503 (no Triton), OpenSearch ok
+#                                                  api_not_ready: /health and /ready 503 (no Triton), the database ok
 #                                                  (ready_503_body: that 503's body, from the file),
 #                                                  monitoring_bad: Prometheus has no config;
 #                                                  triton_ready_<model>: loaded by /load, dropped by /unload)
@@ -54,10 +54,10 @@ case "$url" in
         case "$path" in
             /v1/models) body="{\"data\": [{\"id\": \"local-vlm\", \"root\": \"${SHIM_VLM_ROOT:-}\"}]}" ;;
             /health|/ready)
-                if [[ -e "${state}/api_not_ready" ]]; then code=503; os_ok=true; [[ -e "${state}/os_down" ]] && os_ok=false
-                    body="{\"status\":\"not_ready\",\"services\":{\"triton\":{\"ok\":false},\"opensearch\":{\"ok\":${os_ok}}}}"
+                if [[ -e "${state}/api_not_ready" ]]; then code=503
+                    body="{\"status\":\"not_ready\",\"services\":{\"triton\":{\"ok\":false},\"database\":{\"ok\":true}}}"
                     [[ -s "${state}/ready_503_body" ]] && body="$(cat "${state}/ready_503_body")"
-                else body='{"status": "ready", "loaded": true, "services":{"opensearch":{"ok":true}}}'; fi ;;
+                else body='{"status": "ready", "loaded": true, "services":{"database":{"ok":true}}}'; fi ;;
             # Triton's explicit model control: a model is ready from its load until its unload
             /v2/models/*/ready)
                 m="${path#/v2/models/}"; m="${m%/ready}"

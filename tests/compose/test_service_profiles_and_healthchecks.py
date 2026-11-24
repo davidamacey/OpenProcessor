@@ -30,7 +30,6 @@ _MONITORING_SERVICES = (
     'alloy',
     'node-exporter',
     'dcgm-exporter',
-    'opensearch-dashboards',
 )
 
 
@@ -131,9 +130,8 @@ def test_monitoring_does_not_start_on_a_bare_compose_up() -> None:
             f'{name} has no profiles set — it would start on a bare `docker compose up`, '
             'mounting docker.sock (alloy) or reserving all GPUs (dcgm-exporter) by surprise'
         )
-    # opensearch itself (the vector DB, not opensearch-dashboards) IS core
-    # and must still start by default.
-    assert 'opensearch' in default_services
+    # the database and the queue are core and must still start by default.
+    assert {'postgres', 'valkey'} <= default_services
 
 
 # =============================================================================
@@ -186,13 +184,11 @@ def test_curation_workers_depend_on_healthy_api() -> None:
     assert not bad, f'expected depends_on.api.condition == service_healthy: {bad}'
 
 
-def test_api_waits_for_a_healthy_opensearch() -> None:
-    """Found live: the API boots, fails to create the core kNN indexes
-    because OpenSearch is not up yet, and never retries them -- so the first
-    /ingest creates them with dynamic mappings."""
+def test_api_waits_for_a_healthy_database() -> None:
+    """The API's start probes the database once; it must not boot before it is healthy."""
     depends_on = _services()['api-py'].get('depends_on')
     assert isinstance(depends_on, dict), depends_on
-    assert (depends_on.get('opensearch') or {}).get('condition') == 'service_healthy'
+    assert (depends_on.get('postgres') or {}).get('condition') == 'service_healthy'
 
 
 def test_api_has_a_healthcheck() -> None:
