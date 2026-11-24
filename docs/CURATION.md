@@ -188,7 +188,8 @@ sets the cut to 0, so a reading is `partial` or `none`. `GET /curation/projects/
 lists the folded texts of `partial` and `confident` readings in folded-text order; a group opens in
 the crops list with its `same_text_as`. While the mode is `off` the groups answer holds no group, a
 box carries no `text*` field, and the crops list answers `400 identity_text_off` to `region_text` and
-`same_text_as`.
+`same_text_as`. `GET /curation/projects/{project}/identity_text/words` serves the labels, help lines
+and empty-screen sentences the screens show for the modes, match kinds and tiers.
 
 ## Prompt packs
 

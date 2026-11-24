@@ -253,4 +253,50 @@ class RegionTextRuns(CountedPage):
     runs: list[RegionTextRun]
 
 
+class IdentityTextWord(LibraryResponse):
+    """The words of one id: what a button or a chip says, and the one line under it."""
+
+    model_config = example(label='Exact', help='The whole text is the same.')
+
+    label: str = Field(description='Sentence case, no full stop.')
+    help: str = Field(description='One line of help; empty when the id needs none.')
+
+
+class IdentityTextWords(LibraryResponse):
+    """``GET {P}/identity_text/words``: every word a text-on-an-object screen shows for an id of the
+    wire, and the two sentences of an empty screen. A screen renders these and holds no word of its
+    own; an id this answer lacks is shown as its humanised id."""
+
+    model_config = example(
+        modes={
+            'off': sample(IdentityTextWord) | {'label': 'Off', 'help': 'No text is read.'},
+            'raw': sample(IdentityTextWord)
+            | {'label': 'Store the text', 'help': 'Text is stored.'},
+        },
+        matches={'exact': sample(IdentityTextWord)},
+        tiers={
+            'partial': sample(IdentityTextWord)
+            | {'label': 'Partial', 'help': 'Not every character.'}
+        },
+        off_sentence='Text on objects is not stored',
+        no_photos_sentence='No photo has this text.',
+    )
+
+    modes: dict[str, IdentityTextWord] = Field(
+        description='By `IdentityTextMode` id (`off`, `raw`): the privacy mode picker.'
+    )
+    matches: dict[str, IdentityTextWord] = Field(
+        description='By match id (`exact`, `fuzzy`, `fragment`): how a search matches.'
+    )
+    tiers: dict[str, IdentityTextWord] = Field(
+        description='By tier id (`confident`, `partial`, `none`): how sure a reading is.'
+    )
+    off_sentence: str = Field(
+        description='The title of a screen that shows nothing because the mode is `off`.'
+    )
+    no_photos_sentence: str = Field(
+        description='What a text search says when no photo has the text.'
+    )
+
+
 WIRE_MODELS = collect_wire_models(__name__, globals())

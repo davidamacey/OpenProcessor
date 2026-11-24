@@ -733,6 +733,19 @@ export interface IdentityTextPolicyUpdate {
   expected_revision: number;
 }
 
+export interface IdentityTextWord {
+  label: string;
+  help: string;
+}
+
+export interface IdentityTextWords {
+  modes: Record<string, IdentityTextWord>;
+  matches: Record<string, IdentityTextWord>;
+  tiers: Record<string, IdentityTextWord>;
+  off_sentence: string;
+  no_photos_sentence: string;
+}
+
 export interface ItemFilter {
   class_names: string[];
   exclude_class_names: string[];

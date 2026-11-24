@@ -16225,6 +16225,111 @@
         "title": "IdentityTextGroups",
         "type": "object"
       },
+      "IdentityTextWord": {
+        "additionalProperties": false,
+        "description": "The words of one id: what a button or a chip says, and the one line under it.",
+        "examples": [
+          {
+            "help": "The whole text is the same.",
+            "label": "Exact"
+          }
+        ],
+        "properties": {
+          "help": {
+            "description": "One line of help; empty when the id needs none.",
+            "title": "Help",
+            "type": "string"
+          },
+          "label": {
+            "description": "Sentence case, no full stop.",
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "help"
+        ],
+        "title": "IdentityTextWord",
+        "type": "object"
+      },
+      "IdentityTextWords": {
+        "additionalProperties": false,
+        "description": "``GET {P}/identity_text/words``: every word a text-on-an-object screen shows for an id of the\nwire, and the two sentences of an empty screen. A screen renders these and holds no word of its\nown; an id this answer lacks is shown as its humanised id.",
+        "examples": [
+          {
+            "matches": {
+              "exact": {
+                "help": "The whole text is the same.",
+                "label": "Exact"
+              }
+            },
+            "modes": {
+              "off": {
+                "help": "No text is read.",
+                "label": "Off"
+              },
+              "raw": {
+                "help": "Text is stored.",
+                "label": "Store the text"
+              }
+            },
+            "no_photos_sentence": "No photo has this text.",
+            "off_sentence": "Text on objects is not stored",
+            "tiers": {
+              "partial": {
+                "help": "Not every character.",
+                "label": "Partial"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "matches": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By match id (`exact`, `fuzzy`, `fragment`): how a search matches.",
+            "title": "Matches",
+            "type": "object"
+          },
+          "modes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By `IdentityTextMode` id (`off`, `raw`): the privacy mode picker.",
+            "title": "Modes",
+            "type": "object"
+          },
+          "no_photos_sentence": {
+            "description": "What a text search says when no photo has the text.",
+            "title": "No Photos Sentence",
+            "type": "string"
+          },
+          "off_sentence": {
+            "description": "The title of a screen that shows nothing because the mode is `off`.",
+            "title": "Off Sentence",
+            "type": "string"
+          },
+          "tiers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/IdentityTextWord"
+            },
+            "description": "By tier id (`confident`, `partial`, `none`): how sure a reading is.",
+            "title": "Tiers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "modes",
+          "matches",
+          "tiers",
+          "off_sentence",
+          "no_photos_sentence"
+        ],
+        "title": "IdentityTextWords",
+        "type": "object"
+      },
       "ImageCard": {
         "properties": {
           "boxes": {
@@ -65800,6 +65905,50 @@
           }
         },
         "summary": "List Identity Text Groups",
+        "tags": [
+          "Curation",
+          "Text on objects"
+        ]
+      }
+    },
+    "/curation/projects/{project}/identity_text/words": {
+      "get": {
+        "description": "The label and help line of every mode, match kind and tier, and the two sentences of an\nempty text screen.",
+        "operationId": "get_identity_text_words_curation_projects__project__identity_text_words_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project",
+            "required": true,
+            "schema": {
+              "title": "Project",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentityTextWords"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Identity Text Words",
         "tags": [
           "Curation",
           "Text on objects"
