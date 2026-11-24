@@ -100,6 +100,7 @@ def tile(key: str, i: int, label: str) -> dict[str, Any]:
         'alt': f'Photo of {day} {label} in {place}'
         if dated
         else f'Photo without a date in {place}',
+        'stack_size': None,
     }
 
 

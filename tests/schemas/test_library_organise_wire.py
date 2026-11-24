@@ -22,6 +22,7 @@ from src.schemas.curation.library_organise import (
     CaptureLocationWire,
     CaptureWire,
     CountedPage,
+    ExcludedBy,
     KeptForModels,
     LibraryFilter,
     LibraryResponse,
@@ -172,6 +173,19 @@ def test_a_tile_can_carry_live_and_raw_and_a_detail_files_and_faces() -> None:
     assert detail.files[0].role == 'raw'
     assert detail.faces[0].box == [0.3, 0.1, 0.5, 0.4]
     assert detail.people[0].person_id == detail.faces[0].person_id
+
+
+def test_a_tile_names_its_stack_and_a_detail_the_rules_that_exclude_it() -> None:
+    tile = PhotoTile.model_validate({**sample(PhotoTile), 'badges': ['stack'], 'stack_size': 4})
+    assert (tile.badges, tile.stack_size) == (['stack'], 4)
+    assert PhotoTile.model_validate(sample(PhotoTile)).stack_size is None
+    detail = PhotoDetail.model_validate(sample(PhotoDetail))
+    assert [e.level for e in detail.excluded_by] == ['show_less']
+    assert set(ExcludedBy.model_fields) == {'rule_id', 'level', 'reason_label'}
+    bare = {k: v for k, v in sample(PhotoDetail).items() if k != 'excluded_by'}
+    assert PhotoDetail.model_validate(bare).excluded_by == []
+    with pytest.raises(ValidationError):
+        ExcludedBy.model_validate({**sample(ExcludedBy), 'level': 'loud'})
 
 
 def test_the_wire_words_match_the_stored_vocabularies() -> None:

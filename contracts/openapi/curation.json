@@ -13868,6 +13868,44 @@
         "title": "ExcludeReasonList",
         "type": "object"
       },
+      "ExcludedBy": {
+        "additionalProperties": false,
+        "description": "An exclusion rule that covers a photo, served on its detail.",
+        "examples": [
+          {
+            "level": "show_less",
+            "reason_label": "Ana",
+            "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30"
+          }
+        ],
+        "properties": {
+          "level": {
+            "enum": [
+              "show_less",
+              "block",
+              "hide"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "reason_label": {
+            "description": "Served: why the rule covers the photo.",
+            "title": "Reason Label",
+            "type": "string"
+          },
+          "rule_id": {
+            "title": "Rule Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule_id",
+          "level",
+          "reason_label"
+        ],
+        "title": "ExcludedBy",
+        "type": "object"
+      },
       "ExistingProjectTarget": {
         "additionalProperties": false,
         "examples": [
@@ -30304,6 +30342,13 @@
               "time_source": "exif_original",
               "title": "Pastel de nata"
             },
+            "excluded_by": [
+              {
+                "level": "show_less",
+                "reason_label": "Ana",
+                "rule_id": "6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30"
+              }
+            ],
             "faces": [
               {
                 "box": [
@@ -30400,6 +30445,14 @@
           "capture": {
             "$ref": "#/components/schemas/CaptureWire",
             "description": "Effective capture; its `*_source` fields say whence."
+          },
+          "excluded_by": {
+            "description": "The rules that cover the photo; empty when none.",
+            "items": {
+              "$ref": "#/components/schemas/ExcludedBy"
+            },
+            "title": "Excluded By",
+            "type": "array"
           },
           "faces": {
             "items": {
@@ -30551,7 +30604,8 @@
           "file_url",
           "people",
           "files",
-          "faces"
+          "faces",
+          "excluded_by"
         ],
         "title": "PhotoDetail",
         "type": "object"
@@ -30869,7 +30923,8 @@
                 "location",
                 "edited",
                 "live",
-                "raw"
+                "raw",
+                "stack"
               ],
               "type": "string"
             },
@@ -30892,6 +30947,18 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
           },
           "taken_local": {
             "anyOf": [
@@ -30930,7 +30997,8 @@
           "favourite",
           "pick",
           "badges",
-          "alt"
+          "alt",
+          "stack_size"
         ],
         "title": "PhotoTile",
         "type": "object"
@@ -44553,7 +44621,8 @@
                 "location",
                 "edited",
                 "live",
-                "raw"
+                "raw",
+                "stack"
               ],
               "type": "string"
             },
@@ -44580,6 +44649,18 @@
           "score": {
             "title": "Score",
             "type": "number"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
           },
           "taken_local": {
             "anyOf": [
@@ -44619,6 +44700,7 @@
           "pick",
           "badges",
           "alt",
+          "stack_size",
           "score"
         ],
         "title": "SearchTile",
@@ -48912,7 +48994,8 @@
                 "location",
                 "edited",
                 "live",
-                "raw"
+                "raw",
+                "stack"
               ],
               "type": "string"
             },
@@ -48939,6 +49022,18 @@
             ],
             "title": "Pick",
             "type": "string"
+          },
+          "stack_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Photos in the burst stack the `stack` badge shows; null if none.",
+            "title": "Stack Size"
           },
           "taken_local": {
             "anyOf": [
@@ -48982,6 +49077,7 @@
           "pick",
           "badges",
           "alt",
+          "stack_size",
           "trashed_at",
           "days_left"
         ],

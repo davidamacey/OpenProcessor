@@ -188,6 +188,7 @@ class Viewer:
             'people': [{'person_id': 'person-000', 'name': 'Ana'}] if faces else [],
             'files': [],
             'faces': faces,
+            'excluded_by': [],
         }
 
     def detail(self, image_id: str) -> dict[str, Any]:

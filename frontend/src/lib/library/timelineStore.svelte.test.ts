@@ -18,6 +18,7 @@ const tile = (id: string) => ({
   pick: 'none',
   badges: [],
   alt: id,
+  stack_size: null,
 });
 const bucket = (key: string, count: number) => ({
   key,

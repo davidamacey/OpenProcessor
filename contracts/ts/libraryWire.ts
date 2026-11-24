@@ -127,6 +127,12 @@ export interface CoverageCount {
   failed: number;
 }
 
+export interface ExcludedBy {
+  rule_id: string;
+  level: string;
+  reason_label: string;
+}
+
 export interface ExistingProjectTarget {
   slug: string;
 }
@@ -619,6 +625,7 @@ export interface PhotoDetail {
   people: PhotoPersonWire[];
   files: PhotoFileWire[];
   faces: PhotoFaceWire[];
+  excluded_by: ExcludedBy[];
 }
 
 export interface PhotoFaceWire {
@@ -669,6 +676,7 @@ export interface PhotoTile {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
 }
 
 export interface PlaceEntry {
@@ -855,6 +863,7 @@ export interface SearchTile {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
   score: number;
 }
 
@@ -1186,6 +1195,7 @@ export interface TrashTile {
   pick: string;
   badges: string[];
   alt: string;
+  stack_size: number | null;
   trashed_at: string;
   days_left: number;
 }

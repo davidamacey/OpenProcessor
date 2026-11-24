@@ -28,7 +28,8 @@ from src.domain.library_filter import Quality
 
 Visibility = Literal['default', 'favourites', 'archived', 'hidden', 'trash']
 Pick = Literal['pick', 'reject', 'none']
-Badge = Literal['archived', 'hidden', 'trashed', 'location', 'edited', 'live', 'raw']
+ExclusionLevel = Literal['show_less', 'block', 'hide']
+Badge = Literal['archived', 'hidden', 'trashed', 'location', 'edited', 'live', 'raw', 'stack']
 SourceState = Literal['present', 'moved', 'missing']
 FileRole = Literal['motion', 'edited', 'recipe', 'raw', 'sidecar']
 Granularity = Literal['year', 'month', 'day']
@@ -289,6 +290,7 @@ class PhotoTile(LibraryResponse):
         pick='none',
         badges=['location', 'raw'],
         alt='Photo of 14 June 2019 in Lisbon',
+        stack_size=None,
     )
 
     image_id: str
@@ -300,6 +302,9 @@ class PhotoTile(LibraryResponse):
     pick: Pick
     badges: list[Badge]
     alt: str = Field(description='Served alt text: date and place.')
+    stack_size: int | None = Field(
+        default=None, description='Photos in the burst stack the `stack` badge shows; null if none.'
+    )
 
 
 class PlaceRef(LibraryResponse):
@@ -396,6 +401,18 @@ class PhotoFaceWire(LibraryResponse):
     name: str | None
 
 
+class ExcludedBy(LibraryResponse):
+    """An exclusion rule that covers a photo, served on its detail."""
+
+    model_config = example(
+        rule_id='6e2a9c1d-3b7f-4f08-8a5d-2f4c1b9d7e30', level='show_less', reason_label='Ana'
+    )
+
+    rule_id: str
+    level: ExclusionLevel
+    reason_label: str = Field(description='Served: why the rule covers the photo.')
+
+
 class PhotoDetail(LibraryResponse):
     """One photo with its provenance."""
 
@@ -423,6 +440,7 @@ class PhotoDetail(LibraryResponse):
         people=[sample(PhotoPersonWire)],
         files=[sample(PhotoFileWire)],
         faces=[sample(PhotoFaceWire)],
+        excluded_by=[sample(ExcludedBy)],
     )
 
     image_id: str
@@ -448,6 +466,9 @@ class PhotoDetail(LibraryResponse):
     people: list[PhotoPersonWire]
     files: list[PhotoFileWire]
     faces: list[PhotoFaceWire]
+    excluded_by: list[ExcludedBy] = Field(
+        default_factory=list, description='The rules that cover the photo; empty when none.'
+    )
 
 
 class CoverageCount(LibraryResponse):

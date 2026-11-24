@@ -3027,3 +3027,9 @@ The models of exclusions, stacks and assisted culling are in `src/schemas/curati
 Every library list that takes `LibraryFilter` accepts two more terms. `collapse_stacks` (`true` keeps only the top of each burst stack and
 the photos that are in no stack) and `quality` (`low`: photos below the blur limit; `ok`: the others) are `null` when not sent, so a list
 that sends neither never refuses. Until the curate lane serves them, a sent term answers `400` (the filter registry lists both as pending).
+
+### Stack badge and excluded photos
+
+`PhotoTile` gains `stack_size` (the photos in the burst stack the new `stack` value of `badges` stands for; `null` when the photo is in no
+stack). `PhotoDetail` gains `excluded_by`: a list of `ExcludedBy` (`rule_id`, `level`: `show_less`, `block` or `hide`, and the served
+`reason_label`), empty when no rule covers the photo.
