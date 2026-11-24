@@ -136,6 +136,20 @@ export const NAV_ENTRIES: readonly LibraryNavEntry[] = [
     icon: 'metadata',
     group: 'utilities',
   },
+  {
+    id: 'memories',
+    label: 'Memories',
+    path: '/library/memories',
+    icon: 'memories',
+    group: 'create',
+  },
+  {
+    id: 'music',
+    label: 'Music',
+    path: '/library/music',
+    icon: 'music',
+    group: 'create',
+  },
 ];
 
 /** The entry a library path belongs to: the one whose path is the longest prefix of it, so

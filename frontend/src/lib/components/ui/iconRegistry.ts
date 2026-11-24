@@ -90,6 +90,9 @@ import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 import LocateFixed from '@lucide/svelte/icons/locate-fixed';
 import Play from '@lucide/svelte/icons/play';
 import Video from '@lucide/svelte/icons/video';
+import Music from '@lucide/svelte/icons/music';
+import Pause from '@lucide/svelte/icons/pause';
+import Sparkles from '@lucide/svelte/icons/sparkles';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -185,6 +188,10 @@ export const ICONS = {
   play: Play,
   video: Video,
   follow: LocateFixed,
+  // Memories: the memories themselves, a music track, and pausing the slideshow.
+  memories: Sparkles,
+  music: Music,
+  pause: Pause,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

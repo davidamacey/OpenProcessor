@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Library, Places: the map and the places list now read the library's own routes (`GET {L}/map`, `GET {L}/map/cells`, `GET {L}/places`), so a photo whose location you edited or took from a GPX track is on the map where it now is, and the places show countries, regions and towns from the photos' positions. The map and the places no longer depend on stub data.
 - Library, memories (client only, on stub data until the backend lands): the calls for memories, the featured photos, a memory's slideshow timeline, the music library and renders, with the words for a memory's state, a track's mood and a render preset pinned to the generated contract enums.
 - Library, memories: the slideshow model that says what is on screen at a moment from the served timeline (title card, shots at their served times, dissolves, end card), and when a photo is shown whole on a blurred fill because a motion rectangle has another shape than the output.
+- Library, Memories (on stub data until the backend lands): the Memories screen under Create shows today's photos from earlier years and the memories of one state (Suggested, Saved or Dismissed, kept in the address) as cards with their cover, title, dates and served photo count, a New mark until the list has shown a memory once, and Show more memories by the served cursor. Empty, loading and failed states; each says what is missing and the next step.
 
 ### Removed
 

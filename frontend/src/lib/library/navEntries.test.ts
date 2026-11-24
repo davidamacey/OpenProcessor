@@ -21,6 +21,8 @@ describe('the library sidebar entries', () => {
       'archived',
       'trash',
       'metadata',
+      'memories',
+      'music',
     ]);
     expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
     const groups: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
@@ -32,6 +34,13 @@ describe('the library sidebar entries', () => {
 
   it('has the group the create screens (events, calendars, memories) are listed under', () => {
     expect(LIBRARY_NAV_GROUPS.find((g) => g.id === 'create')?.heading).toBe('Create');
+  });
+
+  it('lists Memories and Music under Create, and a memory page belongs to Memories', () => {
+    expect(NAV_ENTRIES.find((e) => e.id === 'memories')?.group).toBe('create');
+    expect(NAV_ENTRIES.find((e) => e.id === 'music')?.group).toBe('create');
+    expect(entryOf('/library/memories/m1')?.id).toBe('memories');
+    expect(entryOf('/library/music')?.id).toBe('music');
   });
 
   it('marks the entry whose path is the longest prefix of the page', () => {

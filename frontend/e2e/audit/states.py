@@ -25,6 +25,7 @@ from urllib.parse import urlparse
 import baseline
 import confirm_views
 import export_views
+import memories_views
 import project_views
 import trash_views
 import video_views
@@ -1409,6 +1410,7 @@ def all_views() -> list[View]:
         + export_views.build()
         + video_views.build()
         + trash_views.build()
+        + memories_views.build()
     )
 
 
