@@ -5,6 +5,10 @@
 //!
 //! A rejected detector or recogniser call fails `ocr` (`model_error`) and it answers no text
 //! tensor, as the Python branch whose hook raised; a photo with no text makes no recogniser call.
+//!
+//! With a line reader (`OcrSpec::line_reader`) round 1 is the one reader call on the whole frame
+//! (`slots::read_canvas`), the settle decodes its slots, round 2 makes no call and the finish
+//! answers the one line.
 
 use std::iter::Peekable;
 use std::sync::Arc;
@@ -17,7 +21,7 @@ use super::late::LateCall;
 use super::rounds::Work;
 use super::{Stop, engine, job_failed};
 use crate::branches::ocr::ctc::CtcDecoder;
-use crate::branches::ocr::{self, LineBatch, Settled};
+use crate::branches::ocr::{self, LineBatch, Settled, slots};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, MODEL_ERROR};
 use crate::wire::plan::OcrSpec;
@@ -33,23 +37,39 @@ impl<D: Device> Work<'_, D> {
     /// job, or by the late round when the plan makes `ocr` late).
     pub fn ocr_entry<'p>(&self, spec: &'p OcrSpec) -> Result<LateCall<'p>, Stop> {
         let (w, h) = self.size;
-        let (input, resample) = ocr::det_canvas(spec, w, h).map_err(engine)?;
+        let (stage, model, input, outputs, resample): (_, &str, _, &[&str], _) =
+            match &spec.line_reader {
+                Some(reader) => {
+                    let (input, r) = slots::read_canvas(reader, w, h).map_err(engine)?;
+                    (
+                        OCR_REC,
+                        reader.model.as_str(),
+                        input,
+                        &slots::READER_OUTPUTS[..],
+                        r,
+                    )
+                }
+                None => {
+                    let (input, r) = ocr::det_canvas(spec, w, h).map_err(engine)?;
+                    (
+                        OCR_DETECT,
+                        spec.detector.as_str(),
+                        input,
+                        &ocr::DET_OUTPUTS[..],
+                        r,
+                    )
+                }
+            };
         Ok(LateCall {
-            call: (
-                "ocr",
-                OCR_DETECT,
-                spec.detector.as_str(),
-                input,
-                &ocr::DET_OUTPUTS,
-            ),
+            call: ("ocr", stage, model, input, outputs),
             fill: None,
             resamples: vec![resample],
             stage: OCR_PREP,
         })
     }
 
-    /// Settle (`ocr`): the probability map's boxes on the finish pool. `None` when the branch did
-    /// not run or its call was rejected.
+    /// Settle (`ocr`): the probability map's boxes on the finish pool, or a line reader's one
+    /// line. `None` when the branch did not run or its call was rejected.
     pub async fn settle_ocr(
         &mut self,
         plan: &EnginePlan,
@@ -68,6 +88,13 @@ impl<D: Device> Work<'_, D> {
             }
         };
         let (w, h) = self.size;
+        if let Some(reader) = &spec.line_reader {
+            return self
+                .clock
+                .time(OCR_DECODE, || slots::settle_line(&answer, reader, w, h))
+                .map(Some)
+                .map_err(engine);
+        }
         self.clock.enter(OCR_BOXES);
         let started = Instant::now();
         let settled = self
@@ -92,6 +119,12 @@ impl<D: Device> Work<'_, D> {
         let Some(spec) = &plan.ocr else {
             return Err(engine("ocr round 2 without its settings"));
         };
+        if spec.line_reader.is_some() {
+            return Ok(TextRound2 {
+                settled,
+                calls: Vec::new(),
+            });
+        }
         let batches = self
             .clock
             .time(OCR_CROPS, || ocr::line_batches(&settled, spec))

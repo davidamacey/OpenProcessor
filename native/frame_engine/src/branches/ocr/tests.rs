@@ -1,4 +1,5 @@
 use super::*;
+use crate::wire::plan::LineReaderSpec;
 
 fn spec() -> OcrSpec {
     OcrSpec {
@@ -120,6 +121,7 @@ fn lines_are_warped_in_batches_and_decoded_back_into_reading_order() {
             },
         ],
         overflow: 0,
+        read: None,
     };
     let batches = line_batches(&s, &spec()).expect("batches");
     assert_eq!(
@@ -187,5 +189,138 @@ fn lines_are_warped_in_batches_and_decoded_back_into_reading_order() {
     assert!(
         outputs(&s, &short, &decoder).is_err(),
         "one row for two lines"
+    );
+}
+
+const ALPHABET: &str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_";
+
+fn reader() -> LineReaderSpec {
+    LineReaderSpec {
+        model: "reader".into(),
+        height: 64,
+        width: 128,
+        alphabet: ALPHABET.into(),
+        pad_char: '_',
+    }
+}
+
+/// The reader's answer for one line: class and probability per slot.
+fn slot_answer(slots: &[(i32, f32)]) -> Vec<OutputTensor> {
+    let n = slots.len() as i64;
+    vec![
+        tensor(
+            slots::READER_INDICES,
+            "INT32",
+            vec![1, n],
+            slots.iter().map(|(c, _)| c.to_le_bytes()).collect(),
+        ),
+        tensor(
+            slots::READER_SCORES,
+            "FP32",
+            vec![1, n],
+            slots.iter().map(|(_, p)| p.to_le_bytes()).collect(),
+        ),
+    ]
+}
+
+const PAD: i32 = 36;
+
+#[test]
+fn slots_decode_to_the_kept_characters_their_mean_and_their_lowest() {
+    // "AB1" with a pad slot between the characters and pads after them; the pad slots'
+    // probabilities (0.2) are no part of the confidence
+    let answer = slot_answer(&[
+        (10, 0.99),
+        (11, 0.90),
+        (PAD, 0.2),
+        (1, 0.97),
+        (PAD, 0.2),
+        (PAD, 0.2),
+    ]);
+    let read = slots::decode(&answer, &reader())
+        .expect("decoded")
+        .expect("a reading");
+    assert_eq!(read.text, "AB1");
+    assert!(
+        (read.mean - (0.99 + 0.90 + 0.97) / 3.0).abs() < 1e-6,
+        "{read:?}"
+    );
+    assert_eq!(read.lowest, 0.90);
+}
+
+#[test]
+fn a_line_of_pad_slots_is_no_reading_and_no_line() {
+    let answer = slot_answer(&[(PAD, 0.9); 10]);
+    assert_eq!(slots::decode(&answer, &reader()), Ok(None));
+    let settled = slots::settle_line(&answer, &reader(), 200, 100).expect("settled");
+    assert_eq!(settled, Settled::default());
+}
+
+#[test]
+fn a_reader_answer_that_does_not_fit_its_alphabet_or_shape_is_refused() {
+    let class_past = slot_answer(&[(37, 0.9)]);
+    assert!(slots::decode(&class_past, &reader()).is_err(), "class 37");
+    let negative = slot_answer(&[(-1, 0.9)]);
+    assert!(slots::decode(&negative, &reader()).is_err(), "class -1");
+    let mut two_lines = slot_answer(&[(1, 0.9), (2, 0.9)]);
+    two_lines[0].shape = vec![2, 1];
+    two_lines[1].shape = vec![2, 1];
+    assert!(slots::decode(&two_lines, &reader()).is_err(), "[2, 1]");
+    let missing = slot_answer(&[(1, 0.9)])[..1].to_vec();
+    assert!(slots::decode(&missing, &reader()).is_err(), "no scores");
+}
+
+#[test]
+fn the_reader_input_is_the_whole_frame_stretched_into_rgb_planes() {
+    let (input, r) = slots::read_canvas(&reader(), 1000, 750).expect("canvas");
+    assert_eq!((input.name, input.shape), ("x", [1, 3, 64, 128]));
+    assert_eq!(r.roi, [0, 0, 1000, 750]);
+    assert_eq!((r.size, r.window), ([128, 64], [0, 0, 128, 64]));
+    assert_eq!(
+        (r.dst_offset, r.plane, r.row_stride),
+        (0, 8192, 128),
+        "planes in the frame's order, not the detector's reversed BGR"
+    );
+    assert_eq!(r.filter, Filter::Bilinear);
+    assert_eq!(r.extent(), Some(input.bytes()));
+}
+
+#[test]
+fn a_line_reading_is_answered_as_one_row_in_the_text_tensors() {
+    let answer = slot_answer(&[(10, 0.99), (11, 0.5), (PAD, 0.1)]);
+    let settled = slots::settle_line(&answer, &reader(), 200, 100).expect("settled");
+    assert_eq!(settled.boxes.len(), 1);
+    assert_eq!(
+        settled.boxes[0].quad,
+        [[0, 0], [200, 0], [200, 100], [0, 100]]
+    );
+    let out = outputs(&settled, &[], &CtcDecoder::from_text("a\n")).expect("outputs");
+    let get = |name: &str| &out.iter().find(|(n, _)| *n == name).expect(name).1;
+    assert_eq!(get("ocr_texts"), &Tensor::Bytes(vec![Bytes::from("AB")]));
+    let Tensor::Fp32 { shape, data } = get("ocr_scores") else {
+        panic!("ocr_scores is not FP32");
+    };
+    assert_eq!((shape, data.len()), (&vec![1], 1));
+    assert!((data[0] - 0.745).abs() < 1e-6, "{data:?}");
+    assert_eq!(
+        get("ocr_char_min"),
+        &Tensor::Fp32 {
+            shape: vec![1],
+            data: vec![0.5]
+        }
+    );
+    assert_eq!(
+        get("ocr_det_scores"),
+        &Tensor::Fp32 {
+            shape: vec![1],
+            data: vec![1.0]
+        }
+    );
+    assert_eq!(
+        get("ocr_quads"),
+        &Tensor::Fp32 {
+            shape: vec![1, 8],
+            data: vec![0.0, 0.0, 200.0, 0.0, 200.0, 100.0, 0.0, 100.0]
+        }
     );
 }
