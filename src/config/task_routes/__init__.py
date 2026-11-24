@@ -20,6 +20,7 @@ from src.config.task_routes import (
     infra,
     library_albums,
     library_erasure,
+    library_events,
     library_metadata,
     library_organise,
     library_people,
@@ -69,6 +70,7 @@ _MODULES = (
     library_albums,
     library_send,
     library_places,
+    library_events,
 )
 
 

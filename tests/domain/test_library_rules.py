@@ -47,6 +47,8 @@ SERVED = {
     'place': ('string_list', ('contains_any', 'contains_none')),
     'text': ('text', ('matches',)),
     'person': ('string_list', ('contains_any', 'contains_all', 'contains_none')),
+    'event': ('string_list', ('in',)),
+    'trip': ('string_list', ('in',)),
 }
 
 
@@ -58,6 +60,8 @@ def _value(row: RuleFieldSpecRow) -> Any:
     if row.field == 'place':
         return ['country:PT']
     if row.field == 'person':
+        return [PERSON]
+    if row.field in ('event', 'trip'):
         return [PERSON]
     return SAMPLES[row.value_kind]
 

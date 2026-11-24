@@ -1,0 +1,155 @@
+"""``GET {L}/events`` and ``GET {L}/events/{event_id}``: the events and trips of the library.
+
+What counts as a photo of an event is what the library filter keeps (``query.build``: the visible
+list and, once lane L-B1 is in, the exclusion rules' view clauses), so an event of photos nobody can
+see is not listed, and ``photo_count``, ``cover_url`` (the first visible photo by time) and each
+chapter's ``photo_count`` come from one grouped read over the visible members, never from a stored
+count. A chapter is one local calendar day of the event. The title is composed from the event's own
+data in the library's language.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import TYPE_CHECKING
+
+from src.config.project_context import project_api_base
+from src.db.repos import library_event_reads as reads, photo_reads
+from src.db.session import project_tx
+from src.domain.library_event_titles import event_title
+from src.domain.library_filter import LibraryFilterSpec
+from src.schemas.curation.library_create import Event, EventCard, EventChapter, Events, EventsQuery
+from src.services.curation.image_facts import thumbnail_url
+from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
+from src.services.library import query, settings, timeline
+from src.services.rejections import rejection
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+SORT_ID = 'events'
+
+
+def _after(cursor: str | None) -> tuple[dt.datetime, int] | None:
+    if cursor is None:
+        return None
+    start, key = decode_cursor(cursor, sort_id=SORT_ID)
+    try:
+        return dt.datetime.fromisoformat(str(start)), int(key)
+    except (TypeError, ValueError) as exc:
+        msg = 'cursor is not one this route served'
+        raise CursorError(msg) from exc
+
+
+def _iso(value: dt.datetime) -> str:
+    return value.isoformat(timespec='seconds')
+
+
+def _card(
+    row: reads.EventRow,
+    summary: reads.MemberSummary,
+    covers: dict[int, str],
+    language: str,
+) -> EventCard:
+    cover = covers.get(summary.cover_photo_key)
+    return EventCard(
+        event_id=str(row.entity_id),
+        kind=row.kind,
+        title=event_title(row.kind, row.start_local, row.end_local, row.place_label, language),
+        start_local=_iso(row.start_local),
+        end_local=_iso(row.end_local),
+        photo_count=summary.n,
+        cover_url=None if cover is None else thumbnail_url(project_api_base(), cover),
+        place_label=row.place_label,
+        calendar_match=None,
+    )
+
+
+async def list_events(session: AsyncSession, project: uuid.UUID, q: EventsQuery) -> Events:
+    """One page of events and trips, newest first.
+
+    Raises:
+        CursorError, FilterNotMovedError, ValueError: a foreign cursor, a pending filter field or a
+            malformed value (400).
+    """
+    f = timeline.filter_of(q)
+    after = _after(q.cursor)
+    async with project_tx(session, project):
+        scope = await timeline.scope_for(session, project, f)
+        built = query.build(scope, query.ListSpec(f))
+        language = (await settings.read_values(session, project)).language
+        rows = await reads.event_page(
+            session, project, built.where, built.params, kind=q.kind, after=after, limit=q.limit + 1
+        )
+        page = rows[: q.limit]
+        summaries = await reads.member_summaries(
+            session, [r.entity_key for r in page], built.where, built.params
+        )
+        total, capped = await reads.event_total(
+            session, project, built.where, built.params, kind=q.kind
+        )
+        covers = await photo_reads.pin_image_ids(
+            session, [s.cover_photo_key for s in summaries.values()]
+        )
+    cards = [
+        _card(r, summaries[r.entity_key], covers, language)
+        for r in page
+        if r.entity_key in summaries
+    ]
+    more = len(rows) > q.limit
+    last = page[-1] if more and page else None
+    return Events(
+        events=cards,
+        next_cursor=(
+            None
+            if last is None
+            else encode_cursor(SORT_ID, [_iso(last.start_local), last.entity_key])
+        ),
+        total=total,
+        total_capped=capped,
+    )
+
+
+def _not_found(event_id: str) -> Exception:
+    return rejection(404, 'not_found', f'no event or trip {event_id}')
+
+
+async def get_event(session: AsyncSession, project: uuid.UUID, event_id: str) -> Event:
+    """One event or trip with a chapter for each local day of its visible photos.
+
+    Raises:
+        RequestRejectedError: 404 ``not_found`` for an unknown id, another library's, or an event
+            with no visible photo.
+    """
+    try:
+        wanted = uuid.UUID(event_id)
+    except ValueError as exc:
+        raise _not_found(event_id) from exc
+    f = LibraryFilterSpec()
+    async with project_tx(session, project):
+        row = await reads.event_row(session, project, wanted)
+        if row is None:
+            raise _not_found(event_id)
+        scope = await timeline.scope_for(session, project, f)
+        built = query.build(scope, query.ListSpec(f))
+        summary = (
+            await reads.member_summaries(session, [row.entity_key], built.where, built.params)
+        ).get(row.entity_key)
+        if summary is None:
+            raise _not_found(event_id)
+        days = await reads.day_counts(session, row.entity_key, built.where, built.params)
+        covers = await photo_reads.pin_image_ids(session, [summary.cover_photo_key])
+        language = (await settings.read_values(session, project)).language
+    card = _card(row, summary, covers, language)
+    return Event(
+        **card.model_dump(),
+        chapters=[
+            EventChapter(
+                start_local=_iso(d.start_local), end_local=_iso(d.end_local), photo_count=d.n
+            )
+            for d in days
+        ],
+        meanings=[],
+    )

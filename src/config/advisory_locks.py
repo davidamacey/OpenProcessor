@@ -31,3 +31,4 @@ LIBRARY_CORE_ENSURE = 36
 # pg_advisory_xact_lock(33, hashtext(<project lock_key>:<sha256 hex>)): every writer that records a
 # row naming a stored original, and the erasure of that original, so a removal never races a new row.
 LIBRARY_ORIGINAL_HASH = 33
+LIBRARY_EVENTS = 64

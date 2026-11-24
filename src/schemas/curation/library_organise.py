@@ -160,6 +160,8 @@ class LibraryFilter(LibraryWire):
     quality: Quality | None = Field(
         default=None, description='`low` keeps only photos below the blur limit; `ok` the others.'
     )
+    event: list[str] | None = Field(default=None, description='Any of these `event_id`s.')
+    trip: list[str] | None = Field(default=None, description='Any of these `event_id`s of a trip.')
 
 
 class LibrarySelection(LibraryWire):

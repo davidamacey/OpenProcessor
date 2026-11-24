@@ -346,6 +346,8 @@ export interface CullingSuggestionsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface DateRangeSubject {
@@ -426,6 +428,8 @@ export interface EventsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   kind: string | null;
 }
 
@@ -604,6 +608,8 @@ export interface FacetsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   fields: string[];
   limit: number;
 }
@@ -863,6 +869,8 @@ export interface LibraryFilter {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface LibraryOpResponse {
@@ -1208,6 +1216,8 @@ export interface NeighboursQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   context: string;
 }
 
@@ -1338,6 +1348,8 @@ export interface PersonPhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface PersonSubject {
@@ -1512,6 +1524,8 @@ export interface PlacesQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   level: string;
   parent: string | null;
 }
@@ -1718,6 +1732,8 @@ export interface SearchQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   q: string | null;
   example_image_id: string | null;
 }
@@ -1883,6 +1899,8 @@ export interface StacksQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
 }
 
 export interface SuggestItem {
@@ -1944,6 +1962,8 @@ export interface TimelineBucketsQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   granularity: string;
 }
 
@@ -1989,6 +2009,8 @@ export interface TimelineLocateQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   date: string | null;
   image_id: string | null;
   granularity: string;
@@ -2040,6 +2062,8 @@ export interface TimelinePhotosQuery {
   visibility: string;
   collapse_stacks: boolean | null;
   quality: string | null;
+  event: string[] | null;
+  trip: string[] | null;
   bucket: string;
   order: string;
 }

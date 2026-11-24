@@ -2701,6 +2701,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -2938,6 +2954,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -3464,6 +3496,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -3718,6 +3766,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -5094,6 +5158,22 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -5349,6 +5429,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -7360,6 +7456,22 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -7590,6 +7702,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -10635,6 +10763,22 @@
             "title": "Context",
             "type": "string"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -10865,6 +11009,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -11693,6 +11853,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -11930,6 +12106,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -13269,6 +13461,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -13529,6 +13737,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -15083,6 +15307,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "example_image_id": {
             "anyOf": [
               {
@@ -15346,6 +15586,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -16576,6 +16832,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -16813,6 +17085,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -17163,6 +17451,22 @@
             "description": "True shows only the top of each burst stack and unstacked photos.",
             "title": "Collapse Stacks"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -17403,6 +17707,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -17682,6 +18002,22 @@
             "default": null,
             "title": "Date"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -17934,6 +18270,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",
@@ -18209,6 +18561,22 @@
             "description": "The `next_cursor` of the previous page.",
             "title": "Cursor"
           },
+          "event": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s.",
+            "title": "Event"
+          },
           "favourite": {
             "anyOf": [
               {
@@ -18456,6 +18824,22 @@
             "default": null,
             "description": "Text read in the photo; quoted is exact.",
             "title": "Text"
+          },
+          "trip": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Any of these `event_id`s of a trip.",
+            "title": "Trip"
           },
           "visibility": {
             "default": "default",

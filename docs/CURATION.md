@@ -502,6 +502,50 @@ tests. Ingest the folder like any other (`POST /ingest/upload` or a bulk ingest)
 (`GET /map/cells`, which also serves `n_located_matching` and `n_unlocated_matching` for the
 current filter) shows the real positions.
 
+## Library settings
+
+A library project keeps its own settings: `GET` and `PATCH /curation/projects/{project}/library/settings`.
+The answer gives every key with its default for a key never set: `language` (default `en`; the answer lists the
+codes this build ships in `language_options`, and any other code is refused with `422`), `home_place`,
+`home_place_suggestion` (read only), `holiday_country`, `holiday_subdivision`, `memories_enabled` (default on),
+`vlm_titles` (default `off`), `calendar_store_descriptions`, `hide_low_quality` and `body_link` (default off),
+and the `revision`. A `PATCH` names the keys to change and the `expected_revision` it read; a stale revision
+answers `409 revision_conflict`. `home_place` is set by the person only, as a `place` filter value
+(`country:PT`, `admin1:PT.14` or `locality:<geonames_id>`), and is served with the place's name. The keys live in the
+project's settings row, so its revision is the settings' revision; this route is separate from
+`GET,PUT /curation/settings` (the strategy defaults).
+
+## Events and trips
+
+The library groups its photos into events (a birthday afternoon, a hike) and trips (several days away from
+home) by time and place alone, and keeps an event's identity when new photos arrive.
+
+- `GET /curation/projects/{project}/library/events` lists the events and trips that have a photo the filter keeps,
+  newest first (`kind` narrows to one kind, the library filter narrows the photos); each card has the served
+  `title`, the local `start_local` and `end_local`, `photo_count`, `cover_url` (the first visible photo by time)
+  and `place_label`. A photo a person cannot see (hidden, archived, in the trash, or left out by a rule) is not
+  counted, and an event of such photos only is not listed.
+- `GET /curation/projects/{project}/library/events/{event_id}` adds one chapter for each local day of the visible
+  photos. `POST /curation/projects/{project}/library/events/rebuild` queues the job `library_events_build` with the
+  scope `incremental` (the photos not yet grouped) or `full` (the whole library again; an event whose photos overlap
+  a new group by at least half keeps its id).
+- Any library list can be narrowed with the filter terms `event` and `trip` (lists of ids).
+
+The rules: a new event starts after a gap in time that is large against the local shooting rate (the PhotoTOC rule
+with `K = log 17` and a window of 10 photos either side; a gap under 30 minutes never splits and one of 12 hours
+always does), and where consecutive photos with a position are more than 50 km apart with a gap above 30 minutes.
+An event of fewer than 3 photos joins its nearer neighbour when the gap is within 2 hours and no place boundary
+lies between. Time zones and daylight saving never split an event: gaps are measured on the UTC time (a photo
+with none takes the clock offset of the photo before it). A trip is a run of events more than 100 km from the home
+place that touches at least two local days. With the location policy `drop` there are no places, centres or trips;
+with `store_coarse` an event's centre is rounded like the positions. The home place is the person's `home_place`;
+until one is set the photos suggest it once (the place with most night-time photos, 22:00 to 06:00), shown in the
+settings answer as `home_place_suggestion` and never used as a setting by itself.
+
+A tick (`op.periodic.library_events`, every 5 minutes) starts an incremental run where photos wait; it regroups the
+affected window (the new photos plus or minus 7 days, widened to whole stored events). A photo whose time or
+position is edited later, or an erased photo's event count, is picked up by the next `full` rebuild.
+
 ## Export and training
 
 Freeze a holdout, export, run preflight, train, promote, compare in the bake-off.
