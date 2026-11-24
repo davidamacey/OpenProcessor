@@ -1,0 +1,126 @@
+<script lang="ts">
+  /**
+   * The photos of one thing, best match first, paged by the served cursor in the library's
+   * justified grid and tile. The title is the thing's served label (its address carries it from
+   * the card that was pressed). Selecting photos brings up the same bulk bar as every list.
+   */
+  import { resolve } from '$app/paths';
+  import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
+  import PhotoGridSkeleton from '$components/library/PhotoGridSkeleton.svelte';
+  import FlatPhotoGrid from '$components/library/FlatPhotoGrid.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import type { PhotoTile } from '$contracts/ts/libraryWire';
+  import { getThingPhotos } from '$lib/api_libraryThings';
+  import { pluralTotal } from '$lib/format/count';
+  import { clearPadding } from '$lib/library/barClearance.svelte';
+  import { FlatPhotoList } from '$lib/library/flatPhotoList.svelte';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { createPager } from '$lib/pager.svelte';
+  import { untrack } from 'svelte';
+
+  interface Props {
+    thingId: string;
+    /** The thing's served label, from the address; null when the address carries none. */
+    label: string | null;
+  }
+  let { thingId, label }: Props = $props();
+
+  const photos = createPager<PhotoTile>({
+    fetchPage: async (cursor) => {
+      const res = await getThingPhotos(thingId, { cursor });
+      return {
+        items: res.photos,
+        total: res.total,
+        total_capped: res.total_capped,
+        total_unknown: res.total_unknown,
+        next_cursor: res.next_cursor,
+      };
+    },
+    keyOf: (p) => p.image_id,
+  });
+
+  const list = new FlatPhotoList(
+    'thing',
+    () => NO_FILTER,
+    () => void photos.loadFirst(),
+  );
+
+  $effect(() => {
+    void thingId;
+    untrack(() => {
+      list.selection.clear();
+      void photos.loadFirst();
+    });
+  });
+  $effect(() => list.listen());
+</script>
+
+<div class="flex h-full min-h-0 flex-col" data-testid="thing-photos">
+  <PageShell width="full" class="relative pb-0">
+    <PageHeader
+      title={label ?? 'Photos of this thing'}
+      description={photos.loaded && photos.total > 0
+        ? pluralTotal(photos.total, photos.totalCapped, 'photo')
+        : undefined}
+    >
+      {#snippet actions()}
+        <a
+          class="btn"
+          href={resolve(libraryHref('/library/things') as '/')}
+          data-testid="all-things">All things</a
+        >
+      {/snippet}
+    </PageHeader>
+    <div class="md:pointer-events-none md:absolute md:inset-0">
+      <LibraryBulkBar
+        selection={list.selection}
+        busy={list.busy}
+        onact={(id, chosen) => void list.act(id, chosen)}
+        parts={() => list.parts()}
+      />
+    </div>
+  </PageShell>
+
+  <div
+    class="min-w-0 flex-1 overflow-y-auto px-4 pb-6 md:px-gutter"
+    style:padding-bottom={clearPadding()}
+  >
+    {#if photos.loading}
+      <div data-testid="thing-photos-loading"><PhotoGridSkeleton /></div>
+    {:else if photos.error}
+      <ErrorState
+        title="The photos did not load"
+        message={photos.error}
+        onretry={() => void photos.loadFirst()}
+      />
+    {:else if photos.items.length === 0}
+      <EmptyState
+        icon="things"
+        title="No photos in this thing"
+        description="Photos recognised as this thing appear here."
+      >
+        {#snippet action()}
+          <a class="btn" href={resolve(libraryHref('/library/things') as '/')}
+            >Back to things</a
+          >
+        {/snippet}
+      </EmptyState>
+    {:else}
+      <FlatPhotoGrid photos={photos.items} {list} />
+      {#if photos.hasMore}
+        <div class="flex justify-center py-4">
+          <Button
+            loading={photos.loadingMore}
+            data-testid="thing-photos-more"
+            onclick={() => void photos.loadMore()}>Show more photos</Button
+          >
+        </div>
+      {/if}
+    {/if}
+  </div>
+</div>

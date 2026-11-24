@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Library, Things: a Things screen lists what the photos show (pets, places, scenes) under the group headings the server gives, with each thing's photo count ("10,000+" at the cap); a card opens that thing's photos, paged by the served cursor; when things are off the page shows the server's sentence that says why.
+- Library, photo info: a "Things in this photo" section lists what the photo was recognised as, each with a link to that thing's photos and a "Not this" button that takes the match away at once and for good and offers Undo.
 - Library: the calls for things (the page of things with counts, whether they are on, one thing's photos, what a photo was recognised as, and "Not this") are in `api_libraryThings.ts`; the five routes are listed as pending in the endpoint catalogue until the backend lands them (no screen uses them yet).
 - Library: the sidebar has a Curate group for the curate screens (no entry in it yet); the tests of the mount points keep the real fillers and put them back after each test, so a filler added to a slot no longer vanishes for the tests that run after it.
 - Library: the generated wire types carry the models of exclusions, stacks and assisted culling (no screen uses them yet).
