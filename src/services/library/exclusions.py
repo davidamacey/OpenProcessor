@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from sqlalchemy import text
 
+from src.config.faces import faces_enabled
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.library_filter.exclusions import (
     ALBUM_KEY_SQL,
@@ -273,6 +274,12 @@ _TEXT_FAULTS = {
     EMPTY: 'the text has no word to match; type at least one word',
     NEGATION_ONLY: 'a text made only of -words would cover almost every photo; add a word to match',
 }
+
+
+_FACES_OFF_NOTE = (
+    'Face detection is off in this deployment, so new photos are not checked for faces and stay '
+    'out of view while a person rule exists. Turn face detection on to finish the wait.'
+)
 
 
 def _refused(exc: ValueError) -> Exception:
@@ -614,7 +621,8 @@ async def preview_rule(
 async def coverage(session: AsyncSession, project: uuid.UUID, rule_id: str) -> ExclusionCoverage:
     """``GET {L}/exclusions/{rule_id}/coverage``: what the rule covers, its candidates, the photos
     decided, the photos waiting for faces, and its newest sweeps (``exclusion_audit``, written by the
-    sweep; null sweep fields while it has none).
+    sweep; null sweep fields while it has none). A person rule while face detection is off carries
+    ``waiting_note``: the photos wait for faces that are not coming.
 
     Raises:
         RuleNotFoundError: no such rule (404)."""
@@ -644,11 +652,13 @@ async def coverage(session: AsyncSession, project: uuid.UUID, rule_id: str) -> E
         for a in audit
     ]
     last = rows[0] if rows else None
+    faces_off = row['subject_kind'] == PERSON_RULE and not faces_enabled()
     return ExclusionCoverage(
         n_excluded=rule.n_excluded,
         n_candidates=rule.n_candidates,
         n_reviewed=int(tallies.n_reviewed),
         n_waiting_faces=rule.n_waiting,
+        waiting_note=_FACES_OFF_NOTE if faces_off else None,
         last_sweep_at=None if last is None else last.run_at,
         last_sweep_state=None if last is None else last.sweep_state,
         thresholds={} if last is None else last.thresholds,

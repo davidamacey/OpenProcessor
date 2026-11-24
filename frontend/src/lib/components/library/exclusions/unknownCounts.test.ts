@@ -64,6 +64,7 @@ describe('a rule count that ran over its time budget (served null)', () => {
       n_candidates: 2,
       n_reviewed: 1,
       n_waiting_faces: null,
+      waiting_note: null,
       last_sweep_at: null,
       last_sweep_state: null,
       thresholds: {},
@@ -72,5 +73,22 @@ describe('a rule count that ran over its time budget (served null)', () => {
     const shown = text(CoveragePanel, { coverage });
     expect(shown).toContain('—');
     expect(shown).not.toContain('not processed yet');
+  });
+
+  it('shows the served note on why photos wait without end', () => {
+    const coverage = {
+      n_excluded: 0,
+      n_candidates: 0,
+      n_reviewed: 0,
+      n_waiting_faces: 3,
+      waiting_note: 'Face detection is off in this deployment.',
+      last_sweep_at: null,
+      last_sweep_state: null,
+      thresholds: {},
+      audit: [],
+    } as ExclusionCoverage;
+    expect(text(CoveragePanel, { coverage })).toContain(
+      'Face detection is off in this deployment.',
+    );
   });
 });

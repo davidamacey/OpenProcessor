@@ -14256,6 +14256,18 @@
             },
             "title": "Thresholds",
             "type": "object"
+          },
+          "waiting_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why photos wait without end (face detection is off), for a person rule; else null.",
+            "title": "Waiting Note"
           }
         },
         "required": [
@@ -14263,6 +14275,7 @@
           "n_candidates",
           "n_reviewed",
           "n_waiting_faces",
+          "waiting_note",
           "last_sweep_at",
           "last_sweep_state",
           "thresholds",

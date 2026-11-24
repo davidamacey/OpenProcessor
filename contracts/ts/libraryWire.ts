@@ -471,6 +471,7 @@ export interface ExclusionCoverage {
   n_candidates: number;
   n_reviewed: number;
   n_waiting_faces: number | null;
+  waiting_note: string | null;
   last_sweep_at: string | null;
   last_sweep_state: string | null;
   thresholds: Record<string, number>;

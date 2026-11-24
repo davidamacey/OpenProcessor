@@ -409,6 +409,7 @@ class ExclusionCoverage(LibraryResponse):
         n_candidates=9,
         n_reviewed=3,
         n_waiting_faces=0,
+        waiting_note=None,
         last_sweep_at=UPDATED_AT,
         last_sweep_state='done',
         thresholds={'t_exclude': 0.42},
@@ -419,6 +420,9 @@ class ExclusionCoverage(LibraryResponse):
     n_candidates: int
     n_reviewed: int
     n_waiting_faces: int | None = Field(description='Null when the count ran over its time budget.')
+    waiting_note: str | None = Field(
+        description='Why photos wait without end (face detection is off), for a person rule; else null.'
+    )
     last_sweep_at: str | None
     last_sweep_state: SweepState | None
     thresholds: dict[str, float]

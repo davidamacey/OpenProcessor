@@ -371,6 +371,7 @@ def serve_exclusions(
             'n_candidates': r['n_candidates'],
             'n_reviewed': 2,
             'n_waiting_faces': waiting,
+            'waiting_note': None,
             'last_sweep_at': LAST_SWEEP_AT if r['subject_kind'] == 'person' else None,
             'last_sweep_state': 'done' if r['subject_kind'] == 'person' else None,
             'thresholds': {'t_exclude': 0.42, 't_review': 0.5}
