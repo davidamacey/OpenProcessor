@@ -37,6 +37,7 @@ def item(
         'group': group,
         'count': count,
         'count_capped': capped,
+        'threshold': 'measured',
     }
 
 

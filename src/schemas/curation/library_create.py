@@ -898,6 +898,7 @@ class MeaningItem(LibraryResponse):
         group='theme',
         count=420,
         count_capped=False,
+        threshold='measured',
     )
 
     meaning_id: str
@@ -907,6 +908,10 @@ class MeaningItem(LibraryResponse):
     group: str
     count: int
     count_capped: bool = Field(description='More than `count`; the count stops at 10,000.')
+    threshold: Literal['measured', 'phrase_floor'] = Field(
+        description="`measured`: the thing's own threshold for the library's image model was used; "
+        "`phrase_floor`: it has none and the encoder's general limit was used."
+    )
 
 
 class MeaningsQuery(PageQuery):

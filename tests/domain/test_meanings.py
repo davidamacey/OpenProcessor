@@ -314,3 +314,13 @@ def test_the_text_area_guard_and_its_number_go_together() -> None:
 def test_the_group_labels_need_english_for_every_kind_they_name() -> None:
     with pytest.raises(ValidationError, match='en'):
         MeaningSetBody.model_validate({**_body(), 'group_labels': {'theme': {'de': 'Themen'}}})
+
+
+def test_the_wire_serves_the_two_threshold_sources_the_rule_resolves() -> None:
+    from typing import get_args
+
+    from src.domain.meanings import ThresholdSource
+    from src.schemas.curation.library_create import MeaningItem
+
+    served = MeaningItem.model_fields['threshold'].annotation
+    assert get_args(served) == get_args(ThresholdSource)

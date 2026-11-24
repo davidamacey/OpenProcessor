@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from numpy.typing import NDArray
 
-type ThresholdSource = Literal['measured', 'phrase_floor']
+ThresholdSource = Literal['measured', 'phrase_floor']
 DataGuard = Literal['no_camera_make', 'text_area_min', 'no_faces']
 """The closed list of data guards a meaning may name."""
 
