@@ -1,0 +1,1 @@
+tests/schemas/test_library_curate_wire.py::test_a_review_face_is_a_face_card_with_the_rule_and_is_not_a_copy	gone: no screen calls GET {L}/review/faces, so ReviewFaces, ReviewFaceCard and ReviewFacesQuery leave the wire; tests/schemas/test_library_curate_wire.py::test_no_screen_reads_a_review_of_faces_so_the_wire_holds_none guards their absence (lane L-B1)

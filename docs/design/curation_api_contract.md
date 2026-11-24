@@ -3091,7 +3091,6 @@ The models of exclusions, stacks and assisted culling are in `src/schemas/curati
 | `GET {L}/exclusions/{rule_id}/candidates` | `PageQuery` | `ExclusionCandidates` |
 | `POST {L}/exclusions/{rule_id}/candidates/decide` | `ExclusionDecisionRequest` | `LibraryOpResponse` |
 | `POST {L}/exclusions/reset` | `ExclusionResetRequest` | `ExclusionResetResponse` |
-| `GET {L}/review/faces` | `ReviewFacesQuery` | `ReviewFaces` (a `FaceCard` and its `rule_id`) |
 | `GET {L}/stacks` | `StacksQuery` (the library filter and the page) | `Stacks` |
 | `GET {L}/stacks/{group_id}` | | `Stack` |
 | `POST {L}/stacks/{group_id}/top` | `StackTopRequest` (with `expected_revision`) | `Stack` |

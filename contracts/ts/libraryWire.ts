@@ -1653,30 +1653,6 @@ export interface RepresentativeBox {
   same_text_as: string;
 }
 
-export interface ReviewFaceCard {
-  face_id: string;
-  image_id: string;
-  thumbnail_url: string;
-  score: number | null;
-  state: string;
-  quality: number | null;
-  rule_id: string | null;
-}
-
-export interface ReviewFaces {
-  next_cursor: string | null;
-  total: number;
-  total_capped: boolean;
-  total_unknown: boolean;
-  faces: ReviewFaceCard[];
-}
-
-export interface ReviewFacesQuery {
-  cursor: string | null;
-  limit: number;
-  person_id: string | null;
-}
-
 export interface RuleCondition {
   field: string;
   op: string;

@@ -198,8 +198,6 @@ _.ExclusionResetRequest  # src/schemas/curation/library_curate.py: wire model of
 _.ExclusionResetResponse  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B1 (chapter 5); entry removed by that lane
 _.ExclusionCandidates  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.ExclusionDecisionRequest  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
-_.ReviewFaces  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
-_.ReviewFacesQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B2 (chapter 5); entry removed by that lane
 _.Stacks  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.StacksQuery  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
 _.Stack  # src/schemas/curation/library_curate.py: wire model of the curate routes: first caller lane L-B3 (chapter 5); entry removed by that lane
