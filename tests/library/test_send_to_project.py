@@ -29,7 +29,6 @@ from src.schemas.curation.library_people import (
 )
 from src.services.classes import registry as class_registry
 from src.services.library import send_to_project as send
-from src.services.projects.combine.job import run_send_job
 from tests.projects.combine.world import FakeJobContext, RecordWorld
 
 
@@ -233,7 +232,8 @@ async def _run_part(
         Jsonb(plan.document),
     )
     ctx = _SendCtx(plan.params, job_id=job_id, project_id=library, project_slug='lib')
-    return counts, await run_send_job(ctx), ctx  # type: ignore[arg-type]
+    # the job's registered handler, as the worker runs it (each page read again by the rules)
+    return counts, await send.run_library_send(ctx), ctx  # type: ignore[arg-type]
 
 
 def _held(world: RecordWorld, slug: str) -> dict[str, int]:
@@ -242,6 +242,36 @@ def _held(world: RecordWorld, slug: str) -> dict[str, int]:
         'photos': sql(world.pg, 'SELECT count(*) FROM photos WHERE project_id = %s', project)[0][0],
         'items': sql(world.pg, 'SELECT count(*) FROM items WHERE project_id = %s', project)[0][0],
     }
+
+
+@pytest.mark.asyncio
+async def test_a_photo_the_rules_take_after_the_request_is_not_copied_and_is_counted(
+    world: RecordWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit L6: the job reads each page again through ``still_sendable``; a photo it no longer
+    keeps stays behind and counts as left out by the rules (the real clauses are proven by
+    ``test_send_to_project_exclusions.py::test_a_rule_enabled_after_the_request_is_applied_at_the_copy``)."""
+    await _library(world)
+    await world.project('cars', [])
+    ids = list(world.images('lib'))
+    library = _id(world, 'lib')
+    (taken,) = sql(
+        world.pg,
+        "SELECT photo_key FROM photos WHERE project_id = %s AND encode(uuid_send(image_id), 'hex') = %s",
+        library,
+        ids[1],
+    )[0]
+
+    async def keep(_session: Any, project: uuid.UUID, keys: Any) -> list[int]:
+        assert project == library
+        return [k for k in keys if k != taken]
+
+    monkeypatch.setattr(send, 'still_sendable', keep)
+    _, result, _ = await _run_part(world, 'cars', ids)
+
+    assert result is not None
+    assert (result['n_photos_copied'], result['n_left_out_by_rules']) == (2, 1)
+    assert _held(world, 'cars')['photos'] == 2
 
 
 @pytest.mark.asyncio

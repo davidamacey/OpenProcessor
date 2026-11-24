@@ -19,7 +19,7 @@ import dataclasses
 import uuid
 from collections import Counter
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.env import env_int
 from src.config.project_context import bind_project
@@ -47,6 +47,9 @@ if TYPE_CHECKING:
     from src.tasks.runtime.context import JobContext
 
 logger = get_logger(__name__)
+
+LEFT_OUT_BY_RULES: Final = 'images_left_out_by_rules'
+"""The report count of a send's photos the exclusion rules took when their page was copied."""
 
 
 class LeaseLostError(Exception):
@@ -278,6 +281,8 @@ async def _copy_all(
                 selection=plan.selection,
             )
             after = page.last_key
+            if page.n_left_out_by_rules:
+                report[LEFT_OUT_BY_RULES] += page.n_left_out_by_rules
             if page.photos:
                 result = await record_copy.copy_page(source_ctx, index, page)
                 report.update(result.counts)
@@ -292,7 +297,12 @@ async def _copy_all(
                     'counts': dict(report),
                 }
             )
-            seen = report['images_copied'] + report['images_duplicate'] + report['images_failed']
+            seen = (
+                report['images_copied']
+                + report['images_duplicate']
+                + report['images_failed']
+                + report[LEFT_OUT_BY_RULES]
+            )
             await ctx.progress(seen, plan.images_total, 'images', dict(report))
             if page.exhausted:
                 break
@@ -327,6 +337,7 @@ async def _finish(
 
 
 __all__ = [
+    'LEFT_OUT_BY_RULES',
     'LeaseLostError',
     'Plan',
     'SettleError',

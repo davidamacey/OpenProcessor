@@ -36,6 +36,7 @@ from src.services.library.exclusion_filters import created_photo_keys
 from src.services.projects import lifecycle
 from src.services.projects.combine import runs
 from src.services.projects.combine.execute import mapping_document
+from src.services.projects.combine.job import run_send_job
 from src.services.projects.combine.mapping import resolve_combine_mapping
 from src.services.projects.combine.models import CombineRequest, CombineSource, CombineTarget
 from src.services.projects.combine.page_plan import is_box
@@ -48,9 +49,12 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.config.projects import ProjectRecord
     from src.schemas.curation.library_organise import LibrarySelection
     from src.schemas.curation.library_people import NewProjectTarget
+    from src.tasks.runtime.context import JobContext
 
 MAX_SEND_PHOTOS = 50_000
 """Photos one send takes: the keys travel in the job's parameters. A larger selection is sent in
@@ -113,6 +117,22 @@ async def resolve_photos_to_send(project: uuid.UUID, selection: LibrarySelection
         )
         eligible = await created_photo_keys(session, scope, named)
     return PhotosToSend(tuple(eligible), n_left_out_by_rules=len(named) - len(eligible))
+
+
+async def still_sendable(
+    session: AsyncSession, project: uuid.UUID, keys: Sequence[int]
+) -> list[int]:
+    """The keys of a send's page the library's created clauses keep as the rules are now (the
+    caller holds ``project_tx``): a rule enabled between the request and the copy is applied when
+    the page is copied (INTERFACE section 7, audit L6)."""
+    scope = await query.library_scope(session, project, positions=False)
+    return await created_photo_keys(session, scope, keys)
+
+
+async def run_library_send(ctx: JobContext) -> dict[str, Any] | None:
+    """The ``library_send`` job: the combine's send job, each page read again through
+    :func:`still_sendable`."""
+    return await run_send_job(ctx, keep=still_sendable)
 
 
 async def count_send(
