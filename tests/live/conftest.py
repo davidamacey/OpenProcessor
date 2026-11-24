@@ -326,13 +326,16 @@ def run_near_duplicates(api: Any, prefix: str = PROJECT_PREFIX) -> None:
     ).text
 
 
-def create_project(api: Any, slug: str, display_name: str, *, timeout: float = 180.0) -> None:
-    """Create a project and wait until it is ``active``.
+def create_project(
+    api: Any, slug: str, display_name: str, *, kind: str | None = None, timeout: float = 180.0
+) -> None:
+    """Create a project (of ``kind``, else the route's default) and wait until it is ``active``.
 
     ``POST /projects`` claims the slug and answers 202 with the ``building`` record and the
     ``job_id`` of the create job (docs/design/curation_api_contract.md, "Create and clone").
     """
-    created = api.post(f'{API_PREFIX}/projects', json={'slug': slug, 'display_name': display_name})
+    body = {'slug': slug, 'display_name': display_name, **({'kind': kind} if kind else {})}
+    created = api.post(f'{API_PREFIX}/projects', json=body)
     assert created.status_code == 202, created.text
     job_id = created.json()['job_id']
 
