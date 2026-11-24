@@ -8,6 +8,7 @@
   import { onMount } from 'svelte';
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
   import Button from '$components/ui/Button.svelte';
   import Chip from '$components/ui/Chip.svelte';
@@ -21,23 +22,19 @@
   import { TOP_SOURCE_LABEL } from '$lib/components/library/stacks/stackLabels';
   import { plural } from '$lib/format/plural';
   import { runAct } from '$lib/library/libraryActs';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
 
   let { groupId }: { groupId: string } = $props();
 
   // svelte-ignore state_referenced_locally
   const store = new StackStore(groupId);
-  let leaving = false;
   let adjusting = $state(false);
   let decided = $state(false);
   let busy = $state<'keep' | 'break' | null>(null);
 
   onMount(() => {
     void store.load();
-    return () => {
-      leaving = true;
-      store.dispose();
-    };
+    return () => store.dispose();
   });
 
   const members = $derived(store.stack?.members ?? []);
@@ -51,11 +48,20 @@
   ): Promise<void> {
     if (busy) return;
     busy = id;
+    let changes = 0;
     const ok = await runAct(
       { write, done },
       [{ image_ids: members.map((m) => m.image_id), filter: null, buckets: null }],
       () => {
-        if (!leaving) void store.load(true);
+        // The first call is the write: the stack is gone, so the person goes to the list.
+        // A later one is an Undo; if the person is still on the list, take them to the stack
+        // they got back.
+        if (changes++ === 0) return;
+        if (libraryPathOf(page.url.pathname) === '/library/stacks') {
+          void goto(
+            resolve(libraryHref(`/library/stacks/${encodeURIComponent(groupId)}`) as '/'),
+          );
+        }
       },
     );
     busy = null;
@@ -167,6 +173,9 @@
             )}
             class="block overflow-hidden rounded-card bg-surface-2"
             aria-label="Open {m.alt}"
+            data-testid="stack-member-photo"
+            data-image-id={m.image_id}
+            title="Open {m.alt}"
           >
             <img
               src={resolveApiUrl(m.thumbnail_url)}

@@ -165,6 +165,9 @@
               )}
               class="block overflow-hidden rounded-card bg-surface-2"
               aria-label="Open {s.alt}"
+              data-testid="culling-photo"
+              data-image-id={s.image_id}
+              title="Open {s.alt}"
             >
               <img
                 src={resolveApiUrl(s.thumbnail_url)}

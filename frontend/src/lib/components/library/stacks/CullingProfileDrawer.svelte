@@ -85,7 +85,12 @@
             </label>
             {#if row.help || row.limits.length > 0}
               <p class="text-meta text-fg-2">
-                {[row.help, row.limits.join(', ')].filter(Boolean).join(' ')}
+                {[
+                  row.help,
+                  row.limits.length > 0 ? `Allowed: ${row.limits.join(', ')}.` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
               </p>
             {/if}
           </div>
