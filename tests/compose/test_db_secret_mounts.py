@@ -4,9 +4,9 @@ and no other service does (least privilege).
 ``SERVICE_ROLES`` is the map from a service to the roles its code reads; ``READERS`` is the map from
 a role to the source files that read it. The second is checked against the code, so a new reader
 of a role forces both maps (and the compose files) to be revisited. Why each service needs its
-roles: the vector DDL (``project_create``, the re-index build) runs only in the ``jobs`` queue
-consumer; ``db_backup`` (owner) runs only in the ``periodic`` consumer; nothing else opens
-``owner``, ``super`` or ``vector`` outside ``db-migrate``.
+roles: the vector DDL (``project_create``, the re-index build, the new target of a ``library_send``)
+runs only in the ``jobs`` and ``library`` queue consumers; ``db_backup`` (owner) runs only in the
+``periodic`` consumer; nothing else opens ``owner``, ``super`` or ``vector`` outside ``db-migrate``.
 """
 
 from __future__ import annotations
@@ -28,7 +28,6 @@ APP_ONLY_PROD = (
     'interactive-worker',
     'open-vocab-worker',
     'cluster-worker',
-    'library-worker',
     'media-remux-worker',
     'media-transcode-worker',
     'jobs-beat',
@@ -46,7 +45,6 @@ APP_ONLY_HARNESS = (
     'jobs-beat',
     'assist-loop-worker',
     'cluster-worker',
-    'library-worker',
     'media-remux-worker',
     'media-transcode-worker',
     'trainer',
@@ -62,12 +60,14 @@ SERVICE_ROLES: dict[str, dict[str, set[str]]] = {
     'docker-compose.yml': {
         **{name: {'app'} for name in APP_ONLY_PROD},
         'jobs-worker': {'app', 'vector'},
+        'library-worker': {'app', 'vector'},
         'periodic-worker': {'app', 'owner'},
         'db-migrate': set(ALL_ROLES),
     },
     'docker/test/compose.yml': {
         **{name: {'app'} for name in APP_ONLY_HARNESS},
         'jobs-worker': {'app', 'vector'},
+        'library-worker': {'app', 'vector'},
         'periodic-worker': {'app', 'owner'},
         'db-migrate': set(ALL_ROLES),
     },

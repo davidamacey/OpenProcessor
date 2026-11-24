@@ -414,6 +414,12 @@ async def _relink_orphans(
             return stop
 
 
+async def _source_prefix(source: IngestSource) -> str:
+    """The key prefix of a folder source's files; :class:`UnservablePathError` when its path is under
+    no configured photo root."""
+    return (await asyncio.to_thread(file_key, str(Path(source.path) / 'x'))).removesuffix('x')
+
+
 async def _relink_photos(
     ctx: JobContext,
     client: PhotoPathClient,
@@ -426,7 +432,7 @@ async def _relink_photos(
     become motion members, and an ``IMG_E`` render beside a photo becomes its edited member. The mark
     (the last photo key done) is kept in the source's scan state."""
     queue = source_queue(source)
-    prefix = (await asyncio.to_thread(file_key, str(Path(source.path) / 'x'))).removesuffix('x')
+    prefix = await _source_prefix(source)
     mark = int(await asyncio.to_thread(queue.meta_get, PHOTO_MARK_META, 0) or 0)
     while True:
         async with ctx.session() as session:
@@ -494,17 +500,21 @@ async def _scan_source(
     source: IngestSource,
 ) -> JobResult | Yield | Paused | None:
     """The media pass of one folder source; ``None`` once it ended. The watermark moves only after a
-    pass that was not interrupted and left no file unread."""
+    pass that was not interrupted and left no file unread: a folder the walk could not list counts as a
+    failure, and a folder whose path has no key (an unset ``OP_SOURCE_ROOT``) fails the job by name,
+    because a mark moved past files nobody read hides them from every later pass."""
+    await _source_prefix(source)
     queue = source_queue(source)
     watermark = await asyncio.to_thread(queue.meta_get, LIBRARY_MEDIA_WATERMARK_META)
     started = time.time()
     failed_before = state.counts.failed
+    stats = WalkStats()
     walk = scan_library_media(
         Path(source.path),
         watermark=watermark,
         should_stop=ctx.cancelled,
         now=started,
-        stats=WalkStats(),
+        stats=stats,
     )
     try:
         while entries := await asyncio.to_thread(_take, walk, CHUNK):
@@ -519,6 +529,7 @@ async def _scan_source(
                 return stop
     finally:
         await asyncio.to_thread(walk.close)  # type: ignore[attr-defined]
+    state.counts.failed += stats.unreadable_dirs
     if state.counts.failed == failed_before:
         await asyncio.to_thread(
             queue.meta_set, LIBRARY_MEDIA_WATERMARK_META, started - WATERMARK_OVERLAP_S

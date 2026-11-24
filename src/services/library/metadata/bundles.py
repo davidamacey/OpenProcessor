@@ -119,8 +119,12 @@ def motion_candidates(photo_key_text: str) -> list[str]:
 
 
 def edited_candidates(photo_key_text: str) -> list[str]:
-    """The storage keys an edited render of a still can have."""
-    stem = edited_stem(PurePosixPath(photo_key_text).stem)
+    """The storage keys an edited render of a still can have: none when its name is not a camera's
+    ``IMG_1234`` (the stem would be its own, and the still would be listed as its own render)."""
+    original = PurePosixPath(photo_key_text).stem
+    stem = edited_stem(original)
+    if stem == original:
+        return []
     return _sibling_keys(photo_key_text, stem, STILL_SUFFIXES)
 
 
